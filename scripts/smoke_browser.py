@@ -186,7 +186,12 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         # the app reads its render quality from localStorage at startup
         await b.cmd("Page.addScriptToEvaluateOnNewDocument",
                     source=f"localStorage.setItem('openride.quality', {json.dumps(quality)});"
-                           f"localStorage.setItem('openride.maxfps', '{max_fps}');")
+                           f"localStorage.setItem('openride.maxfps', '{max_fps}');"
+                           # record main-thread blocks (>50 ms) to explain slowness on CI
+                           "window.__long = [];"
+                           "try { new PerformanceObserver(l => { for (const e of l.getEntries())"
+                           " window.__long.push([Math.round(e.startTime), Math.round(e.duration)]); })"
+                           ".observe({ type: 'longtask', buffered: true }); } catch (e) {}")
         await b.cmd("Page.navigate", url=base + "/")
         await b.until("window.openride && window.openride.app.routes.length", 60, "app boot")
         n = await b.js("return document.querySelectorAll('#route-list .card').length;")
@@ -226,12 +231,21 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
             await b.shot(shots / "smoke-activity.png")
         return b.errors
     except Exception:
+        if b:
+            try:
+                print("main-thread long tasks:", await b.cmd("Runtime.evaluate", timeout=60, returnByValue=True,
+                      expression="(() => { const l = window.__long || []; const tot = l.reduce((a, e) => a + e[1], 0);"
+                                 " return JSON.stringify({ n: l.length, total_ms: tot, now: Math.round(performance.now()),"
+                                 " worst: [...l].sort((a, b) => b[1] - a[1]).slice(0, 8) }); })()"))
+            except Exception as e:
+                print("could not read long tasks:", e)
         if b:   # leave enough behind to debug a CI failure
             try:
                 state = await b.js("""return JSON.stringify({ last: window.openride && window.openride.app.last && {
                   state: window.openride.app.last.state, distance: window.openride.app.last.distance },
                   riding: window.openride && window.openride.app.riding, endSent: window.openride && window.openride.app.endSent,
                   summaryHidden: document.querySelector('#summary').classList.contains('hidden'),
+                  summary: document.querySelector('#summary').innerText.slice(0, 400),
                   loading: window.openride && window.openride.world.loading });""")
                 print("page state:", state)
                 if shots:
