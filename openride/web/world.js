@@ -30,13 +30,16 @@ function pump() {
   while (active < MAX_ACTIVE && queue.length) {
     queue.sort((a, b) => a.prio - b.prio);
     const job = queue.shift();
+    if (job.alive && !job.alive()) { job.resolve(null); continue; }   // tile no longer wanted
     active++;
     job.run().finally(() => { active--; pump(); });
   }
 }
-function loadBitmap(url, prio = 5) {
+// alive(): returns false once the tile was discarded (rider moved on / route changed),
+// so stale downloads are dropped instead of delaying the ones that matter.
+function loadBitmap(url, prio = 5, alive = null) {
   return new Promise((resolve) => {
-    queue.push({ prio, run: async () => {
+    queue.push({ prio, alive, resolve, run: async () => {
       try {
         const r = await fetch(url);
         resolve(r.ok ? await createImageBitmap(await r.blob()) : null);
@@ -46,8 +49,8 @@ function loadBitmap(url, prio = 5) {
   });
 }
 
-async function loadDem(z, x, y, prio) {
-  const bmp = await loadBitmap(`/tiles/elevation/${z}/${x}/${y}`, prio);
+async function loadDem(z, x, y, prio, alive) {
+  const bmp = await loadBitmap(`/tiles/elevation/${z}/${x}/${y}`, prio, alive);
   const out = new Float32Array(256 * 256);
   if (!bmp) return null;
   const c = new OffscreenCanvas(256, 256);
@@ -67,7 +70,7 @@ function sampleDem(dem, u, v) {  // u,v in [0,1] across the tile
 }
 
 // Satellite image for tile (z,x,y) assembled from imagery tiles at zoom iz.
-async function loadImagery(z, x, y, iz, prio) {
+async function loadImagery(z, x, y, iz, prio, alive) {
   const n = 2 ** (iz - z), size = Math.min(2048, 256 * n);
   const cell = size / n;
   const c = document.createElement('canvas');
@@ -77,7 +80,7 @@ async function loadImagery(z, x, y, iz, prio) {
   g.fillRect(0, 0, size, size);
   const jobs = [];
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    jobs.push(loadBitmap(`/tiles/imagery/${iz}/${x * n + i}/${y * n + j}`, prio).then(b => {
+    jobs.push(loadBitmap(`/tiles/imagery/${iz}/${x * n + i}/${y * n + j}`, prio, alive).then(b => {
       if (b) g.drawImage(b, i * cell, j * cell, cell, cell);
     }));
   }
@@ -532,7 +535,8 @@ export class World {
     store.set(key, t);
     this.loading++; this.onProgress(this.loading);
     try {
-      const [dem, img] = await Promise.all([loadDem(z, x, y, prio), loadImagery(z, x, y, iz, prio)]);
+      const alive = () => !t.dead;
+      const [dem, img] = await Promise.all([loadDem(z, x, y, prio, alive), loadImagery(z, x, y, iz, prio, alive)]);
       if (t.dead || !dem) return;
       const b = this.origin.tileBounds(z, x, y);
       const geom = terrainGeometry(b, dem, segs, isNear ? this.geo : null, isNear ? 40 : 60);

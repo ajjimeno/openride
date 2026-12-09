@@ -21,6 +21,7 @@ from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
 log = logging.getLogger("openride.server")
 CORE = web.AppKey("core", object)
 TICKER = web.AppKey("ticker", asyncio.Task)
+PROBE = web.AppKey("probe", asyncio.Task)
 WEB = Path(__file__).parent / "web"
 MAX_UPLOAD = 25 * 1024 * 1024
 
@@ -215,7 +216,7 @@ class App:
 
     # ---------------------------------------------------------- websocket --
     async def ws(self, request):
-        ws = web.WebSocketResponse(heartbeat=20)
+        ws = web.WebSocketResponse(heartbeat=45)  # tolerate a busy browser on slow PCs
         await ws.prepare(request)
         self.sockets.add(ws)
         self._dev_dirty = True
@@ -327,12 +328,37 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_get("/ws", core.ws)
     r.add_static("/static", WEB)
 
+    async def lag_probe():   # debug aid: report event-loop stalls with the blocking stack
+        import sys, threading, time, traceback
+        loop = asyncio.get_running_loop()
+        main_id, beat = threading.get_ident(), [time.monotonic()]
+
+        def watch():
+            dumped = False
+            while True:
+                time.sleep(0.5)
+                late = time.monotonic() - beat[0]
+                if late > 3 and not dumped:
+                    dumped = True
+                    stack = "".join(traceback.format_stack(sys._current_frames()[main_id]))
+                    log.warning("event loop blocked %.1fs in:\n%s", late, stack)
+                elif late < 1:
+                    dumped = False
+        threading.Thread(target=watch, daemon=True).start()
+        while True:
+            beat[0] = time.monotonic()
+            await asyncio.sleep(0.5)
+
     async def on_start(app):
         app[TICKER] = asyncio.create_task(core.ticker())
+        if log.isEnabledFor(logging.DEBUG):
+            app[PROBE] = asyncio.create_task(lag_probe())
         await core.autoconnect()
 
     async def on_stop(app):
         app[TICKER].cancel()
+        if PROBE in app:
+            app[PROBE].cancel()
         if core.session and core.session.state != "finished":
             await core.session.stop()
         await core.devices.close()

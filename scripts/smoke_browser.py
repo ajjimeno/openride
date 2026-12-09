@@ -157,8 +157,11 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None) -> list[str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"))
+    # Log to a file, not a pipe: an unread pipe fills after ~64 KB of access-log lines and then
+    # blocks the server's next log write, freezing the whole server mid-test.
+    logf = open(workdir / "server.log", "w+", encoding="utf-8")
     srv = subprocess.Popen([sys.executable, "-m", "openride", "-v", "serve", "--sim", "--no-browser", "--port", str(port)],
-                           env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                           env=env, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, text=True)
     b = None
     failed = False
     try:
@@ -190,8 +193,8 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None) -> list[str]:
           [...document.querySelectorAll('#workout-list .card')].find(c => c.textContent.includes('Sweet Spot')).click();
           document.querySelector('#btn-ride').click();""")
         # auto-start waits for terrain; press Start like a rider who doesn't want to wait
-        await b.until("window.openride.app.last && window.openride.app.last.state === 'ready'", 30, "ride to open")
-        await b.js("document.querySelector('#btn-go').click();")
+        await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ride to open")
+        await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
         await b.until("window.openride.app.last.state === 'riding'", 30, "ride to start")
         await b.until("window.openride.app.last.distance > 5 && window.openride.world.dist > 1", 40, "rider to move")
         hud = await b.js("return [document.querySelector('#m-power').textContent, document.querySelector('#wk-target').textContent];")
@@ -228,10 +231,13 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None) -> list[str]:
             await b.close()
         srv.terminate()
         try:
-            out = srv.communicate(timeout=10)[0]
+            srv.wait(timeout=10)
         except subprocess.TimeoutExpired:
             srv.kill()
-            out = ""
+            srv.wait()
+        logf.seek(0)
+        out = logf.read()
+        logf.close()
         if failed:
             print("server log (tail):\n" + "\n".join((out or "").splitlines()[-40:]))
         elif "Traceback" in (out or ""):
