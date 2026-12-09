@@ -42,6 +42,7 @@ function onMessage(m) {
     case 'live': renderLive(m); break;
     case 'devices': app.devices = m.devices; renderDevices(); break;
     case 'scan': renderScan(m); break;
+    case 'control': onControl(m); break;
     case 'finished': showSummary(m); break;
     case 'error': toast(m.message); break;
   }
@@ -222,16 +223,21 @@ $('#btn-import-zwift').onclick = async () => {
 // -------------------------------------------------------------- devices --
 const ROLES = [['trainer', 'Smart trainer', 'FTMS trainers: Zwift Hub, Wahoo KICKR, Tacx, Elite, Saris…'],
   ['hr', 'Heart rate', 'Any Bluetooth HR strap or watch broadcasting HR'],
-  ['power', 'Power meter', 'Optional: overrides trainer power']];
+  ['power', 'Power meter', 'Optional: overrides trainer power'],
+  ['controls', 'Controller', 'Zwift Ride, Zwift Play or Zwift Click buttons: shift, pause, ERG…'],
+  ['controls2', 'Second controller', '']];
 
 function renderDevices() {
   const by = Object.fromEntries(app.devices.map(d => [d.role, d]));
-  $('#dev-slots').innerHTML = ROLES.map(([role, title, hint]) => {
+  $('#dev-slots').innerHTML = ROLES.filter(([role]) => role !== 'controls2' || by[role]).map(([role, title, hint]) => {
     const d = by[role];
+    const ctrl = role.startsWith('controls');
+    const extra = d && ctrl ? [d.battery != null ? `battery ${d.battery}%` : '', d.firmware ? `fw ${esc(d.firmware)}` : ''].filter(Boolean).join(' · ') : '';
     return `<div class="slot"><h4>${title}</h4>
-      <div class="st ${d ? d.state : ''}">${d ? `${esc(d.name)} — ${d.state}${d.error ? ': ' + esc(d.error) : ''}${role === 'trainer' && d.state === 'connected' ? (d.controllable ? ' (controllable)' : ' (read-only)') : ''}` : esc(hint)}</div>
+      <div class="st ${d ? d.state : ''}">${d ? `${esc(d.name)} — ${d.state}${d.error ? ': ' + esc(d.error) : ''}${role === 'trainer' && d.state === 'connected' ? (d.controllable ? ' (controllable)' : ' (read-only)') : ''}${extra ? ' · ' + extra : ''}` : esc(hint)}</div>
+      ${ctrl && d ? `<div class="hint last-button" data-role="${role}">${app.lastButton ? esc(app.lastButton) : 'Press a button to test it'}</div>` : ''}
       ${d ? `<button data-act="disconnect" data-role="${role}">Disconnect</button> <button data-act="forget" data-role="${role}">Forget</button>`
-    : role !== 'power' ? `<button data-act="sim" data-role="${role}">Use simulator</button>` : ''}
+    : role === 'trainer' || role === 'hr' ? `<button data-act="sim" data-role="${role}">Use simulator</button>` : ''}
     </div>`;
   }).join('');
   $$('#dev-slots button').forEach(b => b.onclick = () => {
@@ -257,11 +263,23 @@ function renderScan(m) {
     <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.rssi} dBm</div>
       <div class="row">${(d.kinds.includes('trainer') || d.kinds.includes('zwift') || d.kinds.includes('power') ? ['trainer'] : [])
     .concat(d.kinds.includes('power') ? ['power'] : []).concat(d.kinds.includes('hr') ? ['hr'] : [])
-    .map(role => `<button data-role="${role}" data-addr="${esc(d.address)}" data-name="${esc(d.name)}">Use as ${role}</button>`).join('')}</div></div>`).join('');
+    .concat(d.kinds.includes('controls') ? ['controls'] : [])
+    .map(role => `<button data-role="${role}" data-addr="${esc(d.address)}" data-name="${esc(d.name)}">Use as ${role === 'controls' ? 'controller' : role}</button>`).join('')}</div></div>`).join('');
   $$('#scan-list button').forEach(b => b.onclick = () => {
     send({ cmd: 'connect', role: b.dataset.role, address: b.dataset.addr, name: b.dataset.name });
     toast(`Connecting ${b.dataset.name}…`);
   });
+}
+
+// A handlebar button was pressed. The server already applied gears, pause, ERG
+// and intensity; camera and street view are ours.
+function onControl(m) {
+  app.lastButton = `${m.button} → ${m.action || 'not mapped'}${m.message ? ' (' + m.message + ')' : ''}`;
+  $$('.last-button').forEach(el => el.textContent = app.lastButton);
+  if (!app.riding) return;
+  if (m.action === 'camera') world.cycleCamera();
+  else if (m.action === 'street') toggleStreet();
+  if (m.message && !m.action?.startsWith('gear')) toast(m.message, 1500);   // gear is on the HUD already
 }
 
 function renderLive(m) {

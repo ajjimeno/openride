@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, config
+from .controls import UI_ACTIONS, ButtonMapper
 
 
 def _fmt_time(s: float) -> str:
@@ -47,9 +48,20 @@ def cmd_scan(a) -> None:
 
 def cmd_pair(a) -> None:
     s = config.Settings.load()
-    setattr(s, {"trainer": "trainer_address", "hr": "hr_address", "power": "power_address"}[a.role], a.address)
+    setattr(s, a.role + "_address", a.address)
     s.save()
     print(f"Saved {a.role} = {a.address}")
+
+
+def cmd_controller(a) -> None:
+    from .controls import debug_controller
+    try:
+        rc = asyncio.run(debug_controller(a.address, a.seconds))
+    except KeyboardInterrupt:
+        rc = 0
+    except Exception as e:
+        sys.exit(f"Bluetooth error: {e}")
+    sys.exit(rc)
 
 
 def cmd_route(a) -> None:
@@ -156,13 +168,23 @@ def cmd_ride(a) -> None:
             await dm.connect("hr", "sim", ftp=s.ftp_w)
         else:
             for role, addr in (("trainer", a.trainer or s.trainer_address), ("hr", a.hr or s.hr_address),
-                               ("power", s.power_address)):
+                               ("power", s.power_address), ("controls", s.controls_address),
+                               ("controls2", s.controls2_address)):
                 if addr:
                     await dm.connect(role, addr, ftp=s.ftp_w)
         if not dm.devices:
             sys.exit("No devices configured: use --sim, --trainer ADDR, or `openride pair`.")
         sess = RideSession(route, s, dm, config.activities_dir(), mode="erg" if a.erg else "sim",
                            erg_watts=a.erg or 0, workout=workout)
+        mapper = ButtonMapper(s.controller_buttons)
+
+        async def press(button):
+            action = mapper.action_for(button)
+            if action and action not in UI_ACTIONS:
+                msg = await mapper.apply(sess, action)
+                if msg:
+                    print(f"\n[{button}] {msg}")
+        dm.on_button = lambda b: asyncio.get_running_loop().create_task(press(b))
         await sess.start()
         print(f"Riding {route.name} ({route.length / 1000:.1f} km). Ctrl+C to finish.\n")
         try:
@@ -210,9 +232,14 @@ def main(argv=None) -> None:
     sp.set_defaults(func=cmd_scan)
 
     sp = sub.add_parser("pair", help="remember a device for auto-connect")
-    sp.add_argument("role", choices=["trainer", "hr", "power"])
+    sp.add_argument("role", choices=["trainer", "hr", "power", "controls", "controls2"])
     sp.add_argument("address")
     sp.set_defaults(func=cmd_pair)
+
+    sp = sub.add_parser("controller", help="test a Zwift Ride / Play / Click: print every button message")
+    sp.add_argument("address", nargs="?", default="", help="BLE address (default: first one found)")
+    sp.add_argument("--seconds", type=float, default=0, help="stop after this long (default: until Ctrl+C)")
+    sp.set_defaults(func=cmd_controller)
 
     sp = sub.add_parser("route", help="manage routes")
     sp.add_argument("action", choices=["add", "list", "rm"])

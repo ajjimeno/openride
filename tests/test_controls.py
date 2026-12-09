@@ -1,0 +1,331 @@
+"""Zwift Ride / Play / Click controllers: message decoding, the BLE handshake (with a
+fake BLE client), button -> action mapping, and the WebSocket path to the UI."""
+import asyncio
+import json
+
+import pytest
+
+import openride.server as server
+from openride.ble import protocol as P
+from openride.ble.devices import BleZwiftController, DeviceManager, Metrics
+from openride.config import Settings
+from openride.controls import DEFAULT_MAP, ButtonMapper
+from openride.route import Route, build_route
+from openride.session import RideSession
+from openride.workout import Workout, parse_zwo
+
+from test_server import ROOT, client, env, upload  # noqa: F401  (pytest fixture)
+
+
+# ---------------------------------------------------- protobuf encoding ---
+# Messages are built here from first principles, independently of the parser.
+
+def varint(v: int) -> bytes:
+    out = b""
+    while True:
+        b, v = v & 0x7F, v >> 7
+        if v:
+            out += bytes([b | 0x80])
+        else:
+            return out + bytes([b])
+
+
+def field_varint(n: int, v: int) -> bytes:
+    return varint(n << 3) + varint(v)
+
+
+def field_bytes(n: int, b: bytes) -> bytes:
+    return varint(n << 3 | 2) + varint(len(b)) + b
+
+
+def sint(v: int) -> int:   # zigzag
+    return (v << 1) ^ (v >> 31)
+
+
+ALL_UP = 0xFFFFFFFF
+
+
+def ride(held_bits: int = 0, paddles=()) -> bytes:
+    msg = field_varint(1, ALL_UP & ~held_bits)
+    for loc, value in paddles:
+        msg += field_bytes(3, field_varint(1, loc) + field_varint(2, sint(value)))
+    return bytes([P.MSG_RIDE]) + msg
+
+
+def play(right: bool, pressed=(), lr: int = 0) -> bytes:
+    # Released = 1; pressed fields are 0, which encoders leave out.
+    msg = b"" if right else field_varint(1, 1)
+    for n in range(2, 8):
+        if n not in pressed:
+            msg += field_varint(n, 1)
+    if lr:
+        msg += field_varint(8, sint(lr))
+    return bytes([P.MSG_PLAY]) + msg
+
+
+# ------------------------------------------------------------- parsing ---
+
+def test_ride_bitmap_bits_are_inverted():
+    assert P.parse_zwift_message(ride()).buttons == frozenset()
+    assert P.parse_zwift_message(ride(0x10)).buttons == {"a"}
+    m = P.parse_zwift_message(ride(0x1000 | 0x0200 | 0x0002))
+    assert m.kind == "buttons" and m.buttons == {"shift_up_right", "shift_down_left", "up"}
+
+
+def test_every_ride_button_has_a_name_and_a_default_action():
+    for bit, name in P.RIDE_BUTTON_BITS.items():
+        assert P.parse_zwift_message(ride(bit)).buttons == {name}
+    for name in ("shift_up_left", "shift_down_left", "shift_up_right", "shift_down_right", "a", "b", "y", "z",
+                 "up", "down", "left", "right", "paddle_left", "paddle_right", "plus", "minus"):
+        assert name in DEFAULT_MAP
+
+
+def test_ride_analog_paddles_need_a_real_pull():
+    assert P.parse_zwift_message(ride(paddles=[(0, -100)])).buttons == {"paddle_left"}
+    assert P.parse_zwift_message(ride(paddles=[(1, 60)])).buttons == {"paddle_right"}
+    assert P.parse_zwift_message(ride(paddles=[(1, 10), (0, -24)])).buttons == frozenset()   # drift
+    assert P.parse_zwift_message(ride(paddles=[(2, 100)])).buttons == frozenset()           # unused location
+
+
+def test_ride_message_without_bitmap_is_not_all_pressed():
+    m = P.parse_zwift_message(bytes([P.MSG_RIDE]) + field_bytes(3, field_varint(1, 0)))
+    assert m.kind == "other"
+
+
+def test_play_left_and_right_pads():
+    assert P.parse_zwift_message(play(right=True)).buttons == frozenset()
+    assert P.parse_zwift_message(play(right=True, pressed=[4])).buttons == {"a"}
+    assert P.parse_zwift_message(play(right=True, pressed=[6])).buttons == {"side_right"}
+    assert P.parse_zwift_message(play(right=False, pressed=[2, 7])).buttons == {"up", "onoff_left"}
+    assert P.parse_zwift_message(play(right=False, lr=-100)).buttons == {"paddle_left"}
+    assert P.parse_zwift_message(play(right=True, lr=40)).buttons == frozenset()
+
+
+def test_click_v1_plus_minus():
+    assert P.parse_zwift_message(bytes([P.MSG_CLICK]) + field_varint(1, 1) + field_varint(2, 1)).buttons == frozenset()
+    assert P.parse_zwift_message(bytes([P.MSG_CLICK]) + field_varint(2, 1)).buttons == {"plus"}
+    assert P.parse_zwift_message(bytes([P.MSG_CLICK]) + field_varint(1, 1)).buttons == {"minus"}
+
+
+def test_battery_idle_and_garbage():
+    assert P.parse_zwift_message(bytes([P.MSG_BATTERY]) + field_varint(1, 0) + field_varint(2, 87)).battery == 87  # Ride
+    assert P.parse_zwift_message(bytes([P.MSG_BATTERY, 0x08, 64])).battery == 64                                 # Click/Play
+    assert P.parse_zwift_message(bytes([P.MSG_EMPTY])).kind == "idle"
+    for junk in (b"", b"\x23\xff", b"\x07\x0a\x05ab", b"\x99hello", b"RideOn\x01\x03"):
+        assert P.parse_zwift_message(junk).kind in ("other", "idle")   # never raises
+
+
+def test_controller_type_from_scan_data():
+    assert P.zwift_controller_type({0x094A: bytes([0x07, 1, 2])}) == ("ride", "right")
+    assert P.zwift_controller_type({0x094A: bytes([0x09])}) == ("click", "")
+    assert P.zwift_controller_type({0x094A: bytes([0x42])}) is None       # other Zwift hardware
+    assert P.zwift_controller_type({0x004C: bytes([0x07])}) is None       # not Zwift
+    assert P.zwift_controller_type({}) is None
+    assert P.zwift_controller_name("ride", "left") == "Zwift Ride (left)"
+
+
+# ---------------------------------------------------------- the device ---
+
+class FakeService:
+    def get_characteristic(self, uuid):
+        return uuid
+
+
+class FakeServices:
+    def __init__(self, uuids):
+        self.uuids = set(uuids)
+
+    def get_service(self, uuid):
+        return FakeService() if uuid in self.uuids else None
+
+
+class FakeClient:
+    def __init__(self, services):
+        self.services = FakeServices(services)
+        self.notify = {}
+        self.writes = []
+
+    async def read_gatt_char(self, uuid):
+        assert uuid == P.DEVICE_INFO_FIRMWARE
+        return b"1.2.0\x00"
+
+    async def start_notify(self, char, cb):
+        self.notify[char] = cb
+
+    async def write_gatt_char(self, char, data, response=True):
+        self.writes.append((char, bytes(data), response))
+
+
+def test_handshake_subscribes_then_sends_ride_on():
+    async def go():
+        dev = BleZwiftController(Metrics(), "AA:BB", "Zwift Ride")
+        presses = []
+        dev.on_button = presses.append
+        fc = FakeClient([P.ZWIFT_RIDE_SERVICE])
+        await dev._setup(fc)
+        assert set(fc.notify) == {P.ZWIFT_ASYNC, P.ZWIFT_SYNC_TX}
+        assert fc.writes == [(P.ZWIFT_SYNC_RX, b"RideOn", False)]
+        assert dev.firmware == "1.2.0"
+        fc.notify[P.ZWIFT_ASYNC](None, bytearray(ride(0x10)))
+        return presses
+    assert asyncio.run(go()) == ["a"]
+
+
+def test_old_firmware_service_uuid_also_works():
+    fc = FakeClient([P.ZWIFT_SERVICE])
+    asyncio.run(BleZwiftController(Metrics(), "AA")._setup(fc))
+    assert fc.writes
+
+
+def test_locked_controller_explains_and_stops_retrying():
+    dev = BleZwiftController(Metrics(), "AA")
+    dev._want = True
+    with pytest.raises(RuntimeError, match="locks the Zwift Ride V2"):
+        asyncio.run(dev._setup(FakeClient([P.FTMS_SERVICE])))
+    assert dev._want is False
+
+
+def test_buttons_fire_once_per_press_and_battery_updates():
+    dev = BleZwiftController(Metrics(), "AA")
+    presses, changes = [], []
+    dev.on_button = presses.append
+    dev.on_change = lambda: changes.append(1)
+    for msg in (ride(0x1000), ride(0x1000), ride(0x1000), ride(), ride(0x1000), ride(0x1000 | 0x10), ride()):
+        dev.handle(msg)       # the controller repeats its state while a button is held
+    assert presses == ["shift_up_right", "shift_up_right", "a"]
+    dev.handle(bytes([P.MSG_BATTERY, 0x08, 50]))
+    dev.handle(bytes([P.MSG_BATTERY, 0x08, 50]))
+    assert dev.battery == 50 and len(changes) == 1
+    assert dev.info()["battery"] == 50
+
+
+def test_manager_routes_presses_and_picks_controller_slots():
+    async def go():
+        dm = DeviceManager()
+        got = []
+        dm.on_button = got.append
+        dev = BleZwiftController(dm.metrics, "AA")
+        dev.start = dev.stop = _noop    # no Bluetooth here
+        await dm.attach(dev)
+        dev.handle(ride(0x20))
+        assert dm.controller_slot("AA") == "controls"
+        assert dm.controller_slot("BB") == "controls2"
+        with pytest.raises(ValueError):
+            await dm.connect("controls", "sim")
+        return got
+    assert asyncio.run(go()) == ["b"]
+
+
+async def _noop(*_a, **_k):
+    pass
+
+
+# ------------------------------------------------------------- actions ---
+
+GPX = (ROOT / "samples" / "mt-buffalo.gpx").read_bytes()
+ZWO = (ROOT / "openride" / "workouts" / "sweet-spot-3x10.zwo").read_bytes()
+
+
+def make_session(tmp_path, workout=False):
+    return RideSession(Route(build_route(GPX, elevation_source="gpx")), Settings(), DeviceManager(), tmp_path,
+                       workout=Workout(parse_zwo(ZWO)) if workout else None)
+
+
+def test_actions_on_a_ride(tmp_path):
+    async def go():
+        s = make_session(tmp_path)
+        m = ButtonMapper()
+        assert await m.apply(s, "pause") == "Riding" and s.state == "riding"
+        assert await m.apply(s, "gear_up") == "Gear +1"
+        await m.apply(s, "gear_up")
+        assert await m.apply(s, "gear_down") == "Gear +1"
+        assert await m.apply(s, "erg") == "ERG on" and s.mode == "erg"
+        before = s.erg_watts
+        assert (await m.apply(s, "harder")).startswith("ERG") and s.erg_watts == before + 10
+        assert await m.apply(s, "erg") == "ERG off" and s.mode == "sim"
+        assert await m.apply(s, "harder") == ""          # free ride: nothing to make harder
+        assert await m.apply(s, "skip") == ""            # no workout
+        assert await m.apply(s, "pause") == "Paused" and s.state == "paused"
+        await s.stop()
+        assert await m.apply(s, "gear_up") == ""         # finished rides ignore buttons
+        assert await m.apply(None, "gear_up") == ""
+    asyncio.run(go())
+
+
+def test_workout_skip_needs_two_presses(tmp_path):
+    async def go():
+        s = make_session(tmp_path, workout=True)
+        m = ButtonMapper()
+        await m.apply(s, "pause")
+        assert (await m.apply(s, "harder")) == "Intensity 105%"
+        t0 = s.workout_t
+        assert "again" in await m.apply(s, "skip") and s.workout_t == t0
+        assert await m.apply(s, "skip") == "Segment skipped" and s.workout_t > t0
+        assert await m.apply(s, "erg") == "ERG off" and s.workout_erg is False
+        await s.stop()
+    asyncio.run(go())
+
+
+def test_remapping_and_disabling_buttons():
+    m = ButtonMapper({"y": "skip", "a": "none", "b": "made-up"})
+    assert m.action_for("y") == "skip"
+    assert m.action_for("a") is None and m.action_for("b") is None
+    assert m.action_for("shift_up_right") == "gear_up" and m.action_for("unknown") is None
+
+
+# ------------------------------------------------- over the WebSocket ---
+
+def test_button_presses_reach_the_ride_and_the_ui(env, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+
+    async def go():
+        c = await client(sim=True)
+        try:
+            body = await (await upload(c, "/api/routes", ROOT / "samples" / "mt-buffalo.gpx")).json()
+            ws = await c.ws_connect("/ws")
+            await ws.send_json({"cmd": "start_route", "route_id": body["id"]})
+            await ws.send_json({"cmd": "button", "button": "a"})                 # start riding
+            await ws.send_json({"cmd": "button", "button": "shift_up_right"})
+            await ws.send_json({"cmd": "button", "button": "shift_up_right"})
+            await ws.send_json({"cmd": "button", "button": "z"})                 # camera: for the UI
+            controls, state = [], None
+            deadline = asyncio.get_running_loop().time() + 10
+            while asyncio.get_running_loop().time() < deadline and (len(controls) < 4 or not state):
+                msg = json.loads((await ws.receive(timeout=5)).data)
+                if msg["type"] == "control":
+                    controls.append(msg)
+                if msg["type"] == "state" and msg["gear"] == 2 and msg["state"] == "riding":
+                    state = msg
+            assert [m["action"] for m in controls] == ["pause", "gear_up", "gear_up", "camera"]
+            assert controls[2]["message"] == "Gear +2" and state
+            await ws.send_json({"cmd": "end"})
+            await ws.close()
+        finally:
+            await c.close()
+    asyncio.run(go())
+
+
+def test_controller_remembered_in_settings(env, monkeypatch):  # noqa: F811
+    connected = []
+
+    async def fake_connect(self, role, address, name="", ftp=200):
+        connected.append((role, address))
+
+    monkeypatch.setattr(DeviceManager, "connect", fake_connect)
+
+    async def go():
+        c = await client(sim=False)
+        try:
+            ws = await c.ws_connect("/ws")
+            await ws.send_json({"cmd": "connect", "role": "controls", "address": "AA:BB", "name": "Zwift Ride (right)"})
+            await asyncio.sleep(0.2)
+            st = await (await c.get("/api/settings")).json()
+            assert st["controls_address"] == "AA:BB"
+            await ws.send_json({"cmd": "forget", "role": "controls"})
+            await asyncio.sleep(0.2)
+            assert (await (await c.get("/api/settings")).json())["controls_address"] == ""
+            await ws.close()
+        finally:
+            await c.close()
+    asyncio.run(go())
+    assert connected == [("controls", "AA:BB")]

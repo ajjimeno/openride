@@ -66,7 +66,7 @@ nav button.active { color: var(--fg); background: rgba(255,255,255,.08); }
 .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-bottom: 8px; }
 .slot { background: var(--bg2); border-radius: var(--radius); padding: 12px; }
 .slot h4 { margin: 0 0 6px; text-transform: capitalize; }
-.slot .st { font-size: .85rem; color: var(--dim); margin-bottom: 8px; word-break: break-all; }
+.slot .st { font-size: .85rem; color: var(--dim); margin-bottom: 8px; overflow-wrap: anywhere;   /* long BLE addresses wrap, words stay whole */ }
 .slot .st.connected { color: var(--ok); }
 .slot .st.error { color: var(--bad); }
 .slot .st.connecting { color: var(--warn); }

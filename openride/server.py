@@ -13,6 +13,7 @@ from aiohttp import WSMsgType, web
 
 from . import config
 from .ble.devices import DeviceManager, scan
+from .controls import UI_ACTIONS, ButtonMapper
 from .route import Route, RouteError, RouteStore, build_route
 from .session import RideSession
 from .tiles import DemSampler, TileCache
@@ -34,6 +35,8 @@ class App:
         self.tiles = TileCache(config.cache_dir(), self.settings.tile_sources)
         self.devices = DeviceManager()
         self.devices.on_change = self._devices_changed
+        self.devices.on_button = self.on_button
+        self.buttons = ButtonMapper(self.settings.controller_buttons)
         self.session: Optional[RideSession] = None
         self.sockets: set[web.WebSocketResponse] = set()
         self.sim = sim
@@ -42,6 +45,25 @@ class App:
     # ------------------------------------------------------------ helpers --
     def _devices_changed(self) -> None:
         self._dev_dirty = True
+
+    # ---------------------------------------------------------- controller --
+    def on_button(self, button: str) -> None:
+        asyncio.get_running_loop().create_task(self.press(button))
+
+    async def press(self, button: str) -> dict:
+        """A handlebar button was pressed: run its action and tell the UI."""
+        self.buttons.overrides = self.settings.controller_buttons
+        action = self.buttons.action_for(button)
+        msg = ""
+        if action and action not in UI_ACTIONS:
+            try:
+                msg = await self.buttons.apply(self.session, action)
+            except Exception:
+                log.exception("controller action %s failed", action)
+        log.info("button %s -> %s %s", button, action, msg)
+        out = {"type": "control", "button": button, "action": action, "message": msg}
+        await self.broadcast(out)
+        return out
 
     async def broadcast(self, msg: dict) -> None:
         data = json.dumps(msg)
@@ -71,7 +93,8 @@ class App:
             await self.devices.connect("trainer", "sim", ftp=s.ftp_w)
             await self.devices.connect("hr", "sim", ftp=s.ftp_w)
             return
-        for role, addr in (("trainer", s.trainer_address), ("hr", s.hr_address), ("power", s.power_address)):
+        for role, addr in (("trainer", s.trainer_address), ("hr", s.hr_address), ("power", s.power_address),
+                           ("controls", s.controls_address), ("controls2", s.controls2_address)):
             if addr:
                 await self.devices.connect(role, addr, ftp=s.ftp_w)
 
@@ -273,18 +296,20 @@ class App:
             return {"type": "scan", "devices": found}
         elif op == "connect":
             role, addr = c["role"], c["address"]
+            if role in ("controls", "controls2") and addr != "sim":
+                role = self.devices.controller_slot(addr)
             await self.devices.connect(role, addr, c.get("name", ""), ftp=self.settings.ftp_w)
             if addr != "sim":
-                setattr(self.settings, {"trainer": "trainer_address", "hr": "hr_address",
-                                        "power": "power_address"}[role], addr)
+                setattr(self.settings, role + "_address", addr)
                 self.settings.save()
         elif op == "disconnect":
             await self.devices.disconnect(c["role"])
         elif op == "forget":
             await self.devices.disconnect(c["role"])
-            setattr(self.settings, {"trainer": "trainer_address", "hr": "hr_address",
-                                    "power": "power_address"}[c["role"]], "")
+            setattr(self.settings, c["role"] + "_address", "")
             self.settings.save()
+        elif op == "button":   # same as pressing a controller button (testing, on-screen remote)
+            await self.press(str(c.get("button", "")))   # broadcast to every page, this one included
         elif op == "effort":  # simulator only: make the virtual rider push harder/easier
             tr = self.devices.trainer
             if tr is not None and hasattr(tr, "effort"):

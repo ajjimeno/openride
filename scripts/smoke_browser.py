@@ -219,6 +219,13 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.until("window.openride.app.last.distance > 5 && window.openride.world.dist > 1", 40, "rider to move")
         hud = await b.js("return [document.querySelector('#m-power').textContent, document.querySelector('#wk-target').textContent];")
         assert hud[0] != "0" and "W" in hud[1], f"HUD not updating: {hud}"
+        # a handlebar controller button, injected the way the server receives presses
+        await b.js("""const w = new WebSocket(`ws://${location.host}/ws`);
+          await new Promise(r => w.onopen = r);
+          w.send(JSON.stringify({ cmd: 'button', button: 'shift_up_right' }));
+          await new Promise(r => setTimeout(r, 300)); w.close();""")
+        await b.until("document.querySelector('#gear').textContent.includes('+1')", 30, "controller shift on the HUD")
+        await b.until("(window.openride.app.lastButton || '').startsWith('shift_up_right')", 30, "controller press in the UI")
         await asyncio.sleep(4)
         if shots:
             await b.shot(shots / "smoke-ride.png")

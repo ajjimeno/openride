@@ -82,6 +82,10 @@ class Settings:
     trainer_address: str = ""
     hr_address: str = ""
     power_address: str = ""   # optional separate power meter (Cycling Power Service)
+    controls_address: str = ""    # Zwift Ride / Play / Click controller(s)
+    controls2_address: str = ""
+    # remap controller buttons, e.g. {"y": "skip"}; see openride/controls.py
+    controller_buttons: dict = field(default_factory=dict)
 
     # Street-level photos beside the 3D view: "off", "mapillary" or "google"
     street_provider: str = "off"

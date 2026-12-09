@@ -7,6 +7,8 @@ Roles:
   hr      - heart-rate strap / watch broadcasting the Heart Rate Service.
   power   - optional separate power meter (Cycling Power Service). When
             connected, its power overrides the trainer's.
+  controls, controls2 - Zwift Ride / Play / Click handlebar buttons (two slots,
+            because the Zwift Play's left and right pads are separate devices).
 """
 from __future__ import annotations
 
@@ -245,6 +247,54 @@ class BleTrainer(BlePowerMeter):
         await self._write_cp(P.cp_target_power(watts))
 
 
+class BleZwiftController(BleDevice):
+    """Zwift Ride / Play / Click buttons. Reports each button once, when it goes down."""
+
+    role = "controls"
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.on_button: Callable[[str], None] = lambda _b: None
+        self.held: frozenset = frozenset()
+        self.battery: Optional[int] = None
+        self.firmware = ""
+
+    def info(self) -> dict:
+        return {**super().info(), "battery": self.battery, "firmware": self.firmware}
+
+    def handle(self, data: bytes) -> list[str]:
+        """Process one notification; returns the buttons that were just pressed."""
+        log.debug("controller %s <- %s", self.name, data.hex(" "))
+        m = P.parse_zwift_message(data)
+        if m.kind == "battery" and m.battery is not None and m.battery != self.battery:
+            self.battery = m.battery
+            self.on_change()
+        if m.kind != "buttons":
+            return []
+        new = sorted(m.buttons - self.held)
+        self.held = m.buttons
+        for b in new:
+            self.on_button(b)
+        return new
+
+    async def _setup(self, client) -> None:
+        self.held = frozenset()
+        try:
+            self.firmware = (await client.read_gatt_char(P.DEVICE_INFO_FIRMWARE)).decode(errors="replace").strip("\x00 \r\n")
+        except Exception:
+            self.firmware = ""
+        svc = client.services.get_service(P.ZWIFT_RIDE_SERVICE) or client.services.get_service(P.ZWIFT_SERVICE)
+        if svc is None:
+            from ..controls import LOCKED_HELP
+            self._want = False   # retrying won't help
+            raise RuntimeError(LOCKED_HELP.format(fw=self.firmware or "?"))
+        cb = lambda _c, d: self.handle(bytes(d))  # noqa: E731
+        await client.start_notify(svc.get_characteristic(P.ZWIFT_ASYNC), cb)
+        await client.start_notify(svc.get_characteristic(P.ZWIFT_SYNC_TX), cb)
+        await client.write_gatt_char(svc.get_characteristic(P.ZWIFT_SYNC_RX), P.ZWIFT_RIDE_ON, response=False)
+        log.info("controller %s ready (firmware %s)", self.name, self.firmware or "?")
+
+
 # ------------------------------------------------------------- simulators --
 
 class SimTrainer(Device):
@@ -346,7 +396,11 @@ async def scan(timeout: float = 8.0) -> list[dict]:
         uuids = [u.lower() for u in (adv.service_uuids or [])]
         kinds = sorted({KNOWN[u] for u in uuids if u in KNOWN})
         name = adv.local_name or dev.name or ""
-        if not kinds and "zwift" in name.lower():
+        ctrl = P.zwift_controller_type(adv.manufacturer_data)
+        if ctrl:
+            kinds = ["controls"]
+            name = P.zwift_controller_name(*ctrl)
+        elif not kinds and "zwift" in name.lower():
             kinds = ["zwift"]
         if not kinds:
             continue
@@ -362,23 +416,38 @@ class DeviceManager:
         self.metrics = Metrics()
         self.devices: dict[str, Device] = {}
         self.on_change: Callable[[], None] = lambda: None
+        self.on_button: Callable[[str], None] = lambda _b: None   # controller button pressed
 
     async def attach(self, dev: Device) -> None:
         old = self.devices.pop(dev.role, None)
         if old:
             await old.stop()
         dev.on_change = self.on_change
+        if isinstance(dev, BleZwiftController):
+            dev.on_button = lambda b: self.on_button(b)
         self.devices[dev.role] = dev
         await dev.start()
         self.on_change()
 
     async def connect(self, role: str, address: str, name: str = "", ftp: float = 200) -> None:
+        if address == "sim" and role not in ("trainer", "hr"):
+            raise ValueError(f"no simulator for {role}")
         if address == "sim":
             dev = SimTrainer(self.metrics, ftp) if role == "trainer" else SimHeartRate(self.metrics, ftp)
         else:
-            cls = {"trainer": BleTrainer, "hr": BleHeartRate, "power": BlePowerMeter}[role]
+            cls = {"trainer": BleTrainer, "hr": BleHeartRate, "power": BlePowerMeter,
+                   "controls": BleZwiftController, "controls2": BleZwiftController}[role]
             dev = cls(self.metrics, address, name)
+            dev.role = role
         await self.attach(dev)
+
+    def controller_slot(self, address: str) -> str:
+        """Which controller slot a controller goes in: its own if connected, else a free one."""
+        for role in ("controls", "controls2"):
+            d = self.devices.get(role)
+            if d is not None and d.address == address:
+                return role
+        return "controls2" if "controls" in self.devices else "controls"
 
     async def disconnect(self, role: str) -> None:
         dev = self.devices.pop(role, None)

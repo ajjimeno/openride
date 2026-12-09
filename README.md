@@ -178,10 +178,46 @@ nothing is lost if the computer crashes.
   the resistance. Update its firmware in the Zwift Companion app first.
 - **Zwift Cog / Zwift Hub One** with no derailleur: use openride's **virtual gears**
   (`+`/`−` keys, or bind them to a cheap Bluetooth keyboard/remote on the bars).
-- **Zwift Click / Play controllers** use Zwift's proprietary protocol and aren't supported yet.
+- **Zwift Ride, Zwift Play and Zwift Click controllers** work as handlebar buttons; see below.
 - A trainer can only be controlled by **one app at a time**. If openride shows the trainer as
   *read-only* or doesn't change resistance, quit Zwift, TrainerRoad and the Companion app, then
   reconnect.
+
+## Handlebar controllers (Zwift Ride / Play / Click)
+
+The buttons on the **Zwift Ride** hoods, a **Zwift Play** pair or a **Zwift Click** control
+the ride. Pair them in **Devices → Scan → Use as controller**. A Zwift Play has two pads, so
+pair both: openride has two controller slots.
+
+| Button | Action |
+| --- | --- |
+| Right shifters, right paddle, Click **+** | Harder virtual gear |
+| Left shifters, left paddle, Click **−** | Easier virtual gear |
+| **A** | Start / pause / resume |
+| **B** | ERG mode on/off |
+| **Y** | Street-level photos on/off |
+| **Z**, d-pad **→** | Change camera |
+| d-pad **↑ / ↓** | Workout intensity ±5% (ERG: ±10 W) |
+| d-pad **←** twice | Skip the current workout segment |
+
+To remap a button, add it to `controller_buttons` in `~/.openride/settings.json`, e.g.
+`"controller_buttons": {"y": "skip", "z": "none"}`. The actions are `gear_up`, `gear_down`,
+`pause`, `erg`, `harder`, `easier`, `skip`, `camera`, `street` and `none`. The button names
+are printed by `openride controller` (below), and shown in the Devices tab when you press one.
+
+**Testing a controller:** run `openride controller`. It finds the controller, prints its
+firmware and every message it sends, and shows the button name and action for each press.
+
+**Locked firmware:** Zwift locks the **Zwift Ride V2** (firmware 1.3 and later) and the
+**Zwift Click v2** to its own app. They hide their service until unlocked from Zwift, and
+openride can't unlock them. openride says so when you connect one. Earlier Zwift Ride firmware,
+the Zwift Play and the original Zwift Click are not locked.
+
+The controller protocol was worked out by the open-source community
+([BikeControl](https://github.com/OpenBikeControl/bikecontrol),
+[zwiftplay](https://github.com/ajchellew/zwiftplay),
+[qdomyos-zwift](https://github.com/cagnulein/qdomyos-zwift)). openride's implementation is
+its own and has not yet been tested against real hardware.
 
 ## Workouts
 
@@ -210,8 +246,9 @@ Coverage on remote mountain roads varies. The panel says when there's no imagery
 ```text
 openride                          start the app (same as `openride serve`)
 openride serve [--sim] [--port N] [--host 0.0.0.0] [--no-browser]
-openride scan                     list nearby trainers / power meters / HR straps
-openride pair trainer ADDRESS     remember a device (roles: trainer, hr, power)
+openride scan                     list nearby trainers / power meters / HR straps / controllers
+openride pair trainer ADDRESS     remember a device (roles: trainer, hr, power, controls, controls2)
+openride controller [ADDRESS]     test a Zwift Ride / Play / Click: print every button message
 openride route add FILE.gpx ...   import routes   (route list | route rm ID)
 openride workout list             (workout add FILE.zwo | rm ID | import-zwift [DIR])
 openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS]
@@ -277,6 +314,8 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/openride serve --sim
 ```
 
+- `tests/test_controls.py`: Zwift controller messages, the handshake (fake BLE client),
+  button actions, and presses reaching the ride over the WebSocket.
 - `tests/test_core.py`: protocol parsing, physics, routes, workouts, recording and TCX.
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
