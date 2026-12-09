@@ -1,6 +1,8 @@
 """Browser smoke test: runs the real app in headless Chrome and fails on any JS error.
 
-  python scripts/smoke_browser.py [--chrome PATH] [--keep]
+  python scripts/smoke_browser.py [--chrome PATH] [--shots DIR] [--quality low|medium|high]
+
+CI runners have 2 CPUs and software GL, so CI uses --quality low (see .github/workflows/test.yml).
 
 It starts `openride serve --sim` with a throw-away data folder, uploads every
 sample GPX and workout through the HTTP API, then in Chrome:
@@ -75,11 +77,11 @@ def upload(base: str, kind: str, path: Path) -> dict:
 
 
 class Browser:
-    def __init__(self, chrome: str, workdir: Path):
+    def __init__(self, chrome: str, workdir: Path, size: str = "1600,900"):
         self.port = free_port()
         self.proc = subprocess.Popen([chrome, "--headless=new", f"--remote-debugging-port={self.port}", "--no-sandbox",
                                       "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
-                                      "--window-size=1600,900", f"--user-data-dir={workdir / 'chrome'}", "about:blank"],
+                                      f"--window-size={size}", f"--user-data-dir={workdir / 'chrome'}", "about:blank"],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.errors: list[str] = []
         self.n = 0
@@ -153,7 +155,7 @@ class Browser:
             self.proc.terminate()
 
 
-async def smoke(chrome: str, workdir: Path, shots: Path | None) -> list[str]:
+async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "medium") -> list[str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"))
@@ -170,8 +172,11 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None) -> list[str]:
         for g in samples:
             r = upload(base, "routes", g)
             print(f"  uploaded {r['name']}: {r['distance_m'] / 1000:.1f} km, {r['ascent_m']:.0f} m")
-        b = Browser(chrome, workdir)
+        b = Browser(chrome, workdir, "1600,900" if quality != "low" else "1280,720")
         await b.start()
+        # the app reads its render quality from localStorage at startup
+        await b.cmd("Page.addScriptToEvaluateOnNewDocument",
+                    source=f"localStorage.setItem('openride.quality', {json.dumps(quality)});")
         await b.cmd("Page.navigate", url=base + "/")
         await b.until("window.openride && window.openride.app.routes.length", 60, "app boot")
         n = await b.js("return document.querySelectorAll('#route-list .card').length;")
@@ -249,6 +254,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--chrome")
     ap.add_argument("--shots", help="folder to save screenshots in")
+    ap.add_argument("--quality", default="medium", choices=["low", "medium", "high"], help="3D render quality preset")
     a = ap.parse_args()
     chrome = find_chrome(a.chrome)
     if not chrome:
@@ -257,7 +263,7 @@ def main() -> int:
     if a.shots:
         Path(a.shots).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as td:
-        errors = asyncio.run(smoke(chrome, Path(td), Path(a.shots) if a.shots else None))
+        errors = asyncio.run(smoke(chrome, Path(td), Path(a.shots) if a.shots else None, a.quality))
     if errors:
         print("JS errors:\n  " + "\n  ".join(errors))
         return 1
