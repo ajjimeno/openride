@@ -1,0 +1,406 @@
+"""Bluetooth LE devices (via bleak: Windows, macOS and Linux) plus simulators.
+
+Roles:
+  trainer - smart trainer. FTMS gives power/cadence and lets us set grade/ERG.
+            A trainer without FTMS but with the Cycling Power Service is
+            used read-only.
+  hr      - heart-rate strap / watch broadcasting the Heart Rate Service.
+  power   - optional separate power meter (Cycling Power Service). When
+            connected, its power overrides the trainer's.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import random
+import time
+from typing import Callable, Optional
+
+from . import protocol as P
+
+log = logging.getLogger("openride.ble")
+
+STALE_S = 3.0
+
+
+class Metrics:
+    """Latest readings from all devices, with staleness handling."""
+
+    def __init__(self):
+        self._v: dict[str, tuple[float, float]] = {}
+
+    def set(self, key: str, value: Optional[float]) -> None:
+        if value is not None:
+            self._v[key] = (float(value), time.monotonic())
+
+    def get(self, key: str, default: float = 0.0) -> float:
+        item = self._v.get(key)
+        if not item or time.monotonic() - item[1] > STALE_S:
+            return default
+        return item[0]
+
+    def has(self, key: str) -> bool:
+        item = self._v.get(key)
+        return bool(item) and time.monotonic() - item[1] <= STALE_S
+
+
+class Device:
+    role = ""
+    kind = "ble"
+
+    def __init__(self, metrics: Metrics, address: str = "", name: str = ""):
+        self.metrics = metrics
+        self.address = address
+        self.name = name or address
+        self.state = "disconnected"   # disconnected | connecting | connected | error
+        self.error = ""
+        self.controllable = False
+        self.on_change: Callable[[], None] = lambda: None
+
+    def _set_state(self, state: str, error: str = "") -> None:
+        self.state, self.error = state, error
+        self.on_change()
+
+    def info(self) -> dict:
+        return {"role": self.role, "address": self.address, "name": self.name, "kind": self.kind,
+                "state": self.state, "error": self.error, "controllable": self.controllable}
+
+    async def start(self) -> None: ...
+    async def stop(self) -> None: ...
+
+    # Trainer control (no-ops for non-trainers)
+    async def set_grade(self, grade: float, crr: float, cw: float) -> None: ...
+    async def set_target_power(self, watts: float) -> None: ...
+
+
+# --------------------------------------------------------------- real BLE --
+
+class BleDevice(Device):
+    """Connects, subscribes, and keeps reconnecting until stopped."""
+
+    def __init__(self, metrics: Metrics, address: str, name: str = ""):
+        super().__init__(metrics, address, name)
+        self._client = None
+        self._task: Optional[asyncio.Task] = None
+        self._want = False
+        self._lost = asyncio.Event()
+
+    async def start(self) -> None:
+        self._want = True
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._supervise())
+
+    async def stop(self) -> None:
+        self._want = False
+        self._lost.set()
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):
+                pass
+        await self._disconnect()
+        self._set_state("disconnected")
+
+    async def _disconnect(self) -> None:
+        c, self._client = self._client, None
+        if c is not None:
+            try:
+                await c.disconnect()
+            except Exception:
+                pass
+
+    async def _supervise(self) -> None:
+        from bleak import BleakClient
+
+        delay = 2.0
+        while self._want:
+            self._set_state("connecting")
+            self._lost.clear()
+            try:
+                client = BleakClient(self.address, disconnected_callback=lambda _c: self._lost.set(), timeout=20.0)
+                await client.connect()
+                self._client = client
+                await self._setup(client)
+                self._set_state("connected")
+                delay = 2.0
+                await self._lost.wait()
+                log.info("%s %s disconnected", self.role, self.name)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # device off, out of range, OS refused...
+                log.warning("%s %s: %s", self.role, self.address, e)
+                self._set_state("error", str(e) or e.__class__.__name__)
+            await self._disconnect()
+            if self._want:
+                await asyncio.sleep(delay)
+                delay = min(delay * 1.5, 15.0)
+
+    async def _setup(self, client) -> None:
+        raise NotImplementedError
+
+
+class BleHeartRate(BleDevice):
+    role = "hr"
+
+    async def _setup(self, client) -> None:
+        await client.start_notify(P.HR_MEASUREMENT, lambda _s, d: self.metrics.set("hr", P.parse_heart_rate(bytes(d))))
+
+
+class BlePowerMeter(BleDevice):
+    role = "power"
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self._cad = P.CrankCadence()
+        self.prefix = "pm_"
+
+    def _on_cp(self, _s, d) -> None:
+        pd = P.parse_cycling_power(bytes(d))
+        if pd is None:
+            return
+        self.metrics.set(self.prefix + "power", pd.power_w)
+        if pd.crank_revs is not None:
+            self.metrics.set(self.prefix + "cadence", self._cad.update(pd.crank_revs, pd.crank_time))
+
+    async def _setup(self, client) -> None:
+        await client.start_notify(P.CP_MEASUREMENT, self._on_cp)
+
+
+class BleTrainer(BlePowerMeter):
+    """FTMS smart trainer (Zwift Hub, KICKR, Tacx Neo/Flux, Elite, Saris...)."""
+
+    role = "trainer"
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.prefix = "trainer_"
+        self._cp_lock = asyncio.Lock()
+        self._cp_reply: Optional[asyncio.Future] = None
+        self._has_ftms = False
+
+    def _on_bike(self, _s, d) -> None:
+        b = P.parse_indoor_bike_data(bytes(d))
+        self.metrics.set("trainer_power", b.power_w)
+        self.metrics.set("trainer_cadence", b.cadence_rpm)
+        self.metrics.set("trainer_speed", b.speed_kmh)
+        if b.heart_rate:
+            self.metrics.set("trainer_hr", b.heart_rate)
+
+    def _on_cp_indication(self, _s, d) -> None:
+        r = P.parse_cp_response(bytes(d))
+        if r and self._cp_reply and not self._cp_reply.done():
+            self._cp_reply.set_result(r)
+
+    async def _write_cp(self, payload: bytes) -> bool:
+        if not self._client or not self._has_ftms:
+            return False
+        async with self._cp_lock:
+            self._cp_reply = asyncio.get_running_loop().create_future()
+            try:
+                await self._client.write_gatt_char(P.FTMS_CONTROL_POINT, payload, response=True)
+                op, result = await asyncio.wait_for(self._cp_reply, 3.0)
+            except asyncio.TimeoutError:
+                log.debug("FTMS CP %02x: no response", payload[0])
+                return True  # some trainers don't indicate; assume it worked
+            except Exception as e:
+                log.warning("FTMS CP write failed: %s", e)
+                return False
+            if result != 1:
+                log.warning("FTMS CP op %02x -> %s", op, P.RESULTS.get(result, result))
+                if result == 5 and payload[0] != P.OP_REQUEST_CONTROL:
+                    # lost control (another app took it?) - ask again once
+                    await self._client.write_gatt_char(P.FTMS_CONTROL_POINT, P.cp_request_control(), response=True)
+            return result == 1
+
+    async def _setup(self, client) -> None:
+        services = client.services
+        self._has_ftms = services.get_service(P.FTMS_SERVICE) is not None
+        has_cps = services.get_service(P.CP_SERVICE) is not None
+        if self._has_ftms:
+            await client.start_notify(P.FTMS_INDOOR_BIKE_DATA, self._on_bike)
+            await client.start_notify(P.FTMS_CONTROL_POINT, self._on_cp_indication)
+            await self._write_cp(P.cp_request_control())
+            await self._write_cp(P.cp_reset())
+            await asyncio.sleep(0.3)
+            await self._write_cp(P.cp_request_control())
+            await self._write_cp(P.cp_start())
+            self.controllable = True
+            if has_cps:  # CPS gives crank cadence on trainers whose FTMS cadence is missing
+                try:
+                    await client.start_notify(P.CP_MEASUREMENT, self._on_cp)
+                except Exception:
+                    pass
+        elif has_cps:
+            await client.start_notify(P.CP_MEASUREMENT, self._on_cp)
+            self.controllable = False
+        else:
+            raise RuntimeError("device has neither FTMS nor Cycling Power service")
+
+    async def set_grade(self, grade: float, crr: float, cw: float) -> None:
+        await self._write_cp(P.cp_simulation(grade, 0.0, crr, cw))
+
+    async def set_target_power(self, watts: float) -> None:
+        await self._write_cp(P.cp_target_power(watts))
+
+
+# ------------------------------------------------------------- simulators --
+
+class SimTrainer(Device):
+    """A virtual rider on a virtual trainer, for trying things without hardware.
+
+    In simulation mode the rider rides at ~75% FTP, a bit harder uphill.
+    In ERG mode they hold the target. Power can be nudged with ``effort``."""
+
+    role = "trainer"
+    kind = "sim"
+
+    def __init__(self, metrics: Metrics, ftp: float = 200):
+        super().__init__(metrics, "sim-trainer", "Simulated trainer")
+        self.ftp = ftp
+        self.grade = 0.0
+        self.target: Optional[float] = None
+        self.effort = 1.0
+        self._task = None
+        self.controllable = True
+
+    async def start(self) -> None:
+        self._set_state("connected")
+        self._task = asyncio.create_task(self._run())
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+        self._set_state("disconnected")
+
+    async def _run(self) -> None:
+        p = 0.0
+        t0 = time.monotonic()
+        while True:
+            if self.target is not None:
+                want = self.target
+            else:
+                want = self.ftp * (0.72 + 0.025 * max(-4.0, min(8.0, self.grade))) * self.effort
+            want = max(0.0, want)
+            p += (want - p) * 0.3
+            t = time.monotonic() - t0
+            power = max(0.0, p + 6 * math.sin(t * 1.3) + random.gauss(0, 4))
+            cadence = 0.0 if power < 5 else 88 - 1.2 * max(0.0, self.grade) + random.gauss(0, 1.5)
+            self.metrics.set("trainer_power", round(power))
+            self.metrics.set("trainer_cadence", round(cadence))
+            await asyncio.sleep(0.5)
+
+    async def set_grade(self, grade: float, crr: float, cw: float) -> None:
+        self.grade, self.target = grade, None
+
+    async def set_target_power(self, watts: float) -> None:
+        self.target = watts
+
+
+class SimHeartRate(Device):
+    role = "hr"
+    kind = "sim"
+
+    def __init__(self, metrics: Metrics, ftp: float = 200):
+        super().__init__(metrics, "sim-hr", "Simulated HR strap")
+        self.ftp = ftp
+        self._task = None
+
+    async def start(self) -> None:
+        self._set_state("connected")
+        self._task = asyncio.create_task(self._run())
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+        self._set_state("disconnected")
+
+    async def _run(self) -> None:
+        hr = 70.0
+        while True:
+            power = self.metrics.get("trainer_power")
+            target = 62 + 110 * min(1.4, power / max(1.0, self.ftp))
+            hr += (target - hr) * 0.03
+            self.metrics.set("hr", round(hr + random.gauss(0, 0.6)))
+            await asyncio.sleep(1.0)
+
+
+# ------------------------------------------------------------------ scan ---
+
+KNOWN = {
+    P.FTMS_SERVICE: "trainer",
+    P.CP_SERVICE: "power",
+    P.HR_SERVICE: "hr",
+    P.ZWIFT_SERVICE: "zwift",
+}
+
+
+async def scan(timeout: float = 8.0) -> list[dict]:
+    """Discover nearby fitness devices. Returns dicts sorted by signal strength."""
+    from bleak import BleakScanner
+
+    found = await BleakScanner.discover(timeout=timeout, return_adv=True)
+    out = []
+    for address, (dev, adv) in found.items():
+        uuids = [u.lower() for u in (adv.service_uuids or [])]
+        kinds = sorted({KNOWN[u] for u in uuids if u in KNOWN})
+        name = adv.local_name or dev.name or ""
+        if not kinds and "zwift" in name.lower():
+            kinds = ["zwift"]
+        if not kinds:
+            continue
+        out.append({"address": address, "name": name or address, "rssi": adv.rssi, "kinds": kinds})
+    out.sort(key=lambda d: -(d["rssi"] or -999))
+    return out
+
+
+class DeviceManager:
+    """Owns the connected devices and merges their readings."""
+
+    def __init__(self):
+        self.metrics = Metrics()
+        self.devices: dict[str, Device] = {}
+        self.on_change: Callable[[], None] = lambda: None
+
+    async def attach(self, dev: Device) -> None:
+        old = self.devices.pop(dev.role, None)
+        if old:
+            await old.stop()
+        dev.on_change = self.on_change
+        self.devices[dev.role] = dev
+        await dev.start()
+        self.on_change()
+
+    async def connect(self, role: str, address: str, name: str = "", ftp: float = 200) -> None:
+        if address == "sim":
+            dev = SimTrainer(self.metrics, ftp) if role == "trainer" else SimHeartRate(self.metrics, ftp)
+        else:
+            cls = {"trainer": BleTrainer, "hr": BleHeartRate, "power": BlePowerMeter}[role]
+            dev = cls(self.metrics, address, name)
+        await self.attach(dev)
+
+    async def disconnect(self, role: str) -> None:
+        dev = self.devices.pop(role, None)
+        if dev:
+            await dev.stop()
+        self.on_change()
+
+    async def close(self) -> None:
+        for role in list(self.devices):
+            await self.disconnect(role)
+
+    @property
+    def trainer(self) -> Optional[Device]:
+        return self.devices.get("trainer")
+
+    def readings(self) -> dict:
+        m = self.metrics
+        power = m.get("pm_power") if m.has("pm_power") else m.get("trainer_power")
+        cadence = m.get("pm_cadence") if m.has("pm_cadence") else m.get("trainer_cadence")
+        hr = m.get("hr") if m.has("hr") else m.get("trainer_hr")
+        return {"power": max(0.0, power), "cadence": max(0.0, cadence), "hr": hr,
+                "trainer_speed": m.get("trainer_speed")}
+
+    def info(self) -> list[dict]:
+        return [d.info() for d in self.devices.values()]

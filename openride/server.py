@@ -1,0 +1,337 @@
+"""Local web server: serves the 3D UI, a JSON API, a tile proxy and a live WebSocket."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import webbrowser
+from pathlib import Path
+from typing import Optional
+
+from aiohttp import WSMsgType, web
+
+from . import config
+from .ble.devices import DeviceManager, scan
+from .route import Route, RouteError, RouteStore, build_route
+from .session import RideSession
+from .tiles import DemSampler, TileCache
+from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
+
+log = logging.getLogger("openride.server")
+WEB = Path(__file__).parent / "web"
+MAX_UPLOAD = 25 * 1024 * 1024
+
+
+class App:
+    def __init__(self, sim: bool = False):
+        self.settings = config.Settings.load()
+        self.routes = RouteStore(config.routes_dir())
+        self.workouts = WorkoutStore(config.workouts_dir())
+        self.tiles = TileCache(config.cache_dir(), self.settings.tile_sources)
+        self.devices = DeviceManager()
+        self.devices.on_change = self._devices_changed
+        self.session: Optional[RideSession] = None
+        self.sockets: set[web.WebSocketResponse] = set()
+        self.sim = sim
+        self._dev_dirty = True
+
+    # ------------------------------------------------------------ helpers --
+    def _devices_changed(self) -> None:
+        self._dev_dirty = True
+
+    async def broadcast(self, msg: dict) -> None:
+        data = json.dumps(msg)
+        for ws in list(self.sockets):
+            try:
+                await ws.send_str(data)
+            except Exception:
+                self.sockets.discard(ws)
+
+    async def ticker(self) -> None:
+        while True:
+            await asyncio.sleep(0.25)
+            try:
+                if self._dev_dirty:
+                    self._dev_dirty = False
+                    await self.broadcast({"type": "devices", "devices": self.devices.info()})
+                if self.session is not None:
+                    await self.broadcast({"type": "state", **self.session.snapshot()})
+                else:
+                    await self.broadcast({"type": "live", **self.devices.readings()})
+            except Exception:
+                log.exception("broadcast failed")
+
+    async def autoconnect(self) -> None:
+        s = self.settings
+        if self.sim:
+            await self.devices.connect("trainer", "sim", ftp=s.ftp_w)
+            await self.devices.connect("hr", "sim", ftp=s.ftp_w)
+            return
+        for role, addr in (("trainer", s.trainer_address), ("hr", s.hr_address), ("power", s.power_address)):
+            if addr:
+                await self.devices.connect(role, addr, ftp=s.ftp_w)
+
+    def import_route(self, data: bytes, name: str = "", fallback_name: str = "") -> dict:
+        sampler = DemSampler(self.tiles)
+        route = build_route(data, name, self.settings.elevation_source, sampler, fallback_name)
+        self.routes.save(route)
+        return route
+
+    # ------------------------------------------------------------- routes --
+    async def index(self, request):
+        return web.FileResponse(WEB / "index.html")
+
+    async def list_routes(self, request):
+        return web.json_response(self.routes.list())
+
+    async def get_route(self, request):
+        try:
+            return web.json_response(self.routes.get(request.match_info["id"]))
+        except KeyError:
+            raise web.HTTPNotFound()
+
+    async def delete_route(self, request):
+        try:
+            self.routes.delete(request.match_info["id"])
+        except KeyError:
+            raise web.HTTPNotFound()
+        return web.json_response({"ok": True})
+
+    async def upload_route(self, request):
+        reader = await request.multipart()
+        data, name, fallback = None, "", ""
+        async for part in reader:
+            if part.name == "file":
+                data = await part.read(decode=False)
+                if part.filename:
+                    fallback = re.sub(r"\.(gpx|tcx)$", "", part.filename, flags=re.I).replace("_", " ")
+            elif part.name == "name":
+                name = (await part.text()).strip()
+        if not data:
+            return web.json_response({"error": "no file uploaded"}, status=400)
+        try:
+            route = await asyncio.to_thread(self.import_route, data, name, fallback)
+        except RouteError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response({k: route[k] for k in ("id", "name", "distance_m", "ascent_m")})
+
+    async def list_workouts(self, request):
+        return web.json_response(self.workouts.list())
+
+    async def upload_workout(self, request):
+        reader = await request.multipart()
+        added, errors = [], []
+        async for part in reader:
+            if part.name != "file":
+                continue
+            data = await part.read(decode=False)
+            try:
+                w = self.workouts.add(data, source=f"upload:{part.filename or ''}")
+                added.append({"id": w["id"], "name": w["name"]})
+            except WorkoutError as e:
+                errors.append(f"{part.filename}: {e}")
+        status = 200 if added else 400
+        return web.json_response({"added": added, "errors": errors, "error": "; ".join(errors)}, status=status)
+
+    async def import_zwift_workouts(self, request):
+        res = await asyncio.to_thread(import_zwift_folder, self.workouts)
+        return web.json_response({"results": res, "imported": sum(1 for _, r in res if r.startswith("imported"))})
+
+    async def delete_workout(self, request):
+        try:
+            self.workouts.delete(request.match_info["id"])
+        except KeyError:
+            raise web.HTTPNotFound()
+        return web.json_response({"ok": True})
+
+    async def get_settings(self, request):
+        return web.json_response(self.settings.to_dict())
+
+    async def put_settings(self, request):
+        data = await request.json()
+        data.pop("tile_sources", None)  # edit settings.json by hand for those
+        self.settings.update(data)
+        self.settings.save()
+        return web.json_response(self.settings.to_dict())
+
+    async def list_activities(self, request):
+        out = []
+        for p in sorted(config.activities_dir().glob("*.json"), reverse=True):
+            try:
+                out.append(json.loads(p.read_text())["summary"])
+            except (ValueError, KeyError):
+                continue
+        return web.json_response(out)
+
+    async def get_activity(self, request):
+        aid, ext = request.match_info["id"], request.match_info["ext"]
+        if not re.fullmatch(r"[0-9]{8}-[0-9]{6}", aid) or ext not in ("tcx", "json"):
+            raise web.HTTPNotFound()
+        p = config.activities_dir() / f"{aid}.{ext}"
+        if not p.exists():
+            raise web.HTTPNotFound()
+        return web.FileResponse(p, headers={"Content-Disposition": f'attachment; filename="openride-{aid}.{ext}"'})
+
+    async def view_activity(self, request):
+        aid = request.match_info["id"]
+        if not re.fullmatch(r"[0-9]{8}-[0-9]{6}", aid):
+            raise web.HTTPNotFound()
+        p = config.activities_dir() / f"{aid}.json"
+        if not p.exists():
+            raise web.HTTPNotFound()
+        return web.Response(text=p.read_text(), content_type="application/json")
+
+    async def delete_activity(self, request):
+        aid = request.match_info["id"]
+        if not re.fullmatch(r"[0-9]{8}-[0-9]{6}", aid):
+            raise web.HTTPNotFound()
+        for ext in ("json", "tcx"):
+            p = config.activities_dir() / f"{aid}.{ext}"
+            if p.exists():
+                p.unlink()
+        return web.json_response({"ok": True})
+
+    async def tile(self, request):
+        kind = request.match_info["kind"]
+        if kind not in self.settings.tile_sources:
+            raise web.HTTPNotFound()
+        z, x, y = (int(request.match_info[k]) for k in ("z", "x", "y"))
+        data = await asyncio.to_thread(self.tiles.get, kind, z, x, y)
+        if data is None:
+            raise web.HTTPNotFound()
+        ext = self.settings.tile_sources[kind].get("ext", "png")
+        ctype = "image/png" if ext == "png" else "image/jpeg"
+        return web.Response(body=data, content_type=ctype, headers={"Cache-Control": "max-age=604800"})
+
+    async def tile_info(self, request):
+        return web.json_response({k: {"max_zoom": v.get("max_zoom"), "attribution": v.get("attribution", "")}
+                                  for k, v in self.settings.tile_sources.items()})
+
+    # ---------------------------------------------------------- websocket --
+    async def ws(self, request):
+        ws = web.WebSocketResponse(heartbeat=20)
+        await ws.prepare(request)
+        self.sockets.add(ws)
+        self._dev_dirty = True
+        try:
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    cmd = json.loads(msg.data)
+                    reply = await self.command(cmd)
+                except Exception as e:
+                    log.exception("command failed")
+                    reply = {"type": "error", "message": str(e)}
+                if reply:
+                    await ws.send_str(json.dumps(reply))
+        finally:
+            self.sockets.discard(ws)
+        return ws
+
+    async def command(self, c: dict) -> Optional[dict]:
+        op = c.get("cmd")
+        s = self.session
+        if op == "start_route":
+            if s and s.state != "finished":
+                await s.stop()
+            route = Route(self.routes.get(c["route_id"]))
+            workout = Workout(self.workouts.get(c["workout_id"])) if c.get("workout_id") else None
+            self.session = RideSession(route, self.settings, self.devices, config.activities_dir(),
+                                       mode="sim" if workout else c.get("mode", "sim"), workout=workout)
+            return {"type": "session", "route_id": route.id}
+        if op == "resume" and s:
+            await s.start()
+        elif op == "pause" and s:
+            s.pause()
+        elif op == "end" and s:
+            aid = await s.stop()
+            self.session = None
+            return {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
+        elif op == "shift" and s:
+            s.shift(int(c.get("delta", 0)))
+        elif op == "mode" and s:
+            s.set_mode(c.get("mode", s.mode), c.get("watts"))
+        elif op == "intensity" and s:
+            s.adjust_intensity(float(c.get("delta", 0)))
+        elif op == "skip" and s:
+            s.skip_segment()
+        elif op == "scan":
+            try:
+                found = await scan(float(c.get("timeout", 8)))
+            except Exception as e:
+                return {"type": "scan", "devices": [], "error": f"Bluetooth unavailable: {e}"}
+            return {"type": "scan", "devices": found}
+        elif op == "connect":
+            role, addr = c["role"], c["address"]
+            await self.devices.connect(role, addr, c.get("name", ""), ftp=self.settings.ftp_w)
+            if addr != "sim":
+                setattr(self.settings, {"trainer": "trainer_address", "hr": "hr_address",
+                                        "power": "power_address"}[role], addr)
+                self.settings.save()
+        elif op == "disconnect":
+            await self.devices.disconnect(c["role"])
+        elif op == "forget":
+            await self.devices.disconnect(c["role"])
+            setattr(self.settings, {"trainer": "trainer_address", "hr": "hr_address",
+                                    "power": "power_address"}[c["role"]], "")
+            self.settings.save()
+        elif op == "effort":  # simulator only: make the virtual rider push harder/easier
+            tr = self.devices.trainer
+            if tr is not None and hasattr(tr, "effort"):
+                tr.effort = max(0.2, min(2.5, tr.effort + float(c.get("delta", 0))))
+        return None
+
+
+def make_app(sim: bool = False) -> web.Application:
+    core = App(sim=sim)
+    app = web.Application(client_max_size=MAX_UPLOAD)
+    app["core"] = core
+    r = app.router
+    r.add_get("/", core.index)
+    r.add_get("/favicon.ico", lambda req: web.FileResponse(WEB / "favicon.svg"))
+    r.add_get("/api/routes", core.list_routes)
+    r.add_post("/api/routes", core.upload_route)
+    r.add_get("/api/routes/{id}", core.get_route)
+    r.add_delete("/api/routes/{id}", core.delete_route)
+    r.add_get("/api/workouts", core.list_workouts)
+    r.add_post("/api/workouts", core.upload_workout)
+    r.add_post("/api/workouts/import-zwift", core.import_zwift_workouts)
+    r.add_delete("/api/workouts/{id}", core.delete_workout)
+    r.add_get("/api/settings", core.get_settings)
+    r.add_put("/api/settings", core.put_settings)
+    r.add_get("/api/activities", core.list_activities)
+    r.add_get("/api/activities/{id}.{ext}", core.get_activity)
+    r.add_get("/api/activities/{id}", core.view_activity)
+    r.add_delete("/api/activities/{id}", core.delete_activity)
+    r.add_get("/api/tiles", core.tile_info)
+    r.add_get("/tiles/{kind}/{z:\\d+}/{x:\\d+}/{y:\\d+}", core.tile)
+    r.add_get("/ws", core.ws)
+    r.add_static("/static", WEB)
+
+    async def on_start(app):
+        app["ticker"] = asyncio.create_task(core.ticker())
+        await core.autoconnect()
+
+    async def on_stop(app):
+        app["ticker"].cancel()
+        if core.session and core.session.state != "finished":
+            await core.session.stop()
+        await core.devices.close()
+
+    app.on_startup.append(on_start)
+    app.on_shutdown.append(on_stop)
+    return app
+
+
+def serve(host: str = "127.0.0.1", port: int = 8765, sim: bool = False, open_browser: bool = True) -> None:
+    app = make_app(sim)
+    url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '127.0.0.1', 'localhost') else host}:{port}/"
+    print(f"openride running at {url}  (Ctrl+C to quit)")
+    if open_browser:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+    web.run_app(app, host=host, port=port, print=None)

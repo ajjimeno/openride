@@ -1,0 +1,376 @@
+"""A ride: devices + physics + route, ticking in real time, recording an activity."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Optional
+from xml.sax.saxutils import escape
+
+from .ble.devices import DeviceManager
+from .config import Settings
+from .physics import BikeModel
+from .route import Route
+from .workout import Workout
+
+log = logging.getLogger("openride.session")
+
+TICK_S = 0.25
+GEAR_STEP_PCT = 1.0     # each virtual shift adds/removes this much grade
+GEAR_MIN, GEAR_MAX = -6, 6
+
+
+class RideSession:
+    def __init__(self, route: Route, settings: Settings, devices: DeviceManager,
+                 activities_dir: Path, mode: str = "sim", erg_watts: float = 0.0,
+                 workout: Optional[Workout] = None):
+        self.route = route
+        self.settings = settings
+        self.devices = devices
+        self.activities_dir = activities_dir
+        self.bike = BikeModel(mass_kg=settings.system_mass, cda=settings.cda_m2,
+                              crr=settings.crr, efficiency=settings.drivetrain_efficiency)
+        self.mode = mode
+        self.erg_watts = erg_watts or round(settings.ftp_w * 0.7)
+        self.gear = 0
+        self.workout = workout
+        self.workout_t = 0.0
+        self.workout_scale = 1.0   # intensity bias, like Zwift's workout +/- buttons
+        self.workout_erg = True    # rider can switch ERG off and ride the workout by feel
+        self.state = "ready"   # ready | riding | paused | finished
+        self.distance = 0.0
+        self.speed = 0.0
+        self.elapsed = 0.0
+        self.moving = 0.0
+        self.energy_j = 0.0
+        self.max_power = 0.0
+        self.hr_sum = 0.0
+        self.hr_n = 0
+        self.climbed = 0.0
+        self.samples: list[dict] = []
+        self.started_at: Optional[float] = None
+        self.activity_id: Optional[str] = None
+        self.on_finish: Callable[["RideSession"], None] = lambda s: None
+        self._task: Optional[asyncio.Task] = None
+        self._last_sample = 0.0
+        self._last_ele = route.at(0).ele
+        self._sent_grade: Optional[float] = None
+        self._sent_at = 0.0
+        self._sent_erg: Optional[float] = None
+
+    # ------------------------------------------------------------ control --
+    async def start(self) -> None:
+        if self.state in ("ready", "paused"):
+            if self.started_at is None:
+                self.started_at = time.time()
+            self.state = "riding"
+            self._sent_grade = self._sent_erg = None  # force a refresh to the trainer
+        if self._task is None:
+            self._task = asyncio.create_task(self._loop())
+
+    def pause(self) -> None:
+        if self.state == "riding":
+            self.state = "paused"
+
+    async def stop(self) -> Optional[str]:
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._task = None
+        if self.state != "finished":
+            self.state = "finished"
+            self.save()
+            self.on_finish(self)
+        return self.activity_id
+
+    def shift(self, delta: int) -> None:
+        self.gear = max(GEAR_MIN, min(GEAR_MAX, self.gear + delta))
+
+    def set_mode(self, mode: str, watts: Optional[float] = None) -> None:
+        if mode in ("sim", "erg"):
+            self.mode = mode
+            if self.workout is not None:
+                self.workout_erg = mode == "erg"
+        if watts is not None:
+            self.erg_watts = max(0.0, min(1500.0, float(watts)))
+        self._sent_grade = self._sent_erg = None
+
+    def adjust_intensity(self, delta: float) -> None:
+        self.workout_scale = max(0.5, min(1.5, round(self.workout_scale + delta, 2)))
+
+    def skip_segment(self) -> None:
+        if self.workout is None:
+            return
+        i, seg, into = self.workout.at(self.workout_t)
+        if seg is not None:
+            self.workout_t += seg.duration - into
+
+    def workout_target(self) -> tuple[Optional[float], dict]:
+        """(target watts or None for free-ride, info for the UI)."""
+        w = self.workout
+        if w is None:
+            return None, {}
+        i, seg, into = w.at(self.workout_t)
+        info = {"id": w.id, "name": w.name, "t": round(self.workout_t, 1), "duration": w.duration,
+                "index": i, "scale": self.workout_scale, "erg": self.workout_erg}
+        if seg is None:
+            info["done"] = True
+            return None, info
+        frac = seg.target(into)
+        target = None if frac is None else round(frac * self.settings.ftp_w * self.workout_scale)
+        info.update({"label": seg.label, "kind": seg.kind, "remaining": round(seg.duration - into, 1),
+                     "target_w": target, "cadence": seg.cadence})
+        if i + 1 < len(w.segments):
+            nxt = w.segments[i + 1]
+            info["next"] = {"label": nxt.label, "kind": nxt.kind, "duration": nxt.duration,
+                            "target_w": None if nxt.kind == "free" else round(nxt.start * self.settings.ftp_w * self.workout_scale)}
+        return target, info
+
+    # --------------------------------------------------------------- loop --
+    async def _loop(self) -> None:
+        last = time.monotonic()
+        while True:
+            await asyncio.sleep(TICK_S)
+            now = time.monotonic()
+            dt, last = min(1.0, now - last), now
+            try:
+                self.tick(dt)
+                await self._drive_trainer()
+            except Exception:
+                log.exception("tick failed")
+            if self.state == "finished":
+                self.save()
+                self.on_finish(self)
+                return
+
+    def trainer_grade(self, grade: float) -> float:
+        s = self.settings
+        g = grade * s.trainer_difficulty + self.gear * GEAR_STEP_PCT
+        return max(s.min_trainer_grade, min(s.max_trainer_grade, g))
+
+    def tick(self, dt: float) -> None:
+        if self.state != "riding":
+            return
+        r = self.devices.readings()
+        pos = self.route.at(self.distance)
+        power = r["power"]
+        self.speed = self.bike.step(self.speed, power, pos.grade, dt, pos.ele)
+        self.distance += self.speed * dt
+        self.elapsed += dt
+        self.workout_t += dt
+        if self.speed > 0.3 or power > 0:
+            self.moving += dt
+        self.energy_j += power * dt
+        self.max_power = max(self.max_power, power)
+        if r["hr"]:
+            self.hr_sum += r["hr"] * dt
+            self.hr_n += dt
+        new = self.route.at(self.distance)
+        if new.ele > self._last_ele:
+            self.climbed += new.ele - self._last_ele
+        self._last_ele = new.ele
+
+        if not self.route.loop and self.distance >= self.route.length:
+            self.distance = self.route.length
+            self.state = "finished"
+
+        if self.elapsed - self._last_sample >= 1.0 or self.state == "finished":
+            self._last_sample = self.elapsed
+            target, seg = None, -1
+            if self.workout is not None:
+                target, info = self.workout_target()
+                seg = info.get("index", -1)
+            elif self.mode == "erg":
+                target = round(self.erg_watts)
+            self.samples.append({
+                "t": round(time.time(), 1), "el": round(self.elapsed, 1),
+                "lat": round(new.lat, 7), "lon": round(new.lon, 7),
+                "ele": round(new.ele, 1), "dist": round(self.distance, 1), "speed": round(self.speed, 2),
+                "power": round(power), "cadence": round(r["cadence"]), "hr": round(r["hr"] or 0),
+                "grade": round(new.grade, 1), "target": target, "seg": seg,
+            })
+            if len(self.samples) % 60 == 0:   # checkpoint every minute: survives a crash
+                try:
+                    self.save()
+                except OSError:
+                    log.exception("checkpoint failed")
+
+    async def _drive_trainer(self) -> None:
+        tr = self.devices.trainer
+        if tr is None or not tr.controllable or tr.state != "connected" or self.state != "riding":
+            return
+        now = time.monotonic()
+        erg = self.erg_watts if self.mode == "erg" else None
+        if self.workout is not None:
+            target, info = self.workout_target()
+            if not info.get("done"):
+                erg = target if self.workout_erg else None
+        if erg is not None:
+            if self._sent_erg is None or abs(self._sent_erg - erg) >= 2:
+                await tr.set_target_power(erg)
+                self._sent_erg, self._sent_grade = erg, None
+            return
+        g = round(self.trainer_grade(self.route.at(self.distance).grade), 1)
+        if self._sent_grade is None or (abs(g - self._sent_grade) >= 0.2 and now - self._sent_at > 0.7) \
+                or now - self._sent_at > 5.0:
+            cw = 0.5 * self.bike.air_density(0) * self.bike.cda
+            await tr.set_grade(g, self.bike.crr, cw)
+            self._sent_grade, self._sent_at, self._sent_erg = g, now, None
+
+    # --------------------------------------------------------- reporting --
+    def snapshot(self) -> dict:
+        r = self.devices.readings()
+        pos = self.route.at(self.distance)
+        return {
+            "route_id": self.route.id, "route_name": self.route.name, "state": self.state,
+            "mode": self.mode, "erg_watts": self.erg_watts, "gear": self.gear,
+            "distance": round(self.distance, 1), "route_length": self.route.length,
+            "lat": pos.lat, "lon": pos.lon, "ele": round(pos.ele, 1), "grade": round(pos.grade, 1),
+            "heading": round(pos.heading, 1), "trainer_grade": round(self.trainer_grade(pos.grade), 1),
+            "speed_kmh": round(self.speed * 3.6, 1), "power": round(r["power"]),
+            "cadence": round(r["cadence"]), "hr": round(r["hr"] or 0),
+            "elapsed": round(self.elapsed, 1), "moving": round(self.moving, 1),
+            "avg_power": round(self.energy_j / self.elapsed) if self.elapsed > 0 else 0,
+            "climbed": round(self.climbed), "kj": round(self.energy_j / 1000),
+            "wkg": round(r["power"] / self.settings.rider_weight_kg, 2),
+            "activity_id": self.activity_id,
+            "workout": self.workout_target()[1] or None,
+        }
+
+    def summary(self) -> dict:
+        snap = self.snapshot()
+        powers = [x["power"] for x in self.samples]
+        np_ = normalized_power(powers)
+        ftp = max(1, self.settings.ftp_w)
+        dur = len(powers)
+        return {
+            "id": self.activity_id, "route_id": self.route.id, "route_name": self.route.name,
+            "start": self.started_at, "distance_m": snap["distance"], "elapsed_s": snap["elapsed"],
+            "moving_s": snap["moving"], "avg_power": snap["avg_power"], "max_power": round(self.max_power),
+            "avg_hr": round(self.hr_sum / self.hr_n) if self.hr_n else 0,
+            "max_hr": max((x["hr"] for x in self.samples), default=0),
+            "avg_cadence": round(sum(x["cadence"] for x in self.samples if x["cadence"] > 0) /
+                                 max(1, sum(1 for x in self.samples if x["cadence"] > 0))),
+            "avg_speed_kmh": round(snap["distance"] / snap["moving"] * 3.6, 1) if snap["moving"] else 0,
+            "climbed_m": snap["climbed"], "kj": snap["kj"],
+            "np": round(np_), "if": round(np_ / ftp, 2), "tss": round(dur * np_ * (np_ / ftp) / (ftp * 3600) * 100),
+            "ftp": ftp, "weight_kg": self.settings.rider_weight_kg,
+            "workout": self.workout.name if self.workout else None,
+            "workout_id": self.workout.id if self.workout else None,
+            "workout_scale": self.workout_scale if self.workout else None,
+        }
+
+    def intervals(self) -> list[dict]:
+        """Per-segment results for a workout ride (target vs actual)."""
+        if self.workout is None:
+            return []
+        out = []
+        for i, seg in enumerate(self.workout.segments):
+            ss = [x for x in self.samples if x.get("seg") == i]
+            if not ss:
+                continue
+            n = len(ss)
+            tg = [x["target"] for x in ss if x["target"] is not None]
+            hrs = [x["hr"] for x in ss if x["hr"]]
+            cads = [x["cadence"] for x in ss if x["cadence"]]
+            avg_p = sum(x["power"] for x in ss) / n
+            avg_t = sum(tg) / len(tg) if tg else None
+            out.append({
+                "index": i, "label": seg.label or {"free": "Free ride", "ramp": "Ramp"}.get(seg.kind, "Steady"),
+                "kind": seg.kind, "planned_s": seg.duration, "duration_s": n,
+                "start_el": ss[0].get("el", 0), "end_el": ss[-1].get("el", 0),
+                "target_w": round(avg_t) if avg_t is not None else None,
+                "avg_power": round(avg_p), "max_power": max(x["power"] for x in ss),
+                "compliance": round(avg_p / avg_t * 100) if avg_t else None,
+                "avg_hr": round(sum(hrs) / len(hrs)) if hrs else 0, "max_hr": max(hrs) if hrs else 0,
+                "avg_cadence": round(sum(cads) / len(cads)) if cads else 0,
+                "distance_m": round(ss[-1]["dist"] - ss[0]["dist"], 1),
+            })
+        return out
+
+    def save(self) -> Optional[str]:
+        if not self.samples:
+            return None
+        if self.activity_id is None:
+            ts = datetime.fromtimestamp(self.started_at or time.time())
+            self.activity_id = ts.strftime("%Y%m%d-%H%M%S")
+        base = self.activities_dir / self.activity_id
+        intervals = self.intervals()
+        doc = {"summary": self.summary(), "intervals": intervals, "samples": self.samples,
+               "workout": self.workout.data if self.workout else None}
+        tmp = base.with_suffix(".json.part")
+        tmp.write_text(json.dumps(doc, separators=(",", ":")))
+        tmp.replace(base.with_suffix(".json"))
+        base.with_suffix(".tcx").write_text(to_tcx(self.samples, self.route.name, intervals,
+                                                   self.workout.name if self.workout else ""))
+        return self.activity_id
+
+
+def normalized_power(powers: list[float]) -> float:
+    """Coggan NP from 1 s samples: 4th-power mean of the 30 s rolling average."""
+    if len(powers) < 30:
+        return sum(powers) / len(powers) if powers else 0.0
+    acc = sum(powers[:30])
+    rolled = [acc / 30]
+    for i in range(30, len(powers)):
+        acc += powers[i] - powers[i - 30]
+        rolled.append(acc / 30)
+    return (sum(p ** 4 for p in rolled) / len(rolled)) ** 0.25
+
+
+def _iso(t: float) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _trackpoint(s: dict) -> str:
+    hr = f"<HeartRateBpm><Value>{s['hr']}</Value></HeartRateBpm>" if s["hr"] else ""
+    return (f"<Trackpoint><Time>{_iso(s['t'])}</Time>"
+            f"<Position><LatitudeDegrees>{s['lat']}</LatitudeDegrees><LongitudeDegrees>{s['lon']}</LongitudeDegrees></Position>"
+            f"<AltitudeMeters>{s['ele']}</AltitudeMeters><DistanceMeters>{s['dist']}</DistanceMeters>{hr}"
+            f"<Cadence>{min(254, s['cadence'])}</Cadence>"
+            f"<Extensions><TPX xmlns=\"http://www.garmin.com/xmlschemas/ActivityExtension/v2\">"
+            f"<Speed>{s['speed']}</Speed><Watts>{s['power']}</Watts></TPX></Extensions></Trackpoint>")
+
+
+def _lap(samples: list[dict]) -> str:
+    s0, s1 = samples[0], samples[-1]
+    total = max(1.0, s1["t"] - s0["t"] + 1)
+    hrs = [x["hr"] for x in samples if x["hr"]]
+    hr = (f"<AverageHeartRateBpm><Value>{round(sum(hrs) / len(hrs))}</Value></AverageHeartRateBpm>"
+          f"<MaximumHeartRateBpm><Value>{max(hrs)}</Value></MaximumHeartRateBpm>") if hrs else ""
+    avg_w = round(sum(x["power"] for x in samples) / len(samples))
+    return (f'<Lap StartTime="{_iso(s0["t"])}"><TotalTimeSeconds>{total:.0f}</TotalTimeSeconds>'
+            f'<DistanceMeters>{max(0.0, s1["dist"] - s0["dist"]):.1f}</DistanceMeters>'
+            f'<MaximumSpeed>{max(x["speed"] for x in samples)}</MaximumSpeed><Calories>0</Calories>{hr}'
+            f'<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>'
+            f'<Track>{"".join(_trackpoint(s) for s in samples)}</Track>'
+            f'<Extensions><LX xmlns="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><AvgWatts>{avg_w}</AvgWatts></LX></Extensions>'
+            f'</Lap>')
+
+
+def to_tcx(samples: list[dict], name: str, intervals: Optional[list[dict]] = None, workout: str = "") -> str:
+    """Garmin TCX with power/cadence/HR - uploads to Strava, intervals.icu, TrainingPeaks...
+    Workout segments become laps, so the intervals show up in those tools."""
+    groups: list[list[dict]] = []
+    if intervals:
+        for x in samples:
+            if groups and groups[-1][0].get("seg") == x.get("seg"):
+                groups[-1].append(x)
+            else:
+                groups.append([x])
+    else:
+        groups = [samples]
+    notes = f"{name} (virtual ride, openride)" + (f" - workout: {workout}" if workout else "")
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">'
+        f'<Activities><Activity Sport="Biking"><Id>{_iso(samples[0]["t"])}</Id>'
+        f'{"".join(_lap(g) for g in groups)}'
+        f'<Notes>{escape(notes)}</Notes></Activity></Activities>'
+        '</TrainingCenterDatabase>\n')

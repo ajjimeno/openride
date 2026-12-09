@@ -1,0 +1,280 @@
+# openride
+
+Open-source indoor cycling on **any real-world route**. Import a GPX file and ride it in 3D.
+The terrain comes from real elevation data, with satellite imagery on top. Your smart trainer
+(Zwift Hub, Wahoo KICKR, Tacx, Elite, Saris, or any **FTMS** trainer) follows the road's gradient,
+and your **heart-rate** strap is recorded. Structured **workouts** (Zwift `.zwo` format) run in ERG
+mode, and every ride is saved with its intervals and can be exported as **TCX** for Strava,
+intervals.icu, TrainingPeaks or Garmin Connect.
+
+It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, recording), and the
+3D app runs in your browser on top of it. It works on **Windows, macOS and Linux**.
+
+![Riding Mt Hotham from Harrietville](docs/hotham.jpg)
+
+## Features
+
+- **Any GPX / TCX route**: tracks, routes or waypoints, with or without elevation. Missing or
+  noisy elevation is rebuilt from a terrain model and smoothed to realistic road gradients.
+- **Realistic 3D world** built from the route: terrain mesh from the
+  [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), draped with satellite imagery,
+  the road carved into the hillside, trees placed where the imagery shows forest, sun shadows,
+  roadside guide posts and alpine snow poles, sky and haze. A modelled road cyclist pedals at
+  your real cadence, with feet that stay on the pedals. Four camera views, and three graphics
+  quality levels.
+- **Street-level photos** (optional): Mapillary or Google Street View pictures that follow your
+  position beside the 3D view, or full screen.
+- **Smart trainer control (FTMS)**: simulation mode sends the real gradient, scaled by a
+  difficulty slider like Zwift's, plus **virtual gears** (`+`/`−`). ERG mode holds a target wattage.
+- **Heart rate** from any Bluetooth strap or watch that broadcasts HR. An optional separate
+  **power meter** (Cycling Power Service) is supported too.
+- **Workouts**: 7 built-in sessions (sweet spot, threshold, VO2, over-unders, endurance, ramp
+  test, "ride the climb"), import of any `.zwo` file, and one-click import of the custom workouts
+  in your Zwift folder. Intensity `[` `]`, skip segment `S`, ERG on/off `E`.
+- **Ride history**: power, target, HR, cadence, speed and elevation every second. Per-interval
+  results (target vs. actual, % compliance, HR, cadence), NP / IF / TSS, charts. **TCX export with
+  one lap per interval.**
+- **Simulator mode** (`--sim`): a virtual rider and HR strap, so you can try everything without
+  hardware.
+- **CLI**: scan, pair, import, ride headless with a terminal dashboard, list activities.
+
+<p>
+  <img src="docs/activity.jpg" alt="Saved ride with workout intervals" width="58%">
+  <img src="docs/cyclist.jpg" alt="The cyclist model" width="38%">
+</p>
+
+## Hardware requirements
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| **Computer** | Any 64-bit Windows 10/11, macOS 11+ or Linux machine from the last ~8 years | Recent laptop/desktop, or Apple M-series |
+| **CPU / RAM** | Dual-core, 4 GB RAM | Quad-core, 8 GB RAM |
+| **Graphics** | WebGL 2 capable integrated GPU (Intel UHD 620 class); use *Graphics quality: low* | Intel Iris Xe / AMD Radeon 680M / Apple M1 or better for *medium*; a discrete GPU (GTX 1060 / RX 580 or newer) for *high* |
+| **Browser** | Current Chrome, Edge, Firefox or Safari | Chrome / Edge (fastest WebGL) |
+| **Bluetooth** | Bluetooth 4.0 LE, built in or a USB dongle | Bluetooth 5 dongle on a USB extension cable near the trainer (fewer dropouts) |
+| **Internet** | Needed the first time you ride a route (about 50–150 MB of terrain and imagery for a 30 km route at *medium*; cached afterwards) | Broadband for faster first loads |
+| **Disk** | ~200 MB plus the tile cache | 1–2 GB for a library of cached routes |
+
+**Trainers and sensors (Bluetooth LE only; ANT+ is not supported):**
+
+- **Smart trainer with FTMS**, so openride can control resistance: Zwift Hub / Hub One, Wahoo KICKR
+  family (recent firmware), Tacx Neo / Flux / Flow Smart, Elite Suito / Direto / Justo, Saris H3,
+  JetBlack, Van Rysel D500, Magene, ThinkRider, and most trainers sold since ~2020. Check that
+  the spec sheet says "Bluetooth FTMS" (FE-C alone is ANT+, which isn't supported).
+- **Any Bluetooth power meter or classic trainer** that broadcasts the Cycling Power Service
+  (read-only: you get power and speed in the game, but the resistance isn't controlled).
+- **Heart rate:** any Bluetooth LE strap (Polar H9/H10, Garmin HRM-Dual/Pro, Wahoo TICKR, Coospo…)
+  or a watch with HR broadcast turned on.
+- Smart bikes that speak FTMS (Wahoo KICKR Bike, Zwift Ride with Hub One, Stages, Wattbike Atom)
+  work the same way.
+
+These requirements are estimates for typical hardware. The renderer was tested with Chrome's
+software (CPU) renderer, which is far slower than any real GPU. If the frame rate is low, set
+**Rider → Graphics quality → low**.
+
+## Install
+
+You need **Python 3.9 or newer** and a computer with **Bluetooth LE**. The first time you run it,
+the launcher scripts create a private virtual environment and install the dependencies
+(`bleak`, `aiohttp`, `pillow`).
+
+```bash
+git clone https://github.com/ajjimeno/openride.git
+cd openride
+```
+
+### Windows 10 / 11
+
+1. Install Python from <https://www.python.org/downloads/windows/> and tick
+   **"Add python.exe to PATH"** in the installer.
+2. Make sure Bluetooth is on (Settings → Bluetooth & devices). **Don't pair** the trainer or HR
+   strap in Windows settings: openride connects to them directly.
+3. Double-click **`run-windows.bat`**, or from PowerShell:
+
+   ```powershell
+   py -m venv .venv
+   .venv\Scripts\pip install -e .
+   .venv\Scripts\openride
+   ```
+
+Your browser opens at <http://127.0.0.1:8765/>.
+
+> **WSL users:** WSL2 can't see the PC's Bluetooth adapter. Run openride with Windows Python as
+> above, not inside WSL. You can also attach the adapter to WSL with
+> [usbipd-win](https://github.com/dorssel/usbipd-win), but that's fiddly.
+
+### macOS (Intel or Apple silicon)
+
+1. Install Python 3: `brew install python`, or the installer from python.org.
+2. In a terminal:
+
+   ```bash
+   ./run.sh
+   ```
+
+   or manually: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/openride`
+3. The first time it scans, macOS asks to let **Terminal** (or iTerm/VS Code) use Bluetooth.
+   Allow it under System Settings → Privacy & Security → Bluetooth. On macOS, devices have UUIDs
+   instead of MAC addresses; that's normal.
+
+### Linux
+
+1. You need BlueZ (installed on nearly every desktop distro) and Python 3.9+ with venv:
+
+   ```bash
+   sudo apt install python3-venv bluez        # Debian/Ubuntu
+   sudo dnf install python3 bluez             # Fedora
+   ```
+
+2. Make sure the adapter is up: `bluetoothctl show` should say `Powered: yes`.
+3. Run `./run.sh`.
+
+If scanning fails with a permissions error, add yourself to the `bluetooth` group
+(`sudo usermod -aG bluetooth $USER`, then log out and in).
+
+### Try it without hardware
+
+```bash
+./run.sh --sim            # Windows: run-windows.bat --sim
+```
+
+A simulated trainer and HR strap connect automatically. Use the *easier / harder* buttons to
+change the virtual rider's effort.
+
+## First ride
+
+1. **Rider** tab: set your weight and FTP. Leave trainer difficulty at 0.5 to start; that's
+   Zwift's default, where a 10% climb feels like 5%.
+2. **Devices** tab: pedal a few strokes to wake the trainer, **close Zwift** (and the Zwift
+   Companion app, which can also hold the connection), then press **Scan**. Click *Use as trainer*
+   on your trainer and *Use as hr* on your strap. They're remembered and reconnect automatically
+   next time.
+3. **Routes** tab: drop in a GPX file, from Strava, Komoot, RideWithGPS, Garmin Connect, or any
+   route planner. Three Victorian Alps climbs come in [`samples/`](samples):
+   `openride route add samples/*.gpx`.
+4. Optionally pick a **workout**, then press **Ride**. Start pedalling and the ride starts by itself.
+
+### Ride keys
+
+| Key | Action |
+| --- | --- |
+| `Space` | start / pause |
+| `↑` `↓` or `+` `−` | virtual gear (±1% grade per step) |
+| `E` | ERG on/off |
+| `[` `]` | workout intensity −/+ 5% |
+| `S` | skip workout segment |
+| `C` | camera: chase / first person / side / drone |
+| `V` / `F` | street-level photos on/off / full screen |
+| `L` | swap road side (keep left/right) |
+
+When you end the ride you get a summary with an interval table, and the ride is saved under
+**Activities** with charts and a TCX download. Rides are also checkpointed every minute, so
+nothing is lost if the computer crashes.
+
+## Zwift hardware notes
+
+- **Zwift Hub (Classic / One)** speaks standard FTMS, so openride gets power and cadence and sets
+  the resistance. Update its firmware in the Zwift Companion app first.
+- **Zwift Cog / Zwift Hub One** with no derailleur: use openride's **virtual gears**
+  (`+`/`−` keys, or bind them to a cheap Bluetooth keyboard/remote on the bars).
+- **Zwift Click / Play controllers** use Zwift's proprietary protocol and aren't supported yet.
+- A trainer can only be controlled by **one app at a time**. If openride shows the trainer as
+  *read-only* or doesn't change resistance, quit Zwift, TrainerRoad and the Companion app, then
+  reconnect.
+
+## Workouts
+
+- Built-in workouts are original sessions in the standard `.zwo` format.
+- **Your Zwift custom workouts**: Workouts → *Import from my Zwift folder* (it looks in
+  `Documents/Zwift/Workouts`), or `openride workout import-zwift [FOLDER]`.
+- **Any `.zwo` file**: drag and drop it into the app, or `openride workout add file.zwo`.
+  Free `.zwo` files are easy to find online, and TrainerRoad / intervals.icu / WhatsOnZwift can
+  export them.
+- Zwift's own built-in workout library is Zwift's content and is not bundled.
+
+## Street-level photos (optional)
+
+Rider tab → *Street-level photos*:
+
+- **Mapillary**: open, crowd-sourced street imagery. Create a free app at
+  <https://www.mapillary.com/dashboard/developers> and paste the **client token**.
+- **Google Street View**: needs a Google Cloud API key with the *Maps JavaScript API* enabled.
+  It uses Google's official viewer, so it follows Google's terms. Google bills Street View loads
+  beyond the free monthly quota; openride only refreshes every ~30 m to keep usage low.
+
+Coverage on remote mountain roads varies. The panel says when there's no imagery nearby.
+
+## Command line
+
+```text
+openride                          start the app (same as `openride serve`)
+openride serve [--sim] [--port N] [--host 0.0.0.0] [--no-browser]
+openride scan                     list nearby trainers / power meters / HR straps
+openride pair trainer ADDRESS     remember a device (roles: trainer, hr, power)
+openride route add FILE.gpx ...   import routes   (route list | route rm ID)
+openride workout list             (workout add FILE.zwo | rm ID | import-zwift [DIR])
+openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS]
+                                  ride headless with a live terminal dashboard
+openride activities               list saved rides
+```
+
+## Where things are stored
+
+Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set the
+`OPENRIDE_HOME` environment variable to move it.
+
+| Path | What |
+| --- | --- |
+| `settings.json` | rider, trainer, devices, street-view and map-tile settings |
+| `routes/` | imported routes |
+| `workouts/` | imported workouts |
+| `activities/` | each ride as `.json` (every second + intervals) and `.tcx` |
+| `cache/tiles/` | elevation and imagery cache: a route ridden once works offline |
+
+## Map data and terms
+
+- Elevation: [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) (SRTM, USGS,
+  GMTED, ETOPO1, and others).
+- Imagery: [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9)
+  by default. Esri's terms allow it for personal, non-commercial use with attribution. To use a
+  different provider (e.g. your own MapTiler key or EOX Sentinel-2 cloudless), edit
+  `tile_sources.imagery.url` in `settings.json`; any `{z}/{x}/{y}` XYZ source works.
+- The sample routes' road geometry comes from OpenStreetMap (© OpenStreetMap contributors, ODbL).
+
+## How it works
+
+```
+┌──────────── browser (Three.js) ────────────┐      ┌────────── Python core ───────────┐
+│ terrain tiles + imagery, road, trees, HUD   │◄────►│ aiohttp server: API, WebSocket,  │
+│ workout & elevation charts, street photos   │  ws  │ tile proxy + disk cache          │
+└─────────────────────────────────────────────┘      │ RideSession: physics, workout,   │
+                                                     │   recording, trainer control     │
+                                                     │ bleak: FTMS / HRS / CPS devices  │
+                                                     └──────────────────────────────────┘
+```
+
+- `openride/ble/protocol.py`: FTMS / Heart Rate / Cycling Power byte parsing and control point
+  commands.
+- `openride/ble/devices.py`: BLE connections with auto-reconnect, plus simulators.
+- `openride/physics.py`: power → speed (gravity, rolling resistance, aerodynamic drag with
+  altitude, inertia).
+- `openride/route.py`: GPX/TCX parsing, 10 m resampling, DEM fill, median + Gaussian elevation
+  smoothing, grade lookup.
+- `openride/session.py`: the ride loop (4 Hz), trainer updates, workouts, recording, TCX.
+- `openride/web/`: the 3D app (`world.js` renderer, `rider.js` cyclist, `app.js` UI,
+  `street.js` photos).
+
+Virtual speed comes from your power and the route's gradient, not from the trainer's flywheel,
+so it's consistent across trainers.
+
+## Development
+
+```bash
+python -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/pytest
+.venv/bin/openride serve --sim
+```
+
+## License
+
+MIT. Three.js (vendored in `openride/web/vendor`) is MIT licensed.

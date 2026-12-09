@@ -1,0 +1,4 @@
+*.bat text eol=crlf
+*.sh text eol=lf
+*.gpx text
+*.js text eol=lf

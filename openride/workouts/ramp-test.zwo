@@ -1,0 +1,36 @@
+<workout_file>
+    <author>openride</author>
+    <name>Ramp Test (FTP estimate)</name>
+    <description>Power rises 6% FTP every minute. Ride until you cannot hold the target, then end the ride. FTP estimate is about 75% of your best 1-minute power.</description>
+    <sportType>bike</sportType>
+    <tags/>
+    <workout>
+        <Warmup Duration="300" PowerLow="0.4" PowerHigh="0.5"/>
+        <SteadyState Duration="60" Power="0.5"/>
+        <SteadyState Duration="60" Power="0.56"/>
+        <SteadyState Duration="60" Power="0.62"/>
+        <SteadyState Duration="60" Power="0.68"/>
+        <SteadyState Duration="60" Power="0.74"/>
+        <SteadyState Duration="60" Power="0.8"/>
+        <SteadyState Duration="60" Power="0.86"/>
+        <SteadyState Duration="60" Power="0.92"/>
+        <SteadyState Duration="60" Power="0.98"/>
+        <SteadyState Duration="60" Power="1.04"/>
+        <SteadyState Duration="60" Power="1.1"/>
+        <SteadyState Duration="60" Power="1.16"/>
+        <SteadyState Duration="60" Power="1.22"/>
+        <SteadyState Duration="60" Power="1.28"/>
+        <SteadyState Duration="60" Power="1.34"/>
+        <SteadyState Duration="60" Power="1.4"/>
+        <SteadyState Duration="60" Power="1.46"/>
+        <SteadyState Duration="60" Power="1.52"/>
+        <SteadyState Duration="60" Power="1.58"/>
+        <SteadyState Duration="60" Power="1.64"/>
+        <SteadyState Duration="60" Power="1.7"/>
+        <SteadyState Duration="60" Power="1.76"/>
+        <SteadyState Duration="60" Power="1.82"/>
+        <SteadyState Duration="60" Power="1.88"/>
+        <SteadyState Duration="60" Power="1.94"/>
+        <Cooldown Duration="300" PowerLow="0.5" PowerHigh="0.3"/>
+    </workout>
+</workout_file>

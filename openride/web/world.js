@@ -1,0 +1,711 @@
+// 3D world: real terrain (Terrarium DEM) draped with satellite imagery, the
+// route as a road ribbon, procedural trees where the imagery shows forest,
+// a rider, sky and a chase camera.
+import * as THREE from 'three';
+import { Sky } from './vendor/Sky.js';
+import { makeRider } from './rider.js';
+
+const R = 6378137;
+const NEAR_Z = 14, NEAR_SEGS = 128, NEAR_IMG_Z = 16;
+const CORE_IMG_Z = 17;   // sharper imagery for the tiles right around the rider
+const FAR_Z = 12, FAR_SEGS = 40, FAR_IMG_Z = 13;
+
+// Graphics presets. "medium" runs well on recent integrated GPUs.
+export const QUALITY = {
+  low:    { nearRadius: 1, farRadius: 1, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500 },
+  medium: { nearRadius: 2, farRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500 },
+  high:   { nearRadius: 2, farRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500 },
+};
+const ROAD_HALF = 3.2;
+
+const merc = (lon, lat) => [R * lon * Math.PI / 180,
+  R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+
+// Browsers refuse too many simultaneous requests, so tile fetches go through a
+// small queue. Higher priority (lower number) = closer to the rider.
+const queue = [];
+let active = 0;
+const MAX_ACTIVE = 12;
+function pump() {
+  while (active < MAX_ACTIVE && queue.length) {
+    queue.sort((a, b) => a.prio - b.prio);
+    const job = queue.shift();
+    active++;
+    job.run().finally(() => { active--; pump(); });
+  }
+}
+function loadBitmap(url, prio = 5) {
+  return new Promise((resolve) => {
+    queue.push({ prio, run: async () => {
+      try {
+        const r = await fetch(url);
+        resolve(r.ok ? await createImageBitmap(await r.blob()) : null);
+      } catch { resolve(null); }
+    } });
+    pump();
+  });
+}
+
+async function loadDem(z, x, y, prio) {
+  const bmp = await loadBitmap(`/tiles/elevation/${z}/${x}/${y}`, prio);
+  const out = new Float32Array(256 * 256);
+  if (!bmp) return null;
+  const c = new OffscreenCanvas(256, 256);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0);
+  const d = g.getImageData(0, 0, 256, 256).data;
+  for (let i = 0, j = 0; i < out.length; i++, j += 4) out[i] = d[j] * 256 + d[j + 1] + d[j + 2] / 256 - 32768;
+  return out;
+}
+
+function sampleDem(dem, u, v) {  // u,v in [0,1] across the tile
+  const gx = Math.min(255, Math.max(0, u * 256 - 0.5)), gy = Math.min(255, Math.max(0, v * 256 - 0.5));
+  const x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(255, x0 + 1), y1 = Math.min(255, y0 + 1);
+  const tx = gx - x0, ty = gy - y0;
+  const a = dem[y0 * 256 + x0], b = dem[y0 * 256 + x1], c = dem[y1 * 256 + x0], d = dem[y1 * 256 + x1];
+  return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+}
+
+// Satellite image for tile (z,x,y) assembled from imagery tiles at zoom iz.
+async function loadImagery(z, x, y, iz, prio) {
+  const n = 2 ** (iz - z), size = Math.min(2048, 256 * n);
+  const cell = size / n;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#5d6b4a';
+  g.fillRect(0, 0, size, size);
+  const jobs = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    jobs.push(loadBitmap(`/tiles/imagery/${iz}/${x * n + i}/${y * n + j}`, prio).then(b => {
+      if (b) g.drawImage(b, i * cell, j * cell, cell, cell);
+    }));
+  }
+  await Promise.all(jobs);
+  return c;
+}
+
+// rough left-hand-traffic regions: Australia/NZ, UK/Ireland, Japan, southern Africa, India...
+function keepsLeft(lat, lon) {
+  const boxes = [[-48, -9, 110, 180], [49.8, 61, -11, 2], [30, 46, 129, 146], [-35, -15, 15, 41], [5, 36, 68, 93]];
+  return boxes.some(([a, b, c, d]) => lat >= a && lat <= b && lon >= c && lon <= d);
+}
+
+// --------------------------------------------------------------------------
+// Route geometry in local metres
+
+class RouteGeo {
+  constructor(route, origin) {
+    const pts = route.points;
+    this.n = pts.length;
+    this.x = new Float64Array(this.n); this.y = new Float64Array(this.n);
+    this.z = new Float64Array(this.n); this.d = new Float64Array(this.n);
+    for (let i = 0; i < this.n; i++) {
+      const [lat, lon, ele, dist] = pts[i];
+      const [X, Z] = origin.toLocal(lon, lat);
+      this.x[i] = X; this.z[i] = Z; this.y[i] = ele; this.d[i] = dist;
+    }
+    this.length = this.d[this.n - 1];
+    this.loop = !!route.loop;
+    // spatial hash for "nearest road" queries
+    this.cell = 40;
+    this.grid = new Map();
+    for (let i = 0; i < this.n - 1; i++) {
+      const k = this.key(this.x[i], this.z[i]);
+      if (!this.grid.has(k)) this.grid.set(k, []);
+      this.grid.get(k).push(i);
+    }
+  }
+  key(x, z) { return Math.floor(x / this.cell) + ',' + Math.floor(z / this.cell); }
+  index(dist) {
+    let lo = 0, hi = this.n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (this.d[m] <= dist) lo = m; else hi = m; }
+    return lo;
+  }
+  at(dist, out = new THREE.Vector3()) {
+    if (this.loop) dist = ((dist % this.length) + this.length) % this.length;
+    dist = Math.max(0, Math.min(this.length, dist));
+    const i = Math.min(this.n - 2, this.index(dist));
+    const seg = this.d[i + 1] - this.d[i], f = seg > 0 ? (dist - this.d[i]) / seg : 0;
+    return out.set(this.x[i] + (this.x[i + 1] - this.x[i]) * f,
+      this.y[i] + (this.y[i + 1] - this.y[i]) * f,
+      this.z[i] + (this.z[i + 1] - this.z[i]) * f);
+  }
+  // nearest point on the road: {dist (m from centreline), y (road height)} or null if > maxD
+  nearest(x, z, maxD) {
+    const r = Math.ceil(maxD / this.cell);
+    const cx = Math.floor(x / this.cell), cz = Math.floor(z / this.cell);
+    let best = null, bestD = maxD;
+    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+      const list = this.grid.get((cx + a) + ',' + (cz + b));
+      if (!list) continue;
+      for (const i of list) {
+        const ax = this.x[i], az = this.z[i], bx = this.x[i + 1], bz = this.z[i + 1];
+        const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz;
+        let t = L > 0 ? ((x - ax) * dx + (z - az) * dz) / L : 0;
+        t = Math.max(0, Math.min(1, t));
+        const px = ax + dx * t, pz = az + dz * t;
+        const d = Math.hypot(x - px, z - pz);
+        if (d < bestD) { bestD = d; best = { dist: d, y: this.y[i] + (this.y[i + 1] - this.y[i]) * t }; }
+      }
+    }
+    return best;
+  }
+}
+
+class Origin {
+  constructor(lon, lat) {
+    [this.mx, this.my] = merc(lon, lat);
+    this.k = Math.cos(lat * Math.PI / 180); // mercator metres -> ground metres
+  }
+  toLocal(lon, lat) { const [mx, my] = merc(lon, lat); return [(mx - this.mx) * this.k, -(my - this.my) * this.k]; }
+  tileBounds(z, x, y) {
+    const size = 2 * Math.PI * R / 2 ** z;
+    const mx0 = -Math.PI * R + x * size, myTop = Math.PI * R - y * size;
+    return { x0: (mx0 - this.mx) * this.k, x1: (mx0 + size - this.mx) * this.k,
+      z0: -(myTop - this.my) * this.k, z1: -(myTop - size - this.my) * this.k };
+  }
+  tileAt(X, Z, z) {
+    const size = 2 * Math.PI * R / 2 ** z;
+    const mx = X / this.k + this.mx, my = -Z / this.k + this.my;
+    return [Math.floor((mx + Math.PI * R) / size), Math.floor((Math.PI * R - my) / size)];
+  }
+}
+
+// --------------------------------------------------------------------------
+
+function terrainGeometry(b, dem, segs, road, skirt) {
+  const n = segs + 1;
+  const pos = new Float32Array((n * n + 4 * n) * 3);
+  const uv = new Float32Array((n * n + 4 * n) * 2);
+  const w = b.x1 - b.x0, h = b.z1 - b.z0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const u = i / segs, v = j / segs;
+    const X = b.x0 + u * w, Z = b.z0 + v * h;
+    let Y = sampleDem(dem, u, v);
+    if (road) {  // carve the road bed so the ribbon is never buried
+      const r = road.nearest(X, Z, 32);
+      if (r) {
+        const bed = r.y - 0.4;
+        if (r.dist < ROAD_HALF + 4) Y = bed;
+        else { let t = (r.dist - ROAD_HALF - 4) / 24; t = t * t * (3 - 2 * t); Y = bed + (Y - bed) * t; }
+      }
+    }
+    const k = j * n + i;
+    pos[k * 3] = X; pos[k * 3 + 1] = Y; pos[k * 3 + 2] = Z;
+    uv[k * 2] = u; uv[k * 2 + 1] = 1 - v;
+  }
+  const idx = [];
+  for (let j = 0; j < segs; j++) for (let i = 0; i < segs; i++) {
+    const a = j * n + i, b2 = a + 1, c = a + n, d = c + 1;
+    idx.push(a, c, b2, b2, c, d);
+  }
+  // skirts hide cracks between neighbouring tiles / LODs
+  const edges = [[...Array(n).keys()].map(i => i), [...Array(n).keys()].map(i => (n - 1) * n + i),
+    [...Array(n).keys()].map(j => j * n), [...Array(n).keys()].map(j => j * n + n - 1)];
+  let next = n * n;
+  for (const e of edges) {
+    const start = next;
+    for (const k of e) {
+      pos[next * 3] = pos[k * 3]; pos[next * 3 + 1] = pos[k * 3 + 1] - skirt; pos[next * 3 + 2] = pos[k * 3 + 2];
+      uv[next * 2] = uv[k * 2]; uv[next * 2 + 1] = uv[k * 2 + 1];
+      next++;
+    }
+    for (let m = 0; m < n - 1; m++) {
+      const a = e[m], b2 = e[m + 1], c = start + m, d = start + m + 1;
+      idx.push(a, b2, c, b2, d, c, a, c, b2, b2, c, d); // both windings: always visible
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+
+// Fine-grained ground noise blended in close to the camera, so the satellite
+// image (2 m/pixel at best) doesn't look like a smeared photo at your feet.
+function detailTexture() {
+  const N = 256, c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d'), img = g.createImageData(N, N);
+  const rnd = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let v = 0, amp = 0.5, f = 1;
+    for (let o = 0; o < 4; o++) {  // value-noise octaves, tileable
+      const p = N / (8 * f), fx = x / p, fy = y / p, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
+      const m = 8 * f, h = (a, b) => rnd(((a % m) + m) % m + o * 17, ((b % m) + m) % m);
+      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      v += amp * ((h(ix, iy) * (1 - sx) + h(ix + 1, iy) * sx) * (1 - sy) + (h(ix, iy + 1) * (1 - sx) + h(ix + 1, iy + 1) * sx) * sy);
+      amp *= 0.5; f *= 2;
+    }
+    v = v * 0.75 + rnd(x, y) * 0.25;   // + grain
+    const k = (y * N + x) * 4, b = Math.round(v * 255);
+    img.data[k] = img.data[k + 1] = img.data[k + 2] = b; img.data[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+function eucalyptCrown() {
+  // a few lumpy blobs merged into one geometry: reads as an open eucalypt canopy
+  const parts = [[0, 0, 0, 1], [0.55, 0.35, 0.2, 0.7], [-0.5, 0.25, -0.3, 0.75], [0.1, 0.75, -0.1, 0.6], [-0.2, -0.3, 0.5, 0.6]];
+  const pos = [];
+  for (const [x, y, z, r] of parts) {
+    const g = new THREE.IcosahedronGeometry(r, 1);  // already non-indexed
+    const a = g.attributes.position;
+    for (let i = 0; i < a.count; i++) {
+      const j = 1 + (Math.sin(i * 12.9898 + x * 78.233) * 0.5) * 0.25;   // lumpiness
+      pos.push(a.getX(i) * j + x, a.getY(i) * j + y, a.getZ(i) * j + z);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function roadTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3b3d40'; g.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 2500; i++) {  // asphalt grain
+    const v = 45 + Math.random() * 30;
+    g.fillStyle = `rgb(${v},${v},${v + 3})`;
+    g.fillRect(Math.random() * 128, Math.random() * 256, 1.5, 1.5);
+  }
+  g.fillStyle = '#e8e8e0';
+  g.fillRect(5, 0, 3, 256); g.fillRect(120, 0, 3, 256);            // edge lines
+  g.fillStyle = '#f2f2ea'; g.fillRect(62, 0, 4, 150);              // dashed centre
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+function ribbon(geo, half, lift, vScale) {
+  const n = geo.n;
+  const pos = new Float32Array(n * 2 * 3), uv = new Float32Array(n * 2 * 2), idx = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+    let dx = geo.x[b] - geo.x[a], dz = geo.z[b] - geo.z[a];
+    const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+    const nx = -dz, nz = dx;  // left normal
+    const y = geo.y[i] + lift;
+    pos.set([geo.x[i] + nx * half, y, geo.z[i] + nz * half, geo.x[i] - nx * half, y, geo.z[i] - nz * half], i * 6);
+    const v = geo.d[i] / vScale;
+    uv.set([0, v, 1, v], i * 4);
+    if (i < n - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function makeArch(text, color) {
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
+  for (const s of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6, 0.5), m);
+    post.position.set(s * 6, 3, 0); g.add(post);
+  }
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#' + color.toString(16).padStart(6, '0'); x.fillRect(0, 0, 1024, 128);
+  x.fillStyle = '#fff'; x.font = 'bold 84px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, 512, 68);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(12.5, 1.5, 0.3),
+    [m, m, m, m, new THREE.MeshBasicMaterial({ map: t }), new THREE.MeshBasicMaterial({ map: t })]);
+  banner.position.y = 6.2; g.add(banner);
+  return g;
+}
+
+// --------------------------------------------------------------------------
+
+export class World {
+  constructor(canvas, quality = 'medium') {
+    this.canvas = canvas;
+    this.q = QUALITY[quality] || QUALITY.medium;
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+    r.setPixelRatio(Math.min(this.q.pixelRatio, window.devicePixelRatio));
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 0.6;
+    r.shadowMap.enabled = this.q.shadows > 0;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.maxAniso = r.capabilities.getMaxAnisotropy();
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 80000);
+    this.sky = new Sky();
+    this.sky.scale.setScalar(70000);
+    const u = this.sky.material.uniforms;
+    u.turbidity.value = 4; u.rayleigh.value = 1.4; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8;
+    this.sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(150));
+    u.sunPosition.value.copy(this.sun);
+    this.scene.add(this.sky);
+    this.scene.fog = new THREE.Fog(0xa9bfd6, 2500, 26000);
+
+    // sun with a shadow box that follows the rider
+    const sunL = this.sunLight = new THREE.DirectionalLight(0xfff1dc, 2.8);
+    sunL.castShadow = this.q.shadows > 0;
+    sunL.shadow.mapSize.set(this.q.shadows || 512, this.q.shadows || 512);
+    const sc = sunL.shadow.camera;
+    sc.left = sc.bottom = -110; sc.right = sc.top = 110; sc.near = 10; sc.far = 1500;
+    sunL.shadow.bias = -0.0005; sunL.shadow.normalBias = 0.6;
+    this.scene.add(sunL, sunL.target, new THREE.HemisphereLight(0xcfe3ff, 0x4a4030, 1.2));
+    this.detail = detailTexture();
+
+    this.rider = makeRider();
+    this.scene.add(this.rider);
+
+    this.near = new Map(); this.far = new Map();
+    this.loading = 0;
+    this.holeU = { value: new THREE.Vector4(0, 0, 0, 0) };
+    this.cameraMode = 0;
+    this.dist = 0; this.speed = 0; this.cadence = 0;
+    this.camPos = null; this.camLook = new THREE.Vector3();
+    this.preview = true;
+    this.clock = new THREE.Clock();
+    this.onProgress = () => {};
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  resize() {
+    const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  clear() {
+    for (const m of [this.near, this.far]) { for (const t of m.values()) this.disposeTile(t); m.clear(); }
+    for (const o of [this.road, this.shoulder, this.startArch, this.finishArch, ...(this.furniture || [])]) if (o) { this.scene.remove(o); }
+    this.furniture = [];
+    this.road = this.shoulder = null;
+  }
+
+  setRoute(route) {
+    this.clear();
+    this.routeId = route.id;
+    const [lat0, lon0] = route.points[0];
+    this.origin = new Origin(lon0, lat0);
+    // the road follows the elevation used for riding; terrain is carved to match
+    this.geo = new RouteGeo(route, this.origin);
+    const rt = roadTexture();
+    this.road = new THREE.Mesh(ribbon(this.geo, ROAD_HALF, 0.12, 12),
+      new THREE.MeshStandardMaterial({ map: rt, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    this.shoulder = new THREE.Mesh(ribbon(this.geo, ROAD_HALF + 0.9, 0.02, 12),
+      new THREE.MeshStandardMaterial({ color: 0x8a8070, map: this.detail, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+    this.road.receiveShadow = this.shoulder.receiveShadow = true;
+    this.scene.add(this.shoulder, this.road);
+    this.furniture = this.makeFurniture();
+    for (const f of this.furniture) this.scene.add(f);
+    this.startArch = this.placeArch('START', 0x1f8f4e, 15);
+    if (!this.geo.loop) this.finishArch = this.placeArch('FINISH', 0xd7263d, this.geo.length);
+    this.dist = 0; this.camPos = null;
+    this.lane = keepsLeft(lat0, lon0) ? 1.3 : -1.3;
+    this.updateTiles(true);
+  }
+
+  // White guide posts with red/white reflectors every ~45 m, and above
+  // the snow line the tall black-and-yellow snow poles of the Alpine roads.
+  makeFurniture() {
+    const geo = this.geo, posts = [], poles = [];
+    const tmp = new THREE.Vector3(), q = new THREE.Vector3();
+    for (let d = 20; d < geo.length - 5; d += 45) {
+      const p = geo.at(d), a = geo.at(d + 3, q).clone(); geo.at(d - 3, tmp);
+      const dir = a.sub(tmp).setY(0).normalize();
+      const side = new THREE.Vector3(dir.z, 0, -dir.x);
+      for (const sgn of [-1, 1]) posts.push([p.clone().addScaledVector(side, sgn * (ROAD_HALF + 1.9)), Math.atan2(dir.x, dir.z)]);
+      if (p.y > 1250) poles.push([p.clone().addScaledVector(side, (Math.floor(d / 45) % 2 ? 1 : -1) * (ROAD_HALF + 2.6)), 0]);
+    }
+    const out = [];
+    const mk = (list, geom, mats) => {
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(geom, mats, list.length);
+      const m = new THREE.Matrix4(), qq = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+      list.forEach(([pos, yaw], i) => { qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw); m.compose(pos, qq, one); im.setMatrixAt(i, m); });
+      im.castShadow = true;
+      out.push(im);
+    };
+    const postG = new THREE.BoxGeometry(0.12, 1.1, 0.12); postG.translate(0, 0.45, 0);
+    mk(posts, postG, new THREE.MeshLambertMaterial({ color: 0xf2f2f2 }));
+    const refl = new THREE.BoxGeometry(0.13, 0.16, 0.13); refl.translate(0, 0.85, 0);
+    mk(posts, refl, new THREE.MeshBasicMaterial({ color: 0xd0202a }));
+    const poleG = new THREE.CylinderGeometry(0.05, 0.06, 3.6, 6); poleG.translate(0, 1.8, 0);
+    mk(poles, poleG, new THREE.MeshLambertMaterial({ color: 0x1a1a1a }));
+    const tipG = new THREE.CylinderGeometry(0.055, 0.055, 0.5, 6); tipG.translate(0, 3.35, 0);
+    mk(poles, tipG, new THREE.MeshLambertMaterial({ color: 0xf5c400 }));
+    return out;
+  }
+
+  placeArch(text, color, d) {
+    const a = makeArch(text, color);
+    const p = this.geo.at(d), q = this.geo.at(Math.min(this.geo.length, d + 5));
+    if (d >= this.geo.length) this.geo.at(d - 5, q);
+    a.position.copy(p);
+    a.rotation.y = Math.atan2(q.x - p.x, q.z - p.z);
+    this.scene.add(a);
+    return a;
+  }
+
+  disposeTile(t) {
+    if (t.mesh) { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.map?.dispose(); t.mesh.material.dispose(); }
+    if (t.trees) for (const m of t.trees) { this.scene.remove(m); m.dispose?.(); }
+    t.dead = true;
+  }
+
+  nearMaterial(map) {
+    const m = new THREE.MeshLambertMaterial({ map, color: new THREE.Color(1.12, 1.12, 1.1) });
+    const detail = this.detail;
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.detailMap = { value: detail };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ2;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvWXZ2 = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ2;\nuniform sampler2D detailMap;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          float dd = length(vViewPosition);
+          float fade = 1.0 - smoothstep(30.0, 260.0, dd);
+          float d1 = texture2D(detailMap, vWXZ2 / 7.0).r;
+          float d2 = texture2D(detailMap, vWXZ2 / 41.0).r;
+          diffuseColor.rgb *= mix(1.0, (d1 * 0.6 + d2 * 0.4) * 1.55 + 0.22, fade * 0.85);`);
+    };
+    m.customProgramCacheKey = () => 'near-terrain';
+    return m;
+  }
+
+  farMaterial(map) {
+    const m = new THREE.MeshLambertMaterial({ map });
+    const hole = this.holeU;
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.hole = hole;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;\nuniform vec4 hole;')
+        .replace('void main() {', 'void main() {\nif (vWXZ.x > hole.x && vWXZ.x < hole.z && vWXZ.y > hole.y && vWXZ.y < hole.w) discard;');
+    };
+    m.customProgramCacheKey = () => 'far-terrain';
+    return m;
+  }
+
+  async loadTile(store, z, x, y, segs, iz, isNear, prio = 5) {
+    const key = `${x},${y}`;
+    const t = { z, x, y, dead: false };
+    store.set(key, t);
+    this.loading++; this.onProgress(this.loading);
+    try {
+      const [dem, img] = await Promise.all([loadDem(z, x, y, prio), loadImagery(z, x, y, iz, prio)]);
+      if (t.dead || !dem) return;
+      const b = this.origin.tileBounds(z, x, y);
+      const geom = terrainGeometry(b, dem, segs, isNear ? this.geo : null, isNear ? 40 : 60);
+      const tex = new THREE.CanvasTexture(img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = this.maxAniso;
+      const mat = isNear ? this.nearMaterial(tex) : this.farMaterial(tex);
+      t.mesh = new THREE.Mesh(geom, mat);
+      t.mesh.receiveShadow = isNear;
+      if (!isNear) t.mesh.position.y = -12;  // far LOD sits just under the detailed tiles
+      this.scene.add(t.mesh);
+      if (isNear) { t.img = img; t.dem = dem; t.bounds = b; this.maybeTrees(t); }
+      this.updateHole();
+    } finally {
+      this.loading--; this.onProgress(this.loading);
+    }
+  }
+
+  maybeTrees(t) {
+    if (t.trees || !t.img || !this.riderTile) return;
+    const [cx, cy] = this.riderTile;
+    if (Math.abs(t.x - cx) > this.q.treeRadius || Math.abs(t.y - cy) > this.q.treeRadius) return;
+    t.trees = this.makeTrees(t);
+    for (const m of t.trees) this.scene.add(m);
+  }
+
+  makeTrees(t) {
+    const { img, dem, bounds: b } = t;
+    const W = img.width;
+    const px = img.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, W).data;
+    const w = b.x1 - b.x0, h = b.z1 - b.z0;
+    const step = 11, max = this.q.maxTrees;
+    const spots = [];
+    for (let zz = b.z0; zz < b.z1 && spots.length < max; zz += step) {
+      for (let xx = b.x0; xx < b.x1 && spots.length < max; xx += step) {
+        const X = xx + (Math.random() - 0.5) * step, Z = zz + (Math.random() - 0.5) * step;
+        const u = (X - b.x0) / w, v = (Z - b.z0) / h;
+        if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+        const k = (Math.floor(v * W) * W + Math.floor(u * W)) * 4;
+        const r = px[k], g = px[k + 1], bl = px[k + 2];
+        const lum = 0.3 * r + 0.59 * g + 0.11 * bl;
+        // forest canopy in imagery: darkish, green-dominant
+        if (!(lum < 95 && g >= r * 0.98 && g >= bl * 0.95 && g - bl > 4)) continue;
+        if (this.geo.nearest(X, Z, ROAD_HALF + 7)) continue;
+        spots.push([X, sampleDem(dem, u, v), Z, lum]);
+      }
+    }
+    if (!spots.length) return [];
+    const trunkG = new THREE.CylinderGeometry(0.16, 0.32, 1, 6); trunkG.translate(0, 0.5, 0);
+    this.crownG ??= eucalyptCrown();
+    const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: 0xbdb3a2 }), spots.length);
+    const crowns = new THREE.InstancedMesh(this.crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), spots.length);
+    trunks.castShadow = crowns.castShadow = true;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
+    spots.forEach(([X, Y, Z, lum], i) => {
+      const hgt = 9 + Math.random() * 16;           // eucalypt-ish heights
+      const rad = 2.2 + Math.random() * 2.8;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28);
+      m.compose(p.set(X, Y - 0.5, Z), q, s.set(1, hgt * 0.65, 1)); trunks.setMatrixAt(i, m);
+      m.compose(p.set(X, Y + hgt * 0.72, Z), q, s.set(rad, rad * (0.7 + Math.random() * 0.4), rad)); crowns.setMatrixAt(i, m);
+      // eucalypt greys-greens, tinted by the imagery under the tree
+      col.setHSL(0.2 + Math.random() * 0.09, 0.18 + Math.random() * 0.14, 0.16 + lum / 1000 + Math.random() * 0.05);
+      crowns.setColorAt(i, col);
+    });
+    trunks.computeBoundingSphere(); crowns.computeBoundingSphere();
+    return [trunks, crowns];
+  }
+
+  updateHole() {
+    if (!this.riderTile) return;
+    const [cx, cy] = this.riderTile;
+    for (let r = this.q.nearRadius; r >= 0; r--) {
+      let ok = true;
+      for (let j = -r; j <= r && ok; j++) for (let i = -r; i <= r && ok; i++) {
+        const t = this.near.get(`${cx + i},${cy + j}`);
+        if (!t || !t.mesh) ok = false;
+      }
+      if (ok) {
+        const a = this.origin.tileBounds(NEAR_Z, cx - r, cy - r), b = this.origin.tileBounds(NEAR_Z, cx + r, cy + r);
+        this.holeU.value.set(a.x0 + 1, a.z0 + 1, b.x1 - 1, b.z1 - 1);
+        return;
+      }
+    }
+    this.holeU.value.set(0, 0, 0, 0);
+  }
+
+  updateTiles(force = false) {
+    if (!this.geo) return;
+    const p = this.geo.at(this.dist);
+    const [cx, cy] = this.origin.tileAt(p.x, p.z, NEAR_Z);
+    if (!force && this.riderTile && this.riderTile[0] === cx && this.riderTile[1] === cy) return;
+    this.riderTile = [cx, cy];
+    const want = (store, z, radius, segs, iz, isNear, tx, ty) => {
+      const keep = new Set();
+      const order = [];
+      for (let j = -radius; j <= radius; j++) for (let i = -radius; i <= radius; i++) order.push([i, j]);
+      order.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+      for (const [i, j] of order) {
+        const k = `${tx + i},${ty + j}`;
+        keep.add(k);
+        const izz = isNear && Math.abs(i) <= this.q.coreRadius && Math.abs(j) <= this.q.coreRadius ? CORE_IMG_Z : iz;
+        // near tiles around the rider first, then the far ring, then the outer near ring
+        const prio = (isNear ? 0 : 1.5) + Math.hypot(i, j);
+        if (!store.has(k)) this.loadTile(store, z, tx + i, ty + j, segs, izz, isNear, prio);
+      }
+      for (const [k, t] of store) {
+        const [x, y] = k.split(',').map(Number);
+        if (Math.abs(x - tx) > radius + 1 || Math.abs(y - ty) > radius + 1) { this.disposeTile(t); store.delete(k); }
+      }
+    };
+    const [fx, fy] = this.origin.tileAt(p.x, p.z, FAR_Z);
+    want(this.far, FAR_Z, this.q.farRadius, FAR_SEGS, FAR_IMG_Z, false, fx, fy);
+    want(this.near, NEAR_Z, this.q.nearRadius, NEAR_SEGS, NEAR_IMG_Z, true, cx, cy);
+    for (const t of this.near.values()) {
+      if (t.trees && (Math.abs(t.x - cx) > this.q.treeRadius + 1 || Math.abs(t.y - cy) > this.q.treeRadius + 1)) {
+        for (const m of t.trees) { this.scene.remove(m); m.dispose(); }
+        t.trees = null;
+      } else this.maybeTrees(t);
+    }
+    this.updateHole();
+  }
+
+  // Called with each server state message.
+  setState(s) {
+    if (!this.geo) return;
+    const target = s.distance;
+    if (Math.abs(target - this.dist) > 60) this.dist = target;   // big jump: snap
+    this.targetDist = target;
+    this.speed = s.state === 'riding' ? s.speed_kmh / 3.6 : 0;
+    this.cadence = s.state === 'riding' ? s.cadence : 0;
+    this.preview = false;
+  }
+
+  setPreview(on) { this.preview = on; if (on) { this.dist = 0; this.targetDist = 0; this.speed = 0; } }
+  cycleCamera() { this.cameraMode = (this.cameraMode + 1) % 4; }
+
+  frame() {
+    const dt = Math.min(0.1, this.clock.getDelta());
+    if (this.geo) {
+      if (this.targetDist !== undefined && !this.preview) {
+        // extrapolate with speed, gently pulled toward the server's distance
+        this.dist += this.speed * dt + (this.targetDist - this.dist) * Math.min(1, dt * 1.5);
+        this.targetDist += this.speed * dt;
+      }
+      this.updateTiles();
+      const p = this.geo.at(this.dist), ahead = this.geo.at(this.dist + 6), back = this.geo.at(this.dist - 6);
+      const dir = new THREE.Vector3().subVectors(ahead, back); dir.y = 0; dir.normalize();
+      if (!isFinite(dir.x) || dir.lengthSq() === 0) dir.set(0, 0, -1);
+      const yaw = Math.atan2(-dir.x, -dir.z);
+      // keep to your side of the road: lane > 0 = left
+      this.rider.position.copy(p).add(new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(this.lane));
+      this.rider.position.y += 0.12;
+      this.rider.rotation.set(0, yaw, 0);
+      const pitch = Math.atan2(ahead.y - back.y, 12);
+      this.rider.rotateX(pitch);
+      this.animateRider(dt);
+      this.updateCamera(dt, p, dir);
+      const rp = this.rider.position;
+      this.sunLight.target.position.copy(rp);
+      this.sunLight.position.copy(rp).addScaledVector(this.sun, 600);
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  animateRider(dt) {
+    this.rider.userData.update(this.speed, this.cadence, dt);
+  }
+
+  updateCamera(dt, p, dir) {
+    const up = new THREE.Vector3(0, 1, 0);
+    let want, look;
+    const side = new THREE.Vector3(dir.z, 0, -dir.x);
+    const rp = this.rider.position;
+    if (this.preview) {
+      const t = performance.now() / 1000 * 0.06;
+      want = rp.clone().add(new THREE.Vector3(Math.cos(t) * 60, 22, Math.sin(t) * 60));
+      look = rp.clone().addScaledVector(up, 2);
+    } else if (this.cameraMode === 0) {          // chase
+      want = rp.clone().addScaledVector(dir, -6.5).addScaledVector(up, 2.6);
+      look = rp.clone().addScaledVector(dir, 12).addScaledVector(up, 1.0);
+    } else if (this.cameraMode === 1) {          // first person
+      want = rp.clone().addScaledVector(dir, -0.2).addScaledVector(up, 1.75);
+      look = this.geo.at(this.dist + 40).addScaledVector(up, 1.2);
+    } else if (this.cameraMode === 2) {          // side
+      want = rp.clone().addScaledVector(side, -4.2).addScaledVector(up, 1.3).addScaledVector(dir, 0.6);
+      look = rp.clone().addScaledVector(up, 1);
+    } else {                                     // high drone
+      want = rp.clone().addScaledVector(dir, -70).addScaledVector(up, 45);
+      look = rp.clone().addScaledVector(dir, 40);
+    }
+    // while the menu is open, push the scene to the right so the rider isn't hidden behind it
+    const w = this.renderer.domElement.width, h = this.renderer.domElement.height;
+    if (this.preview) this.camera.setViewOffset(w, h, -w * 0.22, 0, w, h);
+    else if (this.camera.view && this.camera.view.enabled) this.camera.clearViewOffset();
+    if (!this.camPos) { this.camPos = want.clone(); this.camLook.copy(look); }
+    const k = 1 - Math.exp(-dt * (this.cameraMode === 1 ? 12 : 3));
+    this.camPos.lerp(want, k); this.camLook.lerp(look, k);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+}

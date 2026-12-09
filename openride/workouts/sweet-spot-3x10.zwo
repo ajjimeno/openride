@@ -1,0 +1,12 @@
+<workout_file>
+    <author>openride</author>
+    <name>Sweet Spot 3x10</name>
+    <description>Three 10-minute blocks at 90% FTP with 5 minutes easy between. Builds sustainable power.</description>
+    <sportType>bike</sportType>
+    <tags/>
+    <workout>
+        <Warmup Duration="600" PowerLow="0.45" PowerHigh="0.75"/>
+        <IntervalsT Repeat="3" OnDuration="600" OffDuration="300" OnPower="0.9" OffPower="0.55"/>
+        <Cooldown Duration="420" PowerLow="0.6" PowerHigh="0.4"/>
+    </workout>
+</workout_file>

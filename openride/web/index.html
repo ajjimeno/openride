@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openride</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<script type="importmap">{ "imports": { "three": "/static/vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<!-- ======================= in-ride HUD ======================= -->
+<div id="hud" class="hidden">
+  <div class="topbar">
+    <div class="metric big"><span id="m-power">0</span><small>W</small><em id="m-wkg">0.0 W/kg</em></div>
+    <div class="metric"><span id="m-hr">--</span><small>bpm</small><em>heart rate</em></div>
+    <div class="metric"><span id="m-cad">0</span><small>rpm</small><em>cadence</em></div>
+    <div class="metric"><span id="m-speed">0.0</span><small>km/h</small><em>speed</em></div>
+    <div class="metric"><span id="m-dist">0.00</span><small>km</small><em id="m-remain">-- to go</em></div>
+    <div class="metric"><span id="m-time">0:00:00</span><em id="m-avg">avg 0 W</em></div>
+    <div class="metric grade"><span id="m-grade">0.0</span><small>%</small><em id="m-tgrade">trainer 0%</em></div>
+  </div>
+
+  <div id="workout-panel" class="hidden">
+    <div class="wk-now"><span id="wk-label">Warm up</span><b id="wk-target">--</b><span id="wk-left">0:00</span></div>
+    <div class="wk-next" id="wk-next"></div>
+    <canvas id="wk-chart" height="70"></canvas>
+    <div class="wk-tools"><span id="wk-scale">100%</span> <kbd>[</kbd><kbd>]</kbd> intensity · <kbd>S</kbd> skip · <kbd>E</kbd> ERG <b id="wk-erg">on</b></div>
+  </div>
+
+  <canvas id="minimap" width="220" height="220"></canvas>
+
+  <div id="street" class="hidden">
+    <img class="a" alt=""><img class="b" alt="">
+    <div class="sv-google"></div>
+    <div class="sv-status hidden"></div>
+    <div class="sv-credit"></div>
+    <div class="sv-tools"><kbd>V</kbd> hide · <kbd>F</kbd> enlarge</div>
+  </div>
+
+  <div class="bottom">
+    <canvas id="profile" height="110"></canvas>
+  </div>
+
+  <div class="controls">
+    <span id="ride-state" class="pill">Ready</span>
+    <button id="btn-go" class="primary">Start <kbd>Space</kbd></button>
+    <button id="btn-end" class="danger">End ride</button>
+    <span class="sep"></span>
+    <button id="btn-down" title="Easier (virtual gear)">−</button>
+    <span id="gear" class="pill">Gear 0</span>
+    <button id="btn-up" title="Harder (virtual gear)">+</button>
+    <button id="btn-erg" title="Toggle ERG mode">ERG <kbd>E</kbd></button>
+    <span id="erg-box" class="hidden"><button id="erg-minus">−</button><span id="erg-w">0 W</span><button id="erg-plus">+</button></span>
+    <button id="btn-cam" title="Camera">Camera <kbd>C</kbd></button>
+    <button id="btn-street" title="Street-level photos">Street <kbd>V</kbd></button>
+    <span id="sim-box" class="hidden sim">Sim rider <button id="eff-minus">easier</button><button id="eff-plus">harder</button></span>
+    <span id="devstat"></span>
+  </div>
+</div>
+
+<!-- ======================= menu ======================= -->
+<div id="menu">
+  <header>
+    <h1>open<span>ride</span></h1>
+    <nav>
+      <button data-tab="routes" class="active">Routes</button>
+      <button data-tab="workouts">Workouts</button>
+      <button data-tab="devices">Devices <i id="dev-dot"></i></button>
+      <button data-tab="settings">Rider</button>
+      <button data-tab="activities">Activities</button>
+    </nav>
+  </header>
+
+  <section id="tab-routes" class="tab">
+    <div class="row">
+      <label class="upload primary">Import GPX / TCX<input type="file" id="route-file" accept=".gpx,.tcx,application/gpx+xml,application/xml,text/xml" multiple hidden></label>
+      <span class="hint">…or drop files anywhere. Elevation comes from terrain data when the file has none.</span>
+    </div>
+    <div id="route-list" class="cards"></div>
+  </section>
+
+  <section id="tab-workouts" class="tab hidden">
+    <div class="row">
+      <label class="upload primary">Import .zwo<input type="file" id="workout-file" accept=".zwo,application/xml,text/xml" multiple hidden></label>
+      <button id="btn-import-zwift">Import from my Zwift folder</button>
+      <span class="hint">Pick a workout, then a route. Leave none selected for a free ride.</span>
+    </div>
+    <div id="workout-list" class="cards"></div>
+  </section>
+
+  <section id="tab-devices" class="tab hidden">
+    <div id="dev-slots" class="slots"></div>
+    <div class="row">
+      <button id="btn-scan" class="primary">Scan for devices</button>
+      <span class="hint" id="scan-hint">Wake your trainer (pedal a few strokes) and close Zwift or any other app connected to it.</span>
+    </div>
+    <div id="scan-list" class="cards"></div>
+  </section>
+
+  <section id="tab-settings" class="tab hidden">
+    <form id="settings-form" class="form"></form>
+  </section>
+
+  <section id="tab-activities" class="tab hidden">
+    <div id="activity-list"></div>
+  </section>
+
+  <footer>
+    <div id="selection">No route selected</div>
+    <button id="btn-ride" class="primary big" disabled>Ride</button>
+  </footer>
+</div>
+
+<div id="loading" class="hidden">Loading terrain…</div>
+<div id="drop" class="hidden">Drop GPX, TCX or ZWO files</div>
+<div id="toast"></div>
+<div id="summary" class="modal hidden"></div>
+<div id="attrib"></div>
+
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+"""User settings and data directories.
+
+Everything lives under ``~/.openride`` (override with the OPENRIDE_HOME
+environment variable): settings.json, imported routes, recorded activities
+and the map/elevation tile cache.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+
+def home() -> Path:
+    p = Path(os.environ.get("OPENRIDE_HOME", Path.home() / ".openride"))
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def routes_dir() -> Path:
+    p = home() / "routes"
+    p.mkdir(exist_ok=True)
+    return p
+
+
+def activities_dir() -> Path:
+    p = home() / "activities"
+    p.mkdir(exist_ok=True)
+    return p
+
+
+def workouts_dir() -> Path:
+    p = home() / "workouts"
+    p.mkdir(exist_ok=True)
+    return p
+
+
+def cache_dir() -> Path:
+    p = home() / "cache"
+    p.mkdir(exist_ok=True)
+    return p
+
+
+# Tile sources. Elevation must be in Terrarium encoding.
+# Imagery URLs use {z}/{x}/{y}; swap them in settings.json for another provider.
+DEFAULT_TILE_SOURCES = {
+    "elevation": {
+        "url": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+        "ext": "png",
+        "max_zoom": 15,
+        "attribution": "Elevation: Mapzen Terrain Tiles (AWS Open Data), SRTM, USGS, others",
+    },
+    "imagery": {
+        "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        "ext": "jpg",
+        "max_zoom": 18,
+        "attribution": "Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+    },
+}
+
+
+@dataclass
+class Settings:
+    # Rider & bike (used by the physics model)
+    rider_weight_kg: float = 75.0
+    bike_weight_kg: float = 9.0
+    ftp_w: int = 200
+    cda_m2: float = 0.32
+    crr: float = 0.004
+    drivetrain_efficiency: float = 0.97
+
+    # Trainer behaviour
+    trainer_difficulty: float = 0.5   # like Zwift's slider: fraction of real grade sent
+    max_trainer_grade: float = 20.0   # clamp in %
+    min_trainer_grade: float = -10.0
+
+    # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
+    elevation_source: str = "auto"
+
+    # Remembered devices (BLE addresses / ids)
+    trainer_address: str = ""
+    hr_address: str = ""
+    power_address: str = ""   # optional separate power meter (Cycling Power Service)
+
+    # Street-level photos beside the 3D view: "off", "mapillary" or "google"
+    street_provider: str = "off"
+    mapillary_token: str = ""
+    google_maps_key: str = ""
+
+    tile_sources: dict = field(default_factory=lambda: json.loads(json.dumps(DEFAULT_TILE_SOURCES)))
+
+    @property
+    def system_mass(self) -> float:
+        return self.rider_weight_kg + self.bike_weight_kg
+
+    # ---- persistence -------------------------------------------------------
+    @classmethod
+    def load(cls) -> "Settings":
+        path = home() / "settings.json"
+        s = cls()
+        if path.exists():
+            try:
+                data = json.loads(path.read_text())
+                s.update(data)
+            except (ValueError, OSError):
+                pass
+        return s
+
+    def save(self) -> None:
+        (home() / "settings.json").write_text(json.dumps(asdict(self), indent=2))
+
+    def update(self, data: dict) -> None:
+        names = {f.name: f for f in fields(self)}
+        for k, v in data.items():
+            if k not in names:
+                continue
+            cur = getattr(self, k)
+            if isinstance(cur, bool):
+                v = bool(v)
+            elif isinstance(cur, int) and not isinstance(cur, bool):
+                v = int(float(v))
+            elif isinstance(cur, float):
+                v = float(v)
+            elif isinstance(cur, str):
+                v = str(v)
+            elif isinstance(cur, dict):
+                merged = dict(cur)
+                merged.update(v or {})
+                v = merged
+            setattr(self, k, v)
+
+    def to_dict(self) -> dict:
+        return asdict(self)

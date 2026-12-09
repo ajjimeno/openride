@@ -1,0 +1,259 @@
+"""Command line interface.
+
+  openride                         start the 3D app in your browser (same as `serve`)
+  openride serve [--sim]           ... with simulated trainer + HR (no hardware needed)
+  openride scan                    list nearby trainers, power meters, HR straps
+  openride pair trainer ADDRESS    remember a device (roles: trainer, hr, power)
+  openride route add FILE.gpx      import a GPX/TCX route (elevation from DEM if missing)
+  openride route list | rm ID
+  openride ride ROUTE_ID [--sim]   ride headless with a live terminal dashboard
+  openride workout list | add FILE.zwo | rm ID | import-zwift [DIR]
+  openride ride ROUTE_ID --workout WORKOUT_ID
+  openride activities              list recorded rides (TCX files for Strava etc.)
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+from pathlib import Path
+
+from . import __version__, config
+
+
+def _fmt_time(s: float) -> str:
+    s = int(s)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def cmd_serve(a) -> None:
+    from .server import serve
+    serve(a.host, a.port, sim=a.sim, open_browser=not a.no_browser)
+
+
+def cmd_scan(a) -> None:
+    from .ble.devices import scan
+    print(f"Scanning for {a.timeout:.0f}s ...")
+    try:
+        found = asyncio.run(scan(a.timeout))
+    except Exception as e:
+        sys.exit(f"Bluetooth unavailable: {e}\n(On WSL2 run openride from Windows instead, or attach the adapter with usbipd.)")
+    if not found:
+        print("No fitness devices found. Wake the trainer up (pedal) and make sure no other app is connected to it.")
+    for d in found:
+        print(f"  {d['address']:<40} {d['name']:<28} {','.join(d['kinds']):<16} rssi {d['rssi']}")
+
+
+def cmd_pair(a) -> None:
+    s = config.Settings.load()
+    setattr(s, {"trainer": "trainer_address", "hr": "hr_address", "power": "power_address"}[a.role], a.address)
+    s.save()
+    print(f"Saved {a.role} = {a.address}")
+
+
+def cmd_route(a) -> None:
+    from .route import RouteError, RouteStore, build_route
+    from .tiles import DemSampler, TileCache
+
+    store = RouteStore(config.routes_dir())
+    if a.action == "list":
+        routes = store.list()
+        if not routes:
+            print("No routes yet. Import one with: openride route add my-ride.gpx")
+        for r in routes:
+            print(f"  {r['id']}  {r['distance_m'] / 1000:7.1f} km  {r['ascent_m']:6.0f} m up  {r['name']}")
+    elif a.action == "add":
+        s = config.Settings.load()
+        sampler = None if a.no_dem else DemSampler(TileCache(config.cache_dir(), s.tile_sources))
+        for f in a.files:
+            try:
+                data = Path(f).read_bytes()
+                r = build_route(data, a.name, s.elevation_source, sampler,
+                                fallback_name=Path(f).stem.replace("_", " "))
+            except (OSError, RouteError) as e:
+                print(f"  {f}: {e}")
+                continue
+            store.save(r)
+            dem = "DEM ok" if r["ele_dem"] else "no DEM (offline?)"
+            print(f"  {r['id']}  {r['distance_m'] / 1000:.1f} km  {r['ascent_m']:.0f} m up  {r['name']}  [{dem}]")
+    elif a.action == "rm":
+        for rid in a.files:
+            store.delete(rid)
+            print(f"  removed {rid}")
+
+
+def cmd_workout(a) -> None:
+    from .workout import WorkoutError, WorkoutStore, import_zwift_folder, zwift_workout_dirs
+
+    store = WorkoutStore(config.workouts_dir())
+    if a.action == "list":
+        for w in store.list():
+            print(f"  {w['id']:<28} {w['duration_s'] / 60:5.0f} min  {w['name']}")
+    elif a.action == "add":
+        for f in a.args:
+            try:
+                w = store.add(Path(f).read_bytes(), source=str(Path(f).resolve()))
+                print(f"  {w['id']}  {w['duration_s'] / 60:.0f} min  {w['name']}")
+            except (OSError, WorkoutError) as e:
+                print(f"  {f}: {e}")
+    elif a.action == "rm":
+        for wid in a.args:
+            try:
+                store.delete(wid)
+                print(f"  removed {wid}")
+            except KeyError:
+                print(f"  {wid}: not found (built-in workouts can't be removed)")
+    elif a.action == "import-zwift":
+        extra = Path(a.args[0]) if a.args else None
+        dirs = ([extra] if extra else []) + zwift_workout_dirs()
+        if not dirs:
+            sys.exit("No Zwift workouts folder found (Documents/Zwift/Workouts). Pass the folder: "
+                     "openride workout import-zwift PATH")
+        print("Looking in:\n  " + "\n  ".join(map(str, dirs)))
+        res = import_zwift_folder(store, extra)
+        for f, r in res:
+            print(f"  {Path(f).name}: {r}")
+        if not res:
+            print("  nothing new to import")
+
+
+def cmd_activities(a) -> None:
+    import json
+    d = config.activities_dir()
+    files = sorted(d.glob("*.json"), reverse=True)
+    if not files:
+        print("No activities yet.")
+    for p in files:
+        s = json.loads(p.read_text())["summary"]
+        print(f"  {s['id']}  {s['distance_m'] / 1000:6.1f} km  {_fmt_time(s['elapsed_s'])}  "
+              f"{s['avg_power']:4d} W avg  {s['avg_hr']:3d} bpm  {s['route_name']}")
+    print(f"\nFiles (TCX for Strava/intervals.icu): {d}")
+
+
+def cmd_ride(a) -> None:
+    from .ble.devices import DeviceManager
+    from .route import Route, RouteStore
+    from .session import RideSession
+    from .workout import Workout, WorkoutStore
+
+    s = config.Settings.load()
+    try:
+        route = Route(RouteStore(config.routes_dir()).get(a.route))
+    except KeyError:
+        sys.exit(f"Unknown route {a.route!r}; see `openride route list`")
+    workout = None
+    if a.workout:
+        try:
+            workout = Workout(WorkoutStore(config.workouts_dir()).get(a.workout))
+        except KeyError:
+            sys.exit(f"Unknown workout {a.workout!r}; see `openride workout list`")
+
+    async def run():
+        dm = DeviceManager()
+        if a.sim:
+            await dm.connect("trainer", "sim", ftp=s.ftp_w)
+            await dm.connect("hr", "sim", ftp=s.ftp_w)
+        else:
+            for role, addr in (("trainer", a.trainer or s.trainer_address), ("hr", a.hr or s.hr_address),
+                               ("power", s.power_address)):
+                if addr:
+                    await dm.connect(role, addr, ftp=s.ftp_w)
+        if not dm.devices:
+            sys.exit("No devices configured: use --sim, --trainer ADDR, or `openride pair`.")
+        sess = RideSession(route, s, dm, config.activities_dir(), mode="erg" if a.erg else "sim",
+                           erg_watts=a.erg or 0, workout=workout)
+        await sess.start()
+        print(f"Riding {route.name} ({route.length / 1000:.1f} km). Ctrl+C to finish.\n")
+        try:
+            while sess.state != "finished":
+                await asyncio.sleep(1)
+                v = sess.snapshot()
+                devs = " ".join(f"{d['role']}:{d['state'][:4]}" for d in dm.info())
+                line = (f"\r{_fmt_time(v['elapsed'])}  {v['distance'] / 1000:6.2f}/{route.length / 1000:.1f} km  "
+                        f"{v['power']:4d} W  {v['cadence']:3d} rpm  {v['hr']:3d} bpm  {v['speed_kmh']:5.1f} km/h  "
+                        f"grade {v['grade']:5.1f}% (trainer {v['trainer_grade']:4.1f}%)  ele {v['ele']:5.0f} m  [{devs}] ")
+                wk = v.get("workout")
+                if wk and not wk.get("done"):
+                    tgt = f"{wk['target_w']} W" if wk.get("target_w") is not None else "free"
+                    line += f"| {wk.get('label') or wk.get('kind')} -> {tgt} ({int(wk['remaining'])}s left) "
+                sys.stdout.write(line)
+                sys.stdout.flush()
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            pass
+        finally:
+            aid = await sess.stop()
+            await dm.close()
+            print(f"\n\nSaved activity {aid}" if aid else "\n\nNothing recorded.")
+
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
+
+
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(prog="openride", description="Open-source indoor cycling on any GPX route.")
+    p.add_argument("--version", action="version", version=__version__)
+    p.add_argument("-v", "--verbose", action="store_true")
+    sub = p.add_subparsers(dest="cmd")
+
+    sp = sub.add_parser("serve", help="start the 3D app (default)")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8765)
+    sp.add_argument("--sim", action="store_true", help="simulated trainer and HR strap")
+    sp.add_argument("--no-browser", action="store_true")
+    sp.set_defaults(func=cmd_serve)
+
+    sp = sub.add_parser("scan", help="find Bluetooth trainers / HR straps")
+    sp.add_argument("--timeout", type=float, default=8.0)
+    sp.set_defaults(func=cmd_scan)
+
+    sp = sub.add_parser("pair", help="remember a device for auto-connect")
+    sp.add_argument("role", choices=["trainer", "hr", "power"])
+    sp.add_argument("address")
+    sp.set_defaults(func=cmd_pair)
+
+    sp = sub.add_parser("route", help="manage routes")
+    sp.add_argument("action", choices=["add", "list", "rm"])
+    sp.add_argument("files", nargs="*")
+    sp.add_argument("--name", default="")
+    sp.add_argument("--no-dem", action="store_true", help="don't download terrain elevation")
+    sp.set_defaults(func=cmd_route)
+
+    sp = sub.add_parser("ride", help="ride a route in the terminal")
+    sp.add_argument("route")
+    sp.add_argument("--sim", action="store_true")
+    sp.add_argument("--trainer", default="")
+    sp.add_argument("--hr", default="")
+    sp.add_argument("--erg", type=float, default=0, help="ERG mode at this many watts instead of following the grade")
+    sp.add_argument("--workout", default="", help="run a structured workout (ERG) while riding the route")
+    sp.set_defaults(func=cmd_ride)
+
+    sp = sub.add_parser("workout", help="manage structured workouts (.zwo)")
+    sp.add_argument("action", choices=["list", "add", "rm", "import-zwift"])
+    sp.add_argument("args", nargs="*")
+    sp.set_defaults(func=cmd_workout)
+
+    sp = sub.add_parser("activities", help="list recorded rides")
+    sp.set_defaults(func=cmd_activities)
+
+    # argparse can't put positionals after an option (route add --no-dem x.gpx), so
+    # collect leftovers ourselves for the commands that take file lists.
+    a, extra = p.parse_known_args(argv)
+    if extra:
+        if a.cmd == "route" and not any(x.startswith("-") for x in extra):
+            a.files += extra
+        elif a.cmd == "workout" and not any(x.startswith("-") for x in extra):
+            a.args += extra
+        else:
+            p.error("unrecognized arguments: " + " ".join(extra))
+    logging.basicConfig(level=logging.DEBUG if a.verbose else logging.WARNING,
+                        format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    if not a.cmd:  # bare `openride` (e.g. double-clicked) starts the app
+        a.host, a.port, a.sim, a.no_browser, a.func = "127.0.0.1", 8765, False, False, cmd_serve
+    a.func(a)
+
+
+if __name__ == "__main__":
+    main()

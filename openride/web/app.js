@@ -1,0 +1,567 @@
+import { World } from './world.js';
+import { StreetView } from './street.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const fmtTime = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const fmtMin = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const quality = localStorage.getItem('openride.quality') || 'medium';
+const world = new World($('#view'), quality);
+const street = new StreetView($('#street'));
+const app = {
+  routes: [], workouts: [], settings: {}, devices: [],
+  routeId: null, workoutId: null, route: null, riding: false, last: null, ftp: 200,
+};
+
+function toast(msg, ms = 3500) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+// ------------------------------------------------------------ websocket --
+let ws;
+function connectWs() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(connectWs, 1500);
+}
+const send = (cmd) => ws && ws.readyState === 1 && ws.send(JSON.stringify(cmd));
+
+function onMessage(m) {
+  switch (m.type) {
+    case 'state': app.last = m; if (app.riding) { world.setState(m); updateHud(m); } break;
+    case 'live': renderLive(m); break;
+    case 'devices': app.devices = m.devices; renderDevices(); break;
+    case 'scan': renderScan(m); break;
+    case 'finished': showSummary(m); break;
+    case 'error': toast(m.message); break;
+  }
+}
+
+// ----------------------------------------------------------------- tabs --
+$$('nav button').forEach(b => b.onclick = () => {
+  $$('nav button').forEach(x => x.classList.toggle('active', x === b));
+  $$('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + b.dataset.tab));
+  if (b.dataset.tab === 'activities') loadActivities();
+});
+
+// --------------------------------------------------------------- routes --
+async function loadRoutes() {
+  app.routes = await (await fetch('/api/routes')).json();
+  renderRoutes();
+}
+
+function drawProfile(canvas, pts, opts = {}) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth || 200, H = canvas.clientHeight || 54;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr);
+  if (!pts || pts.length < 2) return;
+  const eles = pts.map(p => p[2]);
+  const lo = Math.min(...eles), hi = Math.max(...eles), span = Math.max(30, hi - lo);
+  const pad = opts.pad ?? 2, top = opts.top ?? 4;
+  const x = (i) => pad + (W - 2 * pad) * i / (pts.length - 1);
+  const y = (e) => H - pad - (H - top - pad) * (e - lo) / span;
+  // grade-coloured fill
+  const D = opts.dist, n = pts.length;
+  const k = D ? Math.max(1, Math.round(50 / Math.max(1, D[n - 1] / n))) : 1;  // grade over ~100 m
+  for (let i = 1; i < n; i++) {
+    const a = Math.max(0, i - k), b = Math.min(n - 1, i + k);
+    const gr = D && D[b] > D[a] ? (eles[b] - eles[a]) / (D[b] - D[a]) * 100 : 0;
+    g.fillStyle = !opts.dist ? 'rgba(255,106,19,.55)' : gr > 8 ? '#d7263d' : gr > 5 ? '#f46036' : gr > 2 ? '#f6ae2d' : gr > -2 ? '#7bc96f' : '#4ea8de';
+    g.beginPath(); g.moveTo(x(i - 1), H); g.lineTo(x(i - 1), y(eles[i - 1])); g.lineTo(x(i), y(eles[i])); g.lineTo(x(i), H); g.fill();
+  }
+  g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.2; g.beginPath();
+  pts.forEach((p, i) => i ? g.lineTo(x(i), y(p[2])) : g.moveTo(x(i), y(p[2]))); g.stroke();
+  return { x, y, lo, hi, W, H };
+}
+
+function renderRoutes() {
+  const el = $('#route-list');
+  if (!app.routes.length) { el.innerHTML = '<p class="hint">No routes yet — import a GPX file to get started.</p>'; return; }
+  el.innerHTML = app.routes.map(r => `
+    <div class="card ${r.id === app.routeId ? 'selected' : ''}" data-id="${r.id}">
+      <button class="del" title="Delete">✕</button>
+      <h3>${esc(r.name)}</h3>
+      <div class="meta">${(r.distance_m / 1000).toFixed(1)} km · ${Math.round(r.ascent_m)} m ↑${r.loop ? ' · loop' : ''}</div>
+      <canvas></canvas>
+    </div>`).join('');
+  $$('#route-list .card').forEach((c, i) => {
+    drawProfile(c.querySelector('canvas'), app.routes[i].preview);
+    c.onclick = () => selectRoute(c.dataset.id);
+    c.querySelector('.del').onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm(`Delete route "${app.routes[i].name}"?`)) return;
+      await fetch(`/api/routes/${c.dataset.id}`, { method: 'DELETE' });
+      if (app.routeId === c.dataset.id) app.routeId = null;
+      loadRoutes(); updateSelection();
+    };
+  });
+}
+
+async function selectRoute(id) {
+  app.routeId = id;
+  renderRoutes(); updateSelection();
+  const r = await (await fetch(`/api/routes/${id}`)).json();
+  app.route = r;
+  world.setRoute(r);
+  world.setPreview(true);
+}
+
+function updateSelection() {
+  const r = app.routes.find(x => x.id === app.routeId), w = app.workouts.find(x => x.id === app.workoutId);
+  $('#selection').innerHTML = r
+    ? `<b>${esc(r.name)}</b> · ${(r.distance_m / 1000).toFixed(1)} km${w ? ` · workout <b>${esc(w.name)}</b>` : ' · free ride'}`
+    : 'Pick a route' + (w ? ` for workout <b>${esc(w.name)}</b>` : '');
+  $('#btn-ride').disabled = !r;
+}
+
+async function uploadFiles(files) {
+  for (const f of files) {
+    const isZwo = /\.zwo$/i.test(f.name);
+    const fd = new FormData(); fd.append('file', f, f.name);
+    toast(`Importing ${f.name}…${isZwo ? '' : ' (fetching terrain elevation)'}`, 20000);
+    const r = await fetch(isZwo ? '/api/workouts' : '/api/routes', { method: 'POST', body: fd });
+    const j = await r.json();
+    if (!r.ok) { toast(`${f.name}: ${j.error}`, 6000); continue; }
+    if (isZwo) { toast(`Workout imported: ${j.added.map(a => a.name).join(', ')}`); await loadWorkouts(); }
+    else { toast(`Route imported: ${j.name} — ${(j.distance_m / 1000).toFixed(1)} km, ${Math.round(j.ascent_m)} m climbing`); await loadRoutes(); selectRoute(j.id); }
+  }
+}
+$('#route-file').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
+$('#workout-file').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('#drop').classList.remove('hidden'); });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) $('#drop').classList.add('hidden'); });
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault(); dragDepth = 0; $('#drop').classList.add('hidden');
+  if (!app.riding) uploadFiles([...e.dataTransfer.files]);
+});
+
+// ------------------------------------------------------------- workouts --
+async function loadWorkouts() {
+  app.workouts = await (await fetch('/api/workouts')).json();
+  renderWorkouts();
+}
+
+const zoneColor = (f) => f == null ? '#8892a6' : f < 0.6 ? '#7f8c8d' : f < 0.76 ? '#3498db' : f < 0.9 ? '#2ecc71' : f < 1.05 ? '#f1c40f' : f < 1.19 ? '#e67e22' : '#e74c3c';
+
+function drawWorkout(canvas, segments, progress = null) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth || 200, H = canvas.clientHeight || 54;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr);
+  const total = segments.reduce((a, s) => a + s.duration, 0);
+  const maxP = Math.max(1.3, ...segments.map(s => Math.max(s.start, s.end)));
+  let t = 0;
+  for (const s of segments) {
+    const x0 = t / total * W, x1 = (t + s.duration) / total * W;
+    if (s.kind === 'free') {
+      g.fillStyle = 'rgba(136,146,166,.5)'; g.fillRect(x0, H * 0.55, x1 - x0, H * 0.45);
+    } else {
+      const steps = s.kind === 'ramp' ? 12 : 1;
+      for (let k = 0; k < steps; k++) {
+        const f = s.start + (s.end - s.start) * (k + 0.5) / steps;
+        const a = x0 + (x1 - x0) * k / steps, b = x0 + (x1 - x0) * (k + 1) / steps;
+        g.fillStyle = zoneColor(f);
+        const h = H * f / maxP;
+        g.fillRect(a, H - h, b - a + 0.5, h);
+      }
+    }
+    t += s.duration;
+  }
+  if (progress != null) {
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(0, 0, progress / total * W, H);
+    g.fillStyle = '#fff'; g.fillRect(progress / total * W - 1, 0, 2, H);
+  }
+}
+
+function renderWorkouts() {
+  const el = $('#workout-list');
+  el.innerHTML = `<div class="card ${!app.workoutId ? 'selected' : ''}" data-id=""><h3>Free ride</h3><div class="meta">Trainer follows the route gradient</div></div>` +
+    app.workouts.map(w => `
+    <div class="card ${w.id === app.workoutId ? 'selected' : ''}" data-id="${w.id}">
+      ${w.builtin ? '' : '<button class="del" title="Delete">✕</button>'}
+      <h3>${esc(w.name)}</h3>
+      <div class="meta">${Math.round(w.duration_s / 60)} min${w.builtin ? ' · built-in' : ''}</div>
+      <canvas></canvas>
+      <div class="desc">${esc(w.description)}</div>
+    </div>`).join('');
+  $$('#workout-list .card').forEach(c => {
+    const w = app.workouts.find(x => x.id === c.dataset.id);
+    if (w) drawWorkout(c.querySelector('canvas'), w.segments);
+    c.onclick = () => { app.workoutId = c.dataset.id || null; renderWorkouts(); updateSelection(); };
+    const del = c.querySelector('.del');
+    if (del) del.onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm(`Delete workout "${w.name}"?`)) return;
+      await fetch(`/api/workouts/${w.id}`, { method: 'DELETE' });
+      if (app.workoutId === w.id) app.workoutId = null;
+      loadWorkouts(); updateSelection();
+    };
+  });
+}
+
+$('#btn-import-zwift').onclick = async () => {
+  const j = await (await fetch('/api/workouts/import-zwift', { method: 'POST' })).json();
+  if (!j.results.length) toast('No new .zwo files found in Documents/Zwift/Workouts. You can also drop .zwo files here.', 6000);
+  else toast(`Imported ${j.imported} workout(s) from your Zwift folder`);
+  loadWorkouts();
+};
+
+// -------------------------------------------------------------- devices --
+const ROLES = [['trainer', 'Smart trainer', 'FTMS trainers: Zwift Hub, Wahoo KICKR, Tacx, Elite, Saris…'],
+  ['hr', 'Heart rate', 'Any Bluetooth HR strap or watch broadcasting HR'],
+  ['power', 'Power meter', 'Optional: overrides trainer power']];
+
+function renderDevices() {
+  const by = Object.fromEntries(app.devices.map(d => [d.role, d]));
+  $('#dev-slots').innerHTML = ROLES.map(([role, title, hint]) => {
+    const d = by[role];
+    return `<div class="slot"><h4>${title}</h4>
+      <div class="st ${d ? d.state : ''}">${d ? `${esc(d.name)} — ${d.state}${d.error ? ': ' + esc(d.error) : ''}${role === 'trainer' && d.state === 'connected' ? (d.controllable ? ' (controllable)' : ' (read-only)') : ''}` : esc(hint)}</div>
+      ${d ? `<button data-act="disconnect" data-role="${role}">Disconnect</button> <button data-act="forget" data-role="${role}">Forget</button>`
+    : role !== 'power' ? `<button data-act="sim" data-role="${role}">Use simulator</button>` : ''}
+    </div>`;
+  }).join('');
+  $$('#dev-slots button').forEach(b => b.onclick = () => {
+    const role = b.dataset.role;
+    if (b.dataset.act === 'sim') send({ cmd: 'connect', role, address: 'sim' });
+    else send({ cmd: b.dataset.act, role });
+  });
+  const tr = by.trainer;
+  $('#dev-dot').classList.toggle('ok', !!tr && tr.state === 'connected');
+  $('#sim-box').classList.toggle('hidden', !(tr && tr.kind === 'sim'));
+  $('#devstat').textContent = app.devices.map(d => `${d.role}: ${d.state}`).join(' · ');
+}
+
+$('#btn-scan').onclick = () => {
+  $('#btn-scan').disabled = true; $('#scan-hint').textContent = 'Scanning…';
+  send({ cmd: 'scan', timeout: 8 });
+};
+
+function renderScan(m) {
+  $('#btn-scan').disabled = false;
+  $('#scan-hint').textContent = m.error || (m.devices.length ? 'Pick a role for each device.' : 'Nothing found. Wake the trainer by pedalling and make sure Zwift/other apps are closed.');
+  $('#scan-list').innerHTML = m.devices.map(d => `
+    <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.rssi} dBm</div>
+      <div class="row">${(d.kinds.includes('trainer') || d.kinds.includes('zwift') || d.kinds.includes('power') ? ['trainer'] : [])
+    .concat(d.kinds.includes('power') ? ['power'] : []).concat(d.kinds.includes('hr') ? ['hr'] : [])
+    .map(role => `<button data-role="${role}" data-addr="${esc(d.address)}" data-name="${esc(d.name)}">Use as ${role}</button>`).join('')}</div></div>`).join('');
+  $$('#scan-list button').forEach(b => b.onclick = () => {
+    send({ cmd: 'connect', role: b.dataset.role, address: b.dataset.addr, name: b.dataset.name });
+    toast(`Connecting ${b.dataset.name}…`);
+  });
+}
+
+function renderLive(m) {
+  // Shown on the devices tab so pairing can be verified before riding.
+  const tr = app.devices.find(d => d.role === 'trainer');
+  if (!$('#tab-devices').classList.contains('hidden') && app.devices.length) {
+    $('#scan-hint').dataset.live = `${Math.round(m.power)} W · ${Math.round(m.cadence)} rpm · ${m.hr ? Math.round(m.hr) + ' bpm' : '-- bpm'}`;
+    $('#devstat').textContent = $('#scan-hint').dataset.live;
+    const slots = $$('#dev-slots .slot .st.connected');
+    if (slots.length && tr) slots[0].title = $('#scan-hint').dataset.live;
+  }
+}
+
+// ------------------------------------------------------------- settings --
+const FIELDS = [
+  ['rider_weight_kg', 'Rider weight (kg)', 'number', 0.1], ['bike_weight_kg', 'Bike weight (kg)', 'number', 0.1],
+  ['ftp_w', 'FTP (W)', 'number', 1], ['trainer_difficulty', 'Trainer difficulty (0–1, share of real grade)', 'number', 0.05],
+  ['max_trainer_grade', 'Max grade sent to trainer (%)', 'number', 0.5], ['min_trainer_grade', 'Min grade sent to trainer (%)', 'number', 0.5],
+  ['cda_m2', 'CdA (m²)', 'number', 0.01], ['crr', 'Rolling resistance Crr', 'number', 0.0005],
+  ['elevation_source', 'Route elevation', 'select', ['auto', 'gpx', 'dem']],
+  ['street_provider', 'Street-level photos', 'select', ['off', 'mapillary', 'google']],
+  ['mapillary_token', 'Mapillary client token', 'text'],
+  ['google_maps_key', 'Google Maps API key (Street View)', 'text'],
+];
+
+async function loadSettings() {
+  app.settings = await (await fetch('/api/settings')).json();
+  app.ftp = app.settings.ftp_w;
+  street.configure(app.settings);
+  $('#settings-form').innerHTML = FIELDS.map(([k, label, type, step]) => type === 'select'
+    ? `<label>${label}<select name="${k}">${step.map(o => `<option ${app.settings[k] === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`
+    : type === 'text' ? `<label>${label}<input name="${k}" type="password" autocomplete="off" value="${esc(app.settings[k])}"></label>`
+    : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`).join('') +
+    `<p class="hint full">Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−) shift the grade in 1% steps.
+     "Route elevation" applies to newly imported routes: auto uses the file's elevation if present, otherwise terrain data.</p>
+    <p class="hint full">Street-level photos follow you along the route next to the 3D view. Mapillary is open and free
+     (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills
+     Street View loads beyond its free monthly quota. Coverage on remote roads varies.</p>
+     <label>Graphics quality<select id="quality">${['low', 'medium', 'high'].map(q => `<option ${q === quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
+     <p class="hint full">Graphics: <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent
+     integrated graphics, <b>high</b> for gaming GPUs / Apple M-series (sharper imagery, larger shadows). Changing it reloads the page.</p>
+     <div class="full"><button class="primary" type="submit">Save</button></div>`;
+}
+$('#settings-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target).entries());
+  const q = $('#quality').value;
+  if (q !== quality) { localStorage.setItem('openride.quality', q); }
+  app.settings = await (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
+  app.ftp = app.settings.ftp_w;
+  street.configure(app.settings);
+  toast('Saved');
+  if (q !== quality) setTimeout(() => location.reload(), 400);
+};
+
+// ----------------------------------------------------------- activities --
+async function loadActivities() {
+  const list = await (await fetch('/api/activities')).json();
+  $('#activity-list').innerHTML = list.length ? `<table class="acts"><tr><th>Date</th><th>Route / workout</th><th>Distance</th><th>Time</th><th>Avg W</th><th>NP</th><th>TSS</th><th>Avg HR</th><th></th></tr>${list.map(a => `
+    <tr data-id="${a.id}"><td>${new Date(a.start * 1000).toLocaleString()}</td><td>${esc(a.route_name)}${a.workout ? `<br><small class="hint">${esc(a.workout)}</small>` : ''}</td>
+    <td>${(a.distance_m / 1000).toFixed(1)} km</td><td>${fmtTime(a.elapsed_s)}</td><td>${a.avg_power}</td><td>${a.np ?? '--'}</td><td>${a.tss ?? '--'}</td><td>${a.avg_hr || '--'}</td>
+    <td><a href="/api/activities/${a.id}.tcx" onclick="event.stopPropagation()">TCX</a></td></tr>`).join('')}</table>
+    <p class="hint">Click a ride for charts and interval details. Upload the TCX to Strava, intervals.icu, TrainingPeaks or Garmin Connect (workout intervals become laps).</p>` : '<p class="hint">No rides yet.</p>';
+  $$('#activity-list tr[data-id]').forEach(tr => tr.onclick = () => showActivity(tr.dataset.id));
+}
+
+function intervalTable(iv) {
+  if (!iv || !iv.length) return '';
+  return `<h3>Intervals</h3><div class="ivwrap"><table class="iv"><tr><th>#</th><th>Segment</th><th>Time</th><th>Target</th><th>Avg W</th><th>%</th><th>Max W</th><th>Avg HR</th><th>Cad</th></tr>
+    ${iv.map(x => `<tr><td>${x.index + 1}</td><td>${esc(x.label)}</td><td>${fmtMin(x.duration_s)}${x.duration_s < x.planned_s - 2 ? ` <small class="hint">/ ${fmtMin(x.planned_s)}</small>` : ''}</td>
+    <td>${x.target_w != null ? x.target_w + ' W' : 'free'}</td><td>${x.avg_power}</td>
+    <td class="${x.compliance == null ? '' : Math.abs(x.compliance - 100) <= 5 ? 'good' : Math.abs(x.compliance - 100) <= 12 ? 'meh' : 'bad'}">${x.compliance != null ? x.compliance + '%' : ''}</td>
+    <td>${x.max_power}</td><td>${x.avg_hr || '--'}</td><td>${x.avg_cadence || '--'}</td></tr>`).join('')}</table></div>`;
+}
+
+function statsGrid(s) {
+  return `<div class="stats">
+      <div>Distance<b>${((s.distance_m || 0) / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(s.elapsed_s || 0)}</b></div>
+      <div>Avg power<b>${s.avg_power || 0} W</b></div><div>Normalized power<b>${s.np ?? '--'} W</b></div>
+      <div>Max power<b>${s.max_power || 0} W</b></div><div>TSS / IF<b>${s.tss ?? '--'} / ${s.if ?? '--'}</b></div>
+      <div>Avg / max HR<b>${s.avg_hr || '--'} / ${s.max_hr || '--'} bpm</b></div><div>Avg cadence<b>${s.avg_cadence || '--'} rpm</b></div>
+      <div>Climbed<b>${s.climbed_m || 0} m</b></div><div>Energy<b>${s.kj || 0} kJ</b></div>
+    </div>`;
+}
+
+function drawActivityChart(canvas, samples) {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr);
+  if (samples.length < 2) return;
+  const n = samples.length, x = (i) => 40 + (W - 80) * i / (n - 1);
+  const eles = samples.map(s => s.ele), lo = Math.min(...eles), hi = Math.max(...eles);
+  g.fillStyle = 'rgba(255,255,255,.08)'; g.beginPath(); g.moveTo(x(0), H);
+  samples.forEach((s, i) => g.lineTo(x(i), H - 10 - (H - 30) * (s.ele - lo) / Math.max(20, hi - lo)));
+  g.lineTo(x(n - 1), H); g.fill();
+  const maxP = Math.max(100, ...samples.map(s => Math.max(s.power, s.target || 0))) * 1.1;
+  const yp = (p) => H - 10 - (H - 30) * p / maxP;
+  const line = (key, color, smoothN = 1) => {
+    g.strokeStyle = color; g.lineWidth = 1.4; g.beginPath();
+    let started = false;
+    for (let i = 0; i < n; i++) {
+      let v = 0, c = 0;
+      for (let k = Math.max(0, i - smoothN + 1); k <= i; k++) { const sv = samples[k][key]; if (sv != null) { v += sv; c++; } }
+      if (!c) { started = false; continue; }
+      const Y = key === 'hr' ? H - 10 - (H - 30) * (v / c - 40) / 170 : yp(v / c);
+      if (!started) { g.moveTo(x(i), Y); started = true; } else g.lineTo(x(i), Y);
+    }
+    g.stroke();
+  };
+  if (samples.some(s => s.target != null)) { g.setLineDash([4, 3]); line('target', '#ffd166'); g.setLineDash([]); }
+  line('power', '#ff6a13', 3);
+  line('hr', '#e74c3c', 1);
+  g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '11px system-ui';
+  g.fillText(`${Math.round(maxP / 1.1)} W`, 2, yp(maxP / 1.1) + 4); g.fillText('0', 2, H - 8);
+  g.fillText(`0:00`, 40, H - 1); g.fillText(fmtTime(samples[n - 1].el ?? n), W - 80, H - 1);
+  g.fillStyle = '#ff6a13'; g.fillText('■ power', W - 230, 14); g.fillStyle = '#ffd166'; g.fillText('■ target', W - 170, 14);
+  g.fillStyle = '#e74c3c'; g.fillText('■ HR', W - 110, 14); g.fillStyle = 'rgba(255,255,255,.4)'; g.fillText('■ elevation', W - 70, 14);
+}
+
+async function showActivity(id) {
+  const a = await (await fetch(`/api/activities/${id}`)).json();
+  const s = a.summary;
+  const m = $('#summary');
+  m.classList.remove('hidden');
+  m.innerHTML = `<div class="box wide"><h2>${esc(s.route_name)}</h2>
+    <div class="hint">${new Date(s.start * 1000).toLocaleString()}${s.workout ? ` · workout <b>${esc(s.workout)}</b>${s.workout_scale && s.workout_scale !== 1 ? ` at ${Math.round(s.workout_scale * 100)}%` : ''}` : ''} · FTP ${s.ftp ?? '--'} W</div>
+    ${statsGrid(s)}
+    <canvas id="act-chart" style="width:100%;height:180px"></canvas>
+    ${intervalTable(a.intervals)}
+    <div class="row"><a class="upload primary" href="/api/activities/${id}.tcx">Download TCX</a><a class="upload" href="/api/activities/${id}.json">Download JSON</a>
+    <span class="sep" style="flex:1"></span><button id="act-del" class="danger">Delete</button><button id="act-close">Close</button></div></div>`;
+  drawActivityChart($('#act-chart'), a.samples);
+  $('#act-close').onclick = () => m.classList.add('hidden');
+  $('#act-del').onclick = async () => {
+    if (!confirm('Delete this ride?')) return;
+    await fetch(`/api/activities/${id}`, { method: 'DELETE' });
+    m.classList.add('hidden'); loadActivities();
+  };
+}
+
+// ------------------------------------------------------------------ ride --
+$('#btn-ride').onclick = () => startRide();
+
+async function startRide() {
+  if (!app.routeId) return;
+  if (!app.route || app.route.id !== app.routeId) await selectRoute(app.routeId);
+  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId });
+  app.riding = true; app.endSent = false;
+  app.wk = app.workouts.find(w => w.id === app.workoutId) || null;
+  $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
+  $('#workout-panel').classList.toggle('hidden', !app.wk);
+  $('#street').classList.toggle('hidden', !street.enabled);
+  world.setPreview(false);
+  world.dist = 0; world.targetDist = 0;
+  setTimeout(drawHudProfile, 50);
+}
+
+function drawHudProfile(pos) {
+  const r = app.route; if (!r) return;
+  const c = $('#profile');
+  const step = Math.max(1, Math.floor(r.points.length / 900));
+  const pts = r.points.filter((_, i) => i % step === 0);
+  const info = drawProfile(c, pts, { dist: pts.map(p => p[3]), pad: 8, top: 18 });
+  if (pos != null && info) {
+    const g = c.getContext('2d');
+    const i = Math.min(pts.length - 1, Math.round(pos / r.distance_m * (pts.length - 1)));
+    const X = info.x(i), Y = info.y(pts[i][2]);
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(X, 0, info.W - X, info.H);
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fill();
+    g.font = '12px system-ui'; g.fillText(`${Math.round(pts[i][2])} m`, Math.min(info.W - 50, X + 8), Math.max(14, Y - 8));
+  }
+  // labels
+  const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '11px system-ui';
+  g.fillText(`${Math.round(Math.min(...r.points.map(p => p[2])))}–${Math.round(Math.max(...r.points.map(p => p[2])))} m`, 10, 13);
+}
+
+function drawMinimap(s) {
+  const r = app.route; if (!r) return;
+  const c = $('#minimap'), dpr = window.devicePixelRatio || 1;
+  c.width = 220 * dpr; c.height = 220 * dpr;
+  const g = c.getContext('2d'); g.scale(dpr, dpr);
+  if (!drawMinimap.cache || drawMinimap.cache.id !== r.id) {
+    const lat0 = r.points[0][0], k = Math.cos(lat0 * Math.PI / 180);
+    const xy = r.points.map(p => [p[1] * k, -p[0]]);
+    const xs = xy.map(p => p[0]), ys = xy.map(p => p[1]);
+    const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
+    const sc = 190 / Math.max(maxx - minx, maxy - miny);
+    const ox = 110 - (minx + maxx) / 2 * sc, oy = 110 - (miny + maxy) / 2 * sc;
+    drawMinimap.cache = { id: r.id, pts: xy.map(([x, y]) => [x * sc + ox, y * sc + oy]), k, sc, ox, oy };
+  }
+  const C = drawMinimap.cache;
+  g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath();
+  C.pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+  const done = Math.floor(s.distance / r.distance_m * (C.pts.length - 1));
+  g.strokeStyle = '#ff6a13'; g.beginPath();
+  C.pts.slice(0, done + 1).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+  const px = s.lon * C.k * C.sc + C.ox, py = -s.lat * C.sc + C.oy;
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(px, py, 5, 0, 7); g.fill();
+  g.strokeStyle = '#ff6a13'; g.lineWidth = 2; g.stroke();
+}
+
+let lastProfileDraw = 0;
+function updateHud(s) {
+  $('#m-power').textContent = s.power;
+  $('#m-wkg').textContent = `${s.wkg.toFixed(1)} W/kg`;
+  $('#m-hr').textContent = s.hr || '--';
+  $('#m-cad').textContent = s.cadence;
+  $('#m-speed').textContent = s.speed_kmh.toFixed(1);
+  $('#m-dist').textContent = (s.distance / 1000).toFixed(2);
+  $('#m-remain').textContent = `${Math.max(0, (s.route_length - s.distance) / 1000).toFixed(1)} km to go`;
+  $('#m-time').textContent = fmtTime(s.elapsed);
+  $('#m-avg').textContent = `avg ${s.avg_power} W · ${s.climbed} m ↑`;
+  const ge = $('#m-grade'); ge.textContent = s.grade.toFixed(1);
+  ge.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
+  $('#m-tgrade').textContent = s.mode === 'erg' || (s.workout && s.workout.erg && !s.workout.done && s.workout.kind !== 'free')
+    ? 'ERG' : `trainer ${s.trainer_grade.toFixed(1)}%`;
+  $('#gear').textContent = `Gear ${s.gear > 0 ? '+' : ''}${s.gear}`;
+  const labels = { ready: 'Ready — pedal or press Start', riding: 'Riding', paused: 'Paused', finished: 'Finished' };
+  $('#ride-state').textContent = labels[s.state] || s.state;
+  $('#btn-go').innerHTML = s.state === 'riding' ? 'Pause <kbd>Space</kbd>' : (s.state === 'ready' ? 'Start' : 'Resume') + ' <kbd>Space</kbd>';
+  $('#erg-box').classList.toggle('hidden', s.mode !== 'erg' || !!s.workout);
+  $('#erg-w').textContent = `${Math.round(s.erg_watts)} W`;
+  $('#btn-erg').classList.toggle('primary', s.mode === 'erg');
+  if (s.state === 'finished' && !app.endSent) { app.endSent = true; send({ cmd: 'end' }); }
+  // auto-start when the rider starts pedalling
+  if (s.state === 'ready' && s.power > 30 && !app.autoStarted) { app.autoStarted = true; send({ cmd: 'resume' }); }
+  street.update(s.lat, s.lon, s.heading);
+  const now = performance.now();
+  if (now - lastProfileDraw > 1000) { lastProfileDraw = now; drawHudProfile(s.distance); drawMinimap(s); }
+  const w = s.workout;
+  if (w && app.wk) {
+    $('#wk-label').textContent = w.done ? 'Workout complete 🎉' : (w.label || (w.kind === 'free' ? 'Free ride' : 'Steady'));
+    $('#wk-target').textContent = w.done ? '' : w.target_w != null ? `${w.target_w} W` : 'ride by feel';
+    $('#wk-left').textContent = w.done ? '' : fmtMin(w.remaining);
+    $('#wk-next').textContent = w.next ? `Next: ${w.next.label || w.next.kind} ${w.next.target_w != null ? w.next.target_w + ' W' : ''} for ${fmtMin(w.next.duration)}${w.cadence ? ` · cadence ${w.cadence} rpm` : ''}` : '';
+    $('#wk-scale').textContent = `${Math.round(w.scale * 100)}%`;
+    $('#wk-erg').textContent = w.erg ? 'on' : 'off';
+    drawWorkout($('#wk-chart'), app.wk.segments.map(sg => ({ ...sg, start: sg.start * w.scale, end: sg.end * w.scale })), w.t);
+  }
+}
+
+function togglePause() {
+  const st = app.last?.state;
+  if (st === 'riding') send({ cmd: 'pause' }); else { app.autoStarted = true; send({ cmd: 'resume' }); }
+}
+$('#btn-go').onclick = togglePause;
+$('#btn-end').onclick = () => { if (confirm('End this ride and save it?')) send({ cmd: 'end' }); };
+$('#btn-up').onclick = () => send({ cmd: 'shift', delta: 1 });
+$('#btn-down').onclick = () => send({ cmd: 'shift', delta: -1 });
+$('#btn-cam').onclick = () => world.cycleCamera();
+$('#btn-erg').onclick = () => toggleErg();
+$('#erg-plus').onclick = () => send({ cmd: 'mode', watts: (app.last?.erg_watts || 150) + 10 });
+$('#erg-minus').onclick = () => send({ cmd: 'mode', watts: (app.last?.erg_watts || 150) - 10 });
+$('#eff-plus').onclick = () => send({ cmd: 'effort', delta: 0.1 });
+$('#eff-minus').onclick = () => send({ cmd: 'effort', delta: -0.1 });
+function toggleStreet() {
+  if (!street.enabled) { toast('Choose Mapillary or Google under Rider → Street-level photos'); return; }
+  $('#street').classList.toggle('hidden');
+}
+$('#btn-street').onclick = toggleStreet;
+function toggleErg() {
+  const s = app.last; if (!s) return;
+  const ergOn = s.workout ? s.workout.erg : s.mode === 'erg';
+  send({ cmd: 'mode', mode: ergOn ? 'sim' : 'erg' });
+}
+
+window.addEventListener('keydown', (e) => {
+  if (!app.riding || e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); togglePause(); }
+  else if (k === 'arrowup' || k === '+' || k === '=') send({ cmd: 'shift', delta: 1 });
+  else if (k === 'arrowdown' || k === '-') send({ cmd: 'shift', delta: -1 });
+  else if (k === 'c') world.cycleCamera();
+  else if (k === 'e') toggleErg();
+  else if (k === '[') send({ cmd: 'intensity', delta: -0.05 });
+  else if (k === ']') send({ cmd: 'intensity', delta: 0.05 });
+  else if (k === 's') send({ cmd: 'skip' });
+  else if (k === 'l') world.lane = -world.lane;
+  else if (k === 'v') toggleStreet();
+  else if (k === 'f') $('#street').classList.toggle('big');
+});
+
+function showSummary(m) {
+  const s = m.summary || {};
+  app.riding = false; app.autoStarted = false;
+  $('#hud').classList.add('hidden');
+  $('#summary').classList.remove('hidden');
+  $('#summary').innerHTML = `<div class="box wide"><h2>Ride complete</h2><div>${esc(s.route_name)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
+    ${statsGrid(s)}
+    ${intervalTable(m.intervals)}
+    <div class="row">${m.activity_id ? `<span class="hint">Saved.</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">Download TCX</a> <button id="sum-detail">Charts</button>` : '<p class="hint">Nothing was recorded.</p>'}
+    <button id="sum-close">Back to menu</button></div></div>`;
+  if (m.activity_id) $('#sum-detail').onclick = () => showActivity(m.activity_id);
+  $('#sum-close').onclick = () => {
+    $('#summary').classList.add('hidden'); $('#menu').classList.remove('hidden');
+    loadActivities();
+    world.setPreview(true);
+  };
+}
+
+// ------------------------------------------------------------------ boot --
+world.onProgress = (n) => $('#loading').classList.toggle('hidden', n === 0);
+fetch('/api/tiles').then(r => r.json()).then(t => {
+  $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');
+});
+window.openride = { world, app };  // handy for debugging from the console
+connectWs();
+await Promise.all([loadRoutes(), loadWorkouts(), loadSettings()]);
+updateSelection();
+if (app.routes.length) selectRoute(app.routes[0].id);

@@ -1,0 +1,223 @@
+import asyncio
+import json
+import math
+import struct
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+from openride.ble import protocol as P
+from openride.ble.devices import DeviceManager
+from openride.config import Settings
+from openride.physics import BikeModel
+from openride.route import Route, RouteError, ascent, build_route, gaussian, median_filter, parse_track
+from openride.session import RideSession, normalized_power, to_tcx
+from openride.workout import Workout, WorkoutError, WorkoutStore, parse_zwo
+
+SAMPLES = Path(__file__).parent.parent / "samples"
+
+
+# ------------------------------------------------------------------ BLE ---
+
+def test_indoor_bike_data_speed_cadence_power_hr():
+    flags = 0x0004 | 0x0040 | 0x0200          # cadence, power, HR (speed present: bit0 = 0)
+    data = struct.pack("<HHHhB", flags, 3250, 180, 245, 142)
+    b = P.parse_indoor_bike_data(data)
+    assert b.speed_kmh == 32.5 and b.cadence_rpm == 90 and b.power_w == 245 and b.heart_rate == 142
+
+
+def test_indoor_bike_data_more_data_and_distance():
+    flags = 0x0001 | 0x0010 | 0x0040          # no speed, distance (uint24), power
+    data = struct.pack("<H", flags) + (123456).to_bytes(3, "little") + struct.pack("<h", 300)
+    b = P.parse_indoor_bike_data(data)
+    assert b.speed_kmh is None and b.distance_m == 123456 and b.power_w == 300
+
+
+def test_indoor_bike_data_truncated_is_safe():
+    b = P.parse_indoor_bike_data(struct.pack("<HH", 0x0044, 1000))
+    assert b.speed_kmh == 10.0 and b.power_w is None
+
+
+def test_control_point_encoding():
+    assert P.cp_target_power(250) == bytes([0x05, 250, 0])
+    sim = P.cp_simulation(5.5, 0.0, 0.004, 0.51)
+    op, wind, grade, crr, cw = struct.unpack("<BhhBB", sim)
+    assert (op, wind, grade, crr, cw) == (0x11, 0, 550, 40, 51)
+    assert struct.unpack("<BhhBB", P.cp_simulation(-12.34))[2] == -1234
+    assert P.parse_cp_response(bytes([0x80, 0x11, 0x01])) == (0x11, 1)
+
+
+def test_heart_rate_8_and_16_bit():
+    assert P.parse_heart_rate(bytes([0x00, 150])) == 150
+    assert P.parse_heart_rate(bytes([0x01]) + struct.pack("<H", 301)) == 301
+
+
+def test_cycling_power_and_cadence():
+    flags = 0x0020
+    a = struct.pack("<HhHH", flags, 200, 10, 1024)
+    b = struct.pack("<HhHH", flags, 210, 11, 1024 + 683)     # one rev in 0.667 s -> 90 rpm
+    cad = P.CrankCadence()
+    cad.update(P.parse_cycling_power(a).crank_revs, 1024)
+    pd = P.parse_cycling_power(b)
+    assert pd.power_w == 210
+    assert abs(cad.update(pd.crank_revs, pd.crank_time) - 90) < 0.5
+
+
+# -------------------------------------------------------------- physics ---
+
+def test_physics_steady_speeds_are_realistic():
+    bike = BikeModel(mass_kg=84)
+    flat = bike.steady_speed(200, 0) * 3.6
+    climb = bike.steady_speed(250, 7) * 3.6
+    assert 30 < flat < 37
+    assert 10 < climb < 14
+
+
+def test_physics_coasts_downhill_and_stops_uphill():
+    bike = BikeModel(mass_kg=84)
+    v = 0.0
+    for _ in range(600):
+        v = bike.step(v, 0, -6, 0.25)
+    assert v * 3.6 > 45
+    for _ in range(400):
+        v = bike.step(v, 0, 8, 0.25)
+    assert v == 0.0
+
+
+# ---------------------------------------------------------------- route ---
+
+GPX = """<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Test hill</name><trkseg>
+<trkpt lat="-36.80" lon="147.00"><ele>100</ele></trkpt>
+<trkpt lat="-36.79" lon="147.00"><ele>150</ele></trkpt>
+<trkpt lat="-36.78" lon="147.00"><ele>200</ele></trkpt></trkseg></trk></gpx>"""
+
+
+def test_parse_gpx_and_build_route():
+    name, pts = parse_track(GPX)
+    assert name == "Test hill" and len(pts) == 3
+    r = build_route(GPX)
+    assert r["name"] == "Test hill"
+    assert 2200 < r["distance_m"] < 2240
+    assert abs(r["ascent_m"] - 100) < 10
+    route = Route(r)
+    mid = route.at(r["distance_m"] / 2)
+    assert abs(mid.grade - 4.5) < 0.6 and mid.heading < 1 or mid.heading > 359
+
+
+def test_route_gpx_without_elevation_uses_dem_sampler():
+    gpx = GPX.replace("<ele>100</ele>", "").replace("<ele>150</ele>", "").replace("<ele>200</ele>", "")
+    r = build_route(gpx, dem_sampler=lambda lats, lons: [1000 + (la + 36.8) * 10000 for la in lats])
+    assert r["ele_dem"] is not None and r["points"][-1][2] > r["points"][0][2] + 150
+
+
+def test_route_rtept_and_tcx_and_errors():
+    rte = '<gpx><rte><rtept lat="1" lon="1"/><rtept lat="1.01" lon="1"/></rte></gpx>'
+    assert len(parse_track(rte)[1]) == 2
+    tcx = ('<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Courses><Course><Name>C</Name>'
+           '<Track><Trackpoint><Position><LatitudeDegrees>1</LatitudeDegrees><LongitudeDegrees>1</LongitudeDegrees></Position><AltitudeMeters>5</AltitudeMeters></Trackpoint>'
+           '<Trackpoint><Position><LatitudeDegrees>1.01</LatitudeDegrees><LongitudeDegrees>1</LongitudeDegrees></Position><AltitudeMeters>9</AltitudeMeters></Trackpoint>'
+           '</Track></Course></Courses></TrainingCenterDatabase>')
+    assert parse_track(tcx)[1][1][2] == 9
+    with pytest.raises(RouteError):
+        parse_track("<gpx></gpx>")
+    with pytest.raises(RouteError):
+        parse_track("not xml")
+
+
+def test_filters():
+    spiky = [0.0] * 20 + [50.0] + [0.0] * 20
+    assert max(median_filter(spiky, 5)) == 0.0
+    g = gaussian([float(i) for i in range(100)], 5)
+    assert abs(g[50] - 50) < 1e-9
+    assert ascent([0, 1, 0, 1, 0, 10], threshold=2) == 10
+
+
+@pytest.mark.parametrize("fname,km", [("falls-creek.gpx", 30.3), ("mt-hotham.gpx", 29.3), ("mt-buffalo.gpx", 28.1)])
+def test_sample_climbs_parse(fname, km):
+    r = build_route((SAMPLES / fname).read_bytes())   # offline: no DEM, flat but valid
+    assert abs(r["distance_m"] / 1000 - km) < 0.2
+
+
+# -------------------------------------------------------------- workout ---
+
+ZWO = """<workout_file><name>T</name><sportType>bike</sportType><workout>
+<Warmup Duration="300" PowerLow="0.4" PowerHigh="0.7"/>
+<IntervalsT Repeat="2" OnDuration="60" OffDuration="30" OnPower="1.2" OffPower="0.5" Cadence="100"/>
+<FreeRide Duration="120"/>
+<textevent timeoffset="10" message="hi"/>
+<Cooldown Duration="100" PowerLow="0.6" PowerHigh="0.4"/>
+</workout></workout_file>"""
+
+
+def test_parse_zwo():
+    w = Workout(parse_zwo(ZWO))
+    assert len(w.segments) == 1 + 4 + 1 + 1
+    assert w.duration == 300 + 180 + 120 + 100
+    i, seg, into = w.at(150)
+    assert i == 0 and abs(seg.target(into) - 0.55) < 1e-9
+    i, seg, _ = w.at(310)
+    assert seg.label == "Interval 1/2" and seg.start == 1.2 and seg.cadence == 100
+    assert w.at(500)[1].kind == "free" and w.at(500)[1].target(0) is None
+    assert w.at(10_000)[0] == -1
+
+
+def test_zwo_rejects_run_workouts():
+    with pytest.raises(WorkoutError):
+        parse_zwo(ZWO.replace("bike", "run"))
+
+
+def test_builtin_workouts_load(tmp_path):
+    ws = WorkoutStore(tmp_path).list()
+    assert len(ws) >= 6 and all(w["duration_s"] > 0 for w in ws)
+
+
+# -------------------------------------------------------------- session ---
+
+def test_normalized_power():
+    assert abs(normalized_power([200] * 600) - 200) < 1e-6
+    assert normalized_power([100, 300] * 300) > 200 - 1
+
+
+def test_session_records_workout_and_writes_tcx(tmp_path):
+    async def run():
+        dm = DeviceManager()
+        dm.metrics.set("trainer_power", 250)
+        dm.metrics.set("trainer_cadence", 90)
+        dm.metrics.set("hr", 150)
+        route = Route(build_route(GPX))
+        w = Workout(parse_zwo(ZWO))
+        sess = RideSession(route, Settings(), dm, tmp_path, workout=w)
+        sess.state = "riding"
+        sess.started_at = 1_700_000_000
+        for _ in range(int(400 / 0.25)):
+            dm.metrics.set("trainer_power", 250)
+            dm.metrics.set("hr", 150)
+            sess.tick(0.25)
+        assert sess.distance > 1000
+        aid = sess.save()
+        doc = json.loads((tmp_path / f"{aid}.json").read_text())
+        iv = doc["intervals"]
+        assert iv[0]["label"] == "Warm up" and iv[0]["avg_power"] == 250
+        assert iv[1]["target_w"] == 240 and iv[1]["compliance"] == 104
+        assert doc["summary"]["np"] == 250 and doc["summary"]["tss"] > 0
+        assert doc["samples"][10]["target"] is not None
+        root = ET.fromstring((tmp_path / f"{aid}.tcx").read_text())
+        laps = [e for e in root.iter() if e.tag.endswith("Lap")]
+        assert len(laps) >= 3
+    asyncio.run(run())
+
+
+def test_trainer_grade_difficulty_and_gears(tmp_path):
+    s = Settings()
+    s.trainer_difficulty = 0.5
+    sess = RideSession(Route(build_route(GPX)), s, DeviceManager(), tmp_path)
+    assert sess.trainer_grade(10) == 5
+    sess.shift(+2)
+    assert sess.trainer_grade(10) == 7
+    assert sess.trainer_grade(60) == s.max_trainer_grade
+
+
+def test_tcx_minimal():
+    x = to_tcx([{"t": 1.0, "lat": 1, "lon": 2, "ele": 3, "dist": 0, "speed": 1, "power": 100, "cadence": 80, "hr": 0}], "a<b")
+    assert "a&lt;b" in x and ET.fromstring(x) is not None
