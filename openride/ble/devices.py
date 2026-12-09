@@ -86,7 +86,7 @@ class BleDevice(Device):
         self._client = None
         self._task: Optional[asyncio.Task] = None
         self._want = False
-        self._lost = asyncio.Event()
+        self._lost: Optional[asyncio.Event] = None   # made in the event loop (Python 3.9 binds it)
 
     async def start(self) -> None:
         self._want = True
@@ -95,7 +95,8 @@ class BleDevice(Device):
 
     async def stop(self) -> None:
         self._want = False
-        self._lost.set()
+        if self._lost is not None:
+            self._lost.set()
         if self._task:
             self._task.cancel()
             try:
@@ -119,9 +120,9 @@ class BleDevice(Device):
         delay = 2.0
         while self._want:
             self._set_state("connecting")
-            self._lost.clear()
+            self._lost = lost = asyncio.Event()   # per attempt: an old client's late callback can't end the new one
             try:
-                client = BleakClient(self.address, disconnected_callback=lambda _c: self._lost.set(), timeout=20.0)
+                client = BleakClient(self.address, disconnected_callback=lambda _c: lost.set(), timeout=20.0)
                 await client.connect()
                 self._client = client
                 await self._setup(client)
