@@ -106,7 +106,9 @@ class Browser:
         async for m in self.ws:
             d = json.loads(m.data)
             if "id" in d and d["id"] in self.pending:
-                self.pending.pop(d["id"]).set_result(d)
+                fut = self.pending.pop(d["id"])
+                if not fut.done():   # a late reply to a command that already timed out
+                    fut.set_result(d)
             elif d.get("method") == "Runtime.exceptionThrown":
                 ex = d["params"]["exceptionDetails"]
                 self.errors.append("exception: " + ex.get("exception", {}).get("description", ex.get("text", "?"))[:500])
@@ -118,12 +120,12 @@ class Browser:
                 if e["level"] == "error" and "/tiles/" not in url and "favicon" not in url:
                     self.errors.append(f"log: {e['text'][:300]} {url}")
 
-    async def cmd(self, method, **params):
+    async def cmd(self, method, timeout: float = 90, **params):
         self.n += 1
         f = asyncio.get_running_loop().create_future()
         self.pending[self.n] = f
         await self.ws.send_str(json.dumps({"id": self.n, "method": method, "params": params}))
-        r = await asyncio.wait_for(f, 90)
+        r = await asyncio.wait_for(f, timeout)
         if "error" in r:
             raise RuntimeError(f"{method}: {r['error']}")
         return r.get("result", {})
@@ -143,8 +145,13 @@ class Browser:
         raise AssertionError(f"timed out waiting for {what or expr}")
 
     async def shot(self, path: Path):
-        r = await self.cmd("Page.captureScreenshot", format="png")
-        path.write_bytes(base64.b64decode(r["data"]))
+        """Best effort: screenshots are a debugging aid, and with software GL on a 2-CPU CI
+        runner a frame of the ride can take longer to composite than we want to wait."""
+        try:
+            r = await self.cmd("Page.captureScreenshot", timeout=30, format="png")
+            path.write_bytes(base64.b64decode(r["data"]))
+        except (asyncio.TimeoutError, TimeoutError):
+            print(f"  (screenshot {path.name} skipped: renderer too slow)")
 
     async def close(self):
         try:
