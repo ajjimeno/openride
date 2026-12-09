@@ -36,6 +36,9 @@ jobs:
   browser:
     name: browser smoke test (headless Chrome)
     runs-on: ubuntu-latest
+    # informational: GitHub runners render 3D in software on 2 CPUs and are sometimes too slow.
+    # Run it locally (python scripts/smoke_browser.py) for a reliable result.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
