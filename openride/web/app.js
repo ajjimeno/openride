@@ -22,12 +22,18 @@ function toast(msg, ms = 3500) {
 
 // ------------------------------------------------------------ websocket --
 let ws;
+const outbox = [];   // commands sent while (re)connecting are delivered once the socket is open
 function connectWs() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => { while (outbox.length && ws.readyState === 1) ws.send(outbox.shift()); };
   ws.onmessage = (e) => onMessage(JSON.parse(e.data));
   ws.onclose = () => setTimeout(connectWs, 1500);
 }
-const send = (cmd) => ws && ws.readyState === 1 && ws.send(JSON.stringify(cmd));
+function send(cmd) {
+  const msg = JSON.stringify(cmd);
+  if (ws && ws.readyState === 1) ws.send(msg);
+  else outbox.push(msg);
+}
 
 function onMessage(m) {
   switch (m.type) {

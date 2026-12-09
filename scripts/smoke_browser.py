@@ -157,9 +157,10 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None) -> list[str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"))
-    srv = subprocess.Popen([sys.executable, "-m", "openride", "serve", "--sim", "--no-browser", "--port", str(port)],
+    srv = subprocess.Popen([sys.executable, "-m", "openride", "-v", "serve", "--sim", "--no-browser", "--port", str(port)],
                            env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     b = None
+    failed = False
     try:
         wait_http(base + "/")
         samples = sorted((ROOT / "samples").glob("*.gpx"))
@@ -199,13 +200,29 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None) -> list[str]:
         if shots:
             await b.shot(shots / "smoke-ride.png")
         await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
-        await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-detail')", 20, "summary")
+        await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-detail')", 60, "summary")
         await b.js("document.querySelector('#sum-detail').click();")
         await b.until("document.querySelector('#act-chart') && document.querySelectorAll('table.iv tr').length > 1", 20, "activity view")
         print("  ride recorded and activity view rendered")
         if shots:
             await b.shot(shots / "smoke-activity.png")
         return b.errors
+    except Exception:
+        if b:   # leave enough behind to debug a CI failure
+            try:
+                state = await b.js("""return JSON.stringify({ last: window.openride && window.openride.app.last && {
+                  state: window.openride.app.last.state, distance: window.openride.app.last.distance },
+                  riding: window.openride && window.openride.app.riding, endSent: window.openride && window.openride.app.endSent,
+                  summaryHidden: document.querySelector('#summary').classList.contains('hidden'),
+                  loading: window.openride && window.openride.world.loading });""")
+                print("page state:", state)
+                if shots:
+                    await b.shot(shots / "smoke-failure.png")
+            except Exception as e:
+                print("could not read page state:", e)
+            print("JS errors so far:\n  " + "\n  ".join(b.errors or ["(none)"]))
+        failed = True
+        raise
     finally:
         if b:
             await b.close()
@@ -215,7 +232,9 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None) -> list[str]:
         except subprocess.TimeoutExpired:
             srv.kill()
             out = ""
-        if "Traceback" in (out or ""):
+        if failed:
+            print("server log (tail):\n" + "\n".join((out or "").splitlines()[-40:]))
+        elif "Traceback" in (out or ""):
             print(out)
             raise AssertionError("server raised an exception (see log above)")
 

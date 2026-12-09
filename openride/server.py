@@ -219,6 +219,7 @@ class App:
         await ws.prepare(request)
         self.sockets.add(ws)
         self._dev_dirty = True
+        log.debug("websocket connected (%d open)", len(self.sockets))
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -238,6 +239,7 @@ class App:
     async def command(self, c: dict) -> Optional[dict]:
         op = c.get("cmd")
         s = self.session
+        log.debug("ws command %s (session %s)", op, s.state if s else None)
         if op == "start_route":
             if s and s.state != "finished":
                 await s.stop()
