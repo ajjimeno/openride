@@ -8,7 +8,8 @@ const fmtMin = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s /
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const quality = localStorage.getItem('openride.quality') || 'medium';
-const world = new World($('#view'), quality);
+// localStorage['openride.maxfps'] caps the frame rate (e.g. 30 on a laptop on battery)
+const world = new World($('#view'), quality, Number(localStorage.getItem('openride.maxfps')) || 0);
 const street = new StreetView($('#street'));
 const app = {
   routes: [], workouts: [], settings: {}, devices: [],

@@ -35,6 +35,13 @@ function pump() {
     job.run().finally(() => { active--; pump(); });
   }
 }
+// Drop queued downloads for discarded tiles right away (keeps the loading count honest).
+function purgeQueue() {
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const job = queue[i];
+    if (job.alive && !job.alive()) { queue.splice(i, 1); job.resolve(null); }
+  }
+}
 // alive(): returns false once the tile was discarded (rider moved on / route changed),
 // so stale downloads are dropped instead of delaying the ones that matter.
 function loadBitmap(url, prio = 5, alive = null) {
@@ -360,7 +367,8 @@ function makeArch(text, color) {
 // --------------------------------------------------------------------------
 
 export class World {
-  constructor(canvas, quality = 'medium') {
+  // maxFps: optional frame-rate cap (0 = display rate); saves power and leaves CPU for slow machines
+  constructor(canvas, quality = 'medium', maxFps = 0) {
     this.canvas = canvas;
     this.q = QUALITY[quality] || QUALITY.medium;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
@@ -406,7 +414,13 @@ export class World {
     this.onProgress = () => {};
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    this.renderer.setAnimationLoop(() => this.frame());
+    const minMs = maxFps > 0 ? 1000 / maxFps : 0;
+    let last = -Infinity;
+    this.renderer.setAnimationLoop((t) => {
+      if (t - last < minMs - 1) return;
+      last = t;
+      this.frame();
+    });
   }
 
   resize() {
@@ -418,6 +432,7 @@ export class World {
 
   clear() {
     for (const m of [this.near, this.far]) { for (const t of m.values()) this.disposeTile(t); m.clear(); }
+    purgeQueue();
     for (const o of [this.road, this.shoulder, this.startArch, this.finishArch, ...(this.furniture || [])]) if (o) { this.scene.remove(o); }
     this.furniture = [];
     this.road = this.shoulder = null;
@@ -655,6 +670,7 @@ export class World {
     const [fx, fy] = this.origin.tileAt(p.x, p.z, FAR_Z);
     want(this.far, FAR_Z, this.q.farRadius, FAR_SEGS, FAR_IMG_Z, false, fx, fy);
     want(this.near, NEAR_Z, this.q.nearRadius, NEAR_SEGS, NEAR_IMG_Z, true, cx, cy);
+    purgeQueue();
     for (const t of this.near.values()) {
       if (t.trees && (Math.abs(t.x - cx) > this.q.treeRadius + 1 || Math.abs(t.y - cy) > this.q.treeRadius + 1)) {
         for (const m of t.trees) { this.scene.remove(m); m.dispose(); }

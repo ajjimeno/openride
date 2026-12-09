@@ -42,7 +42,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev]"
-      - run: python scripts/smoke_browser.py --shots shots --quality low
+      - run: python scripts/smoke_browser.py --shots shots --quality low --max-fps 5 --window 800,450
         timeout-minutes: 15
       - uses: actions/upload-artifact@v5
         if: always()
