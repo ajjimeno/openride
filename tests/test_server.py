@@ -1,0 +1,211 @@
+"""End-to-end tests through the real HTTP + WebSocket API, the same way the browser uses it.
+
+The terrain (DEM) lookup is replaced with a synthetic hill so the tests run offline;
+everything else (multipart upload, parsing, storage, the ride loop with simulated
+devices, recording, TCX) is the production code path.
+"""
+import asyncio
+import json
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import aiohttp
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+import openride.server as server
+from openride.session import RideSession
+
+ROOT = Path(__file__).parent.parent
+SAMPLES = sorted((ROOT / "samples").glob("*.gpx"))
+WORKOUTS = sorted((ROOT / "openride" / "workouts").glob("*.zwo"))
+
+
+class FakeDem:
+    """Offline stand-in for the terrain lookup: a steady climb along the route."""
+
+    def __init__(self, *_a, **_k):
+        pass
+
+    def __call__(self, lats, lons):
+        return [1000.0 + i * 0.5 for i in range(len(lats))]   # +5% at 10 m spacing
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setattr(server, "DemSampler", FakeDem)
+    return tmp_path
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+async def client(sim=True):
+    c = TestClient(TestServer(server.make_app(sim=sim)))
+    await c.start_server()
+    return c
+
+
+async def upload(c, url, path, field="file"):
+    form = aiohttp.FormData()
+    form.add_field(field, path.read_bytes() if isinstance(path, Path) else path,
+                   filename=path.name if isinstance(path, Path) else "bad.gpx",
+                   content_type="application/octet-stream")
+    return await c.post(url, data=form)
+
+
+# --------------------------------------------------------------- static ---
+
+def test_static_assets_served(env):
+    async def go():
+        c = await client()
+        try:
+            for url in ["/", "/static/app.js", "/static/world.js", "/static/rider.js", "/static/street.js",
+                        "/static/style.css", "/static/vendor/three.module.min.js", "/static/vendor/Sky.js",
+                        "/favicon.ico", "/api/tiles", "/api/settings"]:
+                r = await c.get(url)
+                assert r.status == 200, url
+                if url == "/" or url.startswith("/static/"):
+                    assert r.headers.get("Cache-Control") == "no-cache", url
+        finally:
+            await c.close()
+    run(go())
+
+
+# --------------------------------------------------------------- routes ---
+
+@pytest.mark.parametrize("gpx", SAMPLES, ids=[p.name for p in SAMPLES])
+def test_upload_every_sample_route_like_the_browser(env, gpx):
+    async def go():
+        c = await client()
+        try:
+            r = await upload(c, "/api/routes", gpx)
+            body = await r.json()
+            assert r.status == 200, body
+            assert body["distance_m"] > 5000 and body["ascent_m"] > 100
+            routes = await (await c.get("/api/routes")).json()
+            assert [x["id"] for x in routes] == [body["id"]]
+            full = await (await c.get(f"/api/routes/{body['id']}")).json()
+            assert len(full["points"]) > 100 and full["ele_dem"] is not None
+            assert (await c.delete(f"/api/routes/{body['id']}")).status == 200
+            assert await (await c.get("/api/routes")).json() == []
+        finally:
+            await c.close()
+    run(go())
+
+
+@pytest.mark.parametrize("payload", [b"", b"not xml at all", b"<gpx></gpx>", b"\x00\xff\xfe binary",
+                                     b"<gpx><trk><trkseg><trkpt lat='x' lon='y'/></trkseg></trk></gpx>"])
+def test_bad_route_uploads_return_400_not_500(env, payload):
+    async def go():
+        c = await client()
+        try:
+            r = await upload(c, "/api/routes", payload)
+            assert r.status == 400
+            assert (await r.json())["error"]
+        finally:
+            await c.close()
+    run(go())
+
+
+def test_unknown_ids_are_404(env):
+    async def go():
+        c = await client()
+        try:
+            for url in ["/api/routes/deadbeef00", "/api/routes/../../etc", "/api/activities/20200101-000000",
+                        "/api/activities/../x"]:
+                assert (await c.get(url)).status == 404, url
+        finally:
+            await c.close()
+    run(go())
+
+
+# ------------------------------------------------------------- workouts ---
+
+@pytest.mark.parametrize("zwo", WORKOUTS, ids=[p.name for p in WORKOUTS])
+def test_upload_workouts_like_the_browser(env, zwo):
+    async def go():
+        c = await client()
+        try:
+            r = await upload(c, "/api/workouts", zwo)
+            body = await r.json()
+            assert r.status == 200, body
+            ws = await (await c.get("/api/workouts")).json()
+            assert any(w["id"] == body["added"][0]["id"] for w in ws)
+            bad = await upload(c, "/api/workouts", b"<workout_file></workout_file>")
+            assert bad.status == 400
+        finally:
+            await c.close()
+    run(go())
+
+
+# ------------------------------------------------------------- settings ---
+
+def test_settings_roundtrip(env):
+    async def go():
+        c = await client()
+        try:
+            r = await c.put("/api/settings", json={"ftp_w": "250", "rider_weight_kg": "70.5",
+                                                   "street_provider": "mapillary", "bogus": 1})
+            s = await r.json()
+            assert s["ftp_w"] == 250 and s["rider_weight_kg"] == 70.5 and s["street_provider"] == "mapillary"
+            assert json.loads((env / "settings.json").read_text())["ftp_w"] == 250
+        finally:
+            await c.close()
+    run(go())
+
+
+# ----------------------------------------------------------- full ride ---
+
+def test_full_ride_over_websocket_with_workout(env, monkeypatch):
+    monkeypatch.setattr("openride.session.TICK_S", 0.02)   # run the 4 Hz loop faster
+
+    async def go():
+        c = await client(sim=True)
+        try:
+            body = await (await upload(c, "/api/routes", ROOT / "samples" / "mt-buffalo.gpx")).json()
+            ws = await c.ws_connect("/ws")
+            await ws.send_json({"cmd": "start_route", "route_id": body["id"], "workout_id": "builtin-vo2max-5x3"})
+            seen = {}
+            deadline = asyncio.get_running_loop().time() + 20
+            started = False
+            while asyncio.get_running_loop().time() < deadline:
+                msg = json.loads((await ws.receive(timeout=5)).data)
+                seen[msg["type"]] = msg
+                if msg["type"] == "devices":
+                    assert {d["role"] for d in msg["devices"]} == {"trainer", "hr"}
+                if msg["type"] == "state" and not started:
+                    await ws.send_json({"cmd": "resume"})
+                    started = True
+                if msg["type"] == "state" and msg["state"] == "riding" and msg["elapsed"] > 3 and msg["hr"] > 0:
+                    break
+            st = seen["state"]
+            assert st["state"] == "riding" and st["power"] > 0 and st["distance"] > 0
+            assert st["workout"]["name"] == "VO2 Max 5x3" and st["workout"]["target_w"] > 0
+            for cmd in ({"cmd": "shift", "delta": 1}, {"cmd": "intensity", "delta": 0.05}, {"cmd": "skip"},
+                        {"cmd": "mode", "mode": "sim"}, {"cmd": "pause"}, {"cmd": "resume"}):
+                await ws.send_json(cmd)
+            await asyncio.sleep(0.5)
+            await ws.send_json({"cmd": "end"})
+            while True:
+                msg = json.loads((await ws.receive(timeout=5)).data)
+                if msg["type"] == "finished":
+                    break
+            assert msg["activity_id"] and msg["summary"]["workout"] == "VO2 Max 5x3"
+            assert msg["intervals"] and msg["intervals"][0]["label"] == "Warm up"
+            aid = msg["activity_id"]
+            acts = await (await c.get("/api/activities")).json()
+            assert acts[0]["id"] == aid
+            doc = await (await c.get(f"/api/activities/{aid}")).json()
+            assert len(doc["samples"]) >= 3 and doc["samples"][0]["target"] is not None
+            tcx = await (await c.get(f"/api/activities/{aid}.tcx")).text()
+            root = ET.fromstring(tcx)
+            assert [e for e in root.iter() if e.tag.endswith("Lap")]
+            assert (await c.delete(f"/api/activities/{aid}")).status == 200
+            assert await (await c.get("/api/activities")).json() == []
+            await ws.close()
+        finally:
+            await c.close()
+    run(go())

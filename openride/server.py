@@ -19,6 +19,8 @@ from .tiles import DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
 
 log = logging.getLogger("openride.server")
+CORE = web.AppKey("core", object)
+TICKER = web.AppKey("ticker", asyncio.Task)
 WEB = Path(__file__).parent / "web"
 MAX_UPLOAD = 25 * 1024 * 1024
 
@@ -81,6 +83,9 @@ class App:
     # ------------------------------------------------------------- routes --
     async def index(self, request):
         return web.FileResponse(WEB / "index.html")
+
+    async def favicon(self, request):
+        return web.FileResponse(WEB / "favicon.svg")
 
     async def list_routes(self, request):
         return web.json_response(self.routes.list())
@@ -284,13 +289,23 @@ class App:
         return None
 
 
+@web.middleware
+async def no_stale_assets(request, handler):
+    """The UI changes with every update: make browsers revalidate it instead of
+    running a cached old world.js against a newer server. (Tiles keep their long cache.)"""
+    resp = await handler(request)
+    if request.path == "/" or request.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 def make_app(sim: bool = False) -> web.Application:
     core = App(sim=sim)
-    app = web.Application(client_max_size=MAX_UPLOAD)
-    app["core"] = core
+    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[no_stale_assets])
+    app[CORE] = core
     r = app.router
     r.add_get("/", core.index)
-    r.add_get("/favicon.ico", lambda req: web.FileResponse(WEB / "favicon.svg"))
+    r.add_get("/favicon.ico", core.favicon)
     r.add_get("/api/routes", core.list_routes)
     r.add_post("/api/routes", core.upload_route)
     r.add_get("/api/routes/{id}", core.get_route)
@@ -311,11 +326,11 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_static("/static", WEB)
 
     async def on_start(app):
-        app["ticker"] = asyncio.create_task(core.ticker())
+        app[TICKER] = asyncio.create_task(core.ticker())
         await core.autoconnect()
 
     async def on_stop(app):
-        app["ticker"].cancel()
+        app[TICKER].cancel()
         if core.session and core.session.state != "finished":
             await core.session.stop()
         await core.devices.close()

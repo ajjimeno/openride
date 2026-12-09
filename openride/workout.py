@@ -56,8 +56,8 @@ def _cad(el) -> Optional[int]:
 
 
 def parse_zwo(data: bytes | str) -> dict:
-    if isinstance(data, bytes):
-        data = data.decode("utf-8", errors="replace")
+    if isinstance(data, (bytes, bytearray, memoryview)):  # aiohttp uploads are bytearray
+        data = bytes(data).decode("utf-8", errors="replace")
     try:
         root = ET.fromstring(data.lstrip("﻿").strip())
     except ET.ParseError as e:

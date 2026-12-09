@@ -252,16 +252,39 @@ function detailTexture() {
   return t;
 }
 
-function eucalyptCrown() {
-  // a few lumpy blobs merged into one geometry: reads as an open eucalypt canopy
-  const parts = [[0, 0, 0, 1], [0.55, 0.35, 0.2, 0.7], [-0.5, 0.25, -0.3, 0.75], [0.1, 0.75, -0.1, 0.6], [-0.2, -0.3, 0.5, 0.6]];
+// Displace by position (not vertex index) so the corners shared by neighbouring
+// triangles move together and the surface stays closed.
+const lump = (x, y, z, amt) => { const h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return 1 + (h - Math.floor(h) - 0.5) * amt; };
+
+function mergeParts(parts, amt) {
   const pos = [];
-  for (const [x, y, z, r] of parts) {
-    const g = new THREE.IcosahedronGeometry(r, 1);  // already non-indexed
-    const a = g.attributes.position;
+  for (const [x, y, z, r, sy = 1] of parts) {
+    const a = new THREE.IcosahedronGeometry(r, 1).attributes.position;   // non-indexed
     for (let i = 0; i < a.count; i++) {
-      const j = 1 + (Math.sin(i * 12.9898 + x * 78.233) * 0.5) * 0.25;   // lumpiness
-      pos.push(a.getX(i) * j + x, a.getY(i) * j + y, a.getZ(i) * j + z);
+      const vx = a.getX(i), vy = a.getY(i), vz = a.getZ(i), j = lump(vx + x, vy + y, vz + z, amt);
+      pos.push(vx * j + x, vy * j * sy + y, vz * j + z);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Open, clumpy canopy: Australian eucalypts. Unit size, centred on the crown.
+function eucalyptCrown() {
+  return mergeParts([[0, 0, 0, 1], [0.55, 0.3, 0.2, 0.7], [-0.5, 0.25, -0.3, 0.75], [0.1, 0.7, -0.1, 0.6], [-0.2, -0.25, 0.5, 0.6]], 0.35);
+}
+
+// Pines / firs: stacked, slightly ragged cones. Unit height from y = 0 (crown base) to 1 (tip).
+function coniferCrown() {
+  const pos = [];
+  const tiers = [[0.0, 0.55, 0.5], [0.25, 0.45, 0.42], [0.48, 0.34, 0.34], [0.68, 0.22, 0.32]];
+  for (const [y0, r, h] of tiers) {
+    const a = new THREE.ConeGeometry(r, h, 9, 1, true).toNonIndexed().attributes.position;
+    for (let i = 0; i < a.count; i++) {
+      const vx = a.getX(i), vy = a.getY(i) + h / 2 + y0, vz = a.getZ(i), j = vy > y0 + h * 0.9 ? 1 : lump(vx, vy, vz, 0.3);
+      pos.push(vx * j, vy, vz * j);
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -417,6 +440,8 @@ export class World {
     if (!this.geo.loop) this.finishArch = this.placeArch('FINISH', 0xd7263d, this.geo.length);
     this.dist = 0; this.camPos = null;
     this.lane = keepsLeft(lat0, lon0) ? 1.3 : -1.3;
+    // vegetation style: eucalypts in Australia, conifers elsewhere (mountain forests)
+    this.treeKind = (lat0 > -45 && lat0 < -10 && lon0 > 112 && lon0 < 155) ? 'eucalypt' : 'conifer';
     this.updateTiles(true);
   }
 
@@ -557,19 +582,24 @@ export class World {
     }
     if (!spots.length) return [];
     const trunkG = new THREE.CylinderGeometry(0.16, 0.32, 1, 6); trunkG.translate(0, 0.5, 0);
-    this.crownG ??= eucalyptCrown();
+    const conifer = this.treeKind === 'conifer';
+    this.crowns ??= { eucalypt: eucalyptCrown(), conifer: coniferCrown() };
+    this.crownG = this.crowns[this.treeKind];
     const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: 0xbdb3a2 }), spots.length);
-    const crowns = new THREE.InstancedMesh(this.crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), spots.length);
+    const crowns = new THREE.InstancedMesh(this.crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, side: THREE.DoubleSide }), spots.length);
     trunks.castShadow = crowns.castShadow = true;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
     spots.forEach(([X, Y, Z, lum], i) => {
-      const hgt = 9 + Math.random() * 16;           // eucalypt-ish heights
-      const rad = 2.2 + Math.random() * 2.8;
+      const hgt = conifer ? 14 + Math.random() * 22 : 9 + Math.random() * 16;   // Sierra pines/firs vs eucalypts
+      const rad = conifer ? hgt * (0.17 + Math.random() * 0.06) : 2.2 + Math.random() * 2.8;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28);
       m.compose(p.set(X, Y - 0.5, Z), q, s.set(1, hgt * 0.65, 1)); trunks.setMatrixAt(i, m);
-      m.compose(p.set(X, Y + hgt * 0.72, Z), q, s.set(rad, rad * (0.7 + Math.random() * 0.4), rad)); crowns.setMatrixAt(i, m);
+      if (conifer) m.compose(p.set(X, Y + hgt * 0.18, Z), q, s.set(rad * 2, hgt * 0.85, rad * 2));
+      else m.compose(p.set(X, Y + hgt * 0.72, Z), q, s.set(rad, rad * (0.7 + Math.random() * 0.4), rad));
+      crowns.setMatrixAt(i, m);
       // eucalypt greys-greens, tinted by the imagery under the tree
-      col.setHSL(0.2 + Math.random() * 0.09, 0.18 + Math.random() * 0.14, 0.16 + lum / 1000 + Math.random() * 0.05);
+      if (conifer) col.setHSL(0.3 + Math.random() * 0.08, 0.22 + Math.random() * 0.12, 0.1 + lum / 1400 + Math.random() * 0.04);
+      else col.setHSL(0.2 + Math.random() * 0.09, 0.18 + Math.random() * 0.14, 0.16 + lum / 1000 + Math.random() * 0.05);
       crowns.setColorAt(i, col);
     });
     trunks.computeBoundingSphere(); crowns.computeBoundingSphere();

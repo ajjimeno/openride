@@ -36,8 +36,8 @@ def _local(tag: str) -> str:
 
 def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Optional[float]]]]:
     """Parse GPX (trk/rte/wpt) or TCX into (name, [(lat, lon, ele|None), ...])."""
-    if isinstance(data, bytes):
-        data = data.decode("utf-8", errors="replace")
+    if isinstance(data, (bytes, bytearray, memoryview)):  # aiohttp uploads are bytearray
+        data = bytes(data).decode("utf-8", errors="replace")
     data = data.lstrip("﻿").strip()
     try:
         root = ET.fromstring(data)

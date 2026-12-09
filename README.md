@@ -150,7 +150,8 @@ change the virtual rider's effort.
    on your trainer and *Use as hr* on your strap. They're remembered and reconnect automatically
    next time.
 3. **Routes** tab: drop in a GPX file, from Strava, Komoot, RideWithGPS, Garmin Connect, or any
-   route planner. Three Victorian Alps climbs come in [`samples/`](samples):
+   route planner. [`samples/`](samples) has three Victorian Alps climbs (Falls Creek, Mt Hotham,
+   Mt Buffalo) and the five Death Ride passes (Monitor ×2, Ebbetts ×2, Carson), one GPX per climb:
    `openride route add samples/*.gpx`.
 4. Optionally pick a **workout**, then press **Ride**. Start pedalling and the ride starts by itself.
 
@@ -267,13 +268,27 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 Virtual speed comes from your power and the route's gradient, not from the trainer's flywheel,
 so it's consistent across trainers.
 
-## Development
+## Development and testing
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest
+.venv/bin/pytest                                  # unit + HTTP/WebSocket integration tests
+.venv/bin/python scripts/smoke_browser.py         # headless Chrome: every sample route, a ride, no JS errors
 .venv/bin/openride serve --sim
 ```
+
+- `tests/test_core.py`: protocol parsing, physics, routes, workouts, recording and TCX.
+- `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
+  sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
+  simulated devices, then checks the saved activity and TCX.
+- `scripts/smoke_browser.py`: loads the real page in headless Chrome, builds the 3D world for
+  every route, rides, ends the ride, and fails on any JavaScript error. Run it from pytest with
+  `OPENRIDE_BROWSER_TEST=1`.
+- GitHub Actions runs the tests on Windows, macOS and Linux (Python 3.9 and 3.12), plus the
+  browser smoke test.
+
+Real Bluetooth hardware can't be tested in CI. After changing `openride/ble/`, check with a
+real trainer: `openride scan`, then a short ride.
 
 ## License
 

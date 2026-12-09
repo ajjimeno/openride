@@ -402,7 +402,7 @@ async function startRide() {
   if (!app.routeId) return;
   if (!app.route || app.route.id !== app.routeId) await selectRoute(app.routeId);
   send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId });
-  app.riding = true; app.endSent = false;
+  app.riding = true; app.endSent = false; app.rideOpenedAt = performance.now();
   app.wk = app.workouts.find(w => w.id === app.workoutId) || null;
   $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
   $('#workout-panel').classList.toggle('hidden', !app.wk);
@@ -480,7 +480,10 @@ function updateHud(s) {
   $('#btn-erg').classList.toggle('primary', s.mode === 'erg');
   if (s.state === 'finished' && !app.endSent) { app.endSent = true; send({ cmd: 'end' }); }
   // auto-start when the rider starts pedalling
-  if (s.state === 'ready' && s.power > 30 && !app.autoStarted) { app.autoStarted = true; send({ cmd: 'resume' }); }
+  // auto-start when the rider starts pedalling, once the terrain around them has loaded
+  // (or after 30 s on a slow connection); Start / Space always starts immediately
+  if (s.state === 'ready' && s.power > 30 && !app.autoStarted &&
+      (world.loading === 0 || performance.now() - app.rideOpenedAt > 30000)) { app.autoStarted = true; send({ cmd: 'resume' }); }
   street.update(s.lat, s.lon, s.heading);
   const now = performance.now();
   if (now - lastProfileDraw > 1000) { lastProfileDraw = now; drawHudProfile(s.distance); drawMinimap(s); }

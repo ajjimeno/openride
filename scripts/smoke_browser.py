@@ -1,0 +1,244 @@
+"""Browser smoke test: runs the real app in headless Chrome and fails on any JS error.
+
+  python scripts/smoke_browser.py [--chrome PATH] [--keep]
+
+It starts `openride serve --sim` with a throw-away data folder, uploads every
+sample GPX and workout through the HTTP API, then in Chrome:
+  * loads the page and checks the menu, routes and workouts render
+  * selects every route (3D world + preview) and checks the route geometry loads
+  * starts a ride with a workout, checks the HUD updates and the rider moves
+  * ends the ride and opens the saved activity
+Any uncaught exception or console.error (other than missing map tiles) fails the run.
+Needs Google Chrome / Chromium. Map tiles need internet, but missing tiles don't fail it.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+import aiohttp
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def find_chrome(explicit: str | None) -> str | None:
+    if explicit:
+        return explicit
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge"):
+        p = shutil.which(name)
+        if p:
+            return p
+    for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+              r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+              "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"):
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait_http(url: str, timeout: float = 30) -> None:
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            urllib.request.urlopen(url, timeout=2)
+            return
+        except Exception:
+            time.sleep(0.3)
+    raise RuntimeError(f"{url} did not come up")
+
+
+def upload(base: str, kind: str, path: Path) -> dict:
+    boundary = "----openridesmoke"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{path.name}\"\r\n"
+            f"Content-Type: application/octet-stream\r\n\r\n").encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(f"{base}/api/{kind}", data=body,
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read())
+
+
+class Browser:
+    def __init__(self, chrome: str, workdir: Path):
+        self.port = free_port()
+        self.proc = subprocess.Popen([chrome, "--headless=new", f"--remote-debugging-port={self.port}", "--no-sandbox",
+                                      "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
+                                      "--window-size=1600,900", f"--user-data-dir={workdir / 'chrome'}", "about:blank"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.errors: list[str] = []
+        self.n = 0
+        self.pending: dict[int, asyncio.Future] = {}
+
+    async def start(self):
+        for _ in range(100):
+            try:
+                tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json", timeout=2))
+                break
+            except Exception:
+                await asyncio.sleep(0.2)
+        page = [t for t in tabs if t["type"] == "page"][0]
+        self.session = aiohttp.ClientSession()
+        self.ws = await self.session.ws_connect(page["webSocketDebuggerUrl"], max_msg_size=0)
+        self.reader = asyncio.create_task(self._read())
+        for m in ("Runtime.enable", "Log.enable", "Page.enable"):
+            await self.cmd(m)
+        await self.cmd("Emulation.setDeviceMetricsOverride", width=1600, height=900, deviceScaleFactor=1, mobile=False)
+
+    async def _read(self):
+        async for m in self.ws:
+            d = json.loads(m.data)
+            if "id" in d and d["id"] in self.pending:
+                self.pending.pop(d["id"]).set_result(d)
+            elif d.get("method") == "Runtime.exceptionThrown":
+                ex = d["params"]["exceptionDetails"]
+                self.errors.append("exception: " + ex.get("exception", {}).get("description", ex.get("text", "?"))[:500])
+            elif d.get("method") == "Runtime.consoleAPICalled" and d["params"]["type"] == "error":
+                self.errors.append("console.error: " + " ".join(str(a.get("value", a.get("description", ""))) for a in d["params"]["args"])[:500])
+            elif d.get("method") == "Log.entryAdded":
+                e = d["params"]["entry"]
+                url = e.get("url", "")
+                if e["level"] == "error" and "/tiles/" not in url and "favicon" not in url:
+                    self.errors.append(f"log: {e['text'][:300]} {url}")
+
+    async def cmd(self, method, **params):
+        self.n += 1
+        f = asyncio.get_running_loop().create_future()
+        self.pending[self.n] = f
+        await self.ws.send_str(json.dumps({"id": self.n, "method": method, "params": params}))
+        r = await asyncio.wait_for(f, 90)
+        if "error" in r:
+            raise RuntimeError(f"{method}: {r['error']}")
+        return r.get("result", {})
+
+    async def js(self, expr: str):
+        r = await self.cmd("Runtime.evaluate", expression=f"(async () => {{ {expr} }})()", awaitPromise=True, returnByValue=True)
+        if "exceptionDetails" in r:
+            raise AssertionError("JS failed: " + r["exceptionDetails"].get("exception", {}).get("description", "?"))
+        return r["result"].get("value")
+
+    async def until(self, expr: str, timeout: float = 30, what: str = ""):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if await self.js(f"return !!({expr});"):
+                return
+            await asyncio.sleep(0.25)
+        raise AssertionError(f"timed out waiting for {what or expr}")
+
+    async def shot(self, path: Path):
+        r = await self.cmd("Page.captureScreenshot", format="png")
+        path.write_bytes(base64.b64decode(r["data"]))
+
+    async def close(self):
+        try:
+            self.reader.cancel()
+            await self.ws.close()
+            await self.session.close()
+        finally:
+            self.proc.terminate()
+
+
+async def smoke(chrome: str, workdir: Path, shots: Path | None) -> list[str]:
+    port = free_port()
+    base = f"http://127.0.0.1:{port}"
+    env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"))
+    srv = subprocess.Popen([sys.executable, "-m", "openride", "serve", "--sim", "--no-browser", "--port", str(port)],
+                           env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    b = None
+    try:
+        wait_http(base + "/")
+        samples = sorted((ROOT / "samples").glob("*.gpx"))
+        for g in samples:
+            r = upload(base, "routes", g)
+            print(f"  uploaded {r['name']}: {r['distance_m'] / 1000:.1f} km, {r['ascent_m']:.0f} m")
+        b = Browser(chrome, workdir)
+        await b.start()
+        await b.cmd("Page.navigate", url=base + "/")
+        await b.until("window.openride && window.openride.app.routes.length", 60, "app boot")
+        n = await b.js("return document.querySelectorAll('#route-list .card').length;")
+        assert n == len(samples), f"{n} route cards for {len(samples)} routes"
+        nw = await b.js("return document.querySelectorAll('#workout-list .card').length;")
+        assert nw >= 8, f"only {nw} workout cards"
+        ids = await b.js("return window.openride.app.routes.map(r => r.id);")
+        for rid in ids:
+            await b.js(f"document.querySelector('#route-list .card[data-id=\"{rid}\"]').click();")
+            await b.until(f"window.openride.world.routeId === '{rid}' && window.openride.world.geo", 30, f"route {rid} in 3D")
+            name = await b.js("return window.openride.app.route.name;")
+            print(f"  3D world built for {name}")
+        await asyncio.sleep(3)
+        if shots:
+            await b.shot(shots / "smoke-menu.png")
+        # ride with a workout
+        await b.js("""
+          document.querySelector('[data-tab=workouts]').click();
+          [...document.querySelectorAll('#workout-list .card')].find(c => c.textContent.includes('Sweet Spot')).click();
+          document.querySelector('#btn-ride').click();""")
+        # auto-start waits for terrain; press Start like a rider who doesn't want to wait
+        await b.until("window.openride.app.last && window.openride.app.last.state === 'ready'", 30, "ride to open")
+        await b.js("document.querySelector('#btn-go').click();")
+        await b.until("window.openride.app.last.state === 'riding'", 30, "ride to start")
+        await b.until("window.openride.app.last.distance > 5 && window.openride.world.dist > 1", 40, "rider to move")
+        hud = await b.js("return [document.querySelector('#m-power').textContent, document.querySelector('#wk-target').textContent];")
+        assert hud[0] != "0" and "W" in hud[1], f"HUD not updating: {hud}"
+        await asyncio.sleep(4)
+        if shots:
+            await b.shot(shots / "smoke-ride.png")
+        await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+        await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-detail')", 20, "summary")
+        await b.js("document.querySelector('#sum-detail').click();")
+        await b.until("document.querySelector('#act-chart') && document.querySelectorAll('table.iv tr').length > 1", 20, "activity view")
+        print("  ride recorded and activity view rendered")
+        if shots:
+            await b.shot(shots / "smoke-activity.png")
+        return b.errors
+    finally:
+        if b:
+            await b.close()
+        srv.terminate()
+        try:
+            out = srv.communicate(timeout=10)[0]
+        except subprocess.TimeoutExpired:
+            srv.kill()
+            out = ""
+        if "Traceback" in (out or ""):
+            print(out)
+            raise AssertionError("server raised an exception (see log above)")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--chrome")
+    ap.add_argument("--shots", help="folder to save screenshots in")
+    a = ap.parse_args()
+    chrome = find_chrome(a.chrome)
+    if not chrome:
+        print("Chrome/Chromium/Edge not found; pass --chrome PATH")
+        return 2
+    if a.shots:
+        Path(a.shots).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as td:
+        errors = asyncio.run(smoke(chrome, Path(td), Path(a.shots) if a.shots else None))
+    if errors:
+        print("JS errors:\n  " + "\n  ".join(errors))
+        return 1
+    print("browser smoke test passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
