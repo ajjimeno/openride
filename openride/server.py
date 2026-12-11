@@ -13,6 +13,7 @@ from aiohttp import WSMsgType, web
 
 from . import config
 from .ble.devices import DeviceManager, scan
+from . import ghost as ghosts
 from .controls import UI_ACTIONS, ButtonMapper
 from .route import Route, RouteError, RouteStore, build_route, out_and_back
 from .session import RideSession
@@ -193,6 +194,17 @@ class App:
                 continue
         return web.json_response(out)
 
+    async def list_ghosts(self, request):
+        """Earlier rides on a route that can be raced as a ghost, best first."""
+        rid = request.query.get("route_id", "")
+        back = request.query.get("out_and_back") in ("1", "true")
+        try:
+            data = self.routes.get(rid)
+        except KeyError:
+            raise web.HTTPNotFound()
+        length = out_and_back(data)["distance_m"] if back and not data.get("loop") else data["distance_m"]
+        return web.json_response(ghosts.candidates(config.activities_dir(), rid, back, length))
+
     async def get_activity(self, request):
         aid, ext = request.match_info["id"], request.match_info["ext"]
         if not re.fullmatch(r"[0-9]{8}-[0-9]{6}", aid) or ext not in ("tcx", "json"):
@@ -270,9 +282,15 @@ class App:
             data = self.routes.get(c["route_id"])
             route = Route(out_and_back(data) if c.get("out_and_back") else data)
             workout = Workout(self.workouts.get(c["workout_id"])) if c.get("workout_id") else None
+            ghost = None
+            gid = str(c.get("ghost_id") or "")
+            if re.fullmatch(r"[0-9]{8}-[0-9]{6}", gid):
+                ghost = ghosts.load(config.activities_dir(), gid)
             self.session = RideSession(route, self.settings, self.devices, config.activities_dir(),
-                                       mode="sim" if workout else c.get("mode", "sim"), workout=workout)
-            return {"type": "session", "route_id": route.id, "out_and_back": bool(route.data.get("out_and_back"))}
+                                       mode="sim" if workout else c.get("mode", "sim"), workout=workout,
+                                       ghost=ghost)
+            return {"type": "session", "route_id": route.id, "out_and_back": bool(route.data.get("out_and_back")),
+                    "ghost": ghost.label if ghost else None}
         if op == "resume" and s:
             await s.start()
         elif op == "pause" and s:
@@ -346,6 +364,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_get("/api/settings", core.get_settings)
     r.add_put("/api/settings", core.put_settings)
     r.add_get("/api/activities", core.list_activities)
+    r.add_get("/api/ghosts", core.list_ghosts)
     r.add_get("/api/activities/{id}.{ext}", core.get_activity)
     r.add_get("/api/activities/{id}", core.view_activity)
     r.add_delete("/api/activities/{id}", core.delete_activity)

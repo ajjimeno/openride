@@ -168,3 +168,7 @@ table.acts .del-row:hover { background: #c0392b; color: #fff; }
 /* "ride back down" toggle beside the Ride button */
 footer .oab { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--dim); white-space: nowrap; cursor: pointer; }
 footer .oab.off { opacity: .4; pointer-events: none; }
+footer .ghost-pick { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--dim); white-space: nowrap; }
+footer .ghost-pick select { max-width: 230px; }
+.metric.ghost span.ahead { color: #5ad17a; }
+.metric.ghost span.behind { color: #ff7a6b; }

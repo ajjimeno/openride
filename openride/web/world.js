@@ -466,7 +466,7 @@ export class World {
     this.maxAniso = r.capabilities.getMaxAnisotropy();
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 80000);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 140000);   // horizon tiles reach ~100 km
     this.sky = new Sky();
     this.sky.scale.setScalar(70000);
     const u = this.sky.material.uniforms;
@@ -528,10 +528,34 @@ export class World {
     this.road = this.shoulder = null;
   }
 
+  // Ghost rider: a translucent second cyclist replaying an earlier ride, half a lane over.
+  setGhost(on) {
+    if (on && !this.ghost) {
+      this.ghost = makeRider();
+      this.ghost.userData.setKit('#8fd8ff', '#2b6f99');
+      const faded = new Set();   // meshes share materials: fade each material once
+      this.ghost.traverse(o => {
+        if (!o.material) return;
+        o.castShadow = false;
+        if (faded.has(o.material)) return;
+        faded.add(o.material);
+        o.material.transparent = true; o.material.depthWrite = false;
+        o.material.opacity = (o.material.opacity ?? 1) * 0.45;
+      });
+      this.ghost.renderOrder = 2;
+      this.scene.add(this.ghost);
+    }
+    if (this.ghost) this.ghost.visible = !!on;
+    this.ghostOn = !!on;
+    this.ghostDist = 0; this.ghostTarget = 0; this.ghostSpeed = 0; this.ghostSeen = null; this.ghostDir = null;
+  }
+
   // Out and back: past `turn` metres the rider comes back down the same road.
   setTurnaround(turn) {
     if (this.geo) this.geo.turn = turn ?? null;
-    this.lastDir = null;
+    // the ride now ends back at the start: no FINISH arch at the top
+    if (this.finishArch) this.finishArch.visible = turn == null;
+    this.lastDir = null; this.ghostDir = null;
   }
 
   setRoute(route) {
@@ -804,6 +828,14 @@ export class World {
     this.speed = s.state === 'riding' ? s.speed_kmh / 3.6 : 0;
     this.cadence = s.state === 'riding' ? s.cadence : 0;
     this.preview = false;
+    if (this.ghostOn && s.ghost) {
+      const now = performance.now() / 1000, d = s.ghost.distance;
+      if (this.ghostSeen && now > this.ghostSeen.t + 0.05)
+        this.ghostSpeed = s.state === 'riding' ? Math.max(0, (d - this.ghostSeen.d) / (now - this.ghostSeen.t)) : 0;
+      this.ghostSeen = { t: now, d };
+      if (Math.abs(d - this.ghostDist) > 60) this.ghostDist = d;
+      this.ghostTarget = d;
+    }
   }
 
   setPreview(on) { this.preview = on; if (on) { this.dist = 0; this.targetDist = 0; this.speed = 0; } }
@@ -818,21 +850,14 @@ export class World {
         this.targetDist += this.speed * dt;
       }
       this.updateTiles();
-      const p = this.geo.at(this.dist), ahead = this.geo.at(this.dist + 6), back = this.geo.at(this.dist - 6);
-      const dir = new THREE.Vector3().subVectors(ahead, back); dir.y = 0;
-      // at an out-and-back turnaround "ahead" and "back" meet: keep the last heading for that moment
-      if (dir.lengthSq() < 1) dir.copy(this.lastDir || new THREE.Vector3(0, 0, -1));
-      dir.normalize();
-      if (!isFinite(dir.x)) dir.set(0, 0, -1);
-      this.lastDir = dir.clone();
-      const yaw = Math.atan2(-dir.x, -dir.z);
-      // keep to your side of the road: lane > 0 = left
-      this.rider.position.copy(p).add(new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(this.lane));
-      this.rider.position.y += 0.12;
-      this.rider.rotation.set(0, yaw, 0);
-      const pitch = Math.atan2(ahead.y - back.y, 12);
-      this.rider.rotateX(pitch);
+      const { p, dir } = this.placeRider(this.rider, this.dist, this.lane, 'lastDir', dt);
       this.animateRider(dt);
+      if (this.ghostOn && this.ghost) {
+        this.ghostDist += this.ghostSpeed * dt + (this.ghostTarget - this.ghostDist) * Math.min(1, dt * 1.5);
+        this.ghostTarget += this.ghostSpeed * dt;
+        this.placeRider(this.ghost, this.ghostDist, this.lane - Math.sign(this.lane) * 0.9, 'ghostDir', dt);
+        this.ghost.userData.update(this.ghostSpeed, this.ghostSpeed > 0.5 ? 88 : 0, dt);
+      }
       this.updateCamera(dt, p, dir);
       const rp = this.rider.position;
       this.sunLight.target.position.copy(rp);
@@ -840,6 +865,36 @@ export class World {
     }
     if (this.clouds) this.clouds.userData.update(this.camera, dt, this.geo ? this.geo.y[0] : 0);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  // Put a cyclist on the road at `dist`, `lane` metres left of the centre line, facing along
+  // the route and pitched with the gradient.
+  // The heading eases toward the road's direction, so the U-turn at the top of an out-and-back
+  // is ridden as a sweep across the road (and the chase camera swings round) instead of a flip.
+  placeRider(obj, dist, lane, dirKey, dt = 0) {
+    const p = this.geo.at(dist), ahead = this.geo.at(dist + 6), back = this.geo.at(dist - 6);
+    const raw = new THREE.Vector3().subVectors(ahead, back); raw.y = 0;
+    const prev = this[dirKey];
+    let yaw;
+    if (raw.lengthSq() < 1 || !isFinite(raw.x)) yaw = prev ? prev.yaw : 0;   // turnaround point itself
+    else {
+      const target = Math.atan2(-raw.x, -raw.z);
+      if (!prev || !dt) yaw = target;
+      else {
+        let d = target - prev.yaw;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        // ordinary bends track closely; a reversal takes about a second and a half
+        const rate = Math.abs(d) > 1.2 ? 2.2 : 10;
+        yaw = prev.yaw + Math.sign(d) * Math.min(Math.abs(d), Math.max(Math.abs(d) * Math.min(1, dt * rate), dt * 1.2));
+      }
+    }
+    const dir = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    this[dirKey] = { yaw };
+    obj.position.copy(p).add(new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(lane));
+    obj.position.y += 0.12;
+    obj.rotation.set(0, yaw, 0);
+    obj.rotateX(Math.atan2(ahead.y - back.y, 12));
+    return { p, dir };
   }
 
   animateRider(dt) {
@@ -860,7 +915,12 @@ export class World {
       look = rp.clone().addScaledVector(dir, 12).addScaledVector(up, 1.0);
     } else if (this.cameraMode === 1) {          // first person
       want = rp.clone().addScaledVector(dir, -0.2).addScaledVector(up, 1.75);
-      look = this.geo.at(this.dist + 40).addScaledVector(up, 1.2);
+      // look 40 m up the road; just before an out-and-back's top that point would fold back
+      // down the hill, so look level along the heading instead
+      const t = this.geo.turn;
+      look = t != null && this.dist < t && this.dist + 40 > t
+        ? rp.clone().addScaledVector(dir, 40).addScaledVector(up, 1.6)
+        : this.geo.at(this.dist + 40).addScaledVector(up, 1.2);
     } else if (this.cameraMode === 2) {          // side
       want = rp.clone().addScaledVector(side, -4.2).addScaledVector(up, 1.3).addScaledVector(dir, 0.6);
       look = rp.clone().addScaledVector(up, 1);

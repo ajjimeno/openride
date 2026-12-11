@@ -23,6 +23,12 @@ from . import __version__, config
 from .controls import UI_ACTIONS, ButtonMapper
 
 
+def _fmt_gap(gap: float) -> str:
+    """+0:12 = 12 s behind the ghost, -0:05 = 5 s ahead."""
+    g = abs(round(gap))
+    return f"{'+' if gap > 0.5 else '-' if gap < -0.5 else '±'}{g // 60}:{g % 60:02d}"
+
+
 def _fmt_time(s: float) -> str:
     s = int(s)
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
@@ -159,15 +165,30 @@ def cmd_activities(a) -> None:
 
 def cmd_ride(a) -> None:
     from .ble.devices import DeviceManager
-    from .route import Route, RouteStore
+    import re
+
+    from . import ghost as ghosts
+    from .route import Route, RouteStore, out_and_back
     from .session import RideSession
     from .workout import Workout, WorkoutStore
 
     s = config.Settings.load()
     try:
-        route = Route(RouteStore(config.routes_dir()).get(a.route))
+        data = RouteStore(config.routes_dir()).get(a.route)
+        route = Route(out_and_back(data) if a.back else data)
     except KeyError:
         sys.exit(f"Unknown route {a.route!r}; see `openride route list`")
+    ghost = None
+    if a.ghost:
+        gid = a.ghost
+        if gid == "best":
+            c = ghosts.candidates(config.activities_dir(), route.id, bool(route.data.get("out_and_back")), route.length)
+            if not c:
+                sys.exit("No earlier rides on this route to race yet.")
+            gid = c[0]["id"]
+        ghost = ghosts.load(config.activities_dir(), gid) if re.fullmatch(r"[0-9]{8}-[0-9]{6}", gid) else None
+        if not ghost:
+            sys.exit(f"Unknown activity {a.ghost!r}; see `openride activities`")
     workout = None
     if a.workout:
         try:
@@ -189,7 +210,7 @@ def cmd_ride(a) -> None:
         if not dm.devices:
             sys.exit("No devices configured: use --sim, --trainer ADDR, or `openride pair`.")
         sess = RideSession(route, s, dm, config.activities_dir(), mode="erg" if a.erg else "sim",
-                           erg_watts=a.erg or 0, workout=workout)
+                           erg_watts=a.erg or 0, workout=workout, ghost=ghost)
         mapper = ButtonMapper(s.controller_buttons)
 
         async def press(button):
@@ -200,7 +221,10 @@ def cmd_ride(a) -> None:
                     print(f"\n[{button}] {msg}")
         dm.on_button = lambda b: asyncio.get_running_loop().create_task(press(b))
         await sess.start()
-        print(f"Riding {route.name} ({route.length / 1000:.1f} km). Ctrl+C to finish.\n")
+        print(f"Riding {route.name} ({route.length / 1000:.1f} km). Ctrl+C to finish.")
+        if ghost:
+            print(f"Racing your ghost: {ghost.label}")
+        print()
         try:
             while sess.state != "finished":
                 await asyncio.sleep(1)
@@ -213,6 +237,9 @@ def cmd_ride(a) -> None:
                 if wk and not wk.get("done"):
                     tgt = f"{wk['target_w']} W" if wk.get("target_w") is not None else "free"
                     line += f"| {wk.get('label') or wk.get('kind')} -> {tgt} ({int(wk['remaining'])}s left) "
+                gh = v.get("ghost")
+                if gh and gh["gap_s"] is not None:
+                    line += f"| ghost {_fmt_gap(gh['gap_s'])} "
                 sys.stdout.write(line)
                 sys.stdout.flush()
         except (KeyboardInterrupt, asyncio.CancelledError):
@@ -269,6 +296,9 @@ def main(argv=None) -> None:
     sp.add_argument("--hr", default="")
     sp.add_argument("--erg", type=float, default=0, help="ERG mode at this many watts instead of following the grade")
     sp.add_argument("--workout", default="", help="run a structured workout (ERG) while riding the route")
+    sp.add_argument("--back", action="store_true", help="ride back down the same road after the end (out and back)")
+    sp.add_argument("--ghost", default="", metavar="best|ACTIVITY_ID",
+                    help="race an earlier ride on this route: 'best' or an activity id")
     sp.set_defaults(func=cmd_ride)
 
     sp = sub.add_parser("workout", help="manage structured workouts (.zwo)")

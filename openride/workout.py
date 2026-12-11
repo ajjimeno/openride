@@ -202,7 +202,7 @@ class WorkoutStore:
         p = self._path(wid)
         if not p.exists():
             raise KeyError(wid)
-        return json.loads(p.read_text())
+        return _with_derived(json.loads(p.read_text()))
 
     def delete(self, wid: str) -> None:
         if wid.startswith("builtin-"):

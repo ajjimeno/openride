@@ -21,6 +21,7 @@
     <div class="metric"><span id="m-dist">0.00</span><small>km</small><em id="m-remain">-- to go</em></div>
     <div class="metric"><span id="m-time">0:00:00</span><em id="m-avg">avg 0 W</em></div>
     <div class="metric grade"><span id="m-grade">0.0</span><small>%</small><em id="m-tgrade">trainer 0%</em></div>
+    <div class="metric ghost hidden" id="m-ghost-box"><span id="m-ghost">±0:00</span><em id="m-ghost-sub">vs ghost</em></div>
   </div>
 
   <div id="workout-panel" class="hidden">
@@ -112,6 +113,7 @@
   <footer>
     <div id="selection">No route selected</div>
     <label class="oab" title="After the top, turn around and ride the same road back down"><input type="checkbox" id="out-and-back"> Ride back down</label>
+    <label class="ghost-pick hidden" title="Race an earlier ride on this route: it rides beside you as a ghost">Ghost <select id="ghost"></select></label>
     <button id="btn-ride" class="primary big" disabled>Ride</button>
   </footer>
 </div>

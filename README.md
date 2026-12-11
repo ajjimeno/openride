@@ -28,6 +28,10 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   follow.
 - **Street-level photos** (optional): Mapillary or Google Street View pictures that follow your
   position beside the 3D view, or full screen.
+- **Race your ghost**: pick an earlier ride on the same route (your best time is preselected)
+  and it rides beside you as a translucent cyclist. The HUD shows the gap in seconds
+  (+0:12 behind, −0:05 ahead) and how far ahead or behind the ghost is. From the terminal:
+  `openride ride ROUTE --ghost best`.
 - **Smart trainer control (FTMS)**: simulation mode sends the real gradient, scaled by a
   difficulty slider like Zwift's, plus **virtual gears** (`+`/`−`). ERG mode holds a target wattage.
 - **Heart rate** from any Bluetooth strap or watch that broadcasts HR. An optional separate
@@ -258,7 +262,7 @@ openride pair trainer ADDRESS     remember a device (roles: trainer, hr, power, 
 openride controller [ADDRESS]     test a Zwift Ride / Play / Click: print every button message
 openride route add FILE.gpx ...   import routes   (route list | route rm ID)
 openride workout list             (workout add FILE.zwo | rm ID | import-zwift [DIR])
-openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS]
+openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID]
                                   ride headless with a live terminal dashboard
 openride activities               list saved rides   (activities rm ID... deletes them)
 ```

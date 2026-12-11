@@ -7,7 +7,7 @@ import logging
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 from xml.sax.saxutils import escape
 
 from .ble.devices import DeviceManager
@@ -15,6 +15,9 @@ from .config import Settings
 from .physics import BikeModel
 from .route import Route
 from .workout import Workout
+
+if TYPE_CHECKING:
+    from .ghost import Ghost
 
 log = logging.getLogger("openride.session")
 
@@ -26,8 +29,9 @@ GEAR_MIN, GEAR_MAX = -6, 6
 class RideSession:
     def __init__(self, route: Route, settings: Settings, devices: DeviceManager,
                  activities_dir: Path, mode: str = "sim", erg_watts: float = 0.0,
-                 workout: Optional[Workout] = None):
+                 workout: Optional[Workout] = None, ghost: Optional["Ghost"] = None):
         self.route = route
+        self.ghost = ghost
         self.settings = settings
         self.devices = devices
         self.activities_dir = activities_dir
@@ -241,6 +245,7 @@ class RideSession:
             "wkg": round(r["power"] / self.settings.rider_weight_kg, 2),
             "activity_id": self.activity_id,
             "workout": self.workout_target()[1] or None,
+            "ghost": self.ghost.state(self.elapsed, self.distance) if self.ghost else None,
         }
 
     def summary(self) -> dict:
@@ -251,6 +256,7 @@ class RideSession:
         dur = len(powers)
         return {
             "id": self.activity_id, "route_id": self.route.id, "route_name": self.route.name,
+            "out_and_back": bool(self.route.data.get("out_and_back")),
             "start": self.started_at, "distance_m": snap["distance"], "elapsed_s": snap["elapsed"],
             "moving_s": snap["moving"], "avg_power": snap["avg_power"], "max_power": round(self.max_power),
             "avg_hr": round(self.hr_sum / self.hr_n) if self.hr_n else 0,

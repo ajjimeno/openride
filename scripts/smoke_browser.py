@@ -237,6 +237,23 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.js("document.querySelector('#sum-detail').click();")
         await b.until("document.querySelector('#act-chart') && document.querySelectorAll('table.iv tr').length > 1", 20, "activity view")
         print("  ride recorded and activity view rendered")
+        # race that ride as a ghost on the same route
+        await b.js("document.querySelector('#act-close').click();")
+        await b.until("!document.querySelector('.ghost-pick').classList.contains('hidden') && document.querySelector('#ghost').value", 20, "ghost offered")
+        await b.js("document.querySelector('#btn-ride').click();")
+        await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ghost ride to open")
+        await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+        await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.ghost", 30, "ghost in the ride state")
+        await b.until("!document.querySelector('#m-ghost-box').classList.contains('hidden') && /[0-9]:[0-9]{2}|done/.test(document.querySelector('#m-ghost').textContent)"
+                      " && window.openride.world.ghost && window.openride.world.ghost.visible", 30, "ghost on the HUD and in 3D")
+        await asyncio.sleep(3)
+        if shots:
+            await b.shot(shots / "smoke-ghost.png")
+        await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+        await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 60, "ghost ride summary")
+        await b.js("document.querySelector('#sum-close').click();")
+        await b.until("window.openride.world.ghost.visible === false && !document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+        print("  raced the recorded ride as a ghost")
         if shots:
             await b.shot(shots / "smoke-activity.png")
         return b.errors

@@ -246,3 +246,50 @@ def test_cli_deletes_activities(env, capsys):
     out = capsys.readouterr().out
     assert "deleted 20261201-101010" in out and "no ride" in out
     assert not list(d.iterdir())
+
+
+def test_race_a_ghost_over_websocket(env, monkeypatch):
+    """Ride once, then race that ride: /api/ghosts offers it and state messages carry the gap."""
+    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+
+    async def ride(ws, route_id, ghost_id=None, ticks=40):
+        await ws.send_json({"cmd": "start_route", "route_id": route_id, "ghost_id": ghost_id})
+        await ws.send_json({"cmd": "resume"})
+        n, last, session = 0, None, None
+        while n < ticks:
+            msg = json.loads((await ws.receive(timeout=5)).data)
+            if msg["type"] == "session":
+                session = msg
+            if msg["type"] == "state" and msg["state"] == "riding":
+                n += 1; last = msg
+        await ws.send_json({"cmd": "end"})
+        while True:
+            msg = json.loads((await ws.receive(timeout=5)).data)
+            if msg["type"] == "finished":
+                return session, last, msg
+
+    async def go():
+        c = await client(sim=True)
+        try:
+            body = await (await upload(c, "/api/routes", SAMPLES[0])).json()
+            assert await (await c.get(f"/api/ghosts?route_id={body['id']}")).json() == []
+            ws = await c.ws_connect("/ws")
+            _, first, done = await ride(ws, body["id"])
+            assert first["ghost"] is None
+            offered = await (await c.get(f"/api/ghosts?route_id={body['id']}")).json()
+            assert [g["id"] for g in offered] == [done["activity_id"]]
+            assert await (await c.get(f"/api/ghosts?route_id={body['id']}&out_and_back=1")).json() == []
+            assert (await c.get("/api/ghosts?route_id=nope")).status == 404
+
+            session, st, _ = await ride(ws, body["id"], ghost_id=done["activity_id"], ticks=20)
+            assert session["ghost"]
+            g = st["ghost"]
+            assert g["activity_id"] == done["activity_id"] and g["distance"] > 0
+            assert g["gap_s"] is not None and abs(g["gap_s"]) < 30
+            # a bogus id is ignored, not an error
+            session, st, _ = await ride(ws, body["id"], ghost_id="../../etc/passwd", ticks=2)
+            assert session["ghost"] is None and st["ghost"] is None
+            await ws.close()
+        finally:
+            await c.close()
+    run(go())

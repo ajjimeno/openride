@@ -131,6 +131,26 @@ const outBackBox = $('#out-and-back');
 outBackBox.checked = localStorage.getItem('openride.outAndBack') === '1';
 outBackBox.onchange = () => { localStorage.setItem('openride.outAndBack', outBackBox.checked ? '1' : '0'); updateSelection(); };
 
+// Ghost: race an earlier ride on the same route (and direction). The choice "best" or "none"
+// is remembered; a specific ride is picked for this ride only.
+const ghostSel = $('#ghost');
+ghostSel.onchange = () => localStorage.setItem('openride.ghost', ghostSel.value ? 'best' : 'none');
+let ghostReq = 0;
+async function refreshGhosts(routeId, back) {
+  const n = ++ghostReq;
+  let list = [];
+  if (routeId) {
+    try { list = await (await fetch(`/api/ghosts?route_id=${encodeURIComponent(routeId)}&out_and_back=${back ? 1 : 0}`)).json(); }
+    catch { list = []; }
+  }
+  if (n !== ghostReq) return;   // a newer selection won
+  const want = localStorage.getItem('openride.ghost') !== 'none';
+  ghostSel.innerHTML = '<option value="">No ghost</option>' + list.map((c, i) =>
+    `<option value="${esc(c.id)}">${i === 0 && c.finished ? 'Best: ' : ''}${esc(c.label)}${c.finished ? '' : ` (${(c.distance_m / 1000).toFixed(1)} km)`}</option>`).join('');
+  ghostSel.value = want && list.length ? list[0].id : '';
+  $('.ghost-pick').classList.toggle('hidden', !list.length);
+}
+
 function updateSelection() {
   const r = app.routes.find(x => x.id === app.routeId), w = app.workouts.find(x => x.id === app.workoutId);
   const canReturn = !!r && !r.loop;
@@ -140,6 +160,7 @@ function updateSelection() {
     ? `<b>${esc(r.name)}</b> · ${(r.distance_m * (back ? 2 : 1) / 1000).toFixed(1)} km${back ? ' (up and back down)' : ''}${w ? ` · workout <b>${esc(w.name)}</b>` : ' · free ride'}`
     : 'Pick a route' + (w ? ` for workout <b>${esc(w.name)}</b>` : '');
   $('#btn-ride').disabled = !r;
+  refreshGhosts(r && r.id, back);
 }
 
 async function uploadFiles(files) {
@@ -375,9 +396,14 @@ $('#settings-form').onsubmit = async (e) => {
 // ----------------------------------------------------------- activities --
 async function deleteActivities(ids) {
   if (!ids.length || !confirm(ids.length === 1 ? 'Delete this ride? This cannot be undone.' : `Delete ${ids.length} rides? This cannot be undone.`)) return false;
-  for (const id of ids) await fetch(`/api/activities/${id}`, { method: 'DELETE' });
+  let failed = 0;
+  for (const id of ids) {
+    try { if (!(await fetch(`/api/activities/${id}`, { method: 'DELETE' })).ok) failed++; } catch { failed++; }
+  }
+  if (failed) toast(`Could not delete ${failed} ride${failed > 1 ? 's' : ''}`);
   loadActivities();
-  return true;
+  updateSelection();   // a deleted ride is no longer offered as a ghost
+  return failed < ids.length;
 }
 
 async function loadActivities() {
@@ -478,8 +504,12 @@ async function startRide() {
   const back = outBackBox.checked && !app.route.loop;
   app.rideRoute = back ? outAndBack(app.route) : app.route;
   world.setTurnaround(back ? app.rideRoute.turnaround_m : null);
-  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back });
+  const ghostId = $('.ghost-pick').classList.contains('hidden') ? '' : ghostSel.value;
+  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null });
+  world.setGhost(!!ghostId);
+  $('#m-ghost-box').classList.toggle('hidden', !ghostId);
   app.riding = true; app.endSent = false; app.rideOpenedAt = performance.now();
+  app.last = null;   // the previous ride's final state must not drive this one
   app.wk = app.workouts.find(w => w.id === app.workoutId) || null;
   $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
   $('#workout-panel').classList.toggle('hidden', !app.wk);
@@ -549,6 +579,17 @@ function updateHud(s) {
   $('#m-tgrade').textContent = s.mode === 'erg' || (s.workout && s.workout.erg && !s.workout.done && s.workout.kind !== 'free')
     ? 'ERG' : `trainer ${s.trainer_grade.toFixed(1)}%`;
   $('#gear').textContent = `Gear ${s.gear > 0 ? '+' : ''}${s.gear}`;
+  if (s.ghost) {
+    const g = s.ghost, el = $('#m-ghost');
+    if (g.gap_s == null) { el.textContent = 'done'; el.className = 'ahead'; $('#m-ghost-sub').textContent = 'ghost beaten · ride on'; }
+    else {
+      const a = Math.abs(Math.round(g.gap_s));
+      el.textContent = `${g.gap_s > 0.5 ? '+' : g.gap_s < -0.5 ? '−' : '±'}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`;
+      el.className = g.gap_s > 0.5 ? 'behind' : 'ahead';
+      const m = Math.round(g.distance - s.distance);
+      $('#m-ghost-sub').textContent = `ghost ${Math.abs(m) < 1000 ? `${Math.abs(m)} m` : `${(Math.abs(m) / 1000).toFixed(1)} km`} ${m >= 0 ? 'ahead' : 'behind'}`;
+    }
+  }
   const labels = { ready: 'Ready — pedal or press Start', riding: 'Riding', paused: 'Paused', finished: 'Finished' };
   $('#ride-state').textContent = labels[s.state] || s.state;
   $('#btn-go').innerHTML = s.state === 'riding' ? 'Pause <kbd>Space</kbd>' : (s.state === 'ready' ? 'Start' : 'Resume') + ' <kbd>Space</kbd>';
@@ -627,13 +668,16 @@ function showSummary(m) {
     ${intervalTable(m.intervals)}
     <div class="row">${m.activity_id ? `<span class="hint">Saved.</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">Download TCX</a> <button id="sum-detail">Charts</button>` : '<p class="hint">Nothing was recorded.</p>'}
     <button id="sum-close">Back to menu</button></div></div>`;
-  if (m.activity_id) $('#sum-detail').onclick = () => showActivity(m.activity_id);
-  $('#sum-close').onclick = () => {
+  const backToMenu = () => {
     $('#summary').classList.add('hidden'); $('#menu').classList.remove('hidden');
     loadActivities();
-    app.rideRoute = null; world.setTurnaround(null);
+    app.rideRoute = null; world.setTurnaround(null); world.setGhost(false);
     world.setPreview(true);
+    updateSelection();   // this ride is now a ghost you can race
   };
+  // the charts open over the menu, so closing them doesn't leave an empty screen
+  if (m.activity_id) $('#sum-detail').onclick = () => { backToMenu(); showActivity(m.activity_id); };
+  $('#sum-close').onclick = backToMenu;
 }
 
 // ------------------------------------------------------------------ boot --
