@@ -10,6 +10,7 @@
   openride workout list | add FILE.zwo | rm ID | import-zwift [DIR]
   openride ride ROUTE_ID --workout WORKOUT_ID
   openride activities              list recorded rides (TCX files for Strava etc.)
+  openride upload ID [--to strava|intervals]   send a ride (connect Strava in the app first)
 """
 from __future__ import annotations
 
@@ -134,6 +135,26 @@ def cmd_workout(a) -> None:
             print(f"  {Path(f).name}: {r}")
         if not res:
             print("  nothing new to import")
+
+
+def cmd_upload(a) -> None:
+    from . import upload as uploads
+    s = config.Settings.load()
+    targets = a.to or [t for t, on in (("strava", s.auto_upload_strava or uploads.strava_token()),
+                                       ("intervals", s.intervals_api_key)) if on]
+    if not targets:
+        sys.exit("Nothing to upload to: connect Strava in the app (Rider tab) or add an intervals.icu API key.")
+    failed = False
+    for aid in a.ids:
+        for t in targets:
+            try:
+                res = asyncio.run(uploads.upload_activity(s, aid, t))
+                print(f"{aid} -> {t}: {res['url']}" + (" (already there)" if res.get("duplicate") else ""))
+            except Exception as e:   # report and carry on with the rest
+                failed = True
+                print(f"{aid} -> {t}: failed: {e}")
+    if failed:
+        sys.exit(1)
 
 
 def cmd_activities(a) -> None:
@@ -316,6 +337,12 @@ def main(argv=None) -> None:
     sp.add_argument("action", nargs="?", choices=["list", "rm"], default="list")
     sp.add_argument("ids", nargs="*")
     sp.set_defaults(func=cmd_activities)
+
+    sp = sub.add_parser("upload", help="upload rides to Strava and/or intervals.icu")
+    sp.add_argument("ids", nargs="+", metavar="ID")
+    sp.add_argument("--to", action="append", choices=["strava", "intervals"],
+                    help="where to (default: every service you've set up)")
+    sp.set_defaults(func=cmd_upload)
 
     # argparse can't put positionals after an option (route add --no-dem x.gpx), so
     # collect leftovers ourselves for the commands that take file lists.

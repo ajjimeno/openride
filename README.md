@@ -256,6 +256,20 @@ its own and has not yet been tested against real hardware.
   export them.
 - Zwift's own built-in workout library is Zwift's content and is not bundled.
 
+## Strava and intervals.icu
+
+Every ride can go to Strava (as a *Virtual Ride*) and/or intervals.icu, by hand from the ride
+summary or the activity view, or automatically after each ride (Rider tab). Climb times and PRs go
+in the description.
+
+- **intervals.icu**: copy your API key from intervals.icu → Settings → Developer into the Rider tab.
+- **Strava**: Strava only lets apps upload through an API application, so create your own (free)
+  at [strava.com/settings/api](https://www.strava.com/settings/api). Any name and website will do;
+  set *Authorization Callback Domain* to `localhost`. Paste its client ID and secret into the
+  Rider tab, save, then press **Connect Strava** and approve. The sign-in is stored in
+  `strava_token.json` in openride's folder and refreshed automatically.
+- From the terminal: `openride upload ACTIVITY_ID [--to strava|intervals]`.
+
 ## Street-level photos (optional)
 
 Rider tab → *Street-level photos*:
@@ -281,6 +295,7 @@ openride workout list             (workout add FILE.zwo | rm ID | import-zwift [
 openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID]
                                   ride headless with a live terminal dashboard
 openride activities               list saved rides   (activities rm ID... deletes them)
+openride upload ID... [--to strava|intervals]
 ```
 
 ## Where things are stored

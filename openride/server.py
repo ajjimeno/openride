@@ -9,6 +9,7 @@ import webbrowser
 from pathlib import Path
 from typing import Optional
 
+import aiohttp
 from aiohttp import WSMsgType, web
 
 from . import config
@@ -16,6 +17,7 @@ from .ble.devices import DeviceManager, scan
 from . import ghost as ghosts
 from .controls import UI_ACTIONS, ButtonMapper
 from .route import Route, RouteError, RouteStore, build_route, out_and_back
+from . import upload as uploads
 from .segments import find_climbs
 from .session import RideSession
 from .tiles import DemSampler, TileCache
@@ -196,6 +198,67 @@ class App:
                 continue
         return web.json_response(out)
 
+    # ------------------------------------------------------------ uploads --
+    async def strava_status(self, request):
+        tok = uploads.strava_token()
+        return web.json_response({"configured": bool(self.settings.strava_client_id and self.settings.strava_client_secret),
+                                  "connected": bool(tok), "athlete": (tok or {}).get("athlete", "")})
+
+    async def strava_connect(self, request):
+        if not (self.settings.strava_client_id and self.settings.strava_client_secret):
+            raise web.HTTPBadRequest(text="Add your Strava client ID and secret under Rider first")
+        # come back to the address the browser used (127.0.0.1 or localhost are always allowed)
+        redirect = f"http://{request.host}/api/strava/callback"
+        raise web.HTTPFound(uploads.strava_authorize_url(self.settings.strava_client_id, redirect))
+
+    async def strava_callback(self, request):
+        q = request.query
+        if q.get("error") or not q.get("code"):
+            raise web.HTTPFound("/?strava=denied")
+        if not uploads.check_state(q.get("state", "")):
+            raise web.HTTPBadRequest(text="This Strava sign-in link has expired; press Connect Strava again")
+        if "activity:write" not in q.get("scope", "activity:write"):
+            raise web.HTTPFound("/?strava=noscope")
+        try:
+            await uploads.strava_exchange(self.settings, q["code"])
+        except (uploads.UploadError, aiohttp.ClientError) as e:
+            log.warning("strava: %s", e)
+            raise web.HTTPFound("/?strava=failed")
+        raise web.HTTPFound("/?strava=connected")
+
+    async def strava_disconnect(self, request):
+        uploads.strava_disconnect()
+        return web.json_response({"connected": False})
+
+    async def upload_activity(self, request):
+        aid = request.match_info["id"]
+        try:
+            service = (await request.json()).get("service", "")
+        except ValueError:
+            service = ""
+        try:
+            res = await uploads.upload_activity(self.settings, aid, service)
+        except uploads.UploadError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            return web.json_response({"error": f"Couldn't reach {service}: {e or 'timeout'}"}, status=502)
+        return web.json_response(res)
+
+    async def auto_upload(self, aid: str) -> None:
+        """After a ride: send it wherever the rider asked for, and tell the UI how it went."""
+        for service, on, label in (("strava", self.settings.auto_upload_strava, "Strava"),
+                                   ("intervals", self.settings.auto_upload_intervals, "intervals.icu")):
+            if not on:
+                continue
+            try:
+                res = await uploads.upload_activity(self.settings, aid, service)
+                await self.broadcast({"type": "uploaded", "service": service, "activity_id": aid, **res,
+                                      "message": f"Uploaded to {label}" + (" (already there)" if res.get("duplicate") else "")})
+            except (uploads.UploadError, aiohttp.ClientError, asyncio.TimeoutError) as e:
+                log.warning("auto upload to %s failed: %s", service, e)
+                await self.broadcast({"type": "uploaded", "service": service, "activity_id": aid, "error": True,
+                                      "message": f"{label} upload failed: {e or 'timeout'}"})
+
     async def list_ghosts(self, request):
         """Earlier rides on a route that can be raced as a ghost, best first."""
         rid = request.query.get("route_id", "")
@@ -300,6 +363,8 @@ class App:
         elif op == "end" and s:
             aid = await s.stop()
             self.session = None
+            if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
+                asyncio.get_running_loop().create_task(self.auto_upload(aid))
             return {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
         elif op == "shift" and s:
             s.shift(int(c.get("delta", 0)))
@@ -367,6 +432,11 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_put("/api/settings", core.put_settings)
     r.add_get("/api/activities", core.list_activities)
     r.add_get("/api/ghosts", core.list_ghosts)
+    r.add_post("/api/activities/{id}/upload", core.upload_activity)
+    r.add_get("/api/strava", core.strava_status)
+    r.add_get("/api/strava/connect", core.strava_connect)
+    r.add_get("/api/strava/callback", core.strava_callback)
+    r.add_delete("/api/strava", core.strava_disconnect)
     r.add_get("/api/activities/{id}.{ext}", core.get_activity)
     r.add_get("/api/activities/{id}", core.view_activity)
     r.add_delete("/api/activities/{id}", core.delete_activity)

@@ -91,6 +91,14 @@ class Settings:
     # remap controller buttons, e.g. {"y": "skip"}; see openride/controls.py
     controller_buttons: dict = field(default_factory=dict)
 
+    # Uploads: your own Strava API application (strava.com/settings/api) and/or an
+    # intervals.icu API key (intervals.icu → Settings → Developer)
+    strava_client_id: str = ""
+    strava_client_secret: str = ""
+    intervals_api_key: str = ""
+    auto_upload_strava: bool = False
+    auto_upload_intervals: bool = False
+
     # Street-level photos beside the 3D view: "off", "mapillary" or "google"
     street_provider: str = "off"
     mapillary_token: str = ""

@@ -48,6 +48,7 @@ function onMessage(m) {
     case 'scan': renderScan(m); break;
     case 'control': onControl(m); break;
     case 'finished': showSummary(m); break;
+    case 'uploaded': toast(m.message, m.error ? 7000 : 3000); break;
     case 'error': toast(m.message); break;
   }
 }
@@ -365,18 +366,24 @@ const FIELDS = [
   ['street_provider', 'Street-level photos', 'select', ['off', 'mapillary', 'google']],
   ['mapillary_token', 'Mapillary client token', 'text'],
   ['google_maps_key', 'Google Maps API key (Street View)', 'text'],
+  ['strava_client_id', 'Strava API client ID', 'text'], ['strava_client_secret', 'Strava API client secret', 'text'],
+  ['intervals_api_key', 'intervals.icu API key', 'text'],
+  ['auto_upload_strava', 'Upload every ride to Strava', 'check'],
+  ['auto_upload_intervals', 'Upload every ride to intervals.icu', 'check'],
 ];
 
 async function loadSettings() {
   app.settings = await (await fetch('/api/settings')).json();
   app.ftp = app.settings.ftp_w;
   street.configure(app.settings);
-  $('#settings-form').innerHTML = FIELDS.map(([k, label, type, step]) => type === 'select'
+  $('#settings-form').innerHTML = FIELDS.map(([k, label, type, step]) => type === 'check'
+    ? `<label class="check"><input name="${k}" type="checkbox" ${app.settings[k] ? 'checked' : ''}> ${label}</label>`
+    : type === 'select'
     ? `<label>${label}<select name="${k}">${step.map(o => `<option ${app.settings[k] === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`
     : type === 'text' ? `<label>${label}<input name="${k}" type="password" autocomplete="off" value="${esc(app.settings[k])}"></label>`
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`).join('') +
     `<p class="hint full">Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−): 24 gears with the same ratios as Zwift's virtual shifting
-     (0.75 to 5.49). Put the chain in one real gear and enter it below; gear 12 then feels like it.
+     (0.75 to 5.49). Leave the chain in one real gear and enter it under "Real gear for virtual shifting"; gear 12 then feels like 36×15.
      "Route elevation" applies to newly imported routes: auto uses the file's elevation if present, otherwise terrain data.</p>
     <p class="hint full">Street-level photos follow you along the route next to the 3D view. Mapillary is open and free
      (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills
@@ -386,11 +393,17 @@ async function loadSettings() {
      <label>Graphics quality<select id="quality">${['low', 'medium', 'high'].map(q => `<option ${q === quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
      <p class="hint full">Graphics: <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent
      integrated graphics, <b>high</b> for gaming GPUs / Apple M-series (sharper imagery, larger shadows). Changing it reloads the page.</p>
+     <div class="full uploads"><b>Strava</b> <span id="strava-state" class="hint">…</span> <span id="strava-btns"></span></div>
+     <p class="hint full">Uploads: for Strava, create your own API application at strava.com/settings/api (any name and website;
+     callback domain <code>localhost</code>), paste its client ID and secret above, save, then press Connect. For intervals.icu,
+     copy the API key from intervals.icu → Settings → Developer. Rides are uploaded as TCX with power, cadence, HR and climbs.</p>
      <div class="full"><button class="primary" type="submit">Save</button></div>`;
+  refreshStrava();
 }
 $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target).entries());
+  for (const [k, , type] of FIELDS) if (type === 'check') data[k] = e.target.elements[k].checked;
   const q = $('#quality').value;
   if (q !== quality) { localStorage.setItem('openride.quality', q); }
   localStorage.setItem('openride.kit1', $('#kit1').value); localStorage.setItem('openride.kit2', $('#kit2').value);
@@ -442,6 +455,34 @@ function intervalTable(iv) {
     <td class="${x.compliance == null ? '' : Math.abs(x.compliance - 100) <= 5 ? 'good' : Math.abs(x.compliance - 100) <= 12 ? 'meh' : 'bad'}">${x.compliance != null ? x.compliance + '%' : ''}</td>
     <td>${x.max_power}</td><td>${x.avg_hr || '--'}</td><td>${x.avg_cadence || '--'}</td></tr>`).join('')}</table></div>`;
 }
+
+// ------------------------------------------------------------- uploads --
+async function refreshStrava() {
+  const st = await (await fetch('/api/strava')).json();
+  const s = $('#strava-state'), b = $('#strava-btns'); if (!s) return;
+  s.textContent = st.connected ? `connected${st.athlete ? ` as ${st.athlete}` : ''}` : st.configured ? 'not connected' : 'add your API client ID and secret, then Save';
+  b.innerHTML = st.connected ? '<button type="button" id="strava-off">Disconnect</button>'
+    : st.configured ? '<a class="upload primary" href="/api/strava/connect">Connect Strava</a>' : '';
+  if (st.connected) $('#strava-off').onclick = async () => { await fetch('/api/strava', { method: 'DELETE' }); refreshStrava(); };
+}
+
+const SERVICES = { strava: 'Strava', intervals: 'intervals.icu' };
+function uploadButtons(id, s) {
+  const up = s.uploads || {};
+  return Object.entries(SERVICES).map(([k, label]) => up[k]
+    ? `<a class="upload" href="${esc(up[k].url)}" target="_blank" rel="noopener">${label} ↗</a>`
+    : `<button type="button" data-upload="${k}" data-id="${esc(id)}">Upload to ${label}</button>`).join(' ');
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-upload]'); if (!b) return;
+  const service = b.dataset.upload, label = SERVICES[service];
+  b.disabled = true; b.textContent = `Uploading to ${label}…`;
+  const r = await fetch(`/api/activities/${b.dataset.id}/upload`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service }) });
+  const res = await r.json().catch(() => ({ error: 'no answer' }));
+  if (!r.ok) { toast(res.error || 'Upload failed', 6000); b.disabled = false; b.textContent = `Upload to ${label}`; return; }
+  toast(res.duplicate ? `Already on ${label}` : `Uploaded to ${label}`);
+  b.outerHTML = `<a class="upload" href="${esc(res.url)}" target="_blank" rel="noopener">${label} ↗</a>`;
+});
 
 function segmentTable(segs) {
   if (!segs || !segs.length) return '';
@@ -532,7 +573,7 @@ async function showActivity(id) {
     <canvas id="act-chart" style="width:100%;height:180px"></canvas>
     ${segmentTable(s.segments)}
     ${intervalTable(a.intervals)}
-    <div class="row"><a class="upload primary" href="/api/activities/${id}.tcx">Download TCX</a><a class="upload" href="/api/activities/${id}.json">Download JSON</a>
+    <div class="row"><a class="upload primary" href="/api/activities/${id}.tcx">Download TCX</a><a class="upload" href="/api/activities/${id}.json">Download JSON</a> ${uploadButtons(id, s)}
     <span class="sep" style="flex:1"></span><button id="act-del" class="danger">Delete</button><button id="act-close">Close</button></div></div>`;
   drawActivityChart($('#act-chart'), a.samples);
   $('#act-close').onclick = () => m.classList.add('hidden');
@@ -724,7 +765,7 @@ function showSummary(m) {
     ${statsGrid(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
-    <div class="row">${m.activity_id ? `<span class="hint">Saved.</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">Download TCX</a> <button id="sum-detail">Charts</button>` : '<p class="hint">Nothing was recorded.</p>'}
+    <div class="row">${m.activity_id ? `<span class="hint">Saved.</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">Download TCX</a> <button id="sum-detail">Charts</button> ${uploadButtons(m.activity_id, s)}` : '<p class="hint">Nothing was recorded.</p>'}
     <button id="sum-close">Back to menu</button></div></div>`;
   const backToMenu = () => {
     $('#summary').classList.add('hidden'); $('#menu').classList.remove('hidden');
@@ -739,6 +780,14 @@ function showSummary(m) {
 }
 
 // ------------------------------------------------------------------ boot --
+{ // back from Strava's sign-in page
+  const st = new URLSearchParams(location.search).get('strava');
+  if (st) {
+    toast({ connected: 'Strava connected', denied: 'Strava access was not granted', noscope: 'Strava: allow "upload activities" to connect',
+      failed: 'Strava sign-in failed; check the client ID and secret' }[st] || st, 6000);
+    history.replaceState(null, '', '/');
+  }
+}
 world.onProgress = (n) => $('#loading').classList.toggle('hidden', n === 0);
 fetch('/api/tiles').then(r => r.json()).then(t => {
   $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');

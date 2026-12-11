@@ -238,6 +238,8 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-detail')", 60, "summary")
         await b.js("document.querySelector('#sum-detail').click();")
         await b.until("document.querySelector('#act-chart') && document.querySelectorAll('table.iv tr').length > 1", 20, "activity view")
+        await b.until("document.querySelector('#summary [data-upload=strava]') && document.querySelector('#summary [data-upload=intervals]')", 10, "upload buttons")
+        await b.until("/not connected|add your API/.test(document.querySelector('#strava-state').textContent)", 10, "Strava status in settings")
         print("  ride recorded and activity view rendered")
         # race that ride as a ghost on the same route
         await b.js("document.querySelector('#act-close').click();")
