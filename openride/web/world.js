@@ -15,6 +15,10 @@ const TWO_R = 2 * 6371000;   // for the Earth-curvature drop, d^2 / 2R (about 50
 
 // Graphics presets. "medium" runs well on recent integrated GPUs.
 export const QUALITY = {
+  // budget tablets (Amazon Fire, entry Android): coarser terrain and imagery, few trees,
+  // no antialiasing, 30 fps
+  tablet: { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0, pixelRatio: 0.85,
+            maxTrees: 500, clouds: false, nearSegs: 64, nearImgZ: 15, antialias: false, maxFps: 30 },
   low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, clouds: false },
   medium: { nearRadius: 2, farRadius: 2, horizonRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500, clouds: true },
   high:   { nearRadius: 2, farRadius: 3, horizonRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500, clouds: true },
@@ -457,7 +461,8 @@ export class World {
   constructor(canvas, quality = 'medium', maxFps = 0) {
     this.canvas = canvas;
     this.q = QUALITY[quality] || QUALITY.medium;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+    if (!maxFps && this.q.maxFps) maxFps = this.q.maxFps;
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.q.antialias !== false, logarithmicDepthBuffer: true });
     r.setPixelRatio(Math.min(this.q.pixelRatio, window.devicePixelRatio));
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 0.6;
@@ -808,7 +813,7 @@ export class World {
       want(this.horizon, HORIZON_Z, this.q.horizonRadius, HORIZON_SEGS, HORIZON_IMG_Z, 2, hx, hy);
     }
     want(this.far, FAR_Z, this.q.farRadius, FAR_SEGS, FAR_IMG_Z, 1, fx, fy);
-    want(this.near, NEAR_Z, this.q.nearRadius, NEAR_SEGS, NEAR_IMG_Z, 0, cx, cy);
+    want(this.near, NEAR_Z, this.q.nearRadius, this.q.nearSegs || NEAR_SEGS, this.q.nearImgZ || NEAR_IMG_Z, 0, cx, cy);
     purgeQueue();
     for (const t of this.near.values()) {
       if (t.trees && (Math.abs(t.x - cx) > this.q.treeRadius + 1 || Math.abs(t.y - cy) > this.q.treeRadius + 1)) {

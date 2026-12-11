@@ -324,3 +324,42 @@ def test_routes_carry_climbs_and_rides_report_them(env, monkeypatch):
         finally:
             await c.close()
     run(go())
+
+
+def test_network_mode_needs_the_pin(env, monkeypatch):
+    """Other devices (a tablet) must enter the PIN; this computer never has to."""
+    async def go():
+        c = await client(sim=True)
+        try:
+            assert (await c.get("/api/settings")).status == 200          # local: trusted
+            monkeypatch.setattr(server, "_is_local", lambda r: False)    # now pretend to be the tablet
+            monkeypatch.setattr(server, "_failed", {})
+            r = await c.get("/api/settings")
+            assert r.status == 403                                       # not started with --lan
+            core = c.server.app[server.CORE]
+            pin = server.ensure_pin(core.settings)
+            assert len(pin) == 6 and pin.isdigit()
+            r = await c.get("/", allow_redirects=False)
+            assert r.status == 302 and r.headers["Location"] == "/login"
+            assert (await c.get("/api/settings")).status == 401
+            assert (await c.get("/ws")).status == 401
+            r = await c.post("/login", data={"pin": "000000" if pin != "000000" else "111111"}, allow_redirects=False)
+            assert "Wrong PIN" in await r.text() and server.AUTH_COOKIE not in r.cookies
+            r = await c.post("/login", data={"pin": pin}, allow_redirects=False)
+            assert r.status == 302 and server.AUTH_COOKIE in r.cookies
+            assert (await c.get("/api/settings")).status == 200            # the cookie jar sends it from now on
+            ws = await c.ws_connect("/ws")
+            await ws.close()
+            # a changed PIN invalidates old cookies
+            core.settings.network_pin = "424242"
+            assert (await c.get("/api/settings")).status == 401
+            # lockout after five wrong guesses
+            real_sleep = asyncio.sleep
+            monkeypatch.setattr(server.asyncio, "sleep", lambda s: real_sleep(0))
+            for _ in range(5):
+                await c.post("/login", data={"pin": "000001"})
+            r = await c.post("/login", data={"pin": "424242"}, allow_redirects=False)
+            assert "Too many" in await r.text()
+        finally:
+            await c.close()
+    run(go())

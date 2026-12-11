@@ -148,6 +148,20 @@ Your browser opens at <http://127.0.0.1:8765/>.
 If scanning fails with a permissions error, add yourself to the `bluetooth` group
 (`sudo usermod -aG bluetooth $USER`, then log out and in).
 
+### A tablet as the screen (Amazon Fire, iPad, Android)
+
+Bluetooth stays on the computer (or a Raspberry Pi) that runs openride; the tablet just shows
+the ride. Start it with
+
+```
+openride serve --lan
+```
+
+It prints the address to open on the tablet and a 6-digit PIN. The tablet asks for the PIN once;
+this computer never does. Touch screens get bigger buttons and on-screen versions of every
+keyboard shortcut. Touch-only devices start on the **tablet** graphics preset, the lightest one,
+meant for Amazon Fire and other budget tablets. Connect Strava from the computer, not the tablet.
+
 ### Try it without hardware
 
 ```bash

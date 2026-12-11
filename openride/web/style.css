@@ -58,9 +58,10 @@ nav button.active { color: var(--fg); background: rgba(255,255,255,.08); }
 .card .del:hover { color: var(--bad); }
 .card .desc { color: var(--dim); font-size: .8rem; margin-top: 6px; max-height: 3.6em; overflow: hidden; }
 #menu footer {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 24px; border-top: 1px solid rgba(255,255,255,.08);
+  display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap;
+  padding: 12px 24px 14px; border-top: 1px solid rgba(255,255,255,.08);
 }
+#menu footer #selection { flex: 1 1 100%; }
 #selection { color: var(--dim); }
 #selection b { color: var(--fg); }
 .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-bottom: 8px; }
@@ -117,7 +118,9 @@ a { color: var(--accent); }
 #wk-left { font-size: 1.4rem; color: var(--fg) !important; font-variant-numeric: tabular-nums; }
 .wk-next { color: var(--dim); font-size: .85rem; margin: 2px 0 8px; }
 #wk-chart { width: 100%; height: 70px; display: block; }
-.wk-tools { color: var(--dim); font-size: .8rem; margin-top: 6px; }
+.wk-tools { color: var(--dim); font-size: .8rem; margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wk-tools button { padding: 3px 10px; font-size: .8rem; }
+#wk-scale { min-width: 3.2em; text-align: center; }
 
 #climb-panel {
   position: absolute; top: 342px; right: 18px; width: 220px; background: var(--bg); backdrop-filter: blur(10px);
@@ -186,3 +189,40 @@ footer .ghost-pick { display: flex; align-items: center; gap: 6px; font-size: .9
 footer .ghost-pick select { max-width: 230px; }
 .metric.ghost span.ahead { color: #5ad17a; }
 .metric.ghost span.behind { color: #ff7a6b; }
+
+/* ---------------- tablets & touch screens ---------------- */
+@media (pointer: coarse) {
+  button, .upload { min-height: 44px; padding: 10px 16px; }
+  .wk-tools button { min-height: 40px; padding: 6px 14px; font-size: .95rem; }
+  kbd { display: none; }
+  select, input { min-height: 40px; font-size: 1rem; }
+  footer .oab input { width: 24px; height: 24px; }
+  #street .sv-tools { display: none; }
+}
+@media (max-width: 1280px) {
+  .topbar { top: 8px; padding: 4px; }
+  .metric { min-width: 66px; padding: 4px 8px; }
+  .metric span { font-size: 1.35rem; }
+  .metric.big span { font-size: 1.8rem; }
+  .metric em { font-size: .66rem; }
+  #minimap { top: 84px; right: 10px; width: 150px; height: 150px; }
+  #climb-panel { top: 244px; right: 10px; width: 180px; }
+  #workout-panel { top: 84px; left: 10px; width: 270px; padding: 8px 10px; }
+  .wk-now b { font-size: 1.7rem; }
+  #street { right: 10px; width: 320px; height: 200px; bottom: 160px; }
+  .bottom { left: 10px; right: 10px; bottom: 66px; }
+  #profile { height: 76px; }
+  .controls { left: 10px; right: 10px; bottom: 8px; gap: 6px; }
+  #devstat { display: none; }
+  #menu { top: 2vh; bottom: 2vh; left: 2vw; width: min(760px, 96vw); }
+}
+@media (max-width: 900px) {          /* portrait tablet */
+  .topbar { flex-wrap: wrap; justify-content: center; width: 96vw; }
+  .metric em { display: none; }
+  #minimap { display: none; }
+  /* controls wrap onto two rows: lift the profile and panels above them */
+  .bottom { bottom: 128px; }
+  #climb-panel { top: auto; bottom: 230px; left: 10px; right: auto; }
+  #street { width: 260px; height: 160px; bottom: 230px; }
+  #hud:not(.hidden) ~ #attrib { left: 10px; right: 10px; bottom: 208px; font-size: 9px; }
+}

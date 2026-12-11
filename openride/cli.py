@@ -37,7 +37,7 @@ def _fmt_time(s: float) -> str:
 
 def cmd_serve(a) -> None:
     from .server import serve
-    serve(a.host, a.port, sim=a.sim, open_browser=not a.no_browser)
+    serve("0.0.0.0" if a.lan else a.host, a.port, sim=a.sim, open_browser=not a.no_browser)
 
 
 def cmd_scan(a) -> None:
@@ -290,6 +290,8 @@ def main(argv=None) -> None:
 
     sp = sub.add_parser("serve", help="start the 3D app (default)")
     sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--lan", action="store_true",
+                    help="let a tablet or other device on your network open it (asks for a PIN)")
     sp.add_argument("--port", type=int, default=8765)
     sp.add_argument("--sim", action="store_true", help="simulated trainer and HR strap")
     sp.add_argument("--no-browser", action="store_true")

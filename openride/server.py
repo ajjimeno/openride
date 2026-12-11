@@ -2,9 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
+import ipaddress
 import json
 import logging
 import re
+import secrets
+import socket
+import time
 import webbrowser
 from pathlib import Path
 from typing import Optional
@@ -403,6 +409,88 @@ class App:
         return None
 
 
+# ------------------------------------------------------------ network mode --
+# On `serve --lan` other devices (a tablet as the screen) can reach openride. This computer
+# is always trusted; any other device must enter the PIN once, and then carries a cookie.
+AUTH_COOKIE = "openride_auth"
+_failed: dict[str, list[float]] = {}
+
+LOGIN_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openride</title><style>body{font-family:system-ui,sans-serif;background:#12161d;color:#e8edf4;display:flex;
+align-items:center;justify-content:center;height:100vh;margin:0}form{background:#1c222c;padding:28px 32px;border-radius:16px;
+text-align:center}h1{margin:0 0 12px}h1 span{color:#ff6a13}input{font-size:1.6rem;width:8em;text-align:center;padding:10px;
+border-radius:10px;border:1px solid #3a4352;background:#12161d;color:#fff;letter-spacing:.2em}button{font-size:1.1rem;
+margin-top:14px;padding:12px 34px;border-radius:10px;border:0;background:#ff6a13;color:#fff;font-weight:600}
+p{color:#9aa6b5}</style></head><body><form method="post" action="/login"><h1>open<span>ride</span></h1>
+<p>Enter the PIN shown where openride is running</p><input name="pin" inputmode="numeric" autocomplete="off" autofocus>
+<br><button>Open</button><p>%s</p></form></body></html>"""
+
+
+def _is_local(request) -> bool:
+    try:
+        return ipaddress.ip_address(request.remote or "").is_loopback
+    except ValueError:
+        return False
+
+
+def _auth_token(settings: config.Settings) -> str:
+    return hashlib.sha256(f"{settings.network_secret}:{settings.network_pin}".encode()).hexdigest()
+
+
+def ensure_pin(settings: config.Settings) -> str:
+    if not settings.network_pin:
+        settings.network_pin = f"{secrets.randbelow(10 ** 6):06d}"
+    if not settings.network_secret:
+        settings.network_secret = secrets.token_hex(16)
+    settings.save()
+    return settings.network_pin
+
+
+@web.middleware
+async def network_auth(request, handler):
+    if _is_local(request):
+        return await handler(request)
+    s = request.app[CORE].settings
+    if not s.network_pin:
+        raise web.HTTPForbidden(text="openride only accepts other devices when started with `openride serve --lan`")
+    if request.path == "/login":
+        msg = ""
+        if request.method == "POST":
+            ip = request.remote or "?"
+            recent = [t for t in _failed.get(ip, []) if time.time() - t < 300]
+            if len(recent) >= 5:
+                msg = "Too many wrong PINs: wait five minutes"
+            else:
+                pin = (await request.post()).get("pin", "")
+                if hmac.compare_digest(str(pin).strip(), s.network_pin):
+                    _failed.pop(ip, None)
+                    resp = web.HTTPFound("/")
+                    resp.set_cookie(AUTH_COOKIE, _auth_token(s), max_age=365 * 86400, httponly=True, samesite="Strict")
+                    raise resp
+                recent.append(time.time())
+                _failed[ip] = recent
+                await asyncio.sleep(1)
+                msg = "Wrong PIN"
+        return web.Response(text=LOGIN_PAGE % msg, content_type="text/html")
+    if hmac.compare_digest(request.cookies.get(AUTH_COOKIE, ""), _auth_token(s)):
+        return await handler(request)
+    if request.path == "/" and request.method == "GET":
+        raise web.HTTPFound("/login")
+    raise web.HTTPUnauthorized(text="sign in at /login")
+
+
+def lan_addresses() -> list[str]:
+    """This computer's address(es) on the local network, for the tablet to open."""
+    out = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))     # no packet is sent; picks the outgoing interface
+            out.append(s.getsockname()[0])
+    except OSError:
+        pass
+    return [a for a in out if not a.startswith("127.")]
+
+
 @web.middleware
 async def no_stale_assets(request, handler):
     """The UI changes with every update: make browsers revalidate it instead of
@@ -415,7 +503,7 @@ async def no_stale_assets(request, handler):
 
 def make_app(sim: bool = False) -> web.Application:
     core = App(sim=sim)
-    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[no_stale_assets])
+    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[network_auth, no_stale_assets])
     app[CORE] = core
     r = app.router
     r.add_get("/", core.index)
@@ -489,6 +577,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, sim: bool = False, open_bro
     app = make_app(sim)
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '127.0.0.1', 'localhost') else host}:{port}/"
     print(f"openride running at {url}  (Ctrl+C to quit)")
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        pin = ensure_pin(app[CORE].settings)
+        addrs = lan_addresses() if host in ("0.0.0.0", "::") else [host]
+        for a in addrs or ["<this computer's IP address>"]:
+            print(f"  on a tablet or another device: http://{a}:{port}/")
+        print(f"  PIN: {pin}   (devices on your network need it once; change it with network_pin in settings.json)")
     if open_browser:
         try:
             webbrowser.open(url)

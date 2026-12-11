@@ -311,7 +311,7 @@ def main() -> int:
     ap.add_argument("--shots", help="folder to save screenshots in")
     ap.add_argument("--window", default="1600,900", help="browser window size W,H (smaller = less software-GL work)")
     ap.add_argument("--max-fps", type=int, default=0, help="cap the app's frame rate (CI: leaves CPU for the test)")
-    ap.add_argument("--quality", default="medium", choices=["low", "medium", "high"], help="3D render quality preset")
+    ap.add_argument("--quality", default="medium", choices=["tablet", "low", "medium", "high"], help="3D render quality preset")
     a = ap.parse_args()
     chrome = find_chrome(a.chrome)
     if not chrome:

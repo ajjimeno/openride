@@ -8,7 +8,9 @@ const fmtDur = (s) => s >= 3600 ? fmtTime(s) : fmtMin(s);
 const fmtMin = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const quality = localStorage.getItem('openride.quality') || 'medium';
+// touch-only devices (tablets) start on the light "tablet" preset; Silk is the Fire tablets' browser
+const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
+const quality = localStorage.getItem('openride.quality') || (touchOnly || /Silk\//.test(navigator.userAgent) ? 'tablet' : 'medium');
 // localStorage['openride.maxfps'] caps the frame rate (e.g. 30 on a laptop on battery)
 const world = new World($('#view'), quality, Number(localStorage.getItem('openride.maxfps')) || 0);
 const applyKit = () => world.rider.userData.setKit(localStorage.getItem('openride.kit1') || '#ff6a13',
@@ -390,8 +392,8 @@ async function loadSettings() {
      Street View loads beyond its free monthly quota. Coverage on remote roads varies.</p>
      <label>Jersey colours<span class="row"><input type="color" id="kit1" value="${localStorage.getItem('openride.kit1') || '#ff6a13'}">
        <input type="color" id="kit2" value="${localStorage.getItem('openride.kit2') || '#1d3557'}"></span></label>
-     <label>Graphics quality<select id="quality">${['low', 'medium', 'high'].map(q => `<option ${q === quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
-     <p class="hint full">Graphics: <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent
+     <label>Graphics quality<select id="quality">${['tablet', 'low', 'medium', 'high'].map(q => `<option ${q === quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
+     <p class="hint full">Graphics: <b>tablet</b> for Amazon Fire and other budget tablets, <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent
      integrated graphics, <b>high</b> for gaming GPUs / Apple M-series (sharper imagery, larger shadows). Changing it reloads the page.</p>
      <div class="full uploads"><b>Strava</b> <span id="strava-state" class="hint">…</span> <span id="strava-btns"></span></div>
      <p class="hint full">Uploads: for Strava, create your own API application at strava.com/settings/api (any name and website;
@@ -739,6 +741,15 @@ function toggleErg() {
   const ergOn = s.workout ? s.workout.erg : s.mode === 'erg';
   send({ cmd: 'mode', mode: ergOn ? 'sim' : 'erg' });
 }
+
+// on-screen versions of the keyboard shortcuts, for touch screens
+$('#wk-minus').onclick = () => send({ cmd: 'intensity', delta: -0.05 });
+$('#wk-plus').onclick = () => send({ cmd: 'intensity', delta: 0.05 });
+$('#wk-skip').onclick = () => send({ cmd: 'skip' });
+$('#wk-ergb').onclick = () => toggleErg();
+$('#street').addEventListener('click', (e) => {
+  if (!$('#street').classList.contains('google')) $('#street').classList.toggle('big');   // Street View handles its own taps
+});
 
 window.addEventListener('keydown', (e) => {
   if (!app.riding || e.target.tagName === 'INPUT') return;

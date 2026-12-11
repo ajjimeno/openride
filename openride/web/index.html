@@ -28,7 +28,11 @@
     <div class="wk-now"><span id="wk-label">Warm up</span><b id="wk-target">--</b><span id="wk-left">0:00</span></div>
     <div class="wk-next" id="wk-next"></div>
     <canvas id="wk-chart" height="70"></canvas>
-    <div class="wk-tools"><span id="wk-scale">100%</span> <kbd>[</kbd><kbd>]</kbd> intensity · <kbd>S</kbd> skip · <kbd>E</kbd> ERG <b id="wk-erg">on</b></div>
+    <div class="wk-tools">
+      <button id="wk-minus" title="Easier workout (key [)">−</button><span id="wk-scale">100%</span><button id="wk-plus" title="Harder workout (key ])">+</button>
+      <button id="wk-skip" title="Skip this segment (key S)">Skip <kbd>S</kbd></button>
+      <button id="wk-ergb" title="ERG on/off (key E)">ERG <b id="wk-erg">on</b></button>
+    </div>
   </div>
 
   <canvas id="minimap" width="220" height="220"></canvas>
@@ -39,7 +43,7 @@
     <div class="sv-google"></div>
     <div class="sv-status hidden"></div>
     <div class="sv-credit"></div>
-    <div class="sv-tools"><kbd>V</kbd> hide · <kbd>F</kbd> enlarge</div>
+    <div class="sv-tools"><kbd>V</kbd> hide · <kbd>F</kbd> or tap to enlarge</div>
   </div>
 
   <div class="bottom">

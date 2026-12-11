@@ -99,6 +99,10 @@ class Settings:
     auto_upload_strava: bool = False
     auto_upload_intervals: bool = False
 
+    # Network mode (`openride serve --lan`): devices other than this computer need this PIN
+    network_pin: str = ""
+    network_secret: str = ""
+
     # Street-level photos beside the 3D view: "off", "mapillary" or "google"
     street_provider: str = "off"
     mapillary_token: str = ""
