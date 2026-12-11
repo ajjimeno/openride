@@ -3,7 +3,7 @@
     <name>Ride the Climb</name>
     <description>Warm up in ERG, then the trainer follows the route's real gradient. Pace yourself, then cool down.</description>
     <sportType>bike</sportType>
-    <tags/>
+    <tags><tag name="Climbing"/></tags>
     <workout>
         <Warmup Duration="600" PowerLow="0.45" PowerHigh="0.75"/>
         <FreeRide Duration="5400"/>

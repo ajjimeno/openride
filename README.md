@@ -19,21 +19,28 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 - **Realistic 3D world** built from the route: terrain mesh from the
   [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), draped with satellite imagery,
   the road carved into the hillside, trees placed where the imagery shows forest, sun shadows,
-  roadside guide posts and alpine snow poles, sky and haze. A modelled road cyclist pedals at
-  your real cadence, with feet that stay on the pedals. Four camera views, and three graphics
-  quality levels.
+  roadside guide posts and alpine snow poles. Distant ranges 60–80 km away fade into the
+  horizon haze, following the Earth's curvature, under a drifting cloud deck. A modelled road
+  cyclist pedals at your real cadence, with feet that stay on the pedals, in jersey colours you
+  choose. Four camera views, and three graphics quality levels.
+- **Ride back down**: tick *Ride back down* to turn a climb into an out-and-back ride. You
+  turn at the top and descend the same road; the gradient, the trainer and the 3D view all
+  follow.
 - **Street-level photos** (optional): Mapillary or Google Street View pictures that follow your
   position beside the 3D view, or full screen.
 - **Smart trainer control (FTMS)**: simulation mode sends the real gradient, scaled by a
   difficulty slider like Zwift's, plus **virtual gears** (`+`/`−`). ERG mode holds a target wattage.
 - **Heart rate** from any Bluetooth strap or watch that broadcasts HR. An optional separate
   **power meter** (Cycling Power Service) is supported too.
-- **Workouts**: 7 built-in sessions (sweet spot, threshold, VO2, over-unders, endurance, ramp
-  test, "ride the climb"), import of any `.zwo` file, and one-click import of the custom workouts
-  in your Zwift folder. Intensity `[` `]`, skip segment `S`, ERG on/off `E`.
+- **Workouts**: 27 built-in sessions, from a 30-minute recovery spin and 2 hours of zone 2 to
+  tempo, sweet spot, threshold, VO2max (30/15, 40/20, 5×3, 6×2), anaerobic, sprints, cadence
+  drills, a ramp test and a 20-minute FTP test. They can be filtered by category and show their
+  length and estimated TSS. You can also import any `.zwo` file, or the custom workouts in your
+  Zwift folder in one click. Intensity `[` `]`, skip segment `S`, ERG on/off `E`.
 - **Ride history**: power, target, HR, cadence, speed and elevation every second. Per-interval
   results (target vs. actual, % compliance, HR, cadence), NP / IF / TSS, charts. **TCX export with
-  one lap per interval.**
+  one lap per interval.** Delete rides one at a time or several at once, in the app or with
+  `openride activities rm ID...`.
 - **Simulator mode** (`--sim`): a virtual rider and HR strap, so you can try everything without
   hardware.
 - **CLI**: scan, pair, import, ride headless with a terminal dashboard, list activities.
@@ -253,7 +260,7 @@ openride route add FILE.gpx ...   import routes   (route list | route rm ID)
 openride workout list             (workout add FILE.zwo | rm ID | import-zwift [DIR])
 openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS]
                                   ride headless with a live terminal dashboard
-openride activities               list saved rides
+openride activities               list saved rides   (activities rm ID... deletes them)
 ```
 
 ## Where things are stored

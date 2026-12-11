@@ -132,7 +132,21 @@ def cmd_workout(a) -> None:
 
 def cmd_activities(a) -> None:
     import json
+    import re
     d = config.activities_dir()
+    if a.action == "rm":
+        if not a.ids:
+            sys.exit("usage: openride activities rm ID [ID...]   (IDs from `openride activities`)")
+        for aid in a.ids:
+            files = [d / f"{aid}.{ext}" for ext in ("json", "tcx")] if re.fullmatch(r"[0-9]{8}-[0-9]{6}", aid) else []
+            files = [f for f in files if f.exists()]
+            if not files:
+                print(f"  no ride {aid!r}")
+                continue
+            for f in files:
+                f.unlink()
+            print(f"  deleted {aid}")
+        return
     files = sorted(d.glob("*.json"), reverse=True)
     if not files:
         print("No activities yet.")
@@ -262,7 +276,9 @@ def main(argv=None) -> None:
     sp.add_argument("args", nargs="*")
     sp.set_defaults(func=cmd_workout)
 
-    sp = sub.add_parser("activities", help="list recorded rides")
+    sp = sub.add_parser("activities", help="list recorded rides, or delete them: activities rm ID...")
+    sp.add_argument("action", nargs="?", choices=["list", "rm"], default="list")
+    sp.add_argument("ids", nargs="*")
     sp.set_defaults(func=cmd_activities)
 
     # argparse can't put positionals after an option (route add --no-dem x.gpx), so
@@ -271,6 +287,8 @@ def main(argv=None) -> None:
     if extra:
         if a.cmd == "route" and not any(x.startswith("-") for x in extra):
             a.files += extra
+        elif a.cmd == "activities" and not any(x.startswith("-") for x in extra):
+            a.ids += extra
         elif a.cmd == "workout" and not any(x.startswith("-") for x in extra):
             a.args += extra
         else:

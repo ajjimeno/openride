@@ -154,3 +154,17 @@ table.acts tr[data-id]:hover { background: rgba(255,255,255,.04); }
 #street .sv-status { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); padding: 4px 8px; border-radius: 6px; font-size: .8rem; }
 #street .sv-credit { position: absolute; left: 8px; bottom: 6px; font-size: .7rem; color: rgba(255,255,255,.8); text-shadow: 0 1px 2px #000; }
 #street .sv-tools { position: absolute; right: 8px; bottom: 6px; font-size: .7rem; color: rgba(255,255,255,.8); text-shadow: 0 1px 2px #000; }
+
+/* workout category filter */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.chip { border-radius: 999px; padding: 4px 12px; font-size: .82rem; background: rgba(255,255,255,.06); }
+.chip.on { background: var(--accent, #ff6a13); color: #fff; border-color: transparent; }
+/* activities: select + delete */
+table.acts td.pick, table.acts th:first-child { width: 28px; text-align: center; }
+table.acts .del-row { padding: 1px 7px; margin-left: 6px; font-size: .8rem; opacity: .55; }
+table.acts tr:hover .del-row { opacity: 1; }
+table.acts .del-row:hover { background: #c0392b; color: #fff; }
+
+/* "ride back down" toggle beside the Ride button */
+footer .oab { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--dim); white-space: nowrap; cursor: pointer; }
+footer .oab.off { opacity: .4; pointer-events: none; }

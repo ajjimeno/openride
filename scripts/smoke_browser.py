@@ -82,6 +82,9 @@ class Browser:
         self.port = free_port()
         self.proc = subprocess.Popen([chrome, "--headless=new", f"--remote-debugging-port={self.port}", "--no-sandbox",
                                       "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
+                                      # don't wait for a desktop keyring over D-Bus: with a session bus but no
+                                      # keyring answering, Chrome's network service hangs and no page ever loads
+                                      "--password-store=basic", "--use-mock-keychain",
                                       f"--window-size={size}", f"--user-data-dir={workdir / 'chrome'}", "about:blank"],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.errors: list[str] = []

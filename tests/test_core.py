@@ -232,3 +232,58 @@ def test_trainer_grade_difficulty_and_gears(tmp_path):
 def test_tcx_minimal():
     x = to_tcx([{"t": 1.0, "lat": 1, "lon": 2, "ele": 3, "dist": 0, "speed": 1, "power": 100, "cadence": 80, "hr": 0}], "a<b")
     assert "a&lt;b" in x and ET.fromstring(x) is not None
+
+
+# ----------------------------------------------------------- out and back ---
+
+def test_out_and_back_rides_the_same_road_down():
+    from openride.route import out_and_back
+    dem = lambda lats, lons: [300 + i * 0.4 for i in range(len(lats))]   # noqa: E731  steady 4% climb
+    d = build_route((SAMPLES / "mt-buffalo.gpx").read_bytes(), elevation_source="dem", dem_sampler=dem)
+    d["id"] = "x"
+    L = d["points"][-1][3]
+    ob = out_and_back(d)
+    r = Route(ob)
+    assert ob["turnaround_m"] == L and abs(r.length - 2 * L) < 1e-6
+    assert ob["points"][-1][:3] == d["points"][0][:3]                     # back where we started
+    assert all(b[3] > a[3] for a, b in zip(ob["points"], ob["points"][1:]))   # distance keeps increasing
+    for x in (1000, L / 3, L - 500):
+        up, down = r.at(x), r.at(2 * L - x)
+        assert abs(up.ele - down.ele) < 0.5 and abs(up.lat - down.lat) < 1e-9
+        assert up.grade > 3 and abs(up.grade + down.grade) < 0.2              # same slope, downhill
+        assert abs(((up.heading - down.heading) % 360) - 180) < 1             # facing the other way
+    assert "(out and back)" in r.name
+    loop = dict(d, loop=True)
+    assert out_and_back(loop) is loop                                         # loops already come back
+
+
+# ------------------------------------------------------- workout library ---
+
+def test_builtin_library_has_categories_and_tss(tmp_path):
+    ws = WorkoutStore(tmp_path).list()
+    assert len(ws) >= 25
+    assert all(w["category"] and 5 <= w["tss"] <= 160 for w in ws), [(w["name"], w["category"], w["tss"]) for w in ws]
+    z2 = next(w for w in ws if w["id"] == "builtin-zone2-2h")
+    segs = z2["segments"]
+    assert [s["duration"] for s in segs] == [300, 7200]
+    assert segs[0]["kind"] == "ramp" and segs[1]["start"] == segs[1]["end"] and 0.56 <= segs[1]["start"] <= 0.75
+    names = [w["name"] for w in ws]
+    assert len(names) == len(set(names))
+
+
+def test_tss_estimate():
+    from openride.workout import Segment, estimate_tss
+    assert estimate_tss([Segment("steady", 3600, 1.0, 1.0)]) == 100
+    assert estimate_tss([Segment("steady", 3600, 0.5, 0.5)]) == 25
+    assert estimate_tss([Segment("ramp", 3600, 0.0, 1.0)]) == 33
+
+
+def test_older_saved_workouts_get_derived_fields(tmp_path):
+    store = WorkoutStore(tmp_path)
+    w = store.add(ZWO)
+    p = tmp_path / f"{w['id']}.json"
+    old = json.loads(p.read_text())
+    del old["tss"], old["category"]
+    p.write_text(json.dumps(old))
+    mine = [x for x in store.list() if x["id"] == w["id"]][0]
+    assert mine["tss"] > 0 and mine["category"] == ""

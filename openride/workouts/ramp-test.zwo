@@ -3,7 +3,7 @@
     <name>Ramp Test (FTP estimate)</name>
     <description>Power rises 6% FTP every minute. Ride until you cannot hold the target, then end the ride. FTP estimate is about 75% of your best 1-minute power.</description>
     <sportType>bike</sportType>
-    <tags/>
+    <tags><tag name="Test"/></tags>
     <workout>
         <Warmup Duration="300" PowerLow="0.4" PowerHigh="0.5"/>
         <SteadyState Duration="60" Power="0.5"/>

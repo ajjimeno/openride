@@ -106,13 +106,39 @@ def parse_zwo(data: bytes | str) -> dict:
     segs = [s for s in segs if s.duration > 0]
     if not segs:
         raise WorkoutError("The workout has no segments")
+    tags = [t.get("name", "").strip() for el in root if el.tag.lower() == "tags"
+            for t in el if t.tag.lower() == "tag" and t.get("name")]
     return {
         "name": text("name") or "Workout",
+        "category": tags[0] if tags else "",
+        "tss": estimate_tss(segs),
         "description": text("description"),
         "author": text("author"),
         "duration_s": sum(s.duration for s in segs),
         "segments": [asdict(s) for s in segs],
     }
+
+
+def estimate_tss(segs) -> int:
+    """Planned training stress: sum of time x intensity^2 (TSS = 100 for an hour at FTP).
+    Free-ride segments count as 0.75 FTP, max efforts as FTP."""
+    total = 0.0
+    for s in segs:
+        if s.kind == "free":
+            i2 = 1.0 if s.label == "Max effort" else 0.75 ** 2
+        else:   # mean of p^2 over a linear ramp (steady: lo == hi)
+            i2 = (s.start * s.start + s.start * s.end + s.end * s.end) / 3
+        total += s.duration * i2
+    return round(total / 3600 * 100)
+
+
+def _with_derived(w: dict) -> dict:
+    """Fill in fields that workouts saved by older versions don't have."""
+    if "tss" not in w or "category" not in w:
+        segs = [Segment(**s) for s in w.get("segments", [])]
+        w.setdefault("tss", estimate_tss(segs))
+        w.setdefault("category", "")
+    return w
 
 
 class Workout:
@@ -189,7 +215,7 @@ class WorkoutStore:
         user = []
         for p in sorted(self.dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
             try:
-                user.append(json.loads(p.read_text()))
+                user.append(_with_derived(json.loads(p.read_text())))
             except ValueError:
                 continue
         return user + self._builtin()

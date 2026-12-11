@@ -1,0 +1,29 @@
+<workout_file>
+    <author>openride</author>
+    <name>Pyramid 1-2-3-4-3-2-1</name>
+    <description>Efforts of 1, 2, 3, 4, 3, 2 and 1 minutes at 108% FTP, each followed by equal recovery. Pace the long ones.</description>
+    <sportType>bike</sportType>
+    <tags><tag name="VO2 max"/></tags>
+    <workout>
+        <Warmup Duration="600" PowerLow="0.45" PowerHigh="0.75"/>
+        <SteadyState Duration="60" Power="0.95" Cadence="100"/>
+        <SteadyState Duration="120" Power="0.55"/>
+        <SteadyState Duration="60" Power="1.05" Cadence="100"/>
+        <SteadyState Duration="180" Power="0.55"/>
+        <SteadyState Duration="60" Power="1.08"/>
+        <SteadyState Duration="60" Power="0.5"/>
+        <SteadyState Duration="120" Power="1.08"/>
+        <SteadyState Duration="120" Power="0.5"/>
+        <SteadyState Duration="180" Power="1.08"/>
+        <SteadyState Duration="180" Power="0.5"/>
+        <SteadyState Duration="240" Power="1.08"/>
+        <SteadyState Duration="240" Power="0.5"/>
+        <SteadyState Duration="180" Power="1.08"/>
+        <SteadyState Duration="180" Power="0.5"/>
+        <SteadyState Duration="120" Power="1.08"/>
+        <SteadyState Duration="120" Power="0.5"/>
+        <SteadyState Duration="60" Power="1.08"/>
+        <SteadyState Duration="60" Power="0.5"/>
+        <Cooldown Duration="480" PowerLow="0.6" PowerHigh="0.4"/>
+    </workout>
+</workout_file>

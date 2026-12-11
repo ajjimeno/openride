@@ -1,0 +1,11 @@
+<workout_file>
+    <author>openride</author>
+    <name>Zone 2 – 2 Hours</name>
+    <description>A 5-minute warm-up, then two hours steady at 68% FTP, the middle of zone 2. Easy enough to talk, long enough to build aerobic base. Press up/down (or [ and ]) to nudge the intensity if your zone 2 sits a little higher or lower.</description>
+    <sportType>bike</sportType>
+    <tags><tag name="Endurance"/></tags>
+    <workout>
+        <Warmup Duration="300" PowerLow="0.45" PowerHigh="0.68"/>
+        <SteadyState Duration="7200" Power="0.68"/>
+    </workout>
+</workout_file>

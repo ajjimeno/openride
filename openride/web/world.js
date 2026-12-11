@@ -9,12 +9,15 @@ const R = 6378137;
 const NEAR_Z = 14, NEAR_SEGS = 128, NEAR_IMG_Z = 16;
 const CORE_IMG_Z = 17;   // sharper imagery for the tiles right around the rider
 const FAR_Z = 12, FAR_SEGS = 40, FAR_IMG_Z = 13;
+// distant mountains: ~30 km tiles reaching 60-80 km out
+const HORIZON_Z = 10, HORIZON_SEGS = 32, HORIZON_IMG_Z = 11;
+const TWO_R = 2 * 6371000;   // for the Earth-curvature drop, d^2 / 2R (about 500 m at 80 km)
 
 // Graphics presets. "medium" runs well on recent integrated GPUs.
 export const QUALITY = {
-  low:    { nearRadius: 1, farRadius: 1, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500 },
-  medium: { nearRadius: 2, farRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500 },
-  high:   { nearRadius: 2, farRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500 },
+  low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, clouds: false },
+  medium: { nearRadius: 2, farRadius: 2, horizonRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500, clouds: true },
+  high:   { nearRadius: 2, farRadius: 3, horizonRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500, clouds: true },
 };
 const ROAD_HALF = 3.2;
 
@@ -101,6 +104,61 @@ function keepsLeft(lat, lon) {
   return boxes.some(([a, b, c, d]) => lat >= a && lat <= b && lon >= c && lon <= d);
 }
 
+// Satellite imagery is shot in hazy, flat light: give it a little more saturation and
+// contrast so slopes and forest read clearly.
+const GRADE_GLSL = `{ float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  diffuseColor.rgb = mix(vec3(lum), diffuseColor.rgb, 1.22);
+  diffuseColor.rgb = max(vec3(0.0), (diffuseColor.rgb - 0.18) * 1.1 + 0.19); }`;
+
+// A cloud deck ~2.5 km above the route: procedural fbm clouds on a large plane that follows
+// the camera (texture stays fixed to the ground and drifts with the wind), faded at the edges.
+function makeClouds() {
+  const N = 512, c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d'), img = g.createImageData(N, N);
+  const lattice = (s) => { const L = new Float32Array(s * s); for (let i = 0; i < L.length; i++) L[i] = Math.random(); return L; };
+  const octaves = [8, 16, 32, 64].map(s => ({ s, L: lattice(s) }));
+  const sample = ({ s, L }, x, y) => {   // tileable smooth value noise
+    const fx = x * s, fy = y * s, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const at = (i, j) => L[((j % s + s) % s) * s + ((i % s + s) % s)];
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    return (at(x0, y0) * (1 - sx) + at(x0 + 1, y0) * sx) * (1 - sy) + (at(x0, y0 + 1) * (1 - sx) + at(x0 + 1, y0 + 1) * sx) * sy;
+  };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let v = 0, a = 0.5;
+    for (const o of octaves) { v += sample(o, x / N, y / N) * a; a *= 0.5; }
+    v /= 0.9375;
+    const d = Math.max(0, Math.min(1, (v - 0.57) / 0.2));       // coverage: scattered fair-weather clouds
+    const k = (y * N + x) * 4, shade = 215 + 40 * Math.min(1, Math.max(0, v - 0.57) / 0.25);
+    img.data[k] = img.data[k + 1] = shade; img.data[k + 2] = Math.min(255, shade + 8);
+    img.data[k + 3] = Math.round(255 * d * d * (3 - 2 * d));
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const SIZE = 90000, TILE = 9000;
+  tex.repeat.set(SIZE / TILE, SIZE / TILE);
+  // radial fade so the deck has no visible edge
+  const f = document.createElement('canvas'); f.width = f.height = 128;
+  const fg = f.getContext('2d'), grd = fg.createRadialGradient(64, 64, 10, 64, 64, 64);
+  grd.addColorStop(0, '#fff'); grd.addColorStop(0.3, '#fff'); grd.addColorStop(0.8, '#000');
+  fg.fillStyle = grd; fg.fillRect(0, 0, 128, 128);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: tex, alphaMap: new THREE.CanvasTexture(f), transparent: true, depthWrite: false,
+      fog: false, side: THREE.DoubleSide, opacity: 0.92 }));
+  mesh.material.color.setScalar(1.7);   // sunlit white after tone mapping
+  mesh.renderOrder = -1;
+  const wind = new THREE.Vector2(3.5, 1.5);   // m/s
+  let t = 0;
+  mesh.userData.update = (camera, dt, baseEle) => {
+    t += dt;
+    mesh.position.set(camera.position.x, Math.max(baseEle, camera.position.y) + 2600, camera.position.z);
+    tex.offset.set((camera.position.x - wind.x * t) / TILE, -(camera.position.z - wind.y * t) / TILE);
+  };
+  return mesh;
+}
+
 // --------------------------------------------------------------------------
 // Route geometry in local metres
 
@@ -134,6 +192,7 @@ class RouteGeo {
   }
   at(dist, out = new THREE.Vector3()) {
     if (this.loop) dist = ((dist % this.length) + this.length) % this.length;
+    else if (this.turn != null && dist > this.turn) dist = 2 * this.turn - dist;   // out and back: same road, reversed
     dist = Math.max(0, Math.min(this.length, dist));
     const i = Math.min(this.n - 2, this.index(dist));
     const seg = this.d[i + 1] - this.d[i], f = seg > 0 ? (dist - this.d[i]) / seg : 0;
@@ -214,9 +273,11 @@ function terrainGeometry(b, dem, segs, road, skirt) {
   const edges = [[...Array(n).keys()].map(i => i), [...Array(n).keys()].map(i => (n - 1) * n + i),
     [...Array(n).keys()].map(j => j * n), [...Array(n).keys()].map(j => j * n + n - 1)];
   let next = n * n;
+  const skirtSrc = [];   // skirt vertex -> the edge vertex it hangs from
   for (const e of edges) {
     const start = next;
     for (const k of e) {
+      skirtSrc.push([next, k]);
       pos[next * 3] = pos[k * 3]; pos[next * 3 + 1] = pos[k * 3 + 1] - skirt; pos[next * 3 + 2] = pos[k * 3 + 2];
       uv[next * 2] = uv[k * 2]; uv[next * 2 + 1] = uv[k * 2 + 1];
       next++;
@@ -231,6 +292,10 @@ function terrainGeometry(b, dem, segs, road, skirt) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
+  // Skirt faces are double-sided, so their normals cancel to zero and render black. Light the
+  // skirt like the slope above it so it blends in wherever it shows.
+  const nrm = g.attributes.normal.array;
+  for (const [s, k] of skirtSrc) { nrm[s * 3] = nrm[k * 3]; nrm[s * 3 + 1] = nrm[k * 3 + 1]; nrm[s * 3 + 2] = nrm[k * 3 + 2]; }
   g.computeBoundingSphere();
   return g;
 }
@@ -275,8 +340,32 @@ function mergeParts(parts, amt) {
       pos.push(vx * j + x, vy * j * sy + y, vz * j + z);
     }
   }
+  return shadeCrown(pos);
+}
+
+// Weld shared corners so normals are smooth (soft, leafy masses instead of facets), and
+// darken the underside and the core with vertex colours: cheap ambient occlusion.
+function shadeCrown(pos) {
+  const idx = [], verts = [], seen = new Map();
+  for (let i = 0; i < pos.length; i += 3) {
+    const k = `${pos[i].toFixed(3)},${pos[i + 1].toFixed(3)},${pos[i + 2].toFixed(3)}`;
+    let v = seen.get(k);
+    if (v === undefined) { v = verts.length / 3; seen.set(k, v); verts.push(pos[i], pos[i + 1], pos[i + 2]); }
+    idx.push(v);
+  }
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 1; i < verts.length; i += 3) { lo = Math.min(lo, verts[i]); hi = Math.max(hi, verts[i]); }
+  const col = new Float32Array(verts.length);
+  for (let i = 0; i < verts.length; i += 3) {
+    const up = (verts[i + 1] - lo) / Math.max(1e-6, hi - lo);
+    const out = Math.min(1, Math.hypot(verts[i], verts[i + 2]) / 0.9);
+    const c = 0.5 + 0.38 * up + 0.2 * out;
+    col[i] = col[i + 1] = col[i + 2] = Math.min(1.08, c);
+  }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
   geo.computeVertexNormals();
   return geo;
 }
@@ -297,10 +386,7 @@ function coniferCrown() {
       pos.push(vx * j, vy, vz * j);
     }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.computeVertexNormals();
-  return geo;
+  return shadeCrown(pos);
 }
 
 function roadTexture() {
@@ -384,11 +470,14 @@ export class World {
     this.sky = new Sky();
     this.sky.scale.setScalar(70000);
     const u = this.sky.material.uniforms;
-    u.turbidity.value = 4; u.rayleigh.value = 1.4; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8;
+    u.turbidity.value = 1.8; u.rayleigh.value = 2.0; u.mieCoefficient.value = 0.003; u.mieDirectionalG.value = 0.8;
     this.sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(150));
     u.sunPosition.value.copy(this.sun);
     this.scene.add(this.sky);
-    this.scene.fog = new THREE.Fog(0xa9bfd6, 2500, 26000);
+    // aerial perspective: distant ridges fade into the horizon haze instead of ending at a wall
+    this.scene.fog = new THREE.FogExp2(0xb9cbe0, 1 / 52000);
+    this.clouds = this.q.clouds ? makeClouds() : null;
+    if (this.clouds) this.scene.add(this.clouds);
 
     // sun with a shadow box that follows the rider
     const sunL = this.sunLight = new THREE.DirectionalLight(0xfff1dc, 2.8);
@@ -403,9 +492,10 @@ export class World {
     this.rider = makeRider();
     this.scene.add(this.rider);
 
-    this.near = new Map(); this.far = new Map();
+    this.near = new Map(); this.far = new Map(); this.horizon = new Map();
     this.loading = 0;
-    this.holeU = { value: new THREE.Vector4(0, 0, 0, 0) };
+    this.holeU = { value: new THREE.Vector4(0, 0, 0, 0) };      // where near tiles cover the far ones
+    this.holeFarU = { value: new THREE.Vector4(0, 0, 0, 0) };   // where far tiles cover the horizon ring
     this.cameraMode = 0;
     this.dist = 0; this.speed = 0; this.cadence = 0;
     this.camPos = null; this.camLook = new THREE.Vector3();
@@ -431,11 +521,17 @@ export class World {
   }
 
   clear() {
-    for (const m of [this.near, this.far]) { for (const t of m.values()) this.disposeTile(t); m.clear(); }
+    for (const m of [this.near, this.far, this.horizon]) { for (const t of m.values()) this.disposeTile(t); m.clear(); }
     purgeQueue();
     for (const o of [this.road, this.shoulder, this.startArch, this.finishArch, ...(this.furniture || [])]) if (o) { this.scene.remove(o); }
     this.furniture = [];
     this.road = this.shoulder = null;
+  }
+
+  // Out and back: past `turn` metres the rider comes back down the same road.
+  setTurnaround(turn) {
+    if (this.geo) this.geo.turn = turn ?? null;
+    this.lastDir = null;
   }
 
   setRoute(route) {
@@ -445,6 +541,7 @@ export class World {
     this.origin = new Origin(lon0, lat0);
     // the road follows the elevation used for riding; terrain is carved to match
     this.geo = new RouteGeo(route, this.origin);
+    this.lastDir = null;
     const rt = roadTexture();
     this.road = new THREE.Mesh(ribbon(this.geo, ROAD_HALF, 0.12, 12),
       new THREE.MeshStandardMaterial({ map: rt, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
@@ -524,27 +621,35 @@ export class World {
           float fade = 1.0 - smoothstep(30.0, 260.0, dd);
           float d1 = texture2D(detailMap, vWXZ2 / 7.0).r;
           float d2 = texture2D(detailMap, vWXZ2 / 41.0).r;
-          diffuseColor.rgb *= mix(1.0, (d1 * 0.6 + d2 * 0.4) * 1.55 + 0.22, fade * 0.85);`);
+          diffuseColor.rgb *= mix(1.0, (d1 * 0.6 + d2 * 0.4) * 1.55 + 0.22, fade * 0.85);
+          ${GRADE_GLSL}`);
     };
     m.customProgramCacheKey = () => 'near-terrain';
     return m;
   }
 
-  farMaterial(map) {
+  // Distant terrain (far and horizon rings). Discards itself where the next finer ring is
+  // loaded, and drops away with the Earth's curvature around the camera.
+  farMaterial(map, hole = this.holeU) {
     const m = new THREE.MeshLambertMaterial({ map });
-    const hole = this.holeU;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.hole = hole;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          { vec2 dc = (modelMatrix * vec4(transformed, 1.0)).xz - cameraPosition.xz;
+            transformed.y -= dot(dc, dc) / ${TWO_R.toFixed(1)}; }`)
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;\nuniform vec4 hole;')
-        .replace('void main() {', 'void main() {\nif (vWXZ.x > hole.x && vWXZ.x < hole.z && vWXZ.y > hole.y && vWXZ.y < hole.w) discard;');
+        .replace('void main() {', 'void main() {\nif (vWXZ.x > hole.x && vWXZ.x < hole.z && vWXZ.y > hole.y && vWXZ.y < hole.w) discard;')
+        .replace('#include <map_fragment>', `#include <map_fragment>\n${GRADE_GLSL}`);
     };
     m.customProgramCacheKey = () => 'far-terrain';
     return m;
   }
 
-  async loadTile(store, z, x, y, segs, iz, isNear, prio = 5) {
+  // level: 0 near (detailed, road carved, trees), 1 far, 2 horizon
+  async loadTile(store, z, x, y, segs, iz, level, prio = 5) {
+    const isNear = level === 0;
     const key = `${x},${y}`;
     const t = { z, x, y, dead: false };
     store.set(key, t);
@@ -554,14 +659,14 @@ export class World {
       const [dem, img] = await Promise.all([loadDem(z, x, y, prio, alive), loadImagery(z, x, y, iz, prio, alive)]);
       if (t.dead || !dem) return;
       const b = this.origin.tileBounds(z, x, y);
-      const geom = terrainGeometry(b, dem, segs, isNear ? this.geo : null, isNear ? 40 : 60);
+      const geom = terrainGeometry(b, dem, segs, isNear ? this.geo : null, [40, 60, 400][level]);
       const tex = new THREE.CanvasTexture(img);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = this.maxAniso;
-      const mat = isNear ? this.nearMaterial(tex) : this.farMaterial(tex);
+      const mat = isNear ? this.nearMaterial(tex) : this.farMaterial(tex, level === 1 ? this.holeU : this.holeFarU);
       t.mesh = new THREE.Mesh(geom, mat);
       t.mesh.receiveShadow = isNear;
-      if (!isNear) t.mesh.position.y = -12;  // far LOD sits just under the detailed tiles
+      if (!isNear) t.mesh.position.y = level === 1 ? -4 : -30;  // coarser rings sit just under the finer ones
       this.scene.add(t.mesh);
       if (isNear) { t.img = img; t.dem = dem; t.bounds = b; this.maybeTrees(t); }
       this.updateHole();
@@ -605,7 +710,7 @@ export class World {
     this.crowns ??= { eucalypt: eucalyptCrown(), conifer: coniferCrown() };
     this.crownG = this.crowns[this.treeKind];
     const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: 0xbdb3a2 }), spots.length);
-    const crowns = new THREE.InstancedMesh(this.crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, side: THREE.DoubleSide }), spots.length);
+    const crowns = new THREE.InstancedMesh(this.crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide }), spots.length);
     trunks.castShadow = crowns.castShadow = true;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
     spots.forEach(([X, Y, Z, lum], i) => {
@@ -625,22 +730,26 @@ export class World {
     return [trunks, crowns];
   }
 
+  // Cut a hole in a coarse ring where the finer ring around the rider is fully loaded.
   updateHole() {
-    if (!this.riderTile) return;
-    const [cx, cy] = this.riderTile;
-    for (let r = this.q.nearRadius; r >= 0; r--) {
+    if (this.riderTile) this.cutHole(this.near, NEAR_Z, this.q.nearRadius, this.riderTile, this.holeU, 1);
+    if (this.farTile) this.cutHole(this.far, FAR_Z, this.q.farRadius, this.farTile, this.holeFarU, 40);
+  }
+
+  cutHole(store, z, radius, [cx, cy], u, inset) {
+    for (let r = radius; r >= 0; r--) {
       let ok = true;
       for (let j = -r; j <= r && ok; j++) for (let i = -r; i <= r && ok; i++) {
-        const t = this.near.get(`${cx + i},${cy + j}`);
+        const t = store.get(`${cx + i},${cy + j}`);
         if (!t || !t.mesh) ok = false;
       }
       if (ok) {
-        const a = this.origin.tileBounds(NEAR_Z, cx - r, cy - r), b = this.origin.tileBounds(NEAR_Z, cx + r, cy + r);
-        this.holeU.value.set(a.x0 + 1, a.z0 + 1, b.x1 - 1, b.z1 - 1);
+        const a = this.origin.tileBounds(z, cx - r, cy - r), b = this.origin.tileBounds(z, cx + r, cy + r);
+        u.value.set(a.x0 + inset, a.z0 + inset, b.x1 - inset, b.z1 - inset);
         return;
       }
     }
-    this.holeU.value.set(0, 0, 0, 0);
+    u.value.set(0, 0, 0, 0);
   }
 
   updateTiles(force = false) {
@@ -649,7 +758,8 @@ export class World {
     const [cx, cy] = this.origin.tileAt(p.x, p.z, NEAR_Z);
     if (!force && this.riderTile && this.riderTile[0] === cx && this.riderTile[1] === cy) return;
     this.riderTile = [cx, cy];
-    const want = (store, z, radius, segs, iz, isNear, tx, ty) => {
+    const want = (store, z, radius, segs, iz, level, tx, ty) => {
+      const isNear = level === 0;
       const keep = new Set();
       const order = [];
       for (let j = -radius; j <= radius; j++) for (let i = -radius; i <= radius; i++) order.push([i, j]);
@@ -659,8 +769,8 @@ export class World {
         keep.add(k);
         const izz = isNear && Math.abs(i) <= this.q.coreRadius && Math.abs(j) <= this.q.coreRadius ? CORE_IMG_Z : iz;
         // near tiles around the rider first, then the far ring, then the outer near ring
-        const prio = (isNear ? 0 : 1.5) + Math.hypot(i, j);
-        if (!store.has(k)) this.loadTile(store, z, tx + i, ty + j, segs, izz, isNear, prio);
+        const prio = [0, 1.5, 2.5][level] + Math.hypot(i, j);
+        if (!store.has(k)) this.loadTile(store, z, tx + i, ty + j, segs, izz, level, prio);
       }
       for (const [k, t] of store) {
         const [x, y] = k.split(',').map(Number);
@@ -668,8 +778,13 @@ export class World {
       }
     };
     const [fx, fy] = this.origin.tileAt(p.x, p.z, FAR_Z);
-    want(this.far, FAR_Z, this.q.farRadius, FAR_SEGS, FAR_IMG_Z, false, fx, fy);
-    want(this.near, NEAR_Z, this.q.nearRadius, NEAR_SEGS, NEAR_IMG_Z, true, cx, cy);
+    this.farTile = [fx, fy];
+    if (this.q.horizonRadius > 0) {
+      const [hx, hy] = this.origin.tileAt(p.x, p.z, HORIZON_Z);
+      want(this.horizon, HORIZON_Z, this.q.horizonRadius, HORIZON_SEGS, HORIZON_IMG_Z, 2, hx, hy);
+    }
+    want(this.far, FAR_Z, this.q.farRadius, FAR_SEGS, FAR_IMG_Z, 1, fx, fy);
+    want(this.near, NEAR_Z, this.q.nearRadius, NEAR_SEGS, NEAR_IMG_Z, 0, cx, cy);
     purgeQueue();
     for (const t of this.near.values()) {
       if (t.trees && (Math.abs(t.x - cx) > this.q.treeRadius + 1 || Math.abs(t.y - cy) > this.q.treeRadius + 1)) {
@@ -704,8 +819,12 @@ export class World {
       }
       this.updateTiles();
       const p = this.geo.at(this.dist), ahead = this.geo.at(this.dist + 6), back = this.geo.at(this.dist - 6);
-      const dir = new THREE.Vector3().subVectors(ahead, back); dir.y = 0; dir.normalize();
-      if (!isFinite(dir.x) || dir.lengthSq() === 0) dir.set(0, 0, -1);
+      const dir = new THREE.Vector3().subVectors(ahead, back); dir.y = 0;
+      // at an out-and-back turnaround "ahead" and "back" meet: keep the last heading for that moment
+      if (dir.lengthSq() < 1) dir.copy(this.lastDir || new THREE.Vector3(0, 0, -1));
+      dir.normalize();
+      if (!isFinite(dir.x)) dir.set(0, 0, -1);
+      this.lastDir = dir.clone();
       const yaw = Math.atan2(-dir.x, -dir.z);
       // keep to your side of the road: lane > 0 = left
       this.rider.position.copy(p).add(new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(this.lane));
@@ -719,6 +838,7 @@ export class World {
       this.sunLight.target.position.copy(rp);
       this.sunLight.position.copy(rp).addScaledVector(this.sun, 600);
     }
+    if (this.clouds) this.clouds.userData.update(this.camera, dt, this.geo ? this.geo.y[0] : 0);
     this.renderer.render(this.scene, this.camera);
   }
 

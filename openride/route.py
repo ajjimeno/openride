@@ -260,6 +260,20 @@ class Position:
     heading: float     # degrees from north
 
 
+def out_and_back(data: dict) -> dict:
+    """The route followed by the same road back to the start: ride the climb, then the
+    descent. Distances keep counting up after the turnaround."""
+    pts = data["points"]
+    if data.get("loop") or len(pts) < 2:
+        return data
+    length = pts[-1][3]
+    back = [[p[0], p[1], p[2], round(2 * length - p[3], 1)] for p in reversed(pts[:-1])]
+    out = dict(data)
+    out.update(points=[list(p) for p in pts] + back, distance_m=2 * length, turnaround_m=length,
+               name=f"{data['name']} (out and back)", out_and_back=True)
+    return out
+
+
 class Route:
     """Fast distance-based lookup over a stored route."""
 

@@ -10,6 +10,9 @@ const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 const quality = localStorage.getItem('openride.quality') || 'medium';
 // localStorage['openride.maxfps'] caps the frame rate (e.g. 30 on a laptop on battery)
 const world = new World($('#view'), quality, Number(localStorage.getItem('openride.maxfps')) || 0);
+const applyKit = () => world.rider.userData.setKit(localStorage.getItem('openride.kit1') || '#ff6a13',
+  localStorage.getItem('openride.kit2') || '#1d3557');
+applyKit();
 const street = new StreetView($('#street'));
 const app = {
   routes: [], workouts: [], settings: {}, devices: [],
@@ -118,10 +121,23 @@ async function selectRoute(id) {
   world.setPreview(true);
 }
 
+// Out and back: the route, then the same road reversed (same as route.out_and_back on the server).
+function outAndBack(r) {
+  const pts = r.points, L = pts[pts.length - 1][3];
+  const back = pts.slice(0, -1).reverse().map(p => [p[0], p[1], p[2], Math.round((2 * L - p[3]) * 10) / 10]);
+  return { ...r, id: r.id + ':oab', points: pts.concat(back), distance_m: 2 * L, turnaround_m: L, out_and_back: true };
+}
+const outBackBox = $('#out-and-back');
+outBackBox.checked = localStorage.getItem('openride.outAndBack') === '1';
+outBackBox.onchange = () => { localStorage.setItem('openride.outAndBack', outBackBox.checked ? '1' : '0'); updateSelection(); };
+
 function updateSelection() {
   const r = app.routes.find(x => x.id === app.routeId), w = app.workouts.find(x => x.id === app.workoutId);
+  const canReturn = !!r && !r.loop;
+  $('.oab').classList.toggle('off', !canReturn);
+  const back = canReturn && outBackBox.checked;
   $('#selection').innerHTML = r
-    ? `<b>${esc(r.name)}</b> · ${(r.distance_m / 1000).toFixed(1)} km${w ? ` · workout <b>${esc(w.name)}</b>` : ' · free ride'}`
+    ? `<b>${esc(r.name)}</b> · ${(r.distance_m * (back ? 2 : 1) / 1000).toFixed(1)} km${back ? ' (up and back down)' : ''}${w ? ` · workout <b>${esc(w.name)}</b>` : ' · free ride'}`
     : 'Pick a route' + (w ? ` for workout <b>${esc(w.name)}</b>` : '');
   $('#btn-ride').disabled = !r;
 }
@@ -187,14 +203,31 @@ function drawWorkout(canvas, segments, progress = null) {
   }
 }
 
+const WORKOUT_CATEGORIES = ['Recovery', 'Endurance', 'Tempo', 'Sweet spot', 'Threshold', 'VO2 max', 'Anaerobic',
+  'Sprint', 'Climbing', 'Technique', 'Test'];
+const catRank = (w) => { const i = WORKOUT_CATEGORIES.indexOf(w.category); return i < 0 ? WORKOUT_CATEGORIES.length : i; };
+
+function renderWorkoutFilter() {
+  const present = new Set(app.workouts.map(w => w.builtin ? w.category : 'Mine'));
+  const cats = ['All', ...WORKOUT_CATEGORIES.filter(c => present.has(c)), ...(present.has('Mine') ? ['Mine'] : [])];
+  app.workoutCat ??= 'All';
+  $('#workout-filter').innerHTML = cats.map(c => `<button class="chip ${c === app.workoutCat ? 'on' : ''}" data-cat="${esc(c)}">${c === 'Mine' ? 'My workouts' : esc(c)}</button>`).join('');
+  $$('#workout-filter .chip').forEach(b => b.onclick = () => { app.workoutCat = b.dataset.cat; renderWorkouts(); });
+}
+
 function renderWorkouts() {
+  renderWorkoutFilter();
   const el = $('#workout-list');
+  const cat = app.workoutCat;
+  const shown = app.workouts
+    .filter(w => cat === 'All' || (cat === 'Mine' ? !w.builtin : w.builtin && w.category === cat))
+    .sort((a, b) => (!!a.builtin - !!b.builtin) || catRank(a) - catRank(b) || a.duration_s - b.duration_s);
   el.innerHTML = `<div class="card ${!app.workoutId ? 'selected' : ''}" data-id=""><h3>Free ride</h3><div class="meta">Trainer follows the route gradient</div></div>` +
-    app.workouts.map(w => `
+    shown.map(w => `
     <div class="card ${w.id === app.workoutId ? 'selected' : ''}" data-id="${w.id}">
       ${w.builtin ? '' : '<button class="del" title="Delete">✕</button>'}
       <h3>${esc(w.name)}</h3>
-      <div class="meta">${Math.round(w.duration_s / 60)} min${w.builtin ? ' · built-in' : ''}</div>
+      <div class="meta">${Math.round(w.duration_s / 60)} min${w.tss != null ? ` · TSS ${w.tss}` : ''}${w.category ? ` · ${esc(w.category)}` : ''}${w.builtin ? '' : ' · imported'}</div>
       <canvas></canvas>
       <div class="desc">${esc(w.description)}</div>
     </div>`).join('');
@@ -318,6 +351,8 @@ async function loadSettings() {
     <p class="hint full">Street-level photos follow you along the route next to the 3D view. Mapillary is open and free
      (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills
      Street View loads beyond its free monthly quota. Coverage on remote roads varies.</p>
+     <label>Jersey colours<span class="row"><input type="color" id="kit1" value="${localStorage.getItem('openride.kit1') || '#ff6a13'}">
+       <input type="color" id="kit2" value="${localStorage.getItem('openride.kit2') || '#1d3557'}"></span></label>
      <label>Graphics quality<select id="quality">${['low', 'medium', 'high'].map(q => `<option ${q === quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
      <p class="hint full">Graphics: <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent
      integrated graphics, <b>high</b> for gaming GPUs / Apple M-series (sharper imagery, larger shadows). Changing it reloads the page.</p>
@@ -328,6 +363,8 @@ $('#settings-form').onsubmit = async (e) => {
   const data = Object.fromEntries(new FormData(e.target).entries());
   const q = $('#quality').value;
   if (q !== quality) { localStorage.setItem('openride.quality', q); }
+  localStorage.setItem('openride.kit1', $('#kit1').value); localStorage.setItem('openride.kit2', $('#kit2').value);
+  applyKit();
   app.settings = await (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
   app.ftp = app.settings.ftp_w;
   street.configure(app.settings);
@@ -336,14 +373,30 @@ $('#settings-form').onsubmit = async (e) => {
 };
 
 // ----------------------------------------------------------- activities --
+async function deleteActivities(ids) {
+  if (!ids.length || !confirm(ids.length === 1 ? 'Delete this ride? This cannot be undone.' : `Delete ${ids.length} rides? This cannot be undone.`)) return false;
+  for (const id of ids) await fetch(`/api/activities/${id}`, { method: 'DELETE' });
+  loadActivities();
+  return true;
+}
+
 async function loadActivities() {
   const list = await (await fetch('/api/activities')).json();
-  $('#activity-list').innerHTML = list.length ? `<table class="acts"><tr><th>Date</th><th>Route / workout</th><th>Distance</th><th>Time</th><th>Avg W</th><th>NP</th><th>TSS</th><th>Avg HR</th><th></th></tr>${list.map(a => `
-    <tr data-id="${a.id}"><td>${new Date(a.start * 1000).toLocaleString()}</td><td>${esc(a.route_name)}${a.workout ? `<br><small class="hint">${esc(a.workout)}</small>` : ''}</td>
+  $('#activity-list').innerHTML = list.length ? `<div class="row"><button id="act-del-sel" class="danger" disabled>Delete selected</button></div>
+    <table class="acts"><tr><th><input type="checkbox" id="act-all" title="Select all"></th><th>Date</th><th>Route / workout</th><th>Distance</th><th>Time</th><th>Avg W</th><th>NP</th><th>TSS</th><th>Avg HR</th><th></th></tr>${list.map(a => `
+    <tr data-id="${a.id}"><td class="pick"><input type="checkbox" data-id="${a.id}"></td><td>${new Date(a.start * 1000).toLocaleString()}</td><td>${esc(a.route_name)}${a.workout ? `<br><small class="hint">${esc(a.workout)}</small>` : ''}</td>
     <td>${(a.distance_m / 1000).toFixed(1)} km</td><td>${fmtTime(a.elapsed_s)}</td><td>${a.avg_power}</td><td>${a.np ?? '--'}</td><td>${a.tss ?? '--'}</td><td>${a.avg_hr || '--'}</td>
-    <td><a href="/api/activities/${a.id}.tcx" onclick="event.stopPropagation()">TCX</a></td></tr>`).join('')}</table>
+    <td><a href="/api/activities/${a.id}.tcx" onclick="event.stopPropagation()">TCX</a> <button class="del-row" data-id="${a.id}" title="Delete ride">✕</button></td></tr>`).join('')}</table>
     <p class="hint">Click a ride for charts and interval details. Upload the TCX to Strava, intervals.icu, TrainingPeaks or Garmin Connect (workout intervals become laps).</p>` : '<p class="hint">No rides yet.</p>';
   $$('#activity-list tr[data-id]').forEach(tr => tr.onclick = () => showActivity(tr.dataset.id));
+  const boxes = $$('#activity-list td.pick input');
+  const picked = () => boxes.filter(b => b.checked).map(b => b.dataset.id);
+  const sync = () => { const n = picked().length; $('#act-del-sel').disabled = !n; $('#act-del-sel').textContent = n ? `Delete selected (${n})` : 'Delete selected'; };
+  boxes.forEach(b => { b.onclick = (e) => e.stopPropagation(); b.onchange = sync; });
+  $$('#activity-list td.pick').forEach(td => td.onclick = (e) => e.stopPropagation());
+  if ($('#act-all')) $('#act-all').onchange = (e) => { boxes.forEach(b => b.checked = e.target.checked); sync(); };
+  if ($('#act-del-sel')) $('#act-del-sel').onclick = () => deleteActivities(picked());
+  $$('#activity-list .del-row').forEach(b => b.onclick = (e) => { e.stopPropagation(); deleteActivities([b.dataset.id]); });
 }
 
 function intervalTable(iv) {
@@ -413,11 +466,7 @@ async function showActivity(id) {
     <span class="sep" style="flex:1"></span><button id="act-del" class="danger">Delete</button><button id="act-close">Close</button></div></div>`;
   drawActivityChart($('#act-chart'), a.samples);
   $('#act-close').onclick = () => m.classList.add('hidden');
-  $('#act-del').onclick = async () => {
-    if (!confirm('Delete this ride?')) return;
-    await fetch(`/api/activities/${id}`, { method: 'DELETE' });
-    m.classList.add('hidden'); loadActivities();
-  };
+  $('#act-del').onclick = async () => { if (await deleteActivities([id])) m.classList.add('hidden'); };
 }
 
 // ------------------------------------------------------------------ ride --
@@ -426,7 +475,10 @@ $('#btn-ride').onclick = () => startRide();
 async function startRide() {
   if (!app.routeId) return;
   if (!app.route || app.route.id !== app.routeId) await selectRoute(app.routeId);
-  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId });
+  const back = outBackBox.checked && !app.route.loop;
+  app.rideRoute = back ? outAndBack(app.route) : app.route;
+  world.setTurnaround(back ? app.rideRoute.turnaround_m : null);
+  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back });
   app.riding = true; app.endSent = false; app.rideOpenedAt = performance.now();
   app.wk = app.workouts.find(w => w.id === app.workoutId) || null;
   $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
@@ -438,7 +490,7 @@ async function startRide() {
 }
 
 function drawHudProfile(pos) {
-  const r = app.route; if (!r) return;
+  const r = app.rideRoute || app.route; if (!r) return;
   const c = $('#profile');
   const step = Math.max(1, Math.floor(r.points.length / 900));
   const pts = r.points.filter((_, i) => i % step === 0);
@@ -457,7 +509,7 @@ function drawHudProfile(pos) {
 }
 
 function drawMinimap(s) {
-  const r = app.route; if (!r) return;
+  const r = app.rideRoute || app.route; if (!r) return;
   const c = $('#minimap'), dpr = window.devicePixelRatio || 1;
   c.width = 220 * dpr; c.height = 220 * dpr;
   const g = c.getContext('2d'); g.scale(dpr, dpr);
@@ -579,6 +631,7 @@ function showSummary(m) {
   $('#sum-close').onclick = () => {
     $('#summary').classList.add('hidden'); $('#menu').classList.remove('hidden');
     loadActivities();
+    app.rideRoute = null; world.setTurnaround(null);
     world.setPreview(true);
   };
 }

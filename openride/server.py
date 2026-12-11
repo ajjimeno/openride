@@ -14,7 +14,7 @@ from aiohttp import WSMsgType, web
 from . import config
 from .ble.devices import DeviceManager, scan
 from .controls import UI_ACTIONS, ButtonMapper
-from .route import Route, RouteError, RouteStore, build_route
+from .route import Route, RouteError, RouteStore, build_route, out_and_back
 from .session import RideSession
 from .tiles import DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
@@ -267,11 +267,12 @@ class App:
         if op == "start_route":
             if s and s.state != "finished":
                 await s.stop()
-            route = Route(self.routes.get(c["route_id"]))
+            data = self.routes.get(c["route_id"])
+            route = Route(out_and_back(data) if c.get("out_and_back") else data)
             workout = Workout(self.workouts.get(c["workout_id"])) if c.get("workout_id") else None
             self.session = RideSession(route, self.settings, self.devices, config.activities_dir(),
                                        mode="sim" if workout else c.get("mode", "sim"), workout=workout)
-            return {"type": "session", "route_id": route.id}
+            return {"type": "session", "route_id": route.id, "out_and_back": bool(route.data.get("out_and_back"))}
         if op == "resume" and s:
             await s.start()
         elif op == "pause" and s:

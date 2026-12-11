@@ -3,7 +3,7 @@
     <name>VO2 Max 5x3</name>
     <description>Five hard 3-minute efforts at 115% FTP with equal recovery.</description>
     <sportType>bike</sportType>
-    <tags/>
+    <tags><tag name="VO2 max"/></tags>
     <workout>
         <Warmup Duration="600" PowerLow="0.45" PowerHigh="0.8"/>
         <SteadyState Duration="60" Power="1.0"/>

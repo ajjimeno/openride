@@ -209,3 +209,40 @@ def test_full_ride_over_websocket_with_workout(env, monkeypatch):
         finally:
             await c.close()
     run(go())
+
+
+def test_out_and_back_ride_over_websocket(env, monkeypatch):
+    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+
+    async def go():
+        c = await client(sim=True)
+        try:
+            body = await (await upload(c, "/api/routes", ROOT / "samples" / "deathride-4-ebbetts-pass-west.gpx")).json()
+            ws = await c.ws_connect("/ws")
+            await ws.send_json({"cmd": "start_route", "route_id": body["id"], "out_and_back": True})
+            while True:
+                msg = json.loads((await ws.receive(timeout=5)).data)
+                if msg["type"] == "session":
+                    assert msg["out_and_back"] is True
+                if msg["type"] == "state":
+                    break
+            assert abs(msg["route_length"] - 2 * body["distance_m"]) < 1
+            assert msg["route_name"].endswith("(out and back)")
+            await ws.send_json({"cmd": "end"})
+            await ws.close()
+        finally:
+            await c.close()
+    run(go())
+
+
+def test_cli_deletes_activities(env, capsys):
+    from openride.cli import main
+    d = env / "activities"
+    d.mkdir(exist_ok=True)
+    (d / "20261201-101010.json").write_text(json.dumps({"summary": {
+        "id": "20261201-101010", "distance_m": 1000, "elapsed_s": 60, "avg_power": 100, "avg_hr": 0, "route_name": "x"}}))
+    (d / "20261201-101010.tcx").write_text("<x/>")
+    main(["activities", "rm", "20261201-101010", "../../etc/passwd"])
+    out = capsys.readouterr().out
+    assert "deleted 20261201-101010" in out and "no ride" in out
+    assert not list(d.iterdir())

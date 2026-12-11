@@ -39,6 +39,42 @@ function span(mesh, a, b) {
   mesh.scale.set(1, len, 1);
 }
 
+// Jersey artwork on a small canvas, mapped onto the torso capsule. Around the capsule
+// u = 0 is the back, 0.25 the right side, 0.5 the chest; v runs from hips (0) to collar (1).
+function jerseyCanvas(primary, secondary) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = primary; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = secondary;                                   // side panels
+  g.fillRect(0.17 * 256, 0, 0.16 * 256, 256); g.fillRect(0.67 * 256, 0, 0.16 * 256, 256);
+  g.fillRect(0, 0, 256, 0.1 * 256);                          // collar (canvas y is flipped: v = 1 at the top row)
+  g.fillStyle = 'rgba(255,255,255,0.92)';                    // chest band
+  g.fillRect(0.33 * 256, 0.3 * 256, 0.34 * 256, 0.055 * 256);
+  g.fillStyle = 'rgba(0,0,0,0.45)';                          // zip
+  g.fillRect(0.497 * 256, 0.08 * 256, 2, 0.6 * 256);
+  g.fillStyle = 'rgba(0,0,0,0.16)';                          // back pockets
+  g.fillRect(0, 0.66 * 256, 0.11 * 256, 0.13 * 256); g.fillRect(0.89 * 256, 0.66 * 256, 0.11 * 256, 0.13 * 256);
+  g.fillStyle = 'rgba(0,0,0,0.3)';
+  for (const u of [0.89, 0.963, 0.037]) g.fillRect(u * 256 - 1, 0.66 * 256, 2, 0.13 * 256);
+  g.fillRect(0, 0.79 * 256, 0.11 * 256, 2); g.fillRect(0.89 * 256, 0.79 * 256, 0.11 * 256, 2);
+  return c;
+}
+
+// White shell with dark vent slots.
+function helmetTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, 256, 128);
+  g.fillStyle = '#20242c';
+  for (let i = 0; i < 8; i++) {
+    const x = 16 + i * 32;
+    g.beginPath(); g.ellipse(x, 52, 6, 30, 0, 0, Math.PI * 2); g.fill();
+  }
+  return new THREE.CanvasTexture(c);
+}
+
 function mats() {
   const std = (color, rough = 0.6, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
   return {
@@ -49,14 +85,15 @@ function mats() {
     hub: std(0xb8bcc2, 0.3, 0.8),
     alloy: std(0x9aa0a8, 0.3, 0.8),
     tape: std(0x111111, 0.8),
-    jersey: std(0xff6a13, 0.65),
-    jersey2: std(0x1d3557, 0.6),
+    jersey: std(0xff6a13, 0.65),       // sleeves (plain primary colour)
+    kit: std(0xffffff, 0.65),          // torso, with the jersey artwork
+    cuff: std(0x1d3557, 0.6),
     shorts: std(0x0e0f12, 0.7),
     skin: std(0xd39a76, 0.75),
     sock: std(0xf1f1f1, 0.8),
     shoe: std(0xf5f5f5, 0.4),
     shoeSole: std(0x15161a, 0.6),
-    helmet: std(0xf4f4f4, 0.35),
+    helmet: new THREE.MeshStandardMaterial({ map: helmetTexture(), roughness: 0.35 }),
     helmet2: std(0x1d3557, 0.4),
     lens: new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.1, metalness: 0.9 }),
     spoke: new THREE.LineBasicMaterial({ color: 0x777b80, transparent: true, opacity: 0.7 }),
@@ -165,10 +202,8 @@ function riderBody(M) {
   const g = new THREE.Group();
   const P = {};
   // torso: a flattened capsule from hips to shoulders
-  P.torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.36, 6, 14), M.jersey);
+  P.torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.36, 8, 20), M.kit);
   P.torso.scale.set(1.3, 1, 0.85);
-  P.panel = new THREE.Mesh(new THREE.CapsuleGeometry(0.137, 0.2, 6, 14), M.jersey2);  // dark side/back band
-  P.panel.scale.set(1.31, 1, 0.86);
   P.hips = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), M.shorts);
   P.hips.scale.set(1.15, 0.8, 1.0);
   P.neck = limb(0.05, 0.045, M.skin);
@@ -176,23 +211,25 @@ function riderBody(M) {
   P.head.scale.set(0.92, 1.05, 1.08);
   const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.118, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), M.helmet);
   helmet.scale.set(0.98, 0.9, 1.3);
-  const stripe = new THREE.Mesh(new THREE.SphereGeometry(0.119, 20, 6, 0, Math.PI * 2, Math.PI * 0.08, Math.PI * 0.12), M.helmet2);
+  const stripe = new THREE.Mesh(new THREE.SphereGeometry(0.119, 20, 6, 0, Math.PI * 2, Math.PI * 0.47, Math.PI * 0.06), M.helmet2);
   stripe.scale.set(0.98, 0.9, 1.3);
   const glasses = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.04, 0.03), M.lens);
   glasses.position.set(0, -0.005, -0.1);
   P.head.add(helmet, stripe, glasses);
   helmet.position.y = stripe.position.y = 0.02;
-  g.add(P.torso, P.panel, P.hips, P.neck, P.head);
+  g.add(P.torso, P.hips, P.neck, P.head);
 
   P.legs = [-1, 1].map(s => {
     const L = {
       s, thigh: limb(0.075, 0.05, M.shorts), shin: limb(0.05, 0.035, M.skin), sock: limb(0.037, 0.035, M.sock),
       knee: new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), M.skin),
+      calf: new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), M.skin),
+      gripper: limb(0.054, 0.052, M.cuff),
       shoe: new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.06, 0.25), M.shoe),
       sole: new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.015, 0.255), M.shoeSole),
     };
     L.shoe.add(L.sole); L.sole.position.y = -0.035;
-    g.add(L.thigh, L.shin, L.sock, L.knee, L.shoe);
+    g.add(L.thigh, L.shin, L.sock, L.knee, L.shoe, L.calf, L.gripper);
     return L;
   });
   P.arms = [-1, 1].map(s => {
@@ -201,8 +238,9 @@ function riderBody(M) {
       elbow: new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 6), M.skin),
       hand: new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), M.tape),
       shoulder: new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), M.jersey),
+      cuff: limb(0.042, 0.04, M.cuff),
     };
-    g.add(A.upper, A.fore, A.elbow, A.hand, A.shoulder);
+    g.add(A.upper, A.fore, A.elbow, A.hand, A.shoulder, A.cuff);
     return A;
   });
   return { group: g, P };
@@ -222,7 +260,16 @@ export function makeRider() {
   sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.02, -0.09); sh.scale.set(0.45, 1.45, 1);
   root.add(sh);
 
-  let crank = 0.3, wheelA = 0, sway = 0;
+  // jersey colours (Rider tab); the texture is redrawn, nothing else changes
+  const kitTex = new THREE.CanvasTexture(jerseyCanvas('#ff6a13', '#1d3557'));
+  kitTex.colorSpace = THREE.SRGBColorSpace;
+  M.kit.map = kitTex;
+  root.userData.setKit = (primary, secondary) => {
+    kitTex.image = jerseyCanvas(primary, secondary); kitTex.needsUpdate = true;
+    M.jersey.color.set(primary); M.cuff.color.set(secondary); M.helmet2.color.set(secondary);
+  };
+
+  let crank = 0.3, wheelA = 0, sway = 0, breath = 0;
   const tmp = { hip: new THREE.Vector3(), knee: new THREE.Vector3(), ankle: new THREE.Vector3(), pedal: new THREE.Vector3(),
     sh: new THREE.Vector3(), el: new THREE.Vector3(), hand: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() };
 
@@ -233,15 +280,17 @@ export function makeRider() {
     const effort = Math.min(1, cadence / 90);
     sway += ((cadence > 5 ? 1 : 0) - sway) * Math.min(1, dt * 2);
 
-    // torso with a little rock from the pedal stroke
+    // torso with a little rock from the pedal stroke; the bike rocks the other way under load
     const rock = Math.sin(crank) * 0.03 * sway * effort;
+    const roll = -Math.sin(crank) * 0.022 * sway * effort * effort;
+    B.group.rotation.z = roll; R.group.rotation.z = roll * 0.5;
+    breath += dt * (1.6 + 2.2 * effort);                    // breathing quickens with cadence
     const shoulderC = new THREE.Vector3(0, SHOULDER_Y + Math.abs(Math.cos(crank)) * 0.006 * sway, SHOULDER_Z);
     const hipC = HIP.clone();
     span(R.P.torso, hipC.clone().add(new THREE.Vector3(0, 0.02, -0.03)), shoulderC.clone().add(new THREE.Vector3(0, -0.04, 0.02)));
-    R.P.torso.scale.x = 1.3; R.P.torso.scale.z = 0.85; R.P.torso.scale.y = 1;
+    const chest = 1 + Math.sin(breath) * 0.018 * (0.3 + effort);
+    R.P.torso.scale.x = 1.3 * chest; R.P.torso.scale.z = 0.85 * chest; R.P.torso.scale.y = 1;
     R.P.torso.position.x = rock * 0.5;
-    R.P.panel.position.copy(R.P.torso.position).add(new THREE.Vector3(0, 0.01, 0.01));
-    R.P.panel.quaternion.copy(R.P.torso.quaternion);
     R.P.hips.position.copy(hipC).add(new THREE.Vector3(0, 0, 0.0));
     R.P.hips.quaternion.copy(R.P.torso.quaternion);
     const neckTop = shoulderC.clone().add(new THREE.Vector3(rock, 0.08, -0.1));
@@ -264,10 +313,16 @@ export function makeRider() {
       tmp.hip.set(x * 0.9, HIP.y - 0.02, HIP.z);
       ik(tmp.hip, tmp.ankle, THIGH, SHIN, 1, tmp.knee);   // knee forward
       span(L.thigh, tmp.hip, tmp.knee);
+      span(L.gripper, tmp.a.copy(tmp.hip).lerp(tmp.knee, 0.8), tmp.b.copy(tmp.hip).lerp(tmp.knee, 0.86));
       const shinMid = tmp.a.copy(tmp.knee).lerp(tmp.ankle, 0.78);
       span(L.shin, tmp.knee, shinMid);
       span(L.sock, shinMid, tmp.ankle);
       L.knee.position.copy(tmp.knee);
+      // calf muscle: on the back of the upper shin
+      L.calf.position.copy(tmp.knee).lerp(tmp.ankle, 0.32);
+      L.calf.quaternion.copy(L.shin.quaternion);
+      L.calf.translateZ(0.022);
+      L.calf.scale.set(0.95, 2.6, 1.05);
       L.shoe.position.copy(tmp.pedal).add(new THREE.Vector3(0, 0.045, -0.02)).setX(x);
       L.shoe.rotation.set(-0.08 - ankleTilt * 0.5, 0, 0);   // toe slightly down, more at the bottom of the stroke
     }
@@ -279,6 +334,7 @@ export function makeRider() {
       ik(tmp.sh, tmp.hand, UPPER_ARM, FOREARM, -1, tmp.el); // elbow down
       tmp.el.x += A.s * 0.04;                               // elbows slightly out
       span(A.upper, tmp.sh, tmp.el);
+      span(A.cuff, tmp.a.copy(tmp.sh).lerp(tmp.el, 0.8), tmp.b.copy(tmp.sh).lerp(tmp.el, 0.9));
       span(A.fore, tmp.el, tmp.hand);
       A.elbow.position.copy(tmp.el);
       A.hand.position.copy(tmp.hand);
