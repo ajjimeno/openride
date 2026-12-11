@@ -363,3 +363,108 @@ def test_network_mode_needs_the_pin(env, monkeypatch):
         finally:
             await c.close()
     run(go())
+
+
+# ----------------------------------------------------------- group ride ---
+
+def test_group_ride_between_two_openrides(env, monkeypatch, tmp_path):
+    """A host (serve --lan) and a rider who joins it: the joiner copies the host's route,
+    and on that route each sees the other on the road."""
+    from openride import group as groups
+
+    # calls carrying the group code come from "another computer"; the test's own calls are local
+    monkeypatch.setattr(server, "_is_local", lambda r: r.headers.get(groups.CODE_HEADER) is None)
+    monkeypatch.setattr(server, "_failed", {})
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(server.asyncio, "sleep", lambda s: real_sleep(min(s, 0.05)) if s >= 1 else real_sleep(s))
+
+    async def go():
+        monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "host"))
+        host = await client(sim=True)
+        monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "joiner"))
+        joiner = await client(sim=True)
+        try:
+            hc, jc = host.server.app[server.CORE], joiner.server.app[server.CORE]
+            monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "host"))
+            server.ensure_pin(hc.settings)
+            hc.lan, hc.port = True, host.port
+            hc.settings.rider_name = "Host"
+            rid = (await (await upload(host, "/api/routes", SAMPLES[0])).json())["id"]
+            assert (await joiner.get(f"/api/routes/{rid}")).status == 404
+
+            # a wrong code is refused, and the group code opens nothing but the group ride
+            monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "joiner"))
+            base = f"127.0.0.1:{host.port}"
+            async with aiohttp.ClientSession(headers={groups.CODE_HEADER: hc.settings.group_code}) as http:
+                assert (await http.get(f"http://{base}/api/settings")).status == 403
+                assert (await http.get(f"http://{base}/api/routes/{rid}")).status == 200
+            monkeypatch.setattr(server, "_failed", {})
+            r = await joiner.post("/api/group/join", json={"host": base, "code": "nope", "name": "Joe"})
+            for _ in range(100):
+                if jc.link.status == "bad_code":
+                    break
+                await real_sleep(0.05)
+            assert jc.link.status == "bad_code"
+            monkeypatch.setattr(server, "_failed", {})
+
+            r = await joiner.post("/api/group/join", json={"host": base, "code": hc.settings.group_code, "name": "Joe"})
+            assert r.status == 200
+            for _ in range(100):
+                if len(hc.hub.riders()) == 2 and len(jc.group_riders()) == 2:
+                    break
+                await real_sleep(0.05)
+            names = sorted(r["name"] for r in hc.hub.riders())
+            assert names == ["Host", "Joe"]
+            assert sorted(r["name"] for r in jc.group_riders()) == ["Host", "Joe"]
+
+            # the joiner copies the route the host is on, then both ride it
+            r = await joiner.post("/api/group/route", json={"route_id": rid})
+            assert r.status == 200 and (await r.json())["id"] == rid
+            assert (await joiner.get(f"/api/routes/{rid}")).status == 200
+            hws, jws = await host.ws_connect("/ws"), await joiner.ws_connect("/ws")
+            for ws in (hws, jws):
+                await ws.send_json({"cmd": "start_route", "route_id": rid})
+            for _ in range(200):
+                hs, js = hc.session, jc.session
+                if hs and js and hs.state == "riding" and js.state == "riding" and hs.distance > 1 and js.distance > 1:
+                    break
+                await real_sleep(0.05)
+
+            async def seen_by(ws, name):
+                for _ in range(200):
+                    m = await ws.receive_json(timeout=5)
+                    if m.get("type") == "state" and m.get("group"):
+                        g = m["group"]
+                        assert [x["name"] for x in g] == [name]
+                        assert "gap_m" in g[0] and g[0]["route_id"] == rid
+                        return g[0]
+                raise AssertionError(f"{name} never appeared")
+
+            await seen_by(hws, "Joe")
+            await seen_by(jws, "Host")
+            for ws in (hws, jws):
+                await ws.send_json({"cmd": "end"})
+                await ws.close()
+
+            # leaving: the host drops the rider
+            assert (await joiner.delete("/api/group")).status == 200
+            for _ in range(100):
+                if [r["name"] for r in hc.hub.riders()] == ["Host"]:
+                    break
+                await real_sleep(0.05)
+            assert [r["name"] for r in hc.hub.riders()] == ["Host"]
+        finally:
+            await joiner.close()
+            await host.close()
+    run(go())
+
+
+def test_group_rider_state_is_sanitised():
+    from openride.group import clean, host_url
+    assert clean({"id": "../x"}) is None
+    r = clean({"id": "abc", "name": "x" * 99, "distance": "nan", "speed_kmh": 1e9, "state": "hacked",
+               "route_id": "<script>"})
+    assert len(r["name"]) == 24 and r["distance"] == 0 and r["speed_kmh"] == 150
+    assert r["state"] == "menu" and r["route_id"] is None
+    assert host_url("192.168.1.5") == "http://192.168.1.5:8765"
+    assert host_url("http://pi.local:9000/") == "http://pi.local:9000"

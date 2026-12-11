@@ -102,6 +102,11 @@ class Settings:
     # Network mode (`openride serve --lan`): devices other than this computer need this PIN
     network_pin: str = ""
     network_secret: str = ""
+    # group rides: your name on the road, the code others need to join you, the last host you joined
+    rider_name: str = ""
+    group_code: str = ""
+    join_host: str = ""
+    join_code: str = ""
 
     # Street-level photos beside the 3D view: "off", "mapillary" or "google"
     street_provider: str = "off"

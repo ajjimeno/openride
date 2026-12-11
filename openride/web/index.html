@@ -24,6 +24,7 @@
     <div class="metric ghost hidden" id="m-ghost-box"><span id="m-ghost">±0:00</span><em id="m-ghost-sub">vs ghost</em></div>
   </div>
 
+  <div id="left-col">
   <div id="workout-panel" class="hidden">
     <div class="wk-now"><span id="wk-label">Warm up</span><b id="wk-target">--</b><span id="wk-left">0:00</span></div>
     <div class="wk-next" id="wk-next"></div>
@@ -33,6 +34,8 @@
       <button id="wk-skip" title="Skip this segment (key S)">Skip <kbd>S</kbd></button>
       <button id="wk-ergb" title="ERG on/off (key E)">ERG <b id="wk-erg">on</b></button>
     </div>
+  </div>
+  <div id="group-panel" class="hidden"></div>
   </div>
 
   <canvas id="minimap" width="220" height="220"></canvas>
@@ -77,6 +80,7 @@
       <button data-tab="devices">Devices <i id="dev-dot"></i></button>
       <button data-tab="settings">Rider</button>
       <button data-tab="activities">Activities</button>
+      <button data-tab="group">Group ride <i id="group-count"></i></button>
     </nav>
   </header>
 
@@ -113,6 +117,27 @@
 
   <section id="tab-activities" class="tab hidden">
     <div id="activity-list"></div>
+  </section>
+
+  <section id="tab-group" class="tab hidden">
+    <div class="form group-form">
+      <label>Your name on the road <input id="g-name" maxlength="24" placeholder="Rider"></label>
+    </div>
+    <div id="g-host" class="group-box"></div>
+    <div class="group-box">
+      <h3>Join a group ride</h3>
+      <p class="hint">Every rider runs openride on their own computer with their own trainer.
+        One of you starts it with <code>openride serve --lan</code> and reads out its address and group code.</p>
+      <div class="row">
+        <input id="g-addr" placeholder="Host address, e.g. 192.168.1.20:8765">
+        <input id="g-code" placeholder="Code" inputmode="numeric" maxlength="12" size="6">
+        <button id="g-join" class="primary">Join</button>
+        <button id="g-leave" class="hidden">Leave</button>
+      </div>
+      <div id="g-status" class="hint"></div>
+    </div>
+    <h3>Riders</h3>
+    <div id="g-riders"></div>
   </section>
 
   <footer>

@@ -1,4 +1,4 @@
-import { World } from './world.js';
+import { World, groupKit } from './world.js';
 import { StreetView } from './street.js';
 
 const $ = (s) => document.querySelector(s);
@@ -44,7 +44,8 @@ function send(cmd) {
 
 function onMessage(m) {
   switch (m.type) {
-    case 'state': app.last = m; if (app.riding) { world.setState(m); updateHud(m); } break;
+    case 'state': app.last = m; if (app.riding) { world.setState(m); world.setGroup(m.group); updateHud(m); } break;
+    case 'group': app.group = m; renderGroup(); break;
     case 'live': renderLive(m); break;
     case 'devices': app.devices = m.devices; renderDevices(); break;
     case 'scan': renderScan(m); break;
@@ -679,6 +680,7 @@ function updateHud(s) {
   $('#gear').textContent = `Gear ${s.gear}`;
   $('#gear').title = `Virtual gear ${s.gear} of ${s.gears}: ratio ${s.gear_ratio.toFixed(2)}, ${s.gear_factor >= 1 ? `${Math.round((s.gear_factor - 1) * 100)}% harder` : `${Math.round((1 - s.gear_factor) * 100)}% easier`} than your real gear`;
   updateClimbPanel(s.climb);
+  updateGroupPanel(s);
   if (s.ghost) {
     const g = s.ghost, el = $('#m-ghost');
     if (g.gap_s == null) { el.textContent = 'done'; el.className = 'ahead'; $('#m-ghost-sub').textContent = 'ghost beaten · ride on'; }
@@ -781,7 +783,8 @@ function showSummary(m) {
   const backToMenu = () => {
     $('#summary').classList.add('hidden'); $('#menu').classList.remove('hidden');
     loadActivities();
-    app.rideRoute = null; world.setTurnaround(null); world.setGhost(false);
+    app.rideRoute = null; world.setTurnaround(null); world.setGhost(false); world.setGroup([]);
+    $("#group-panel").classList.add("hidden");
     world.setPreview(true);
     updateSelection();   // this ride is now a ghost you can race
   };
@@ -789,6 +792,86 @@ function showSummary(m) {
   if (m.activity_id) $('#sum-detail').onclick = () => { backToMenu(); showActivity(m.activity_id); };
   $('#sum-close').onclick = backToMenu;
 }
+
+// ----------------------------------------------------------- group ride --
+// Riders on other computers who joined the same host; the server sends who is where.
+const fmtGapM = (m) => Math.abs(m) < 1000 ? `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(Math.round(m))} m` : `${m > 0 ? '+' : '−'}${(Math.abs(m) / 1000).toFixed(1)} km`;
+const myKit = () => localStorage.getItem('openride.kit1') || '#ff6a13';
+const kitDot = (id) => `<i style="background:${app.group && id === app.group.rider_id ? myKit() : groupKit(id)[0]}"></i>`;
+
+function updateGroupPanel(s) {
+  const el = $('#group-panel'), g = s.group || [];
+  el.classList.toggle('hidden', !g.length);
+  if (!g.length) return;
+  const rows = g.map(r => ({ ...r, me: false }));
+  rows.push({ id: 'me', name: (app.group && app.group.name) || 'You', gap_m: 0, wkg: s.wkg, me: true });
+  rows.sort((a, b) => b.gap_m - a.gap_m);
+  // the riders nearest you, at most seven rows
+  const i = rows.findIndex(r => r.me), from = Math.max(0, Math.min(i - 3, rows.length - 7));
+  el.innerHTML = rows.slice(from, from + 7).map(r => `<div class="gr${r.me ? ' me' : ''}">
+    ${r.me ? `<i style="background:${myKit()}"></i>` : kitDot(r.id)}
+    <span class="n">${esc(r.name)}</span>
+    <span class="g ${r.gap_m > 0 ? 'ahead' : r.gap_m < 0 ? 'behind' : ''}">${r.me ? '' : fmtGapM(r.gap_m)}</span>
+    <span class="w">${(r.wkg || 0).toFixed(1)} W/kg</span></div>`).join('');
+}
+
+async function refreshGroup() {
+  try { app.group = await (await fetch('/api/group')).json(); } catch { return; }
+  $('#g-name').value = app.group.name || '';
+  if (!$('#g-addr').value) $('#g-addr').value = app.group.join_host || '';
+  renderGroup();
+}
+
+function renderGroup() {
+  const g = app.group; if (!g) return;
+  const others = g.riders.filter(r => r.id !== g.rider_id);
+  $('#group-count').textContent = others.length ? String(others.length) : '';
+  $('#g-host').innerHTML = g.hosting
+    ? `<h3>You are hosting</h3><p>Other riders join with <b>${g.addresses.map(esc).join('</b> or <b>') || "this computer's address"}</b>
+       and the code <span class="big-code">${esc(g.code)}</span></p>`
+    : g.joined ? '' : '<p class="hint">To host a group ride, start openride with <code>openride serve --lan</code>.</p>';
+  $('#g-host').classList.toggle('hidden', !$('#g-host').innerHTML);
+  const j = g.joined;
+  $('#g-leave').classList.toggle('hidden', !j);
+  $('#g-status').textContent = !j ? '' : j.status === 'connected' ? `Joined ${j.host}` :
+    j.status === 'connecting' ? `Connecting to ${j.host}…` : `${j.host}: ${j.error || j.status}`;
+  const el = $('#g-riders');
+  if (!g.riders.length) { el.innerHTML = '<p class="hint">Nobody here yet.</p>'; return; }
+  el.innerHTML = g.riders.map(r => {
+    const me = r.id === g.rider_id;
+    const where = r.route_id && r.state !== 'menu'
+      ? `${esc(r.route_name)} · ${(r.distance / 1000).toFixed(1)} km · ${r.power} W${r.state === 'paused' ? ' · paused' : ''}`
+      : 'in the menu';
+    const join = !me && r.route_id && r.state !== 'menu' && r.state !== 'finished'
+      ? `<button data-ride-with="${esc(r.id)}">Ride with ${esc(r.name)}</button>` : '';
+    return `<div class="gr">${kitDot(r.id)}<span class="n">${esc(r.name)}${me ? ' (you)' : ''}</span><span class="s">${where}</span>${join}</div>`;
+  }).join('');
+}
+
+$('#g-riders').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-ride-with]'); if (!b) return;
+  const r = app.group.riders.find(x => x.id === b.dataset.rideWith); if (!r) return;
+  b.disabled = true;
+  const res = await fetch('/api/group/route', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route_id: r.route_id }) });
+  b.disabled = false;
+  if (!res.ok) { toast((await res.json().catch(() => ({}))).error || 'Could not get that route'); return; }
+  await loadRoutes();
+  outBackBox.checked = r.out_and_back;
+  await selectRoute(r.route_id);
+  toast(`${r.route_name} selected: press Ride to join ${r.name}`, 5000);
+});
+$('#g-name').onchange = async () => {
+  await fetch('/api/group/name', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: $('#g-name').value }) });
+  refreshGroup();
+};
+$('#g-join').onclick = async () => {
+  const res = await fetch('/api/group/join', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ host: $('#g-addr').value, code: $('#g-code').value, name: $('#g-name').value }) });
+  const j = await res.json();
+  if (!res.ok) { toast(j.error || 'Could not join'); return; }
+  app.group = j; renderGroup();
+};
+$('#g-leave').onclick = async () => { app.group = await (await fetch('/api/group', { method: 'DELETE' })).json(); renderGroup(); };
 
 // ------------------------------------------------------------------ boot --
 { // back from Strava's sign-in page
@@ -805,6 +888,6 @@ fetch('/api/tiles').then(r => r.json()).then(t => {
 });
 window.openride = { world, app };  // handy for debugging from the console
 connectWs();
-await Promise.all([loadRoutes(), loadWorkouts(), loadSettings()]);
+await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup()]);
 updateSelection();
 if (app.routes.length) selectRoute(app.routes[0].id);

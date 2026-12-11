@@ -148,6 +148,23 @@ Your browser opens at <http://127.0.0.1:8765/>.
 If scanning fails with a permissions error, add yourself to the `bluetooth` group
 (`sudo usermod -aG bluetooth $USER`, then log out and in).
 
+### Group rides on your network
+
+Ride the same road with friends in the same house or office. Each rider runs openride on their
+own computer, with their own trainer.
+
+1. The host starts `openride serve --lan`. It prints an address and a 4-digit **group code**;
+   the **Group ride** tab shows them too.
+2. Everyone else opens the **Group ride** tab, sets the name others will see, enters the host's
+   address and code, and presses **Join**.
+3. Riders who are riding show up in the list with **Ride with …**. That copies their route from
+   the host and selects it; press **Ride**.
+
+On the road you see the others (each in their own kit, name over their head), and a list of the
+riders around you with the gap in metres and their W/kg. Only positions and those numbers are
+shared. The group code opens nothing else on the host: not its settings, rides or Strava
+connection (that needs the PIN, which is for your own tablet).
+
 ### A tablet as the screen (Amazon Fire, iPad, Android)
 
 Bluetooth stays on the computer (or a Raspberry Pi) that runs openride; the tablet just shows

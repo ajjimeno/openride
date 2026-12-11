@@ -21,6 +21,7 @@ from aiohttp import WSMsgType, web
 from . import config
 from .ble.devices import DeviceManager, scan
 from . import ghost as ghosts
+from . import group as groups
 from .controls import UI_ACTIONS, ButtonMapper
 from .route import Route, RouteError, RouteStore, build_route, out_and_back
 from . import upload as uploads
@@ -51,6 +52,14 @@ class App:
         self.sockets: set[web.WebSocketResponse] = set()
         self.sim = sim
         self._dev_dirty = True
+        # group rides: this rider's id on the network, the riders we host, the host we joined
+        self.rider_id = secrets.token_hex(6)
+        self.hub = groups.GroupHub(self.rider_id)
+        self.link: Optional[groups.GroupLink] = None
+        self.lan = False                  # started with `serve --lan`: others can join us
+        self.addresses: list[str] = []
+        self.port = 8765
+        self._ticks = 0
 
     # ------------------------------------------------------------ helpers --
     def _devices_changed(self) -> None:
@@ -83,17 +92,62 @@ class App:
             except Exception:
                 self.sockets.discard(ws)
 
+    # --------------------------------------------------------- group ride --
+    def me(self) -> dict:
+        """This rider, as the other riders in a group ride see it."""
+        s = self.session
+        name = self.settings.rider_name.strip() or "Rider"
+        if s is None:
+            return {"id": self.rider_id, "name": name, "state": "menu"}
+        snap = s.snapshot()
+        return {"id": self.rider_id, "name": name, "route_id": s.route.id, "route_name": s.route.name,
+                "out_and_back": bool(s.route.data.get("out_and_back")), "state": snap["state"],
+                "distance": snap["distance"], "speed_kmh": snap["speed_kmh"], "power": snap["power"],
+                "wkg": snap["wkg"], "elapsed": snap["elapsed"]}
+
+    def group_riders(self) -> list[dict]:
+        """Everyone in the group ride (us included), from the host we joined or the one we are."""
+        if self.link is not None:
+            others = [r for r in self.link.current() if r["id"] != self.rider_id]
+            return [groups.clean(self.me())] + others
+        return self.hub.riders() if self.lan else []
+
+    def group_info(self) -> dict:
+        link = self.link
+        return {
+            "rider_id": self.rider_id, "name": self.settings.rider_name,
+            "hosting": self.lan and link is None,
+            "addresses": [f"{a}:{self.port}" for a in self.addresses] if self.lan else [],
+            "code": self.settings.group_code if self.lan else "",   # only trusted pages get here
+            "joined": {"host": link.base, "status": link.status, "error": link.error} if link else None,
+            "join_host": self.settings.join_host, "riders": self.group_riders(),
+        }
+
+    def riding_with(self, snap: dict) -> list[dict]:
+        """The other riders on this ride's road, for the 3D view and the HUD."""
+        oab = bool(self.session.route.data.get("out_and_back")) if self.session else False
+        return [{**r, "gap_m": round(r["distance"] - snap["distance"], 1)} for r in self.group_riders()
+                if r["id"] != self.rider_id and r.get("route_id") == snap["route_id"]
+                and r["out_and_back"] == oab and r["state"] in ("ready", "riding", "paused")]
+
     async def ticker(self) -> None:
         while True:
             await asyncio.sleep(0.25)
+            self._ticks += 1
             try:
                 if self._dev_dirty:
                     self._dev_dirty = False
                     await self.broadcast({"type": "devices", "devices": self.devices.info()})
+                if self.lan:
+                    self.hub.update(self.me())
                 if self.session is not None:
-                    await self.broadcast({"type": "state", **self.session.snapshot()})
+                    snap = self.session.snapshot()
+                    snap["group"] = self.riding_with(snap)
+                    await self.broadcast({"type": "state", **snap})
                 else:
                     await self.broadcast({"type": "live", **self.devices.readings()})
+                if self._ticks % 4 == 0 and (self.lan or self.link is not None):
+                    await self.broadcast({"type": "group", **self.group_info()})
             except Exception:
                 log.exception("broadcast failed")
 
@@ -264,6 +318,65 @@ class App:
                 log.warning("auto upload to %s failed: %s", service, e)
                 await self.broadcast({"type": "uploaded", "service": service, "activity_id": aid, "error": True,
                                       "message": f"{label} upload failed: {e or 'timeout'}"})
+
+    async def group_status(self, request):
+        return web.json_response(self.group_info())
+
+    async def group_join(self, request):
+        d = await request.json()
+        host, code = str(d.get("host") or "").strip(), str(d.get("code") or "").strip()
+        if not host or not code:
+            return web.json_response({"error": "enter the host's address and group code"}, status=400)
+        if d.get("name") is not None:
+            self.settings.rider_name = str(d["name"]).strip()[:24]
+        self.settings.join_host, self.settings.join_code = host, code
+        self.settings.save()
+        if self.link:
+            await self.link.close()
+        self.link = groups.GroupLink(host, code, self.me)
+        self.link.start()
+        return web.json_response(self.group_info())
+
+    async def group_leave(self, request):
+        if self.link:
+            await self.link.close()
+            self.link = None
+        return web.json_response(self.group_info())
+
+    async def group_name(self, request):
+        d = await request.json()
+        self.settings.rider_name = str(d.get("name") or "").strip()[:24]
+        self.settings.save()
+        return web.json_response(self.group_info())
+
+    async def group_route(self, request):
+        """Make sure we have the route another rider is on (copied from the host if needed)."""
+        rid = str((await request.json()).get("route_id") or "")
+        try:
+            return web.json_response(self._route_meta(self.routes.get(rid)))
+        except KeyError:
+            pass
+        if self.link is None:
+            raise web.HTTPNotFound()
+        try:
+            data = await self.link.fetch_route(rid)
+        except Exception:
+            return web.json_response({"error": "could not copy the route from the host"}, status=502)
+        self.routes.save(data)
+        return web.json_response(self._route_meta(data))
+
+    @staticmethod
+    def _route_meta(r: dict) -> dict:
+        return {k: r.get(k) for k in ("id", "name", "distance_m", "ascent_m")}
+
+    async def group_ws(self, request):
+        """A joined openride (another rider's computer) on the host."""
+        if not self.lan:
+            raise web.HTTPForbidden(text="this openride is not hosting a group ride")
+        ws = web.WebSocketResponse(heartbeat=30)
+        await ws.prepare(request)
+        await self.hub.serve(ws)
+        return ws
 
     async def list_ghosts(self, request):
         """Earlier rides on a route that can be raced as a ghost, best first."""
@@ -442,8 +555,16 @@ def ensure_pin(settings: config.Settings) -> str:
         settings.network_pin = f"{secrets.randbelow(10 ** 6):06d}"
     if not settings.network_secret:
         settings.network_secret = secrets.token_hex(16)
+    if not settings.group_code:
+        settings.group_code = f"{secrets.randbelow(10 ** 4):04d}"
     settings.save()
     return settings.network_pin
+
+
+def _locked_out(ip: str) -> bool:
+    recent = [t for t in _failed.get(ip, []) if time.time() - t < 300]
+    _failed[ip] = recent
+    return len(recent) >= 5
 
 
 @web.middleware
@@ -453,12 +574,25 @@ async def network_auth(request, handler):
     s = request.app[CORE].settings
     if not s.network_pin:
         raise web.HTTPForbidden(text="openride only accepts other devices when started with `openride serve --lan`")
+    code = request.headers.get(groups.CODE_HEADER)
+    if code is not None:
+        # another rider's openride: the group code opens the group socket and route copies, nothing else
+        ip = request.remote or "?"
+        if _locked_out(ip):
+            raise web.HTTPTooManyRequests(text="too many wrong codes: wait five minutes")
+        if not (s.group_code and hmac.compare_digest(code.strip(), s.group_code)):
+            _failed.setdefault(ip, []).append(time.time())
+            await asyncio.sleep(1)
+            raise web.HTTPUnauthorized(text="wrong group code")
+        _failed.pop(ip, None)
+        if request.path == "/api/group/ws" or (request.method == "GET" and re.fullmatch(r"/api/routes/[a-f0-9]{6,32}", request.path)):
+            return await handler(request)
+        raise web.HTTPForbidden(text="the group code only opens group rides")
     if request.path == "/login":
         msg = ""
         if request.method == "POST":
             ip = request.remote or "?"
-            recent = [t for t in _failed.get(ip, []) if time.time() - t < 300]
-            if len(recent) >= 5:
+            if _locked_out(ip):
                 msg = "Too many wrong PINs: wait five minutes"
             else:
                 pin = (await request.post()).get("pin", "")
@@ -467,8 +601,7 @@ async def network_auth(request, handler):
                     resp = web.HTTPFound("/")
                     resp.set_cookie(AUTH_COOKIE, _auth_token(s), max_age=365 * 86400, httponly=True, samesite="Strict")
                     raise resp
-                recent.append(time.time())
-                _failed[ip] = recent
+                _failed.setdefault(ip, []).append(time.time())
                 await asyncio.sleep(1)
                 msg = "Wrong PIN"
         return web.Response(text=LOGIN_PAGE % msg, content_type="text/html")
@@ -531,6 +664,12 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_get("/api/tiles", core.tile_info)
     r.add_get("/tiles/{kind}/{z:\\d+}/{x:\\d+}/{y:\\d+}", core.tile)
     r.add_get("/ws", core.ws)
+    r.add_get("/api/group", core.group_status)
+    r.add_post("/api/group/join", core.group_join)
+    r.add_post("/api/group/name", core.group_name)
+    r.add_post("/api/group/route", core.group_route)
+    r.add_delete("/api/group", core.group_leave)
+    r.add_get("/api/group/ws", core.group_ws)
     r.add_static("/static", WEB)
 
     async def lag_probe():   # debug aid: report event-loop stalls with the blocking stack
@@ -564,6 +703,8 @@ def make_app(sim: bool = False) -> web.Application:
         app[TICKER].cancel()
         if PROBE in app:
             app[PROBE].cancel()
+        if core.link:
+            await core.link.close()
         if core.session and core.session.state != "finished":
             await core.session.stop()
         await core.devices.close()
@@ -578,11 +719,14 @@ def serve(host: str = "127.0.0.1", port: int = 8765, sim: bool = False, open_bro
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '127.0.0.1', 'localhost') else host}:{port}/"
     print(f"openride running at {url}  (Ctrl+C to quit)")
     if host not in ("127.0.0.1", "localhost", "::1"):
-        pin = ensure_pin(app[CORE].settings)
+        core = app[CORE]
+        pin = ensure_pin(core.settings)
         addrs = lan_addresses() if host in ("0.0.0.0", "::") else [host]
+        core.lan, core.addresses, core.port = True, addrs, port
         for a in addrs or ["<this computer's IP address>"]:
             print(f"  on a tablet or another device: http://{a}:{port}/")
         print(f"  PIN: {pin}   (devices on your network need it once; change it with network_pin in settings.json)")
+        print(f"  group rides: other riders join {(addrs or ['this address'])[0]}:{port} with code {core.settings.group_code}")
     if open_browser:
         try:
             webbrowser.open(url)

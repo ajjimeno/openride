@@ -74,7 +74,7 @@ nav button.active { color: var(--fg); background: rgba(255,255,255,.08); }
 .slot button { padding: 4px 10px; font-size: .85rem; }
 .form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px 18px; }
 .form label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--dim); }
-.form input, .form select { font: inherit; background: #1c222c; color: var(--fg); border: 1px solid #3a4352; border-radius: 8px; padding: 8px; }
+.form input, .form select, .group-box input { font: inherit; background: #1c222c; color: var(--fg); border: 1px solid #3a4352; border-radius: 8px; padding: 8px; }
 .form .full { grid-column: 1 / -1; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 td, th { padding: 8px 6px; border-bottom: 1px solid rgba(255,255,255,.06); text-align: left; }
@@ -108,10 +108,28 @@ a { color: var(--accent); }
 #devstat { color: var(--dim); font-size: .85rem; }
 .sim { background: rgba(80, 60, 160, .5); padding: 4px 8px; border-radius: 8px; font-size: .85rem; }
 .sim button { padding: 3px 8px; font-size: .8rem; }
-#workout-panel {
-  position: absolute; top: 110px; left: 18px; width: 340px; background: var(--bg); backdrop-filter: blur(10px);
-  border-radius: 14px; padding: 12px 14px;
-}
+#left-col { position: absolute; top: 110px; left: 18px; width: 340px; display: flex; flex-direction: column; gap: 10px; }
+#workout-panel { background: var(--bg); backdrop-filter: blur(10px); border-radius: 14px; padding: 12px 14px; }
+/* group ride: who is around you on the road */
+#group-panel { background: var(--bg); backdrop-filter: blur(10px); border-radius: 14px; padding: 8px 10px; font-size: .88rem; }
+#group-panel .gr { display: flex; align-items: center; gap: 8px; padding: 3px 2px; font-variant-numeric: tabular-nums; }
+#group-panel .gr i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+#group-panel .gr .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#group-panel .gr .g { min-width: 4.5em; text-align: right; color: var(--fg); }
+#group-panel .gr .w { min-width: 4.2em; text-align: right; color: var(--dim); }
+#group-panel .gr.me { background: rgba(255,106,19,.18); border-radius: 6px; font-weight: 600; }
+#group-panel .gr .ahead { color: #5ad17a; } #group-panel .gr .behind { color: #ff7a6b; }
+.group-box { background: rgba(255,255,255,.04); border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
+.group-box h3 { margin: 2px 0 6px; }
+.group-box .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.group-box input#g-addr { flex: 1; min-width: 220px; }
+.group-box .big-code { font-size: 1.5rem; font-weight: 700; color: var(--accent, #ff6a13); letter-spacing: .08em; }
+.group-form label { display: flex; gap: 10px; align-items: center; }
+#g-riders .gr { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.04); margin: 6px 0; }
+#g-riders .gr i { width: 12px; height: 12px; border-radius: 3px; }
+#g-riders .gr .n { font-weight: 600; min-width: 8em; }
+#g-riders .gr .s { flex: 1; color: var(--dim); }
+#group-count:not(:empty) { font-style: normal; background: var(--accent, #ff6a13); color: #fff; border-radius: 999px; padding: 0 7px; font-size: .75rem; margin-left: 4px; }
 .wk-now { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .wk-now span { color: var(--dim); }
 .wk-now b { font-size: 2.2rem; color: #ffd166; font-variant-numeric: tabular-nums; }
@@ -207,7 +225,8 @@ footer .ghost-pick select { max-width: 230px; }
   .metric em { font-size: .66rem; }
   #minimap { top: 84px; right: 10px; width: 150px; height: 150px; }
   #climb-panel { top: 244px; right: 10px; width: 180px; }
-  #workout-panel { top: 84px; left: 10px; width: 270px; padding: 8px 10px; }
+  #left-col { top: 84px; left: 10px; width: 270px; gap: 8px; }
+  #workout-panel { padding: 8px 10px; }
   .wk-now b { font-size: 1.7rem; }
   #street { right: 10px; width: 320px; height: 200px; bottom: 160px; }
   .bottom { left: 10px; right: 10px; bottom: 66px; }

@@ -469,6 +469,25 @@ function makeArch(text, color) {
 
 // --------------------------------------------------------------------------
 
+// Group ride riders: a kit colour pair from the rider's id, and a name tag over their head.
+function hashId(id) { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+const GROUP_KITS = [['#2a9d8f', '#e9c46a'], ['#e63946', '#f1faee'], ['#457b9d', '#a8dadc'], ['#ffb703', '#023047'],
+  ['#8338ec', '#ffbe0b'], ['#06d6a0', '#073b4c'], ['#f72585', '#4cc9f0'], ['#588157', '#dad7cd'], ['#264653', '#f4a261']];
+export function groupKit(id) { return GROUP_KITS[hashId(id) % GROUP_KITS.length]; }
+function nameTag(name, colour) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = 'bold 34px system-ui, sans-serif';
+  const w = Math.min(248, g.measureText(name).width + 28);
+  g.fillStyle = 'rgba(15,18,24,.72)'; g.beginPath(); g.roundRect((256 - w) / 2, 8, w, 48, 14); g.fill();
+  g.fillStyle = colour; g.fillRect((256 - w) / 2 + 10, 24, 6, 16);
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 128 + 6, 33, 220);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  tag.scale.set(2.8, 0.7, 1); tag.position.set(0, 2.55, 0); tag.renderOrder = 5;
+  return tag;
+}
+
 export class World {
   // maxFps: optional frame-rate cap (0 = display rate); saves power and leaves CPU for slow machines
   constructor(canvas, quality = 'medium', maxFps = 0) {
@@ -568,6 +587,39 @@ export class World {
     this.ghostDist = 0; this.ghostTarget = 0; this.ghostSpeed = 0; this.ghostSeen = null; this.ghostDir = null;
   }
 
+  // Group ride: the other riders on this road, as the server last saw them.
+  setGroup(list) {
+    if (!this.others) this.others = new Map();
+    const now = performance.now() / 1000, seen = new Set();
+    for (const r of list || []) {
+      if (Math.abs(r.gap_m) > 2000) continue;      // too far away to see
+      seen.add(r.id);
+      let o = this.others.get(r.id);
+      if (!o) {
+        if (this.others.size >= 24) continue;
+        const [k1, k2] = groupKit(r.id);
+        const obj = makeRider();
+        obj.userData.setKit(k1, k2);
+        obj.add(nameTag(r.name, k1));
+        this.scene.add(obj);
+        o = { obj, dist: r.distance, target: r.distance, speed: 0, name: r.name,
+              lane: (0.45 + 0.55 * (hashId(r.id) % 3)), dirKey: 'odir_' + r.id };
+        this.others.set(r.id, o);
+      }
+      o.speed = r.state === 'riding' ? r.speed_kmh / 3.6 : 0;
+      o.cadence = o.speed > 0.5 ? 86 : 0;
+      if (Math.abs(r.distance - o.dist) > 80) o.dist = r.distance;
+      o.target = r.distance;
+      o.heard = now;
+    }
+    for (const [id, o] of this.others) {
+      if (seen.has(id)) continue;
+      this.scene.remove(o.obj);
+      delete this[o.dirKey];
+      this.others.delete(id);
+    }
+  }
+
   // Out and back: past `turn` metres the rider comes back down the same road.
   setTurnaround(turn) {
     if (this.geo) this.geo.turn = turn ?? null;
@@ -578,6 +630,7 @@ export class World {
 
   setRoute(route) {
     this.clear();
+    this.setGroup([]);
     this.routeId = route.id;
     const [lat0, lon0] = route.points[0];
     this.origin = new Origin(lon0, lat0);
@@ -875,6 +928,13 @@ export class World {
         this.ghostTarget += this.ghostSpeed * dt;
         this.placeRider(this.ghost, this.ghostDist, this.lane - Math.sign(this.lane) * 0.9, 'ghostDir', dt);
         this.ghost.userData.update(this.ghostSpeed, this.ghostSpeed > 0.5 ? 88 : 0, dt);
+      }
+      if (this.others) for (const o of this.others.values()) {
+        o.dist += o.speed * dt + (o.target - o.dist) * Math.min(1, dt * 1.5);
+        o.target += o.speed * dt;
+        // the other riders keep toward the middle of the road from us, in their own line
+        this.placeRider(o.obj, o.dist, this.lane - Math.sign(this.lane) * o.lane, o.dirKey, dt);
+        o.obj.userData.update(o.speed, o.cadence, dt);
       }
       this.updateCamera(dt, p, dir);
       const rp = this.rider.position;
