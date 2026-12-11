@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 from xml.sax.saxutils import escape
 
+from . import segments
 from .ble.devices import DeviceManager
 from .config import Settings
 from .physics import BikeModel
@@ -22,8 +23,12 @@ if TYPE_CHECKING:
 log = logging.getLogger("openride.session")
 
 TICK_S = 0.25
-GEAR_STEP_PCT = 1.0     # each virtual shift adds/removes this much grade
-GEAR_MIN, GEAR_MAX = -6, 6
+# Virtual gears: 24 ratios (chainring/cog), the same table as Zwift's virtual shifting
+# (Mixed Terrain range). A gear scales the force the trainer resists with by its ratio
+# relative to the real gear on the bike, like shifting a real drivetrain.
+VIRTUAL_GEARS = [0.75, 0.87, 0.99, 1.11, 1.23, 1.38, 1.53, 1.68, 1.86, 2.04, 2.22, 2.40,
+                 2.61, 2.82, 3.03, 3.24, 3.49, 3.74, 3.99, 4.24, 4.54, 4.84, 5.14, 5.49]
+GEAR_MIN, GEAR_MAX = 1, len(VIRTUAL_GEARS)
 
 
 class RideSession:
@@ -32,6 +37,11 @@ class RideSession:
                  workout: Optional[Workout] = None, ghost: Optional["Ghost"] = None):
         self.route = route
         self.ghost = ghost
+        # climb segments: personal bests from earlier rides on this route, live comparison
+        self.climbs = segments.find_climbs(route.data["points"])
+        self.segment_bests = segments.best_times(activities_dir, route.id, self.climbs) if self.climbs else {}
+        self.segment_tracker = segments.SegmentTracker(
+            self.climbs, self.segment_bests, lambda aid: segments.load_track(activities_dir, aid))
         self.settings = settings
         self.devices = devices
         self.activities_dir = activities_dir
@@ -39,7 +49,8 @@ class RideSession:
                               crr=settings.crr, efficiency=settings.drivetrain_efficiency)
         self.mode = mode
         self.erg_watts = erg_watts or round(settings.ftp_w * 0.7)
-        self.gear = 0
+        # start in the virtual gear closest to the real one: shifting then feels natural
+        self.gear = 1 + min(range(len(VIRTUAL_GEARS)), key=lambda i: abs(VIRTUAL_GEARS[i] - self.physical_ratio))
         self.workout = workout
         self.workout_t = 0.0
         self.workout_scale = 1.0   # intensity bias, like Zwift's workout +/- buttons
@@ -61,7 +72,7 @@ class RideSession:
         self._task: Optional[asyncio.Task] = None
         self._last_sample = 0.0
         self._last_ele = route.at(0).ele
-        self._sent_grade: Optional[float] = None
+        self._sent_grade: Optional[tuple[float, int]] = None   # (grade, gear) last sent
         self._sent_at = 0.0
         self._sent_erg: Optional[float] = None
 
@@ -153,10 +164,35 @@ class RideSession:
                 self.on_finish(self)
                 return
 
-    def trainer_grade(self, grade: float) -> float:
+    @property
+    def physical_ratio(self) -> float:
         s = self.settings
-        g = grade * s.trainer_difficulty + self.gear * GEAR_STEP_PCT
-        return max(s.min_trainer_grade, min(s.max_trainer_grade, g))
+        return max(0.5, s.physical_chainring / max(1, s.physical_cog))
+
+    @property
+    def gear_ratio(self) -> float:
+        return VIRTUAL_GEARS[self.gear - 1]
+
+    @property
+    def gear_factor(self) -> float:
+        """How much harder (>1) or easier (<1) the current gear is than the real one."""
+        return self.gear_ratio / self.physical_ratio
+
+    def trainer_params(self, grade: float) -> tuple[float, float, float]:
+        """(grade %, crr, cw kg/m) for the trainer's simulation mode.
+
+        In a gear q times taller than the one on the bike, the same cadence means q times the
+        road speed, so the trainer, spinning at its own speed, must resist with q times the
+        road force: grade and rolling resistance scale by q, air drag (speed squared) by q^3.
+        """
+        s = self.settings
+        q = self.gear_factor
+        g = grade * s.trainer_difficulty * q
+        cw = 0.5 * self.bike.air_density(0) * self.bike.cda * q ** 3
+        return max(s.min_trainer_grade, min(s.max_trainer_grade, g)), self.bike.crr * q, min(2.55, cw)
+
+    def trainer_grade(self, grade: float) -> float:
+        return self.trainer_params(grade)[0]
 
     def tick(self, dt: float) -> None:
         if self.state != "riding":
@@ -220,12 +256,13 @@ class RideSession:
                 await tr.set_target_power(erg)
                 self._sent_erg, self._sent_grade = erg, None
             return
-        g = round(self.trainer_grade(self.route.at(self.distance).grade), 1)
-        if self._sent_grade is None or (abs(g - self._sent_grade) >= 0.2 and now - self._sent_at > 0.7) \
-                or now - self._sent_at > 5.0:
-            cw = 0.5 * self.bike.air_density(0) * self.bike.cda
-            await tr.set_grade(g, self.bike.crr, cw)
-            self._sent_grade, self._sent_at, self._sent_erg = g, now, None
+        g, crr, cw = self.trainer_params(self.route.at(self.distance).grade)
+        g = round(g, 1)
+        key = (g, self.gear)
+        if self._sent_grade is None or self._sent_grade[1] != self.gear \
+                or (abs(g - self._sent_grade[0]) >= 0.2 and now - self._sent_at > 0.7) or now - self._sent_at > 5.0:
+            await tr.set_grade(g, crr, cw)
+            self._sent_grade, self._sent_at, self._sent_erg = key, now, None
 
     # --------------------------------------------------------- reporting --
     def snapshot(self) -> dict:
@@ -233,7 +270,8 @@ class RideSession:
         pos = self.route.at(self.distance)
         return {
             "route_id": self.route.id, "route_name": self.route.name, "state": self.state,
-            "mode": self.mode, "erg_watts": self.erg_watts, "gear": self.gear,
+            "mode": self.mode, "erg_watts": self.erg_watts, "gear": self.gear, "gears": GEAR_MAX,
+            "gear_ratio": self.gear_ratio, "gear_factor": round(self.gear_factor, 2),
             "distance": round(self.distance, 1), "route_length": self.route.length,
             "lat": pos.lat, "lon": pos.lon, "ele": round(pos.ele, 1), "grade": round(pos.grade, 1),
             "heading": round(pos.heading, 1), "trainer_grade": round(self.trainer_grade(pos.grade), 1),
@@ -246,6 +284,7 @@ class RideSession:
             "activity_id": self.activity_id,
             "workout": self.workout_target()[1] or None,
             "ghost": self.ghost.state(self.elapsed, self.distance) if self.ghost else None,
+            "climb": self.segment_tracker.state(self.elapsed, self.distance),
         }
 
     def summary(self) -> dict:
@@ -257,6 +296,7 @@ class RideSession:
         return {
             "id": self.activity_id, "route_id": self.route.id, "route_name": self.route.name,
             "out_and_back": bool(self.route.data.get("out_and_back")),
+            "segments": self.segment_results(),
             "start": self.started_at, "distance_m": snap["distance"], "elapsed_s": snap["elapsed"],
             "moving_s": snap["moving"], "avg_power": snap["avg_power"], "max_power": round(self.max_power),
             "avg_hr": round(self.hr_sum / self.hr_n) if self.hr_n else 0,
@@ -298,6 +338,15 @@ class RideSession:
                 "avg_cadence": round(sum(cads) / len(cads)) if cads else 0,
                 "distance_m": round(ss[-1]["dist"] - ss[0]["dist"], 1),
             })
+        return out
+
+    def segment_results(self) -> list[dict]:
+        """Climbs completed on this ride, with your previous best and whether this beat it."""
+        out = segments.time_segments(self.samples, self.climbs)
+        for r in out:
+            pb = self.segment_bests.get(r["id"])
+            r["pb_s"] = pb["time_s"] if pb else None
+            r["pr"] = pb is None or r["time_s"] < pb["time_s"]
         return out
 
     def save(self) -> Optional[str]:

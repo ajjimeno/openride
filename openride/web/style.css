@@ -119,6 +119,18 @@ a { color: var(--accent); }
 #wk-chart { width: 100%; height: 70px; display: block; }
 .wk-tools { color: var(--dim); font-size: .8rem; margin-top: 6px; }
 
+#climb-panel {
+  position: absolute; top: 342px; right: 18px; width: 220px; background: var(--bg); backdrop-filter: blur(10px);
+  border-radius: 14px; padding: 10px 12px; font-size: .85rem; color: var(--dim); box-sizing: border-box;
+}
+#climb-panel .cname { display: flex; justify-content: space-between; color: var(--fg); font-weight: 600; }
+#climb-panel .cat { background: #d7263d; color: #fff; border-radius: 6px; padding: 0 6px; font-size: .75rem; }
+#climb-panel .big { font-size: 1.5rem; color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
+#climb-panel .bar { height: 5px; background: rgba(255,255,255,.15); border-radius: 3px; margin: 6px 0; overflow: hidden; }
+#climb-panel .bar i { display: block; height: 100%; background: var(--accent); }
+#climb-panel .ahead { color: #5ad17a; } #climb-panel .behind { color: #ff7a6b; }
+table.iv td.pr { color: #ffd166; font-weight: 700; }
+
 #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--bg); padding: 14px 22px; border-radius: 12px; }
 #drop { position: fixed; inset: 0; background: rgba(255,106,19,.25); border: 4px dashed var(--accent); display: flex; align-items: center; justify-content: center; font-size: 2rem; z-index: 50; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #222a35; padding: 10px 18px; border-radius: 10px; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 60; max-width: 80vw; }

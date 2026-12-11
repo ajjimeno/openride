@@ -237,6 +237,12 @@ def cmd_ride(a) -> None:
                 if wk and not wk.get("done"):
                     tgt = f"{wk['target_w']} W" if wk.get("target_w") is not None else "free"
                     line += f"| {wk.get('label') or wk.get('kind')} -> {tgt} ({int(wk['remaining'])}s left) "
+                cl = v.get("climb")
+                if cl and cl["phase"] == "on":
+                    line += f"| {cl['name']} {cl['to_top_m'] / 1000:.1f} km to top"
+                    if cl.get("vs_pb_s") is not None:
+                        line += f" ({_fmt_gap(cl['vs_pb_s'])} vs best)"
+                    line += " "
                 gh = v.get("ghost")
                 if gh and gh["gap_s"] is not None:
                     line += f"| ghost {_fmt_gap(gh['gap_s'])} "

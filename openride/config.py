@@ -74,6 +74,10 @@ class Settings:
     trainer_difficulty: float = 0.5   # like Zwift's slider: fraction of real grade sent
     max_trainer_grade: float = 20.0   # clamp in %
     min_trainer_grade: float = -10.0
+    # The real gear your chain sits in while you use virtual gears (big ring / cog teeth).
+    # Virtual gear ratios are felt relative to it; 36x15 = 2.40 makes gear 12 neutral.
+    physical_chainring: int = 36
+    physical_cog: int = 15
 
     # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
     elevation_source: str = "auto"

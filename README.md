@@ -33,7 +33,12 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   (+0:12 behind, −0:05 ahead) and how far ahead or behind the ghost is. From the terminal:
   `openride ride ROUTE --ghost best`.
 - **Smart trainer control (FTMS)**: simulation mode sends the real gradient, scaled by a
-  difficulty slider like Zwift's, plus **virtual gears** (`+`/`−`). ERG mode holds a target wattage.
+  difficulty slider like Zwift's, plus **24 virtual gears** (`+`/`−`) with the same ratios as
+  Zwift's virtual shifting (0.75 to 5.49). ERG mode holds a target wattage.
+- **Climb segments**: climbs are found automatically on any route and categorised (Cat 4 to HC).
+  The HUD shows the climb you're on, the distance to the top, and your time against your best
+  on it, metre by metre. After the ride every completed climb gets its time, watts and VAM, with
+  🏆 for a personal record.
 - **Heart rate** from any Bluetooth strap or watch that broadcasts HR. An optional separate
   **power meter** (Cycling Power Service) is supported too.
 - **Workouts**: 27 built-in sessions, from a 30-minute recovery spin and 2 hours of zone 2 to
@@ -171,7 +176,7 @@ change the virtual rider's effort.
 | Key | Action |
 | --- | --- |
 | `Space` | start / pause |
-| `↑` `↓` or `+` `−` | virtual gear (±1% grade per step) |
+| `↑` `↓` or `+` `−` | virtual gear (1–24) |
 | `E` | ERG on/off |
 | `[` `]` | workout intensity −/+ 5% |
 | `S` | skip workout segment |
@@ -188,7 +193,18 @@ nothing is lost if the computer crashes.
 - **Zwift Hub (Classic / One)** speaks standard FTMS, so openride gets power and cadence and sets
   the resistance. Update its firmware in the Zwift Companion app first.
 - **Zwift Cog / Zwift Hub One** with no derailleur: use openride's **virtual gears**
-  (`+`/`−` keys, or bind them to a cheap Bluetooth keyboard/remote on the bars).
+  (`+`/`−` keys, or the Zwift Ride / Play / Click shifters).
+
+### Virtual gears
+
+openride has 24 virtual gears with Zwift's ratios (gear 1 = 0.75, like 34×45, up to gear 24 = 5.49).
+Leave the chain in one real gear and enter it under **Rider → Real gear for virtual shifting**
+(default 36×15 = 2.40, which is virtual gear 12). The ride starts in the virtual gear closest to
+your real one. A gear with a ratio *q* times your real one makes the trainer resist with *q*
+times the force at the same cadence, the way a real drivetrain does. In practice the trainer's
+grade and rolling resistance scale by *q* and its air drag by *q*³, so a gear feels the same on
+the flat as on a climb. (The old ±1% grade steps were far too harsh on the flat and barely
+noticeable on a steep climb.)
 - **Zwift Ride, Zwift Play and Zwift Click controllers** work as handlebar buttons; see below.
 - A trainer can only be controlled by **one app at a time**. If openride shows the trainer as
   *read-only* or doesn't change resistance, quit Zwift, TrainerRoad and the Companion app, then

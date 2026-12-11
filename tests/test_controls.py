@@ -236,9 +236,10 @@ def test_actions_on_a_ride(tmp_path):
         s = make_session(tmp_path)
         m = ButtonMapper()
         assert await m.apply(s, "pause") == "Riding" and s.state == "riding"
-        assert await m.apply(s, "gear_up") == "Gear +1"
+        assert s.gear == 12                                   # default real gear 36x15 = virtual gear 12
+        assert await m.apply(s, "gear_up") == "Gear 13"
         await m.apply(s, "gear_up")
-        assert await m.apply(s, "gear_down") == "Gear +1"
+        assert await m.apply(s, "gear_down") == "Gear 13"
         assert await m.apply(s, "erg") == "ERG on" and s.mode == "erg"
         before = s.erg_watts
         assert (await m.apply(s, "harder")).startswith("ERG") and s.erg_watts == before + 10
@@ -294,10 +295,10 @@ def test_button_presses_reach_the_ride_and_the_ui(env, monkeypatch):  # noqa: F8
                 msg = json.loads((await ws.receive(timeout=5)).data)
                 if msg["type"] == "control":
                     controls.append(msg)
-                if msg["type"] == "state" and msg["gear"] == 2 and msg["state"] == "riding":
+                if msg["type"] == "state" and msg["gear"] == 14 and msg["state"] == "riding":
                     state = msg
             assert [m["action"] for m in controls] == ["pause", "gear_up", "gear_up", "camera"]
-            assert controls[2]["message"] == "Gear +2" and state
+            assert controls[2]["message"] == "Gear 14" and state
             await ws.send_json({"cmd": "end"})
             await ws.close()
         finally:

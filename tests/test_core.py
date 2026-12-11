@@ -220,13 +220,24 @@ def test_session_records_workout_and_writes_tcx(tmp_path):
 
 
 def test_trainer_grade_difficulty_and_gears(tmp_path):
+    from openride.session import VIRTUAL_GEARS
     s = Settings()
     s.trainer_difficulty = 0.5
     sess = RideSession(Route(build_route(GPX)), s, DeviceManager(), tmp_path)
-    assert sess.trainer_grade(10) == 5
-    sess.shift(+2)
-    assert sess.trainer_grade(10) == 7
-    assert sess.trainer_grade(60) == s.max_trainer_grade
+    assert len(VIRTUAL_GEARS) == 24 and sess.gear == 12 and sess.gear_factor == pytest.approx(1.0)
+    g, crr, cw = sess.trainer_params(10)
+    assert g == 5 and crr == pytest.approx(s.crr) and cw == pytest.approx(0.5 * 1.225 * s.cda_m2, rel=0.02)
+    sess.shift(+2)                      # 2.82 vs 2.40: everything the trainer resists with grows
+    q = 2.82 / 2.40
+    g, crr, cw = sess.trainer_params(10)
+    assert g == pytest.approx(5 * q) and crr == pytest.approx(s.crr * q) and cw == pytest.approx(0.5 * 1.225 * s.cda_m2 * q ** 3, rel=0.02)
+    assert sess.trainer_params(0)[0] == 0                   # on the flat, a gear changes crr and drag, not grade
+    sess.shift(-50)
+    assert sess.gear == 1 and sess.trainer_grade(10) == pytest.approx(5 * 0.75 / 2.40)
+    sess.shift(+50)
+    assert sess.gear == 24 and sess.trainer_grade(60) == s.max_trainer_grade
+    s.physical_chainring, s.physical_cog = 50, 11            # real gear 4.55: starts in virtual gear 21
+    assert RideSession(Route(build_route(GPX)), s, DeviceManager(), tmp_path).gear == 21
 
 
 def test_tcx_minimal():

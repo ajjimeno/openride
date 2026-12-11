@@ -57,7 +57,7 @@ class ButtonMapper:
             return ""
         if action == "gear_up" or action == "gear_down":
             s.shift(1 if action == "gear_up" else -1)
-            return f"Gear {s.gear:+d}"
+            return f"Gear {s.gear}"
         if action == "pause":
             if s.state == "riding":
                 s.pause()

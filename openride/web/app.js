@@ -4,6 +4,7 @@ import { StreetView } from './street.js';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const fmtTime = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const fmtDur = (s) => s >= 3600 ? fmtTime(s) : fmtMin(s);
 const fmtMin = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -116,7 +117,9 @@ async function selectRoute(id) {
   app.routeId = id;
   renderRoutes(); updateSelection();
   const r = await (await fetch(`/api/routes/${id}`)).json();
+  if (app.routeId !== id) return;   // another route was picked meanwhile
   app.route = r;
+  updateSelection();   // now with the route's climbs
   world.setRoute(r);
   world.setPreview(true);
 }
@@ -156,8 +159,11 @@ function updateSelection() {
   const canReturn = !!r && !r.loop;
   $('.oab').classList.toggle('off', !canReturn);
   const back = canReturn && outBackBox.checked;
+  const climbs = app.route && r && app.route.id === r.id ? app.route.climbs || [] : [];
+  const climbText = climbs.length === 1 ? ` · ${climbs[0].category} climb ${(climbs[0].length_m / 1000).toFixed(1)} km @ ${climbs[0].avg_grade}%`
+    : climbs.length ? ` · ${climbs.length} climbs` : '';
   $('#selection').innerHTML = r
-    ? `<b>${esc(r.name)}</b> · ${(r.distance_m * (back ? 2 : 1) / 1000).toFixed(1)} km${back ? ' (up and back down)' : ''}${w ? ` · workout <b>${esc(w.name)}</b>` : ' · free ride'}`
+    ? `<b>${esc(r.name)}</b> · ${(r.distance_m * (back ? 2 : 1) / 1000).toFixed(1)} km${back ? ' (up and back down)' : ''}${climbText}${w ? ` · workout <b>${esc(w.name)}</b>` : ' · free ride'}`
     : 'Pick a route' + (w ? ` for workout <b>${esc(w.name)}</b>` : '');
   $('#btn-ride').disabled = !r;
   refreshGhosts(r && r.id, back);
@@ -353,6 +359,8 @@ const FIELDS = [
   ['ftp_w', 'FTP (W)', 'number', 1], ['trainer_difficulty', 'Trainer difficulty (0–1, share of real grade)', 'number', 0.05],
   ['max_trainer_grade', 'Max grade sent to trainer (%)', 'number', 0.5], ['min_trainer_grade', 'Min grade sent to trainer (%)', 'number', 0.5],
   ['cda_m2', 'CdA (m²)', 'number', 0.01], ['crr', 'Rolling resistance Crr', 'number', 0.0005],
+  ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1],
+  ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1],
   ['elevation_source', 'Route elevation', 'select', ['auto', 'gpx', 'dem']],
   ['street_provider', 'Street-level photos', 'select', ['off', 'mapillary', 'google']],
   ['mapillary_token', 'Mapillary client token', 'text'],
@@ -367,7 +375,8 @@ async function loadSettings() {
     ? `<label>${label}<select name="${k}">${step.map(o => `<option ${app.settings[k] === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`
     : type === 'text' ? `<label>${label}<input name="${k}" type="password" autocomplete="off" value="${esc(app.settings[k])}"></label>`
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`).join('') +
-    `<p class="hint full">Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−) shift the grade in 1% steps.
+    `<p class="hint full">Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−): 24 gears with the same ratios as Zwift's virtual shifting
+     (0.75 to 5.49). Put the chain in one real gear and enter it below; gear 12 then feels like it.
      "Route elevation" applies to newly imported routes: auto uses the file's elevation if present, otherwise terrain data.</p>
     <p class="hint full">Street-level photos follow you along the route next to the 3D view. Mapillary is open and free
      (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills
@@ -434,6 +443,40 @@ function intervalTable(iv) {
     <td>${x.max_power}</td><td>${x.avg_hr || '--'}</td><td>${x.avg_cadence || '--'}</td></tr>`).join('')}</table></div>`;
 }
 
+function segmentTable(segs) {
+  if (!segs || !segs.length) return '';
+  return `<h3>Climbs</h3><div class="ivwrap"><table class="iv"><tr><th>Climb</th><th></th><th>Length</th><th>Time</th><th>Best before</th><th>Avg W</th><th>VAM</th><th>Avg HR</th></tr>
+    ${segs.map(x => `<tr><td>${esc(x.name)}</td><td><small class="hint">${esc(x.category)}</small></td>
+    <td>${(x.length_m / 1000).toFixed(1)} km @ ${x.avg_grade}%</td>
+    <td class="${x.pr ? 'pr' : ''}">${fmtDur(x.time_s)}${x.pr ? (x.pb_s != null ? ' 🏆 PR' : ' · first time') : ''}</td>
+    <td>${x.pb_s != null ? `${fmtDur(x.pb_s)} <small class="hint">(${x.time_s <= x.pb_s ? '−' : '+'}${fmtDur(Math.abs(x.time_s - x.pb_s))})</small>` : '--'}</td>
+    <td>${x.avg_power}</td><td>${x.vam} m/h</td><td>${x.avg_hr || '--'}</td></tr>`).join('')}</table></div>`;
+}
+
+function fmtGap(s) {
+  const a = Math.abs(Math.round(s));
+  return `${s > 0.5 ? '+' : s < -0.5 ? '−' : '±'}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`;
+}
+
+// Climb panel on the HUD: the climb you're on (distance to the top, time, vs your best)
+// or the next one coming up.
+function updateClimbPanel(c) {
+  const el = $('#climb-panel');
+  el.classList.toggle('hidden', !c);
+  if (!c) return;
+  const head = `<div class="cname"><span>${esc(c.name)}${c.count > 1 ? ` <small class="hint">${c.index}/${c.count}</small>` : ''}</span><span class="cat">${esc(c.category)}</span></div>
+    <div>${(c.length_m / 1000).toFixed(1)} km @ ${c.avg_grade}%</div>`;
+  if (c.phase === 'next') {
+    el.innerHTML = `${head}<div>starts in <b>${c.in_m < 1000 ? `${c.in_m} m` : `${(c.in_m / 1000).toFixed(1)} km`}</b>${c.pb_s != null ? ` · best ${fmtDur(c.pb_s)}` : ''}</div>`;
+    return;
+  }
+  const done = Math.max(0, Math.min(1, 1 - c.to_top_m / c.length_m));
+  el.innerHTML = `${head}<div class="bar"><i style="width:${(done * 100).toFixed(1)}%"></i></div>
+    <div><span class="big">${c.to_top_m < 1000 ? `${c.to_top_m} m` : `${(c.to_top_m / 1000).toFixed(1)} km`}</span> to the top</div>
+    <div>${fmtDur(c.time_s)}${c.pb_s != null ? ` · best ${fmtDur(c.pb_s)}` : ''}
+    ${c.vs_pb_s != null ? ` · <b class="${c.vs_pb_s > 0.5 ? 'behind' : 'ahead'}">${fmtGap(c.vs_pb_s)}</b>` : ''}</div>`;
+}
+
 function statsGrid(s) {
   return `<div class="stats">
       <div>Distance<b>${((s.distance_m || 0) / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(s.elapsed_s || 0)}</b></div>
@@ -487,6 +530,7 @@ async function showActivity(id) {
     <div class="hint">${new Date(s.start * 1000).toLocaleString()}${s.workout ? ` · workout <b>${esc(s.workout)}</b>${s.workout_scale && s.workout_scale !== 1 ? ` at ${Math.round(s.workout_scale * 100)}%` : ''}` : ''} · FTP ${s.ftp ?? '--'} W</div>
     ${statsGrid(s)}
     <canvas id="act-chart" style="width:100%;height:180px"></canvas>
+    ${segmentTable(s.segments)}
     ${intervalTable(a.intervals)}
     <div class="row"><a class="upload primary" href="/api/activities/${id}.tcx">Download TCX</a><a class="upload" href="/api/activities/${id}.json">Download JSON</a>
     <span class="sep" style="flex:1"></span><button id="act-del" class="danger">Delete</button><button id="act-close">Close</button></div></div>`;
@@ -536,6 +580,17 @@ function drawHudProfile(pos) {
   // labels
   const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '11px system-ui';
   g.fillText(`${Math.round(Math.min(...r.points.map(p => p[2])))}–${Math.round(Math.max(...r.points.map(p => p[2])))} m`, 10, 13);
+  // climbs: a bracket along the top with the category
+  if (info && r.climbs) {
+    const xd = (d) => info.x(Math.min(pts.length - 1, Math.max(0, Math.round(d / r.distance_m * (pts.length - 1)))));
+    for (const cl of r.climbs) {
+      const a = xd(cl.start_m), b = xd(cl.end_m);
+      g.fillStyle = 'rgba(215,38,61,.85)'; g.fillRect(a, 16, Math.max(2, b - a), 3);
+      g.fillStyle = 'rgba(255,255,255,.85)';
+      const label = `${cl.category} · ${(cl.length_m / 1000).toFixed(1)} km @ ${cl.avg_grade}%`;
+      if (b - a > g.measureText(label).width + 8) g.fillText(label, a + 4, 30);
+    }
+  }
 }
 
 function drawMinimap(s) {
@@ -578,7 +633,9 @@ function updateHud(s) {
   ge.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
   $('#m-tgrade').textContent = s.mode === 'erg' || (s.workout && s.workout.erg && !s.workout.done && s.workout.kind !== 'free')
     ? 'ERG' : `trainer ${s.trainer_grade.toFixed(1)}%`;
-  $('#gear').textContent = `Gear ${s.gear > 0 ? '+' : ''}${s.gear}`;
+  $('#gear').textContent = `Gear ${s.gear}`;
+  $('#gear').title = `Virtual gear ${s.gear} of ${s.gears}: ratio ${s.gear_ratio.toFixed(2)}, ${s.gear_factor >= 1 ? `${Math.round((s.gear_factor - 1) * 100)}% harder` : `${Math.round((1 - s.gear_factor) * 100)}% easier`} than your real gear`;
+  updateClimbPanel(s.climb);
   if (s.ghost) {
     const g = s.ghost, el = $('#m-ghost');
     if (g.gap_s == null) { el.textContent = 'done'; el.className = 'ahead'; $('#m-ghost-sub').textContent = 'ghost beaten · ride on'; }
@@ -665,6 +722,7 @@ function showSummary(m) {
   $('#summary').classList.remove('hidden');
   $('#summary').innerHTML = `<div class="box wide"><h2>Ride complete</h2><div>${esc(s.route_name)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
     ${statsGrid(s)}
+    ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
     <div class="row">${m.activity_id ? `<span class="hint">Saved.</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">Download TCX</a> <button id="sum-detail">Charts</button>` : '<p class="hint">Nothing was recorded.</p>'}
     <button id="sum-close">Back to menu</button></div></div>`;

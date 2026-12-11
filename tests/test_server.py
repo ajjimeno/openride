@@ -293,3 +293,34 @@ def test_race_a_ghost_over_websocket(env, monkeypatch):
         finally:
             await c.close()
     run(go())
+
+
+def test_routes_carry_climbs_and_rides_report_them(env, monkeypatch):
+    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+
+    async def go():
+        c = await client(sim=True)
+        try:
+            body = await (await upload(c, "/api/routes", SAMPLES[0])).json()
+            route = await (await c.get(f"/api/routes/{body['id']}")).json()
+            assert route["climbs"], "the synthetic terrain climbs steadily"
+            cl = route["climbs"][0]
+            assert {"id", "start_m", "end_m", "category", "avg_grade"} <= set(cl)
+            ws = await c.ws_connect("/ws")
+            await ws.send_json({"cmd": "start_route", "route_id": body["id"]})
+            await ws.send_json({"cmd": "resume"})
+            while True:
+                msg = json.loads((await ws.receive(timeout=5)).data)
+                if msg["type"] == "state" and msg["state"] == "riding" and msg["distance"] > 0:
+                    break
+            assert msg["climb"]["id"] == cl["id"] and msg["climb"]["phase"] in ("on", "next")
+            await ws.send_json({"cmd": "end"})
+            while True:
+                msg = json.loads((await ws.receive(timeout=5)).data)
+                if msg["type"] == "finished":
+                    break
+            assert msg["summary"]["segments"] == []     # a few metres: no climb completed
+            await ws.close()
+        finally:
+            await c.close()
+    run(go())

@@ -1,0 +1,203 @@
+"""Climb segments: find the climbs on a route, time them on every ride, keep personal bests.
+
+Climbs are found from the route's elevation profile, so any GPX gets them without setup.
+A climb is a stretch that keeps gaining height, allowing short dips and flat bits, that is
+long and steep enough to matter (categorised like the usual 4 / 3 / 2 / 1 / HC scale from
+length x gradient). Segment ids come from the climb's start and end distances, so the same
+climb on the same route always has the same id, including on the way up an out-and-back.
+"""
+from __future__ import annotations
+
+import bisect
+import json
+from pathlib import Path
+from typing import Optional
+
+MIN_GAIN_M = 25.0        # smaller rises are rollers, not climbs
+MIN_LENGTH_M = 400.0
+MIN_GRADE = 2.5          # average %, over the whole climb
+
+# (score = length_m x average grade %) -> category, the usual scale
+CATEGORIES = [(80000, "HC"), (64000, "Cat 1"), (32000, "Cat 2"), (16000, "Cat 3"), (8000, "Cat 4")]
+
+
+def _category(length_m: float, grade: float) -> str:
+    score = length_m * grade
+    for threshold, name in CATEGORIES:
+        if score >= threshold:
+            return name
+    return "Uncategorised"
+
+
+def find_climbs(points: list) -> list[dict]:
+    """Climbs on a profile of [lat, lon, ele, dist] points, in route order."""
+    if len(points) < 2:
+        return []
+    ele = [p[2] for p in points]
+    dist = [p[3] for p in points]
+    climbs = []
+    start = top = 0
+    for i in range(1, len(points)):
+        if ele[i] > ele[top]:
+            top = i
+            continue
+        gain = ele[top] - ele[start]
+        # a dip big enough to end the climb: over 15 m (more on a big climb: a third of the
+        # height gained, but never more than 40 m)
+        if ele[top] - ele[i] > max(15.0, min(40.0, gain / 3)):
+            _maybe_add(climbs, points, start, top)
+            start = top = i
+        elif ele[i] < ele[start]:
+            start = top = i          # still going down: the climb hasn't started yet
+    _maybe_add(climbs, points, start, top)
+    for n, c in enumerate(climbs, 1):
+        c["name"] = f"Climb {n}" if len(climbs) > 1 else "The climb"
+    return climbs
+
+
+def _maybe_add(climbs: list, points: list, s: int, t: int) -> None:
+    if t <= s:
+        return
+    # trim the flat run-in: start where the road really begins to rise
+    while s < t - 1 and points[s + 1][2] - points[s][2] <= 0.01 * (points[s + 1][3] - points[s][3]):   # < 1%
+        s += 1
+    d0, d1 = points[s][3], points[t][3]
+    length, gain = d1 - d0, points[t][2] - points[s][2]
+    if length < MIN_LENGTH_M or gain < MIN_GAIN_M:
+        return
+    grade = gain / length * 100
+    if grade < MIN_GRADE:
+        return
+    # steepest 200 m, for the description
+    steep = 0.0
+    j = s
+    for i in range(s, t + 1):
+        while points[i][3] - points[j][3] > 200:
+            j += 1
+        if points[i][3] - points[j][3] >= 100:
+            steep = max(steep, (points[i][2] - points[j][2]) / (points[i][3] - points[j][3]) * 100)
+    climbs.append({
+        "id": f"{round(d0)}-{round(d1)}", "start_m": round(d0, 1), "end_m": round(d1, 1),
+        "length_m": round(length), "gain_m": round(gain), "avg_grade": round(grade, 1),
+        "max_grade": round(max(steep, grade), 1), "category": _category(length, grade),
+        "top_ele": round(points[t][2]),
+    })
+
+
+# ------------------------------------------------------------------ timing --
+def _time_at(t: list[float], d: list[float], x: float) -> Optional[float]:
+    """When a ride's (t, d) track first reached distance x."""
+    if not d or x > d[-1]:
+        return None
+    i = bisect.bisect_left(d, x)
+    if i == 0:
+        return t[0]
+    if d[i] == d[i - 1]:
+        return t[i]
+    return t[i - 1] + (t[i] - t[i - 1]) * (x - d[i - 1]) / (d[i] - d[i - 1])
+
+
+def _track(samples: list[dict]) -> tuple[list[float], list[float]]:
+    t, d, best = [0.0], [0.0], 0.0
+    for x in samples:
+        if "el" not in x or "dist" not in x or x["el"] <= t[-1]:
+            continue
+        best = max(best, x["dist"])
+        t.append(x["el"]); d.append(best)
+    return t, d
+
+
+def time_segments(samples: list[dict], climbs: list[dict]) -> list[dict]:
+    """Times for each climb this ride completed, with average power / HR on it."""
+    t, d = _track(samples)
+    out = []
+    for c in climbs:
+        t0, t1 = _time_at(t, d, c["start_m"]), _time_at(t, d, c["end_m"])
+        if t0 is None or t1 is None or t1 <= t0:
+            continue
+        on = [x for x in samples if t0 <= x.get("el", -1) <= t1]
+        pw = [x["power"] for x in on if "power" in x]
+        hr = [x["hr"] for x in on if x.get("hr")]
+        out.append({"id": c["id"], "name": c["name"], "category": c["category"],
+                    "length_m": c["length_m"], "avg_grade": c["avg_grade"],
+                    "time_s": round(t1 - t0, 1),
+                    "avg_power": round(sum(pw) / len(pw)) if pw else 0,
+                    "avg_hr": round(sum(hr) / len(hr)) if hr else 0,
+                    "vam": round(c["gain_m"] / (t1 - t0) * 3600) if t1 > t0 else 0})
+    return out
+
+
+def best_times(activities_dir: Path, route_id: str, climbs: list[dict], exclude: str = "") -> dict[str, dict]:
+    """Personal best per climb on this route: {climb id: {time_s, activity_id}}."""
+    best: dict[str, dict] = {}
+    ids = {c["id"] for c in climbs}
+    for p in activities_dir.glob("*.json"):
+        if p.stem == exclude:
+            continue
+        try:
+            doc = json.loads(p.read_text())
+            s = doc["summary"]
+        except (ValueError, KeyError, OSError):
+            continue
+        if s.get("route_id") != route_id:
+            continue
+        results = s.get("segments")
+        if results is None:                       # rides saved before segments existed
+            results = time_segments(doc.get("samples", []), climbs)
+        for r in results:
+            if r["id"] in ids and (r["id"] not in best or r["time_s"] < best[r["id"]]["time_s"]):
+                best[r["id"]] = {"time_s": r["time_s"], "activity_id": s.get("id", p.stem)}
+    return best
+
+
+class SegmentTracker:
+    """Live climb info during a ride: which climb you're on or heading to, and how your
+    time on it compares with your best, metre by metre."""
+
+    def __init__(self, climbs: list[dict], bests: dict[str, dict], load_track):
+        self.climbs = climbs
+        self.bests = bests
+        self._load_track = load_track     # activity id -> (t, d) track, or None
+        self._tracks: dict[str, Optional[tuple]] = {}
+        self._entered: dict[str, float] = {}   # climb id -> your elapsed time at its start
+
+    def _pb_track(self, aid: str):
+        if aid not in self._tracks:
+            self._tracks[aid] = self._load_track(aid)
+        return self._tracks[aid]
+
+    def state(self, elapsed: float, distance: float) -> Optional[dict]:
+        if not self.climbs:
+            return None
+        cur = next((c for c in self.climbs if c["start_m"] <= distance < c["end_m"]), None)
+        if cur is None:
+            nxt = next((c for c in self.climbs if c["start_m"] > distance), None)
+            if nxt is None:
+                return None
+            return {"phase": "next", "id": nxt["id"], "name": nxt["name"], "category": nxt["category"],
+                    "length_m": nxt["length_m"], "avg_grade": nxt["avg_grade"],
+                    "in_m": round(nxt["start_m"] - distance), "index": self.climbs.index(nxt) + 1,
+                    "count": len(self.climbs),
+                    "pb_s": self.bests.get(nxt["id"], {}).get("time_s")}
+        self._entered.setdefault(cur["id"], elapsed)
+        t_in = elapsed - self._entered[cur["id"]]
+        out = {"phase": "on", "id": cur["id"], "name": cur["name"], "category": cur["category"],
+               "length_m": cur["length_m"], "avg_grade": cur["avg_grade"],
+               "to_top_m": round(cur["end_m"] - distance), "time_s": round(t_in, 1),
+               "index": self.climbs.index(cur) + 1, "count": len(self.climbs), "pb_s": None, "vs_pb_s": None}
+        pb = self.bests.get(cur["id"])
+        if pb:
+            out["pb_s"] = pb["time_s"]
+            tr = self._pb_track(pb["activity_id"])
+            if tr:
+                a, b = _time_at(*tr, cur["start_m"]), _time_at(*tr, distance)
+                if a is not None and b is not None:
+                    out["vs_pb_s"] = round(t_in - (b - a), 1)
+        return out
+
+
+def load_track(activities_dir: Path, activity_id: str):
+    try:
+        return _track(json.loads((activities_dir / f"{activity_id}.json").read_text()).get("samples", []))
+    except (ValueError, OSError):
+        return None

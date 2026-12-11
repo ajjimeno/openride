@@ -16,6 +16,7 @@ from .ble.devices import DeviceManager, scan
 from . import ghost as ghosts
 from .controls import UI_ACTIONS, ButtonMapper
 from .route import Route, RouteError, RouteStore, build_route, out_and_back
+from .segments import find_climbs
 from .session import RideSession
 from .tiles import DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
@@ -117,9 +118,10 @@ class App:
 
     async def get_route(self, request):
         try:
-            return web.json_response(self.routes.get(request.match_info["id"]))
+            data = self.routes.get(request.match_info["id"])
         except KeyError:
             raise web.HTTPNotFound()
+        return web.json_response({**data, "climbs": find_climbs(data["points"])})
 
     async def delete_route(self, request):
         try:
