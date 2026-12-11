@@ -67,6 +67,15 @@ class TileCache:
             return data
 
 
+def _bilinear(t: list[float], gx: float, gy: float) -> float:
+    gx, gy = min(255.0, max(0.0, gx)), min(255.0, max(0.0, gy))
+    x0, y0 = int(gx), int(gy)
+    x1, y1 = min(255, x0 + 1), min(255, y0 + 1)
+    tx, ty = gx - x0, gy - y0
+    return ((t[y0 * 256 + x0] * (1 - tx) + t[y0 * 256 + x1] * tx) * (1 - ty)
+            + (t[y1 * 256 + x0] * (1 - tx) + t[y1 * 256 + x1] * tx) * ty)
+
+
 class DemSampler:
     """Bilinear elevation lookups from Terrarium tiles."""
 
@@ -78,16 +87,27 @@ class DemSampler:
     def _tile(self, x: int, y: int) -> Optional[list[float]]:
         key = (x, y)
         if key not in self._tiles:
-            data = self.cache.get("elevation", self.zoom, x, y)
-            if data is None:
-                self._tiles[key] = None
-            else:
-                img = Image.open(io.BytesIO(data)).convert("RGB")
-                w, h = img.size
-                px = img.tobytes()
-                vals = [decode_terrarium(px[i], px[i + 1], px[i + 2]) for i in range(0, w * h * 3, 3)]
-                self._tiles[key] = vals
+            self._tiles[key] = self._load(self.zoom, x, y)
         return self._tiles[key]
+
+    def _load(self, z: int, x: int, y: int, depth: int = 0) -> Optional[list[float]]:
+        data = self.cache.get("elevation", z, x, y)
+        if data is None:
+            return None
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+        w, h = img.size
+        px = img.tobytes()
+        vals = [decode_terrarium(px[i], px[i + 1], px[i + 2]) for i in range(0, w * h * 3, 3)]
+        # Some tiles are published empty (all "no data", e.g. z14 along the prime meridian):
+        # rebuild them from the matching quarter of the coarser tile.
+        if w == h == 256 and sum(1 for v in vals[::97] if v < -30000) > len(vals[::97]) // 2 and z > 1 and depth < 4:
+            parent = self._load(z - 1, x // 2, y // 2, depth + 1)
+            if parent is None:
+                return None
+            ox, oy = (x % 2) * 128, (y % 2) * 128
+            vals = [_bilinear(parent, ox + (i + 0.5) / 2 - 0.5, oy + (j + 0.5) / 2 - 0.5)
+                    for j in range(256) for i in range(256)]
+        return vals
 
     def height(self, lat: float, lon: float) -> float:
         fx, fy = lonlat_to_tile_frac(lon, lat, self.zoom)

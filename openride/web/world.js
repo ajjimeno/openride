@@ -63,7 +63,7 @@ function loadBitmap(url, prio = 5, alive = null) {
   });
 }
 
-async function loadDem(z, x, y, prio, alive) {
+async function loadDem(z, x, y, prio, alive, depth = 0) {
   const bmp = await loadBitmap(`/tiles/elevation/${z}/${x}/${y}`, prio, alive);
   const out = new Float32Array(256 * 256);
   if (!bmp) return null;
@@ -71,7 +71,20 @@ async function loadDem(z, x, y, prio, alive) {
   const g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(bmp, 0, 0);
   const d = g.getImageData(0, 0, 256, 256).data;
-  for (let i = 0, j = 0; i < out.length; i++, j += 4) out[i] = d[j] * 256 + d[j + 1] + d[j + 2] / 256 - 32768;
+  let empty = 0;
+  for (let i = 0, j = 0; i < out.length; i++, j += 4) {
+    out[i] = d[j] * 256 + d[j + 1] + d[j + 2] / 256 - 32768;
+    if (out[i] < -30000) empty++;
+  }
+  // Some tiles are published empty (all "no data", e.g. z14 along the prime meridian):
+  // rebuild them from the matching quarter of the coarser tile instead of a 32 km deep pit.
+  if (empty > out.length / 2 && z > 1 && depth < 4) {
+    const parent = await loadDem(z - 1, x >> 1, y >> 1, prio, alive, depth + 1);
+    if (!parent) return null;
+    const ox = (x & 1) * 128, oy = (y & 1) * 128;
+    for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++)
+      out[j * 256 + i] = sampleDem(parent, (ox + (i + 0.5) / 2) / 256, (oy + (j + 0.5) / 2) / 256);
+  }
   return out;
 }
 

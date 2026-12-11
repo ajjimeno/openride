@@ -180,8 +180,9 @@ change the virtual rider's effort.
    on your trainer and *Use as hr* on your strap. They're remembered and reconnect automatically
    next time.
 3. **Routes** tab: drop in a GPX file, from Strava, Komoot, RideWithGPS, Garmin Connect, or any
-   route planner. [`samples/`](samples) has three Victorian Alps climbs (Falls Creek, Mt Hotham,
-   Mt Buffalo) and the five Death Ride passes (Monitor ×2, Ebbetts ×2, Carson), one GPX per climb:
+   route planner. [`samples/`](samples) has Victorian climbs (Falls Creek, Mt Hotham, Mt Buffalo,
+   Mt Donna Buang, Mt Macedon), both sides of the Desierto de las Palmas (Castellón) and the five
+   Death Ride passes (Monitor ×2, Ebbetts ×2, Carson), one GPX per climb:
    `openride route add samples/*.gpx`.
 4. Optionally pick a **workout**, then press **Ride**. Start pedalling and the ride starts by itself.
 
