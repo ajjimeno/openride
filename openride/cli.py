@@ -45,6 +45,13 @@ def cmd_relay(a) -> None:
     run_relay(a.host, a.port, a.behind_proxy)
 
 
+def cmd_race_server(a) -> None:
+    import os
+    from .race.hub import run_race_server
+    run_race_server(a.host, a.port, Path(a.data).expanduser() if a.data else None, a.profile_store,
+                    a.create_key or os.environ.get("OPENRIDE_RACE_CREATE_KEY", ""), a.behind_proxy)
+
+
 def cmd_scan(a) -> None:
     from .ble.devices import scan
     print(f"Scanning for {a.timeout:.0f}s ...")
@@ -316,6 +323,18 @@ def main(argv=None) -> None:
     sp.add_argument("--behind-proxy", action="store_true",
                     help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limit)")
     sp.set_defaults(func=cmd_relay)
+
+    sp = sub.add_parser("race-server", help="host competitions (events, sign-ups, live races) for many openrides (on a server)")
+    sp.add_argument("--host", default="0.0.0.0")
+    sp.add_argument("--port", type=int, default=8767)
+    sp.add_argument("--data", help="folder for events, results and routes (default: <openride home>/race-server)")
+    sp.add_argument("--profile-store", default="json",
+                    help="where rider profiles come from: json, json:PATH or python:package.module:factory")
+    sp.add_argument("--create-key", default="",
+                    help="only who knows this key may create events (or set OPENRIDE_RACE_CREATE_KEY)")
+    sp.add_argument("--behind-proxy", action="store_true",
+                    help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limits)")
+    sp.set_defaults(func=cmd_race_server)
 
     sp = sub.add_parser("scan", help="find Bluetooth trainers / HR straps")
     sp.add_argument("--timeout", type=float, default=8.0)
