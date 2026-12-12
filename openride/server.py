@@ -589,7 +589,8 @@ class App:
         elif op == "effort":  # simulator only: make the virtual rider push harder/easier
             tr = self.devices.trainer
             if tr is not None and hasattr(tr, "effort"):
-                tr.effort = max(0.2, min(2.5, tr.effort + float(c.get("delta", 0))))
+                tr.effort = round(max(0.2, min(2.5, tr.effort + float(c.get("delta", 0)))), 2)
+                self._dev_dirty = True   # the device list carries the level shown beside the buttons
         return None
 
 

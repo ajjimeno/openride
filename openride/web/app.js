@@ -341,6 +341,10 @@ function renderDevices() {
   const tr = by.trainer;
   $('#dev-dot').classList.toggle('ok', !!tr && tr.state === 'connected');
   $('#sim-box').classList.toggle('hidden', !(tr && tr.kind === 'sim'));
+  if (tr && tr.kind === 'sim' && tr.effort != null) {   // the simulated rider's effort level
+    $('#eff-val').textContent = `${Math.round(tr.effort * 100)}%`;
+    $('#eff-val').title = `Simulated rider effort: about ${Math.round((tr.ftp || 200) * 0.72 * tr.effort)} W on the flat, more on climbs (100% = 72% of FTP)`;
+  }
   $('#devstat').textContent = app.devices.map(d => `${d.role}: ${d.state}`).join(' · ');
 }
 
