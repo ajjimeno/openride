@@ -3,7 +3,8 @@
 // a rider, sky and a chase camera.
 import * as THREE from 'three';
 import { Sky } from './vendor/Sky.js';
-import { makeRider } from './rider.js';
+import { makeRider, figureGeometry } from './rider.js';
+import { lodPlan, safeColor } from './race.js';
 
 const R = 6378137;
 const NEAR_Z = 14, NEAR_SEGS = 128, NEAR_IMG_Z = 16;
@@ -24,6 +25,8 @@ export const QUALITY = {
   high:   { nearRadius: 2, farRadius: 3, horizonRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500, clouds: true },
 };
 const ROAD_HALF = 3.2;
+// competitions: detailed models, instanced figures and name tags at most (level of detail)
+const RACE_FULL = 24, RACE_MAX = 150, RACE_TAGS = 12, RACE_VIEW_M = 2000;
 
 const merc = (lon, lat) => [R * lon * Math.PI / 180,
   R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
@@ -715,6 +718,107 @@ export class World {
     }
   }
 
+  // Competition (docs/racing.md RaceView): every competitor on the road near the camera's
+  // subject. The nearest RACE_FULL get the full rider model (a pool, re-kitted when reused),
+  // the rest up to RACE_MAX share one instanced low-poly figure (one draw call); name tags with
+  // the category colour on the nearest RACE_TAGS, the followed rider and me. `follow` is who
+  // the camera follows (null or me: my own rider). Called with each view (2-4 times a second).
+  setRace(view, { follow = null, me = null } = {}) {
+    if (!view) {
+      if (!this.racers) return;
+      for (const o of this.racers.values()) this.dropRacer(o);
+      this.racers.clear();
+      this.raceInst.count = 0;
+      if (this.meTag) { this.rider.remove(this.meTag); this.meTag.material.map.dispose(); this.meTag.material.dispose(); this.meTag = null; }
+      this.raceOn = false; this.follow = null; this.spectating = false; this.viewDist = null;
+      this.rider.visible = true;
+      return;
+    }
+    if (!this.racers) {
+      this.racers = new Map(); this.racePool = [];
+      this.raceInst = new THREE.InstancedMesh(figureGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), RACE_MAX);
+      this.raceInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.raceInst.frustumCulled = false;     // instances are spread along kilometres of road
+      this.raceInst.count = 0;
+      this.scene.add(this.raceInst);
+      this.raceDummy = new THREE.Object3D();
+    }
+    this.raceOn = true;
+    this.spectating = view.role === 'spectator';
+    this.rider.visible = !this.spectating;
+    if (this.spectating) me = null;
+    this.follow = follow && follow !== me ? follow : null;
+    const rows = view.riders || [];
+    const fr = this.follow ? rows.find(r => r.id === this.follow) : null;
+    // the camera's subject: the followed rider, else me (riding) or the server's subject
+    const subj = fr ? fr.distance : this.spectating ? view.subject_distance || 0 : this.targetDist ?? this.dist;
+    if (this.spectating) {     // no session of our own: the (hidden) own rider rides with the subject
+      if (Math.abs(subj - this.dist) > 60) this.dist = subj;
+      this.targetDist = subj;
+      this.speed = fr && fr.state === 'racing' ? fr.speed_kmh / 3.6 : 0;
+      this.preview = false;
+    }
+    const seen = new Set();
+    let waiting = 0;
+    const nWaiting = rows.filter(r => r.state === 'waiting' && r.id !== me).length;
+    for (const r of rows) {
+      if (r.id === me || !(r.state === 'racing' || r.state === 'finished' || r.state === 'waiting')) continue;
+      let d = r.distance || 0, lane;
+      if (r.state === 'waiting') {          // lined up six abreast: behind the line on a loop, else from it
+        const k = waiting++, row = Math.floor(k / 6);
+        d = this.geo && this.geo.loop ? -row * 2.2 : (Math.floor((nWaiting - 1) / 6) - row) * 2.2; lane = -2.5 + (k % 6);
+      } else lane = this.lane - Math.sign(this.lane) * (0.3 + 0.5 * (hashId(r.id) % 6));
+      if (Math.abs(d - subj) > RACE_VIEW_M && r.id !== this.follow) continue;
+      seen.add(r.id);
+      let o = this.racers.get(r.id);
+      if (!o) {
+        o = { id: r.id, dist: d, target: d, model: null, tag: null, inst: false, placed: false, pos: new THREE.Vector3() };
+        this.racers.set(r.id, o);
+      }
+      const kit = Array.isArray(r.kit) && r.kit.length === 2 ? r.kit.map(c => safeColor(c, null)) : [];
+      o.kit = kit[0] && kit[1] ? kit : groupKit(r.id);
+      o.name = r.name || ''; o.color = safeColor(r.color, o.kit[0]); o.lane = lane;
+      o.speed = r.state === 'racing' ? (r.speed_kmh || 0) / 3.6 : 0;
+      o.cadence = o.speed > 0.5 && r.power > 15 ? 86 : 0;
+      o.wkg = r.wkg || 0;
+      if (Math.abs(d - o.dist) > 80) o.dist = d;
+      o.target = d;
+    }
+    for (const [id, o] of this.racers) if (!seen.has(id)) { this.dropRacer(o); this.racers.delete(id); }
+
+    // detail goes to riders near the chase camera (~6 m behind the subject); riders behind
+    // the camera count three times as far (mostly out of view)
+    const score = (o) => { const g = o.target - (subj - 6); return g < 0 ? -3 * g : g; };
+    const plan = lodPlan([...this.racers.values()].map(o => ({ id: o.id, gap: score(o) })), {
+      follow: this.follow, full: RACE_FULL, max: RACE_MAX, tags: RACE_TAGS,
+      hasModel: [...this.racers.values()].filter(o => o.model).map(o => o.id) });
+    const inst = new Set(plan.instanced);
+    for (const o of this.racers.values()) {
+      if (o.model && !plan.full.has(o.id)) { o.model.visible = false; this.racePool.push(o.model); o.model = null; }
+      if (o.tag && !plan.tags.has(o.id)) this.dropTag(o);
+    }
+    for (const o of this.racers.values()) {
+      if (plan.full.has(o.id) && !o.model) {
+        o.model = this.racePool.pop() || makeRider();
+        if (!o.model.parent) this.scene.add(o.model);
+        o.model.visible = true; o.dir = null;
+      }
+      if (o.model && o.model.userData.kit !== o.kit.join()) { o.model.userData.setKit(o.kit[0], o.kit[1]); o.model.userData.kit = o.kit.join(); }
+      o.inst = inst.has(o.id);
+      o.col = (o.col || new THREE.Color()).set(o.kit[0]);
+      if (plan.tags.has(o.id) && !o.tag) { o.tag = nameTag(o.name, o.color); this.scene.add(o.tag); }
+    }
+    // my own name tag, shown while the camera follows someone else
+    const mine = me && rows.find(r => r.id === me);
+    if (mine && !this.meTag) { this.meTag = nameTag(mine.name || 'You', safeColor(mine.color, '#ff6a13')); this.rider.add(this.meTag); }
+    if (this.meTag) this.meTag.visible = !!this.follow;
+  }
+  dropTag(o) { this.scene.remove(o.tag); o.tag.material.map.dispose(); o.tag.material.dispose(); o.tag = null; }
+  dropRacer(o) {
+    if (o.model) { o.model.visible = false; this.racePool.push(o.model); o.model = null; }
+    if (o.tag) this.dropTag(o);
+  }
+
   // Out and back: past `turn` metres the rider comes back down the same road.
   setTurnaround(turn) {
     if (this.geo) this.geo.turn = turn ?? null;
@@ -726,6 +830,7 @@ export class World {
   setRoute(route) {
     this.clear();
     this.setGroup([]);
+    this.setRace(null);
     this.routeId = route.id;
     const [lat0, lon0] = route.points[0];
     this.origin = new Origin(lon0, lat0);
@@ -1108,7 +1213,7 @@ export class World {
 
   updateTiles(force = false) {
     if (!this.geo) return;
-    const p = this.geo.at(this.dist);
+    const p = this.geo.at(this.viewDist ?? this.dist);   // around whoever the camera follows
     const [cx, cy] = this.origin.tileAt(p.x, p.z, NEAR_Z);
     if (!force && this.riderTile && this.riderTile[0] === cx && this.riderTile[1] === cy) return;
     this.riderTile = [cx, cy];
@@ -1181,7 +1286,7 @@ export class World {
         this.targetDist += this.speed * dt;
       }
       this.updateTiles();
-      const { p, dir, grade } = this.placeRider(this.rider, this.dist, this.lane, 'lastDir', dt);
+      const { dir, grade } = this.placeRider(this.rider, this.dist, this.lane, 'lastDir', dt);
       this.animateRider(dt, grade);
       if (this.ghostOn && this.ghost) {
         this.ghostDist += this.ghostSpeed * dt + (this.ghostTarget - this.ghostDist) * Math.min(1, dt * 1.5);
@@ -1198,8 +1303,14 @@ export class World {
         const g = this.placeRider(o.obj, o.dist, this.lane - Math.sign(this.lane) * o.lane, o.dirKey, dt).grade;
         o.obj.userData.update(o.speed, o.cadence, dt, g, o.wkg);
       }
-      this.updateCamera(dt, p, dir);
-      const rp = this.rider.position;
+      let subj = null;
+      if (this.raceOn) subj = this.frameRace(dt);
+      const rp = subj ? subj.pos : this.rider.position, sid = subj ? subj.id : null;
+      // a new subject far away: jump there instead of flying through the hills
+      if (sid !== this.lastSubj && this.camPos && this.camPos.distanceTo(rp) > 150) this.camPos = null;
+      this.lastSubj = sid;
+      this.viewDist = subj ? subj.dist : null;
+      this.updateCamera(dt, rp, subj ? subj.dir : dir, subj ? subj.dist : this.dist);
       this.sunLight.target.position.copy(rp);
       this.sunLight.position.copy(rp).addScaledVector(this.sun, 600);
     }
@@ -1207,14 +1318,38 @@ export class World {
     this.renderer.render(this.scene, this.camera);
   }
 
+  // Move every competitor; returns the followed one (the camera's subject) if it is on screen.
+  frameRace(dt) {
+    const dm = this.raceDummy, im = this.raceInst;
+    let n = 0;
+    for (const o of this.racers.values()) {
+      o.dist += o.speed * dt + (o.target - o.dist) * Math.min(1, dt * 1.5);
+      o.target += o.speed * dt;
+      const obj = o.model || (o.inst ? dm : null);
+      o.placed = !!obj;
+      if (!obj) continue;                      // beyond RACE_MAX: not drawn
+      const pl = this.placeRider(obj, o.dist, o.lane, 'dir', dt, o);
+      o.pos.copy(obj.position); o.dirV = pl.dir;
+      if (o.model) o.model.userData.update(o.speed, o.cadence, dt, pl.grade, o.wkg);
+      else if (n < RACE_MAX) { dm.updateMatrix(); im.setMatrixAt(n, dm.matrix); im.setColorAt(n, o.col); n++; }
+      if (o.tag) { o.tag.position.copy(o.pos); o.tag.position.y += 2.55; }
+    }
+    im.count = n;
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    const f = this.follow && this.racers.get(this.follow);
+    return f && f.placed ? { id: f.id, pos: f.pos, dir: f.dirV, dist: f.dist } : null;
+  }
+
   // Put a cyclist on the road at `dist`, `lane` metres left of the centre line, facing along
   // the route and pitched with the gradient.
   // The heading eases toward the road's direction, so the U-turn at the top of an out-and-back
   // is ridden as a sweep across the road (and the chase camera swings round) instead of a flip.
-  placeRider(obj, dist, lane, dirKey, dt = 0) {
+  // `holder` keeps the eased heading (under dirKey): the world, or a competitor's record.
+  placeRider(obj, dist, lane, dirKey, dt = 0, holder = this) {
     const p = this.geo.at(dist), ahead = this.geo.at(dist + 6), back = this.geo.at(dist - 6);
     const raw = new THREE.Vector3().subVectors(ahead, back); raw.y = 0;
-    const prev = this[dirKey];
+    const prev = holder[dirKey];
     let yaw;
     if (raw.lengthSq() < 1 || !isFinite(raw.x)) yaw = prev ? prev.yaw : 0;   // turnaround point itself
     else {
@@ -1229,7 +1364,7 @@ export class World {
       }
     }
     const dir = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-    this[dirKey] = { yaw };
+    holder[dirKey] = { yaw };
     obj.position.copy(p).add(new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(lane));
     obj.position.y += 0.12;
     obj.rotation.set(0, yaw, 0);
@@ -1241,11 +1376,11 @@ export class World {
     this.rider.userData.update(this.speed, this.cadence, dt, grade, this.wkg);
   }
 
-  updateCamera(dt, p, dir) {
+  // rp, dir, dist: where the camera's subject is (my rider, or the followed competitor)
+  updateCamera(dt, rp, dir, dist = this.dist) {
     const up = new THREE.Vector3(0, 1, 0);
     let want, look;
     const side = new THREE.Vector3(dir.z, 0, -dir.x);
-    const rp = this.rider.position;
     if (this.preview) {
       const t = performance.now() / 1000 * 0.06;
       want = rp.clone().add(new THREE.Vector3(Math.cos(t) * 60, 22, Math.sin(t) * 60));
@@ -1258,9 +1393,9 @@ export class World {
       // look 40 m up the road; just before an out-and-back's top that point would fold back
       // down the hill, so look level along the heading instead
       const t = this.geo.turn;
-      look = t != null && this.dist < t && this.dist + 40 > t
+      look = t != null && dist < t && dist + 40 > t
         ? rp.clone().addScaledVector(dir, 40).addScaledVector(up, 1.6)
-        : this.geo.at(this.dist + 40).addScaledVector(up, 1.2);
+        : this.geo.at(dist + 40).addScaledVector(up, 1.2);
     } else if (this.cameraMode === 2) {          // side
       want = rp.clone().addScaledVector(side, -4.2).addScaledVector(up, 1.3).addScaledVector(dir, 0.6);
       look = rp.clone().addScaledVector(up, 1);

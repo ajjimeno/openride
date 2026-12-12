@@ -398,3 +398,39 @@ export function makeRider() {
   root.userData.force = p => { forced = POSTURES[p] ? p : null; };   // for screenshots and tests
   return root;
 }
+
+// A low-poly cyclist for riders far from the camera: one small geometry (about 400 triangles)
+// drawn many times with THREE.InstancedMesh. Vertex colours: the jersey and helmet are white,
+// so the instance colour (the rider's kit) tints them; wheels, frame and shorts stay dark.
+export function figureGeometry() {
+  const parts = [];
+  const add = (geo, colour, { pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1] } = {}) => {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(...pos),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scale));
+    parts.push([(geo.index ? geo.toNonIndexed() : geo).applyMatrix4(m), new THREE.Color(colour)]);
+  };
+  const wheel = new THREE.TorusGeometry(WHEEL_R - 0.02, 0.03, 4, 12);
+  add(wheel, 0x1c1c1c, { pos: REAR_AXLE.toArray(), rot: [0, Math.PI / 2, 0] });
+  add(wheel, 0x1c1c1c, { pos: FRONT_AXLE.toArray(), rot: [0, Math.PI / 2, 0] });
+  const bar = new THREE.BoxGeometry(1, 1, 1);
+  add(bar, 0x303030, { pos: [0, 0.6, -0.1], rot: [0.35, 0, 0], scale: [0.05, 0.05, 0.75] });    // frame
+  add(bar, 0x1a1a1a, { pos: [0, 0.62, 0.1], scale: [0.2, 0.62, 0.16] });                         // legs
+  add(bar, 0xffffff, { pos: [0, 1.17, -0.06], rot: [-1.0, 0, 0], scale: [0.36, 0.56, 0.22] });   // torso
+  add(bar, 0xffffff, { pos: [0, 1.06, -0.36], rot: [0.55, 0, 0], scale: [0.42, 0.07, 0.07] });   // arms
+  add(new THREE.IcosahedronGeometry(0.13, 0), 0xffffff, { pos: [0, 1.5, -0.36] });               // helmet
+  const n = parts.reduce((a, [g]) => a + g.attributes.position.count, 0);
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  let o = 0;
+  for (const [g, c] of parts) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++, o++) {
+      pos[o * 3] = p.getX(i); pos[o * 3 + 1] = p.getY(i); pos[o * 3 + 2] = p.getZ(i);
+      col[o * 3] = c.r; col[o * 3 + 1] = c.g; col[o * 3 + 2] = c.b;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
