@@ -286,6 +286,10 @@ provider is never joined to an existing account by matching email addresses: the
 owner connects it from the security page. Google's verified addresses are accepted as
 confirmed; an account created through Microsoft still confirms its address by email.
 
+Changing two-step login or connected accounts asks for the password again. An account that has
+no password proves the same thing by having signed in within the last ten minutes; after that
+the security page offers a *sign in again* link, which also replaces the browser's old login.
+
 ### A tablet as the screen (Amazon Fire, iPad, Android)
 
 Bluetooth stays on the computer (or a Raspberry Pi) that runs openride; the tablet just shows

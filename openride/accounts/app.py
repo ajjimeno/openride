@@ -67,6 +67,7 @@ RESETS_PER_IP = (10, 3600.0)         # password-reset requests from one network 
 LOGIN_FAILS_PER_ACCOUNT = (5, 900.0)     # wrong passwords for one account in 15 minutes
 LOGIN_FAILS_PER_IP = (20, 900.0)         # wrong passwords from one network address in 15 minutes
 CODE_FAILS_PER_ACCOUNT = (5, 900.0)      # wrong login codes for one account in 15 minutes
+RECENT_LOGIN_S = 600                     # how fresh a login must be to stand in for typing the password
 PROVIDER_TRIPS_PER_IP = (30, 3600.0)     # sign-ins through Google or Microsoft from one network address an hour
 PURGE_EVERY_S = 600.0
 _EMAIL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
@@ -311,9 +312,14 @@ class Accounts:
     async def _confirm_password(self, request, user, form) -> Optional[str]:
         """Changes to how an account is protected need its password again, not just a
         logged-in browser. Returns what to tell the rider, or None when it is right.
-        An account with no password (provider sign-in only) has nothing to ask for."""
+
+        An account with no password (it signs in through a provider) proves the same thing
+        by having just signed in: within the last ten minutes, second step included. A
+        session that has been open longer, borrowed or stolen, changes nothing."""
         if not user["password_hash"]:
-            return None
+            if self.store.now() - user["session_created"] <= RECENT_LOGIN_S:
+                return None
+            return "To make this change, first confirm it is you: sign in again with the link below, then repeat it."
         key = f"password:{user['id']}"
         if await self._blocked(key, *LOGIN_FAILS_PER_ACCOUNT):
             return "Too many attempts. Wait 15 minutes and try again."
@@ -370,6 +376,8 @@ class Accounts:
         new, first = await asyncio.to_thread(self.store.seen_device, user["id"], device)
         # always a new session: a cookie planted before logging in is never adopted
         session = await asyncio.to_thread(self.store.create_session, user["id"], agent, ip)
+        if request[SESSION]:                         # signing in again in a logged-in browser replaces its login
+            await asyncio.to_thread(self.store.delete_session, request[SESSION])
         await asyncio.to_thread(self.store.log_event, user["id"], "login", ip, agent, how)
         if new and not first:
             await asyncio.to_thread(self.store.log_event, user["id"], "new_device", ip, agent)
@@ -604,8 +612,11 @@ class Accounts:
             asyncio.to_thread(s.sessions, user["id"]), asyncio.to_thread(s.events, user["id"]),
             asyncio.to_thread(s.identities, user["id"]), asyncio.to_thread(s.recovery_codes_left, user["id"]))
         note = next((text for key, text in self.NOTES.items() if key in request.query), "")
+        # no password to ask for, and the login is not fresh: offer the way to confirm it is them
+        stale = not user["password_hash"] and self.store.now() - user["session_created"] > RECENT_LOGIN_S
+        again = [self.providers[i["provider"]] for i in identities if i["provider"] in self.providers] if stale else []
         return self._page(request, pages.security(self._csrf(request)[0], user, sessions, user["session_id"], events, identities,
-                                                  list(self.providers.values()), left, note, errors), status)
+                                                  list(self.providers.values()), left, note, errors, again), status)
 
     async def security(self, request):
         return await self._security_page(request, self._member(request))
@@ -711,7 +722,7 @@ class Accounts:
 
     async def provider_start(self, request):
         p = self._provider(request)
-        if request[USER]:
+        if request[USER] and "again" not in request.query:       # "again": a logged-in rider confirming it is them
             raise web.HTTPSeeOther("/account")
         if not await self._allow("provider-ip:" + self._ip(request), *PROVIDER_TRIPS_PER_IP):
             return self._page(request, pages.message("Too many attempts", "Wait an hour before trying again."), 429)

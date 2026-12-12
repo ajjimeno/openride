@@ -305,7 +305,8 @@ class Store:
         now, h = int(self.now()), token_hash(token)
         with self._lock:
             row = self.db.execute(
-                "SELECT u.*, s.last_seen_at AS session_seen, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id "
+                "SELECT u.*, s.last_seen_at AS session_seen, s.id AS session_id, s.created_at AS session_created "
+                "FROM sessions s JOIN users u ON u.id = s.user_id "
                 "WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ?", (h, now, now - SESSION_IDLE_S)).fetchone()
             if row and now - row["session_seen"] >= SESSION_TOUCH_S:
                 self.db.execute("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", (now, h))

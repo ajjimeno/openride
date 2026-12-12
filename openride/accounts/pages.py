@@ -210,8 +210,13 @@ def _password_field(user, errors: dict) -> str:
 
 
 def security(csrf: str, user, sessions, current_session: int, events, identities, providers, codes_left: int,
-             note: str = "", errors: dict | None = None) -> str:
+             note: str = "", errors: dict | None = None, sign_in_again=()) -> str:
     e = errors or {}
+    again = ""
+    if sign_in_again:
+        links = " or ".join(f'<a href="/login/{esc(p.key)}?again">sign in with {esc(p.name)} again</a>' for p in sign_in_again)
+        again = (f'<p class="hint" id="again">You have no password, so before changing two-step login or connected accounts, '
+                 f'{links}. The changes can then be made for ten minutes.</p>')
     linked = {i["provider"]: i for i in identities}
     has_password = bool(user["password_hash"])
     if user["totp_enabled_at"]:
@@ -250,7 +255,7 @@ so a stolen password is not enough.</p>
         f'<span class="dim">{when(x["at"])} · {esc(browser(x["user_agent"]))}{" · " + esc(x["ip"]) if x["ip"] else ""}</span></li>'
         for x in events)
     return layout("Security", f"""<h1>Security</h1>
-{f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}{_notice(e)}
+{f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}{_notice(e)}{again}
 <h2>Password</h2>
 <p>{'<a href="/account/password">Change password</a>' if has_password else 'None: you log in through a connected account. <a href="/account/password">Add one</a>'}</p>
 <h2>Two-step login</h2>

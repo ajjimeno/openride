@@ -1381,7 +1381,8 @@ def test_id_tokens_are_only_believed_for_this_request():
 async def provider_sign_in(e, c, key="google", **claims):
     """Go to the provider and come back, as a browser would. Returns the response to the way back."""
     p = e.acc.providers[key]
-    r = await c.get(f"/login/{key}", allow_redirects=False)
+    again = claims.pop("again", False)
+    r = await c.get(f"/login/{key}" + ("?again" if again else ""), allow_redirects=False)
     return await come_back(e, c, key, r.headers["Location"], **claims)
 
 
@@ -1660,3 +1661,74 @@ def test_older_accounts_keep_working_after_the_security_upgrade(tmp_path):
             assert r.status == 200 and "(this device)" in await r.text()
             assert (await e.login()).headers["Location"] == "/account"
     asyncio.run(test())
+
+
+# ================== accounts with no password: a fresh sign-in is the proof --
+def test_a_passwordless_account_needs_a_fresh_sign_in_for_sensitive_changes(tmp_path):
+    async def test(e):
+        await provider_sign_in(e, e.c, sub="g-ada", email="ada@gmail.com", name="Ada")
+        assert "sign in with Google again" not in await (await e.c.get("/account/security")).text()      # just signed in
+        stolen = e.cookie(e.c)
+        e.clock.t += 601                                   # the browser has been open a while: or the session was copied
+
+        r = await e.post("/account/2fa/start", form_at="/account/security")
+        html = await r.text()
+        assert r.status == 400 and "first confirm it is you" in html and 'href="/login/google?again"' in html
+        assert e.user("ada@gmail.com")["totp_secret"] is None             # no authenticator of someone else's choosing
+        r = await e.post("/account/connect/microsoft", form_at="/account/security")
+        assert r.status == 400 and e.count("oauth_states") == 0           # nor someone else's Microsoft account
+        assert (await e.c.get("/login/google", allow_redirects=False)).headers["Location"] == "/account"
+
+        # signing in again, as the same person, makes the login fresh; the old session is gone
+        r = await provider_sign_in(e, e.c, sub="g-ada", email="ada@gmail.com", again=True)
+        assert r.headers["Location"] == "/account" and e.cookie(e.c) != stolen and e.sessions() == 1
+        thief = await e.browser()                          # a copy of the old cookie, in a browser with none of its own
+        r = await thief.get("/account", headers={"Cookie": f"openride_session={stolen}"}, allow_redirects=False)
+        assert r.status == 303
+        secret, codes = await turn_on_two_step(e, password=None)
+        r = await e.post("/account/connect/microsoft", form_at="/account/security")
+        assert r.status == 200 and "Continue to Microsoft" in await r.text()
+
+        # with two-step login on, "fresh" includes the code; and turning it off still takes a code as well
+        e.clock.t += 601
+        r = await e.post("/account/2fa/disable", form_at="/account/security", code=app_code(e, secret))
+        assert r.status == 400 and e.user("ada@gmail.com")["totp_enabled_at"]
+        r = await provider_sign_in(e, e.c, sub="g-ada", email="ada@gmail.com", again=True)
+        assert r.headers["Location"] == "/login/code"
+        e.clock.t += 30
+        assert (await e.post("/login/code", form_at="/account/security", code=app_code(e, secret))).headers["Location"] == "/account"
+        assert (await e.post("/account/2fa/disable", form_at="/account/security")).status == 400        # fresh, but no code
+        e.clock.t += 30
+        r = await e.post("/account/2fa/disable", form_at="/account/security", code=app_code(e, secret))
+        assert r.headers["Location"] == "/account/security?off"
+    run(test, tmp_path, **BOTH)
+
+
+def test_accounts_with_a_password_are_still_asked_for_it(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()                                    # a fresh login is not a substitute for the password
+        assert (await e.post("/account/2fa/start", form_at="/account/security")).status == 400
+        assert (await e.post("/account/connect/google", form_at="/account/security")).status == 400
+        page = await (await e.c.get("/account/security")).text()
+        assert "sign in with Google again" not in page
+        e.clock.t += 601
+        assert (await e.post("/account/2fa/start", form_at="/account/security", current=GOOD)).status == 200
+    run(test, tmp_path, **GOOGLE)
+
+
+def test_signing_in_again_replaces_the_browsers_login(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.register("other@example.com", name="Bo Other")
+        await e.login()
+        first = e.cookie(e.c)
+        r = await e.c.post("/login", data={"csrf": await e.csrf("/account"), "email": "other@example.com", "password": GOOD},
+                           allow_redirects=False)
+        assert r.status == 303 and e.cookie(e.c) != first
+        assert e.sessions() == 1                           # the earlier login does not linger behind the new one
+        assert "Bo Other" in await (await e.c.get("/account")).text()
+        other = await e.browser()
+        r = await other.get("/account", headers={"Cookie": f"openride_session={first}"}, allow_redirects=False)
+        assert r.status == 303
+    run(test, tmp_path)
