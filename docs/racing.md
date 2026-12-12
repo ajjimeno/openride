@@ -546,3 +546,15 @@ Readings of points the contract left open (each is also in its module's docstrin
   detail ranks riders by distance from the chase camera (riders behind it count 3x). Waiting
   riders line up six abreast at the start. Name tags closer than 6 m to the camera are hidden.
 - `window.openride.mockRace({n, format, t, speedup})` watches a fake race (UI development).
+
+## Pacers (local, no race server)
+
+Pacers (`openride/pacer.py`, `web/pacer.js`) are the bots' little sibling for ordinary rides
+(free ride, route, workout): up to 3 computer riders holding a target (watts, % FTP, W/kg,
+speed, a solved finish time, the workout, a ProfileStore rider, or a replay of one of your
+rides), simulated by the ride session at 4 Hz and sent in the `state` message as `pacers`.
+They reuse the race pieces: `physics.BikeModel` (on your own mass, CdA and Crr, so their
+speed is comparable with yours), `group.draft_saving` (drafting behind a pacer, when on),
+`bots.BotBrain` with a time-trial `BotContext` (a "profile" pacer), and the race rendering
+(rider.js `makeRider` with LOD, name tags). Pacers are not part of races: a race ride has
+none, and nothing is sent to a race server. The README's *Pacers* section has the details.

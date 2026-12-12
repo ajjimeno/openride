@@ -47,6 +47,9 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   and it rides beside you as a translucent cyclist. The HUD shows the gap in seconds
   (+0:12 behind, −0:05 ahead) and how far ahead or behind the ghost is. From the terminal:
   `openride ride ROUTE --ghost best`.
+- **Pacers**: up to three computer riders on any ride holding a target for you to follow (a
+  power, % FTP, W/kg, a speed, a finish time, your workout, a rider profile or your best ride
+  on the route), on your own bike's physics. See [Pacers](#pacers).
 - **Competitions**: create an event (road race or individual time trial, on any route, with
   laps, categories, sprint and KOM points), sign up, and race a field of computer riders that
   ride with the same physics as you, draft, attack on climbs and sprint for the line. Live
@@ -326,6 +329,34 @@ Bots marked `is_bot` in the store join races before generated ones. See
 [docs/profiles-store.md](docs/profiles-store.md); the design of the whole feature is in
 [docs/racing.md](docs/racing.md).
 
+### Pacers
+
+Optional and off by default: press **Pacers** beside *Ride* to add up to three, or **Pacer**
+(`P`) during a ride. Each one is a rider on the road beside you with a name tag showing its
+target and the gap (`+12 s`: it is 12 s ahead of you; `−40 m`: you are 40 m ahead of it).
+The HUD lists them with the gap and their power; `−` / `+` (or `,` / `.` for the selected one,
+`;` to select the next) make it 5% easier or harder on the fly, `✕` removes it. Targets:
+
+| Target | The pacer rides |
+| --- | --- |
+| Power | a fixed wattage |
+| % of my FTP / W/kg | from your FTP or weight (Rider tab) |
+| Speed | a constant speed, whatever the gradient |
+| Finish time | so it reaches the end of the route at that time (`1:05:00`): the power is solved before the start over the route's gradients, either *constant power* or *harder on climbs* (more power uphill, less downhill), and corrected gently on the way |
+| Current workout | the workout's targets (a percentage of them) |
+| Rider profile | someone from your rider profiles (`profiles.json` or your `ProfileStore`): their weight and FTP, paced like a time-trialling race bot |
+| My earlier ride | a replay of one of your rides on this route ("My best on this route" by default), by time and distance like the ghost; a percentage makes it faster or slower |
+
+Pacers ride on the same physics as you (your weight, bike weight, CdA, rolling resistance, the
+road's gradient and surface), so a 200 W pacer goes exactly as fast as you do at 200 W.
+**Strict** pacers hold their target whatever you do; **waits for me** pacers ease off once they
+are more than half of the allowed gap ahead (20 s by default: the time you need to get to them
+at your speed) and never get further ahead than that. With **Draft behind pacers** on, sitting
+on a pacer's wheel saves the same air drag as in races. The ride summary (and the saved
+activity, under `summary.pacers`) has each pacer's time and yours against it. Pacers run in
+openride itself (the 4 Hz ride loop), not in the browser, so a tablet used as the screen shows
+the same; they are not used in races.
+
 ### Online accounts (in development)
 
 `openride accounts` is the start of a hosted service where riders keep a profile. So far a
@@ -451,6 +482,8 @@ change the virtual rider's effort.
 | `V` / `F` | street-level photos on/off / full screen |
 | `L` | swap road side (keep left/right) |
 | `M` | sound on/off |
+| `P` | add a pacer |
+| `,` `.` / `;` | selected pacer −/+ 5% / select the next pacer |
 
 When you end the ride you get a summary with an interval table, and the ride is saved under
 **Activities** with charts and a TCX download. Rides are also checkpointed every minute, so
