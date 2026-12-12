@@ -18,6 +18,7 @@ from typing import Optional
 import aiohttp
 from aiohttp import WSMsgType, web
 
+from . import account as accounts
 from . import config, places
 from .ble.devices import DeviceManager, scan
 from . import ghost as ghosts
@@ -352,6 +353,44 @@ class App:
         uploads.strava_disconnect()
         return web.json_response({"connected": False})
 
+    # ------------------------------------------------------------ account --
+    async def account_status(self, request):
+        """The accounts sign-in as the browser may see it (never the token)."""
+        return web.json_response(accounts.public(self.settings.accounts_url))
+
+    async def account_connect(self, request):
+        """Sign in: to the accounts service's approval page, coming back to this openride."""
+        try:
+            url = accounts.authorize_url(self.settings.accounts_url, request.host)
+        except accounts.AccountError as e:
+            raise web.HTTPBadRequest(text=str(e))
+        raise web.HTTPFound(url)
+
+    async def account_callback(self, request):
+        q = request.query
+        sent = accounts.take_state(q.get("state", ""))
+        if sent is None:
+            raise web.HTTPBadRequest(text="This sign-in link has expired; press Sign in again")
+        redirect, url = sent
+        if q.get("error") or not q.get("code"):
+            raise web.HTTPFound("/?account=denied")
+        try:
+            await accounts.exchange(url, q["code"], redirect)
+        except (accounts.AccountError, aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+            log.warning("accounts sign-in: %s", e)
+            raise web.HTTPFound("/?account=failed")
+        if self.race_ctl is not None and not self.race_ctl.joined:
+            self._race_key = None            # a fresh controller asks the race server again
+        raise web.HTTPFound("/?account=connected")
+
+    async def account_sign_out(self, request):
+        await accounts.sign_out()
+        return web.json_response(accounts.public(self.settings.accounts_url))
+
+    def race_account(self) -> Optional[dict]:
+        """The accounts sign-in race servers may get (with the accounts address in settings)."""
+        return accounts.current(self.settings.accounts_url)
+
     async def upload_activity(self, request):
         aid = request.match_info["id"]
         try:
@@ -520,7 +559,7 @@ class App:
                 self.race_error = f"the race server could not start: {e or type(e).__name__}"
                 raise RaceError(503, self.race_error)
         self.race_ctl = RaceController(make_client(s, lambda: self.race_hub), config.home() / "race_tokens.json",
-                                       self.race_profile, routes=self.routes)
+                                       self.race_profile, routes=self.routes, account=self.race_account)
         self.race_ctl.on_results = self._race_results
         self._race_key, self.race_error = key, ""
         return self.race_ctl
@@ -597,12 +636,16 @@ class App:
         s = self.settings
         url = s.race_server_url.strip()
         out = {"server": url, "local": not url, "status": "ok", "error": "", "profile": self.race_profile().to_dict(),
-               "joined": None}
+               "joined": None, "auth": "local", "accounts_url": "", "account": accounts.public(s.accounts_url),
+               "me": None}
         try:
             ctl = await self.race()
             out["server"] = ctl.client.url
             out["joined"] = ctl.joined
-            await ctl.info()
+            info = await ctl.server() if url else await ctl.info()
+            if url:
+                out.update(auth=info.get("auth", "rider-key"), accounts_url=info.get("accounts_url", ""))
+            out["me"] = await ctl.whoami()
         except RaceError as e:
             out.update(status="unreachable" if e.status == 503 else "error", error=e.message)
         if self.race_error and out["status"] == "ok":
@@ -641,10 +684,19 @@ class App:
         eid, body = self._eid(request), await self._body(request)
         ctl = await self.race()
         cat = str(body.get("category") or "") or None
+        invite = str(body.get("invite") or "").strip()[:16] or None
         pref = self.settings.race_category
         if cat is None and pref and pref in (await ctl.get_event(eid))["me"]["allowed_categories"]:
             cat = pref       # the preferred category, when this event has it and we may enter it
-        return web.json_response(await ctl.signup(eid, cat))
+        return web.json_response(await ctl.signup(eid, cat, invite))
+
+    async def race_invite(self, request):
+        return web.json_response(await (await self.race()).find_invite(request.match_info["code"]))
+
+    async def race_ban(self, request):
+        body = await self._body(request)
+        return web.json_response(await (await self.race()).ban(self._eid(request), str(body.get("rider_id") or ""),
+                                                               str(body.get("reason") or "")[:200]))
 
     async def race_withdraw(self, request):
         eid = self._eid(request)
@@ -883,6 +935,14 @@ class App:
             if self.race_ctl is not None:
                 rid = c.get("id")
                 self.race_ctl.set_follow(None if rid in (None, "") else str(rid))
+        elif op == "race_say":         # a preset message (no free text) to the race we ride
+            if self.race_ctl is None:
+                return {"type": "race_said", "ok": False, "message": "not in a race"}
+            try:
+                await self.race_ctl.say(str(c.get("preset") or ""))
+            except RaceError as e:
+                return {"type": "race_said", "ok": False, "message": e.message}
+            return {"type": "race_said", "ok": True}
         elif op == "effort":  # simulator only: make the virtual rider push harder/easier
             tr = self.devices.trainer
             if tr is not None and hasattr(tr, "effort"):
@@ -1080,6 +1140,12 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/race/leave", core.race_leave)
     r.add_get("/api/race/events/{id}/live", core.race_live)
     r.add_get("/api/race/events/{id}/results", core.race_results)
+    r.add_get("/api/race/invite/{code}", core.race_invite)
+    r.add_post("/api/race/events/{id}/ban", core.race_ban)
+    r.add_get("/api/account", core.account_status)
+    r.add_get("/api/account/connect", core.account_connect)
+    r.add_get("/api/account/callback", core.account_callback)
+    r.add_delete("/api/account", core.account_sign_out)
     r.add_static("/static", WEB)
 
     async def lag_probe():   # debug aid: report event-loop stalls with the blocking stack

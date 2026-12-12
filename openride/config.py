@@ -121,6 +121,9 @@ class Settings:
     profile_store: str = "json"
     profile_id: str = ""        # this rider's profile id; made ("local-" + 12 hex) on first use
     race_category: str = ""     # preferred category when signing up ("" = from W/kg)
+    # the openride accounts service to sign in to (`openride accounts`); "" = off. The
+    # sign-in itself (an app token) is kept in account.json, not here (see account.py)
+    accounts_url: str = ""
 
     # Street-level photos beside the 3D view: "off", "mapillary" or "google"
     street_provider: str = "off"
