@@ -147,6 +147,26 @@ MIGRATIONS = [
         used         INTEGER NOT NULL DEFAULT 0
     );
     """,
+    # 7: rider profiles and session-bound email changes.
+    """
+    -- Keep the largest ID even after deletion. In-flight work must never target a new rider.
+    CREATE TABLE rider_sequence (last_id INTEGER NOT NULL);
+    INSERT INTO rider_sequence SELECT COALESCE(MAX(id), 0) FROM users;
+    CREATE TRIGGER rider_id_inserted AFTER INSERT ON users BEGIN
+        UPDATE rider_sequence SET last_id = MAX(last_id, NEW.id);
+    END;
+    ALTER TABLE users ADD COLUMN age INTEGER;
+    ALTER TABLE users ADD COLUMN weight_kg REAL;
+    ALTER TABLE users ADD COLUMN height_cm INTEGER;
+    ALTER TABLE users ADD COLUMN ftp_w INTEGER;
+    ALTER TABLE users ADD COLUMN max_hr INTEGER;
+    ALTER TABLE users ADD COLUMN country TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN region TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN units TEXT NOT NULL DEFAULT 'metric';
+    ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT 'bike';
+    ALTER TABLE email_tokens ADD COLUMN new_email TEXT;
+    ALTER TABLE email_tokens ADD COLUMN change_session INTEGER REFERENCES sessions(id) ON DELETE CASCADE;
+    """,
 ]
 
 VERIFY_TTL_S = 3600            # an emailed confirmation link works for an hour
@@ -175,6 +195,7 @@ def token_hash(token: str) -> str:
 
 class Store:
     def __init__(self, path: Path | str, now: Callable[[], float] = time.time):
+        self.path = path
         self.now = now
         self._lock = threading.Lock()
         memory = str(path) == ":memory:"
@@ -223,6 +244,13 @@ class Store:
         with self._lock:
             return self.db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
 
+    def _insert_rider(self, email, display_name, password_hash, now, terms_version):
+        """Allocate an unused ID inside the sign-up transaction."""
+        return self.db.execute(
+            "INSERT INTO users (id, email, display_name, password_hash, created_at, terms_version, terms_accepted_at) "
+            "SELECT last_id + 1, ?, ?, ?, ?, ?, ? FROM rider_sequence",
+            (email, display_name, password_hash, now, terms_version, now)).lastrowid
+
     def sign_up(self, email: str, display_name: str, password_hash: str, terms_version: str) -> tuple[str, Optional[str]]:
         """Record a sign-up. Returns ``(outcome, token)``:
 
@@ -248,9 +276,7 @@ class Store:
                     self._forget_unconfirmed(uid)
                 else:
                     outcome = "new"
-                    uid = self.db.execute(
-                        "INSERT INTO users (email, display_name, password_hash, created_at, terms_version, terms_accepted_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?)", (email, display_name, password_hash, now, terms_version, now)).lastrowid
+                    uid = self._insert_rider(email, display_name, password_hash, now, terms_version)
                 token = self._new_token(uid, "verify", VERIFY_TTL_S, now)
                 self.db.execute("COMMIT")
                 return outcome, token
@@ -305,7 +331,75 @@ class Store:
                 self.db.execute("ROLLBACK")
                 raise
 
-    # ------------------------------------------------------------ sessions --
+    # Rider profile and account settings
+    def save_profile(self, session, values):
+        from .profile import FIELDS
+        columns = ", ".join(f"{key} = ?" for key in FIELDS)
+        with self._lock:
+            return self.db.execute(f"UPDATE users SET {columns} WHERE id = "
+                                   "(SELECT user_id FROM sessions WHERE token_hash = ?)",
+                                   (*[values[k] for k in FIELDS], token_hash(session))).rowcount == 1
+
+    def delete_account(self, session):
+        with self._lock:
+            return self.db.execute("DELETE FROM users WHERE id = "
+                                   "(SELECT user_id FROM sessions WHERE token_hash = ?)",
+                                   (token_hash(session),)).rowcount == 1
+
+    def export_account(self, session):
+        from .profile import FIELDS
+        with self._lock:
+            user = self.db.execute("SELECT * FROM users WHERE id = "
+                                   "(SELECT user_id FROM sessions WHERE token_hash = ?)",
+                                   (token_hash(session),)).fetchone()
+            if not user:
+                return None
+            data = {k: user[k] for k in (*FIELDS, "email", "created_at", "terms_version", "terms_accepted_at",
+                                        "email_verified_at", "password_changed_at", "totp_enabled_at")}
+            for table, columns in (("identities", "provider, email, subject, created_at"),
+                                   ("events", "at, kind, ip, user_agent, detail"),
+                                   ("sessions", "created_at, last_seen_at, expires_at, ip, user_agent"),
+                                   ("devices", "first_seen")):
+                rows = self.db.execute(f"SELECT {columns} FROM {table} WHERE user_id = ?", (user["id"],))
+                data[table] = [dict(row) for row in rows]
+            return data
+
+    def request_email(self, session, email):
+        with self._lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute("SELECT id, user_id FROM sessions WHERE token_hash = ?", (token_hash(session),)).fetchone()
+            if not row:
+                return None
+            self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'change'", (row["user_id"],))
+            if self.db.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+                return None
+            token = self._new_token(row["user_id"], "change", VERIFY_TTL_S, int(self.now()))
+            self.db.execute("UPDATE email_tokens SET new_email = ?, change_session = ? WHERE token_hash = ?",
+                            (email, row["id"], token_hash(token)))
+            return token
+
+    def change_email(self, session, token, *, confirm=False):
+        """A pending change belongs to the login that proved ownership."""
+        with self._lock, self.db:
+            if confirm:
+                self.db.execute("BEGIN IMMEDIATE")
+            now = int(self.now())
+            row = self.db.execute(
+                "SELECT t.new_email, t.user_id, s.id FROM email_tokens t JOIN sessions s ON s.id = t.change_session "
+                "WHERE t.user_id = s.user_id AND s.token_hash = ? AND t.token_hash = ? AND t.purpose = 'change' "
+                "AND t.expires_at > ? AND NOT EXISTS (SELECT 1 FROM users WHERE email = t.new_email)",
+                (token_hash(session), token_hash(token), now)).fetchone()
+            if not row:
+                return None
+            if confirm:
+                uid = row["user_id"]
+                self.db.execute("UPDATE users SET email = ?, email_verified_at = ? WHERE id = ?",
+                                (row["new_email"], now, uid))
+                self.db.execute("DELETE FROM email_tokens WHERE user_id = ?", (uid,))
+                self.db.execute("DELETE FROM sessions WHERE user_id = ? AND id != ?", (uid, row["id"]))
+                self.db.execute("DELETE FROM oauth_states WHERE user_id = ?", (uid,))
+            return row["new_email"]
+
     def create_session(self, user_id: int, user_agent: str = "", ip: str = "") -> str:
         """Log a browser in. Returns the token for its cookie; only the hash is kept."""
         now, token = int(self.now()), secrets.token_urlsafe(32)
@@ -396,12 +490,17 @@ class Store:
                 raise
         return token
 
-    def start_reset(self, user_id: int) -> str:
+    def start_reset(self, user_id: int, email: str) -> Optional[str]:
         """A password-reset link for the user. Asking again makes the earlier link useless."""
         now = int(self.now())
         with self._lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
+                # The email may have changed since the handler looked up this rider.
+                if not self.db.execute("SELECT 1 FROM users WHERE id = ? AND email = ? AND email_verified_at IS NOT NULL",
+                                       (user_id, email)).fetchone():
+                    self.db.execute("COMMIT")
+                    return None
                 self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'reset'", (user_id,))
                 token = self._new_token(user_id, "reset", RESET_TTL_S, now)
                 self.db.execute("COMMIT")
@@ -443,6 +542,22 @@ class Store:
                                    (user_id,)).rowcount == 1
 
     # ------------------------------------------------------ two-step login --
+    def protect_totp(self, vault):
+        """Upgrade legacy base32 secrets and check the configured key before serving."""
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                rows = self.db.execute("SELECT id, totp_secret FROM users WHERE totp_secret IS NOT NULL").fetchall()
+                for uid, value in rows:
+                    if ":" in value:
+                        vault.open(uid, value)
+                    else:
+                        self.db.execute("UPDATE users SET totp_secret = ? WHERE id = ?", (vault.seal(uid, value), uid))
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
     def start_totp(self, user_id: int, secret: str) -> None:
         """Keep a new authenticator secret until its first code proves the app has it."""
         with self._lock:
@@ -456,17 +571,22 @@ class Store:
             return self.db.execute("UPDATE users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?",
                                    (step, user_id, step)).rowcount == 1
 
-    def enable_totp(self, user_id: int, code_hashes: list[str]) -> None:
+    def enable_totp(self, user_id: int, secret: str, code_hashes: list[str]) -> bool:
         """Turn two-step login on, with a fresh set of recovery codes (given as hashes)."""
         with self._lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
-                self.db.execute("UPDATE users SET totp_enabled_at = ? WHERE id = ? AND totp_secret IS NOT NULL",
-                                (int(self.now()), user_id))
+                changed = self.db.execute("UPDATE users SET totp_enabled_at = ? WHERE id = ? "
+                                          "AND totp_secret = ? AND totp_enabled_at IS NULL",
+                                          (int(self.now()), user_id, secret))
+                if not changed.rowcount:
+                    self.db.execute("ROLLBACK")
+                    return False
                 self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user_id,))
                 self.db.executemany("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)",
                                     [(user_id, h) for h in code_hashes])
                 self.db.execute("COMMIT")
+                return True
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
@@ -595,9 +715,7 @@ class Store:
                                     "terms_accepted_at = ?, must_change_password = 0 WHERE id = ?",
                                     (display_name, now, terms_version, now, uid))
                 else:
-                    uid = self.db.execute(
-                        "INSERT INTO users (email, display_name, password_hash, created_at, terms_version, terms_accepted_at) "
-                        "VALUES (?, ?, '', ?, ?, ?)", (email, display_name, now, terms_version, now)).lastrowid
+                    uid = self._insert_rider(email, display_name, "", now, terms_version)
                 self.db.execute("INSERT INTO identities (user_id, provider, subject, email, created_at) VALUES (?, ?, ?, ?, ?)",
                                 (uid, provider, subject, email, now))
                 token = None
