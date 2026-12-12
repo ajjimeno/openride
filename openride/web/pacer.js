@@ -1,0 +1,316 @@
+// Pacers (openride/pacer.py): computer riders on your own ride holding a target for you to
+// follow. The server simulates them (so a tablet screen shows the same); this module is the
+// UI: the set-up dialog (menu and during a ride), the HUD panel with the live gaps and the
+// ±5% buttons, the riders on the road with a name tag (target and gap), the dots on the
+// minimap and the result in the ride summary.
+//
+// Keys while riding: P add a pacer, , and . the selected pacer 5% easier / harder, ; the
+// next pacer. The set-up for the next ride is kept in localStorage['openride.pacers'].
+import * as THREE from 'three';
+import { makeRider } from './rider.js';
+
+const MAX = 3;
+const STORE = 'openride.pacers';
+const KITS = [['#ffd60a', '#1d3557'], ['#4cc9f0', '#222222'], ['#c77dff', '#ffffff']];
+const KINDS = {
+  watts: { label: 'Power', unit: 'W', def: 200, step: 5 },
+  ftp: { label: '% of my FTP', unit: '%', def: 75, step: 1 },
+  wkg: { label: 'W/kg', unit: 'W/kg', def: 2.5, step: 0.1 },
+  speed: { label: 'Speed', unit: 'km/h', def: 30, step: 0.5 },
+  finish: { label: 'Finish time', unit: 'h:mm:ss', def: '1:00:00' },
+  workout: { label: 'Current workout', unit: '%', def: 100, step: 5 },
+  profile: { label: 'Rider profile', unit: '% FTP', def: 100, step: 5 },
+  activity: { label: 'My earlier ride', unit: '% speed', def: 100, step: 5 },
+};
+const COLOUR = /^#[0-9a-f]{6}$/i;
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const kit = (p, i = 0) => Array.isArray(p.kit) && p.kit.length === 2 && p.kit.every(c => COLOUR.test(c)) ? p.kit : KITS[i % KITS.length];
+
+// "+12 s" while it is ahead of you, "−40 m" once you are ahead of it
+export function gapText(p) {
+  if (p.gap_m >= 0) {
+    if (p.gap_s == null) return `+${Math.round(p.gap_m)} m`;
+    const a = Math.max(0, Math.round(p.gap_s));
+    return a >= 60 ? `+${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}` : `+${a} s`;
+  }
+  const m = -p.gap_m;
+  return m >= 1000 ? `−${(m / 1000).toFixed(1)} km` : `−${Math.round(m)} m`;
+}
+
+function loadSaved() {
+  try {
+    const v = JSON.parse(localStorage.getItem(STORE) || '{}');
+    return { list: Array.isArray(v.list) ? v.list.slice(0, MAX) : [], draft: !!v.draft };
+  } catch { return { list: [], draft: false }; }
+}
+
+// A name tag that is redrawn when its text changes (a few times a second at most).
+function liveTag() {
+  const c = document.createElement('canvas'); c.width = 320; c.height = 112;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  tag.scale.set(3.0, 1.05, 1); tag.position.set(0, 2.75, 0); tag.renderOrder = 5;
+  let key = '';
+  tag.userData.draw = (name, target, gap, colour, ahead) => {
+    const k = [name, target, gap, colour, ahead].join('|');
+    if (k === key) return;
+    key = k;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    g.fillStyle = 'rgba(15,18,24,.78)'; g.beginPath(); g.roundRect(8, 6, 304, 100, 16); g.fill();
+    g.fillStyle = colour; g.fillRect(20, 20, 8, 72);
+    g.textBaseline = 'middle'; g.textAlign = 'left';
+    g.fillStyle = '#fff'; g.font = 'bold 30px system-ui, sans-serif'; g.fillText(name, 40, 34, 262);
+    g.fillStyle = '#c9d3df'; g.font = '24px system-ui, sans-serif'; g.fillText(target, 40, 76, 150);
+    g.textAlign = 'right'; g.font = 'bold 34px system-ui, sans-serif';
+    g.fillStyle = ahead ? '#ff9b8f' : '#7be495'; g.fillText(gap, 300, 76, 120);
+    tex.needsUpdate = true;
+  };
+  return tag;
+}
+
+export function initPacers({ world, send, toast, app }) {
+  const $ = (s) => document.querySelector(s);
+  let saved = loadSaved();
+  let live = [];            // the last state's pacers
+  let sel = 0;              // the pacer the keys adjust
+  let profiles = null;      // from /api/pacers
+  const objs = new Map();   // id -> { obj, tag, dist, target, speed, ... }
+  const panel = $('#pacer-panel');
+
+  // ------------------------------------------------------------ 3D --
+  const view = {
+    frame(dt) {
+      if (!world.geo || !app.riding) return;
+      let i = 0;
+      for (const o of objs.values()) {
+        o.dist += o.speed * dt + (o.target - o.dist) * Math.min(1, dt * 1.5);
+        o.target += o.speed * dt;
+        // beside your line, toward the middle of the road, one lane each
+        const lane = world.lane - Math.sign(world.lane) * (0.8 + 0.7 * (o.slot ?? i));
+        const g = world.placeRider(o.obj, o.dist, lane, 'dir', dt, o).grade;
+        o.obj.userData.update(o.speed, o.speed > 0.5 && o.power > 15 ? 88 : 0, dt, g, o.wkg);
+        if (o.obj.userData.lod) o.obj.userData.lod(world.camera);
+        o.tag.visible = o.obj.position.distanceToSquared(world.camera.position) > 9;
+        i++;
+      }
+    },
+  };
+  world.extras.add(view);
+
+  function drop(id) {
+    const o = objs.get(id); if (!o) return;
+    world.scene.remove(o.obj);
+    o.tag.material.map.dispose(); o.tag.material.dispose();
+    objs.delete(id);
+  }
+
+  function draw3d(list) {
+    const seen = new Set();
+    list.forEach((p, i) => {
+      seen.add(p.id);
+      let o = objs.get(p.id);
+      if (!o) {
+        const obj = makeRider({ lod: { near: world.riderDetail, far: 'low', at: 40 } });
+        const tag = liveTag(); obj.add(tag);
+        world.scene.add(obj);
+        o = { obj, tag, dist: p.distance, target: p.distance, speed: 0, kit: '' };
+        objs.set(p.id, o);
+      }
+      const k = kit(p, i);
+      if (o.kit !== k.join()) { o.obj.userData.setKit(k[0], k[1]); o.kit = k.join(); }
+      o.slot = i;
+      o.speed = app.last && app.last.state === 'riding' ? p.speed_kmh / 3.6 : 0;
+      o.power = p.power; o.wkg = p.wkg || 0;
+      if (Math.abs(p.distance - o.dist) > 60) o.dist = p.distance;
+      o.target = p.distance;
+      o.obj.visible = Math.abs(p.gap_m) < 2000;
+      o.tag.userData.draw(p.name, p.target, gapText(p), k[0], p.gap_m >= 0);
+    });
+    for (const id of [...objs.keys()]) if (!seen.has(id)) drop(id);
+  }
+
+  // ------------------------------------------------------------ HUD --
+  function renderPanel() {
+    panel.classList.toggle('hidden', !live.length);
+    if (!live.length) return;
+    sel = Math.min(sel, live.length - 1);
+    panel.innerHTML = live.map((p, i) => {
+      const k = kit(p, i);
+      return `<div class="pc${i === sel ? ' sel' : ''}" data-id="${esc(p.id)}" data-i="${i}">
+        <i style="background:${k[0]}"></i>
+        <span class="n" title="${esc(p.name)}">${esc(p.name)}<small>${esc(p.target)}${p.mode === 'wait' ? ' · waits' : ''}${p.draft ? ' · draft' : ''}</small></span>
+        <span class="g ${p.gap_m >= 0 ? 'behind' : 'ahead'}">${p.finish_s != null && p.gap_m >= 0 ? 'done' : esc(gapText(p))}</span>
+        <span class="w">${p.power} W</span>
+        <button data-act="minus" title="5% easier (key ,)">−</button><button data-act="plus" title="5% harder (key .)">+</button>
+        <button data-act="remove" title="Remove this pacer">✕</button></div>`;
+    }).join('') + (live.length < MAX ? '<button class="pc-add" data-act="add" title="Add a pacer (key P)">+ Pacer</button>' : '');
+  }
+  panel.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); const row = e.target.closest('.pc');
+    if (row) sel = Number(row.dataset.i);
+    if (!b) { renderPanel(); return; }
+    const id = row && row.dataset.id;
+    if (b.dataset.act === 'minus') send({ cmd: 'pacer', op: 'adjust', id, delta: -0.05 });
+    else if (b.dataset.act === 'plus') send({ cmd: 'pacer', op: 'adjust', id, delta: 0.05 });
+    else if (b.dataset.act === 'remove') send({ cmd: 'pacer', op: 'remove', id });
+    else if (b.dataset.act === 'add') openDialog(true);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (!app.riding || app.racing || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    if (!$('#pacer-dialog').classList.contains('hidden')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'p') openDialog(true);
+    else if (!live.length) return;
+    else if (k === ',' || k === '.') send({ cmd: 'pacer', op: 'adjust', id: live[Math.min(sel, live.length - 1)].id, delta: k === ',' ? -0.05 : 0.05 });
+    else if (k === ';') { sel = (sel + 1) % live.length; renderPanel(); }
+  });
+
+  // --------------------------------------------------------- dialog --
+  const dlg = $('#pacer-dialog');
+  let duringRide = false;
+
+  async function options() {
+    if (!profiles) {
+      try { profiles = (await (await fetch('/api/pacers')).json()).profiles || []; } catch { profiles = []; }
+    }
+    let rides = [];
+    const r = app.rideRoute || app.route;
+    const rid = r ? String(r.id).replace(/:oab$/, '') : app.routeId;
+    const back = r ? !!r.out_and_back || (!app.riding && $('#out-and-back').checked && !r.loop) : false;
+    if (rid) {
+      try { rides = await (await fetch(`/api/ghosts?route_id=${encodeURIComponent(rid)}&out_and_back=${back ? 1 : 0}`)).json(); } catch { rides = []; }
+    }
+    return { profiles, rides: Array.isArray(rides) ? rides : [] };
+  }
+
+  function rowHtml(p, i, opt) {
+    const kd = KINDS[p.kind] || KINDS.watts, k = kit(p, i);
+    const kinds = Object.entries(KINDS).map(([v, d]) => `<option value="${v}"${v === p.kind ? ' selected' : ''}>${d.label}</option>`).join('');
+    let extra = '';
+    if (p.kind === 'finish') extra = `<select data-f="power"><option value="constant">constant power</option>
+      <option value="variable"${p.power === 'variable' ? ' selected' : ''}>harder on climbs</option></select>`;
+    if (p.kind === 'profile') extra = opt.profiles.length
+      ? `<select data-f="ref">${opt.profiles.map(x => `<option value="${esc(x.id)}"${x.id === p.ref ? ' selected' : ''}>${esc(x.name)} · ${x.wkg} W/kg${x.is_bot ? ' (bot)' : ''}</option>`).join('')}</select>`
+      : '<span class="hint">No rider profiles yet (profiles.json)</span>';
+    if (p.kind === 'activity') extra = `<select data-f="ref"><option value="best">My best on this route</option>${opt.rides.map(x =>
+      `<option value="${esc(x.id)}"${x.id === p.ref ? ' selected' : ''}>${esc(x.label)}${x.finished ? '' : ` (${(x.distance_m / 1000).toFixed(1)} km)`}</option>`).join('')}</select>`;
+    return `<div class="pc-row" data-i="${i}">
+      <input data-f="name" maxlength="24" placeholder="Name (optional)" value="${esc(p.name || '')}">
+      <select data-f="kind">${kinds}</select>
+      <label class="v"><input data-f="value" ${p.kind === 'finish' ? 'type="text" inputmode="numeric"' : `type="number" step="${kd.step}"`} value="${esc(p.value ?? kd.def)}"> <small>${kd.unit}</small></label>
+      ${extra}
+      <select data-f="mode" title="Wait for me: it eases off when it gets too far ahead">
+        <option value="strict">strict</option><option value="wait"${p.mode === 'wait' ? ' selected' : ''}>waits for me</option></select>
+      <label class="v${p.mode === 'wait' ? '' : ' hidden'}">up to <input data-f="wait_s" type="number" min="5" max="120" value="${esc(p.wait_s || 20)}"> <small>s</small></label>
+      <span class="kit" title="Kit colours"><input type="color" data-f="kit0" value="${k[0]}"><input type="color" data-f="kit1" value="${k[1]}"></span>
+      <button data-act="del" title="Remove">✕</button></div>`;
+  }
+
+  let draft = [];   // the rows being edited
+  async function renderDialog() {
+    const opt = await options();
+    const rows = draft.map((p, i) => rowHtml(p, i, opt)).join('');
+    dlg.innerHTML = `<div class="box wide pacer-box"><h2>${duringRide ? 'Add a pacer' : 'Pacers'}</h2>
+      <p class="hint">Computer riders on your ride holding a target for you to follow, on your own bike's physics.
+        ${duringRide ? '' : `Up to ${MAX}; none means no pacers.`}</p>
+      <div id="pc-rows">${rows || '<p class="hint">No pacers.</p>'}</div>
+      <div class="row">${!duringRide && draft.length < MAX ? '<button data-act="new">+ Add pacer</button>' : ''}
+        <label class="pc-draft"><input type="checkbox" id="pc-draft"${saved.draft ? ' checked' : ''}> Draft behind pacers</label>
+        <span class="sep"></span>
+        ${duringRide ? '<button data-act="cancel">Cancel</button><button class="primary" data-act="go">Add</button>'
+          : '<button class="primary" data-act="done">Done</button>'}</div></div>`;
+  }
+  function readRows() {
+    dlg.querySelectorAll('.pc-row').forEach(row => {
+      const p = draft[Number(row.dataset.i)]; if (!p) return;
+      for (const el of row.querySelectorAll('[data-f]')) {
+        const f = el.dataset.f;
+        if (f === 'kit0' || f === 'kit1') { p.kit = p.kit && p.kit.length === 2 ? [...p.kit] : [...KITS[0]]; p.kit[f === 'kit0' ? 0 : 1] = el.value; }
+        else p[f] = el.value;
+      }
+    });
+    saved.draft = !!(dlg.querySelector('#pc-draft') || {}).checked;
+  }
+  function spec(p) {
+    const out = { kind: p.kind, name: (p.name || '').trim(), mode: p.mode || 'strict', wait_s: Number(p.wait_s) || 20,
+      kit: kit(p), power: p.power || 'constant', draft: saved.draft };
+    out.value = p.kind === 'finish' ? String(p.value || KINDS.finish.def) : Number(p.value);
+    if (p.kind === 'profile' || p.kind === 'activity') out.ref = p.ref || (p.kind === 'activity' ? 'best' : '');
+    return out;
+  }
+  const newRow = (i) => ({ kind: 'watts', value: 200, mode: 'strict', wait_s: 20, kit: [...KITS[i % KITS.length]] });
+
+  async function openDialog(ride = false) {
+    duringRide = ride;
+    if (ride && live.length >= MAX) { toast(`At most ${MAX} pacers`); return; }
+    draft = ride ? [newRow(live.length)] : saved.list.map(p => ({ ...p }));
+    await renderDialog();
+    dlg.classList.remove('hidden');
+  }
+  function closeDialog() { dlg.classList.add('hidden'); dlg.innerHTML = ''; }
+  function store() {
+    saved.list = draft.slice(0, MAX);
+    localStorage.setItem(STORE, JSON.stringify(saved));
+    updateButton();
+  }
+  dlg.addEventListener('change', async (e) => {
+    const f = e.target.dataset.f;
+    readRows();
+    if (f === 'kind') {   // a new kind: its default value
+      const p = draft[Number(e.target.closest('.pc-row').dataset.i)];
+      p.value = KINDS[p.kind].def; p.ref = '';
+    }
+    if (f === 'kind' || f === 'mode') await renderDialog();
+  });
+  dlg.addEventListener('click', async (e) => {
+    if (e.target === dlg) { if (!duringRide) { readRows(); store(); } closeDialog(); return; }
+    const b = e.target.closest('button'); if (!b) return;
+    readRows();
+    const act = b.dataset.act;
+    if (act === 'new' && draft.length < MAX) { draft.push(newRow(draft.length)); await renderDialog(); }
+    else if (act === 'del') {
+      draft.splice(Number(b.closest('.pc-row').dataset.i), 1);
+      if (duringRide) closeDialog(); else await renderDialog();
+    } else if (act === 'done') { store(); closeDialog(); }
+    else if (act === 'cancel') closeDialog();
+    else if (act === 'go') { if (draft[0]) send({ cmd: 'pacer', op: 'add', spec: spec(draft[0]) }); closeDialog(); }
+  });
+
+  function updateButton() {
+    const n = saved.list.length;
+    $('#pacer-count').textContent = n ? String(n) : '';
+    $('#btn-pacers').classList.toggle('on', n > 0);
+  }
+  $('#btn-pacers').onclick = () => openDialog(false);
+  $('#btn-pacer-hud').onclick = () => openDialog(true);
+  updateButton();
+
+  return {
+    view,
+    // the pacers to start the next ride with
+    forStart: () => saved.list.map(spec),
+    configure(list, drafting = false) { saved = { list: list.slice(0, MAX), draft: drafting }; localStorage.setItem(STORE, JSON.stringify(saved)); updateButton(); },
+    enter(racing) {
+      live = []; sel = 0; renderPanel();
+      $('#btn-pacer-hud').classList.toggle('hidden', !!racing);
+    },
+    onState(s) {
+      live = Array.isArray(s.pacers) ? s.pacers : [];
+      draw3d(live);
+      renderPanel();
+    },
+    leave() { live = []; renderPanel(); for (const id of [...objs.keys()]) drop(id); closeDialog(); },
+    // minimap dots
+    dots: () => live.map((p, i) => ({ d: p.distance, color: kit(p, i)[0], big: true })),
+    summaryBlock(s) {
+      const ps = Array.isArray(s.pacers) ? s.pacers : [];
+      if (!ps.length) return '';
+      const fmt = (x) => { x = Math.round(Math.abs(x)); return `${Math.floor(x / 3600) ? Math.floor(x / 3600) + ':' : ''}${String(Math.floor(x % 3600 / 60)).padStart(Math.floor(x / 3600) ? 2 : 1, '0')}:${String(x % 60).padStart(2, '0')}`; };
+      return `<h3>Pacers</h3><table class="iv pacer-res"><tr><th>Pacer</th><th>Target</th><th>Pacer at the end</th><th>You</th></tr>${ps.map(p =>
+        `<tr><td>${esc(p.name)}</td><td>${esc(p.target)}</td><td>${p.finish_s != null ? fmt(p.finish_s) : `${(Math.abs(p.gap_m) / 1000).toFixed(2)} km ${p.gap_m >= 0 ? 'ahead' : 'behind'}`}</td>
+        <td class="${p.vs_s == null ? '' : p.vs_s > 0 ? 'behind' : 'ahead'}">${p.vs_s == null ? '--' : `${fmt(p.vs_s)} ${p.vs_s > 0 ? 'slower' : 'faster'}`}</td></tr>`).join('')}</table>`;
+    },
+  };
+}

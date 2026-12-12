@@ -11,6 +11,12 @@
   openride ride ROUTE_ID --workout WORKOUT_ID
   openride activities              list recorded rides (TCX files for Strava etc.)
   openride upload ID [--to strava|intervals]   send a ride (connect Strava in the app first)
+  openride relay [--port 8766]     host group rides over the internet (rooms)
+  openride race-server [--port 8768] [--create-key KEY] [--profile-store SPEC] [--config FILE]
+                       [--organiser RIDER_ID] [--auth rider-key|accounts --accounts-url URL]
+                                   host competitions centrally (events, races with bots, results)
+  openride race-server ban|unban RIDER_ID_OR_ADDRESS [--reason TEXT]
+  openride race-server hide|unhide EVENT_ID        moderate a race server (its --data folder)
 """
 from __future__ import annotations
 
@@ -44,6 +50,47 @@ def cmd_relay(a) -> None:
     from .group import run_relay
     run_relay(a.host, a.port, a.behind_proxy)
 
+
+def cmd_race_server(a) -> None:
+    import os
+    data = Path(a.data).expanduser() if a.data else None
+    if a.action != "serve":
+        _race_moderate(a, data or config.home() / "race-server")
+        return
+    from .race.hub import run_race_server
+    try:
+        run_race_server(a.host, a.port, data, a.profile_store,
+                        a.create_key or os.environ.get("OPENRIDE_RACE_CREATE_KEY", ""), a.behind_proxy,
+                        auth=a.auth, accounts_url=a.accounts_url,
+                        introspect_key=os.environ.get("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", ""),
+                        config_path=Path(a.config).expanduser() if a.config else None, organisers=a.organiser)
+    except (ValueError, OSError) as e:
+        sys.exit(f"openride race-server: {e}")
+
+
+def _race_moderate(a, data: Path) -> None:
+    """ban / unban a rider id or an address, hide / unhide an event, in <data>/moderation.json."""
+    from .race.events import EVENT_ID
+    from .race.policy import Moderation, is_address
+    from .race.profiles import PROFILE_ID
+    target = (a.target or "").strip()
+    if not target:
+        sys.exit(f"openride race-server {a.action}: what to {a.action}?")
+    mod = Moderation(data)
+    if a.action in ("hide", "unhide"):
+        if not EVENT_ID.match(target):
+            sys.exit("an event id is 12 hex digits")
+        key = "hidden_events"
+    elif is_address(target):
+        key = "addresses"
+    elif PROFILE_ID.match(target):
+        key = "riders"
+    else:
+        sys.exit("ban a rider id or an address (1.2.3.4, 2001:db8::1 or a network like 203.0.113.0/24)")
+    changed = mod.change(key, target, a.action in ("ban", "hide"), "command line", a.reason or "")
+    what = {"riders": "rider", "addresses": "address", "hidden_events": "event"}[key]
+    done = {"ban": "banned", "unban": "unbanned", "hide": "hidden", "unhide": "shown again"}[a.action]
+    print(f"{what} {target}: {done}" if changed else f"{what} {target}: nothing to change")
 
 def cmd_accounts(a) -> None:
     try:
@@ -327,6 +374,29 @@ def main(argv=None) -> None:
     sp.add_argument("--behind-proxy", action="store_true",
                     help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limit)")
     sp.set_defaults(func=cmd_relay)
+
+    sp = sub.add_parser("race-server", help="host competitions (events, sign-ups, live races) for many openrides (on a server)")
+    sp.add_argument("action", nargs="?", default="serve", choices=["serve", "ban", "unban", "hide", "unhide"],
+                    help="serve (default), or moderate: ban/unban a rider id or address, hide/unhide an event")
+    sp.add_argument("target", nargs="?", help="the rider id, address or event id to moderate")
+    sp.add_argument("--reason", default="", help="why (written to the moderation log)")
+    sp.add_argument("--auth", default="rider-key", choices=["rider-key", "accounts"],
+                    help="how riders identify: server-issued rider keys, or openride accounts "
+                         "(--accounts-url; the introspection key in OPENRIDE_ACCOUNTS_INTROSPECT_KEY)")
+    sp.add_argument("--accounts-url", default="", help="the openride accounts service (with --auth accounts)")
+    sp.add_argument("--config", help="a JSON file of race server limits (docs/racing.md, 'Access, limits and abuse')")
+    sp.add_argument("--organiser", action="append", default=[], metavar="RIDER_ID",
+                    help="a rider who may add public calendar events (repeat for more)")
+    sp.add_argument("--host", default="0.0.0.0")
+    sp.add_argument("--port", type=int, default=8768)
+    sp.add_argument("--data", help="folder for events, results and routes (default: <openride home>/race-server)")
+    sp.add_argument("--profile-store", default="json",
+                    help="where rider profiles come from: json, json:PATH or python:package.module:factory")
+    sp.add_argument("--create-key", default="",
+                    help="only who knows this key may create events (or set OPENRIDE_RACE_CREATE_KEY)")
+    sp.add_argument("--behind-proxy", action="store_true",
+                    help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limits)")
+    sp.set_defaults(func=cmd_race_server)
 
     sp = sub.add_parser("accounts", help="run the online accounts service: sign-up and rider profiles (on a server)")
     sp.add_argument("--host", default="127.0.0.1")

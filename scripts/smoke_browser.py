@@ -11,6 +11,14 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * selects every route (3D world + preview) and checks the route geometry loads
   * starts a ride with a workout, checks the HUD updates and the rider moves
   * ends the ride and opens the saved activity
+  * races a ghost of that ride
+  * rides a route with a 200 W pacer: it is drawn in 3D with its name tag, the HUD shows the
+    gap and it changes, +5% on the fly, and the summary has the time against it
+  * competitions: creates a road race with ~30 bots on a sample route (in-process race
+    server), joins a private ride with its invite code, signs up from the Events tab, rides
+    it from the waiting room through the gun, checks the leaderboard and the competitors in
+    3D, sends a preset message, follows a bot, abandons, then watches the race as a
+    spectator and leaves
 Any uncaught exception or console.error (other than missing map tiles) fails the run.
 Needs Google Chrome / Chromium. Map tiles need internet, but missing tiles don't fail it.
 """
@@ -273,6 +281,8 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         print("  raced the recorded ride as a ghost")
         if shots:
             await b.shot(shots / "smoke-activity.png")
+        await pacer_step(b, shots)
+        await race_step(b, ids, shots)
         return b.errors
     except Exception:
         if b:
@@ -316,6 +326,152 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         elif "Traceback" in (out or ""):
             print(out)
             raise AssertionError("server raised an exception (see log above)")
+
+
+async def pacer_step(b: Browser, shots: Path | None) -> None:
+    """A route with a 200 W pacer (and a stronger one that waits) from the Pacers dialog."""
+    await b.js("document.querySelector('[data-tab=routes]').click(); document.querySelector('#btn-pacers').click();")
+    await b.until("!document.querySelector('#pacer-dialog').classList.contains('hidden') && document.querySelector('#pacer-dialog [data-act=new]')",
+                  10, "pacers dialog")
+    await b.js("document.querySelector('#pacer-dialog [data-act=new]').click();")
+    await b.until("document.querySelectorAll('#pacer-dialog .pc-row').length === 1", 10, "a pacer row")
+    await b.js("""const row = document.querySelector('#pacer-dialog .pc-row');
+      row.querySelector('[data-f=name]').value = 'Steady';
+      row.querySelector('[data-f=value]').value = '200';
+      document.querySelector('#pacer-dialog [data-act=done]').click();
+      window.openride.pacers.configure([...JSON.parse(localStorage.getItem('openride.pacers')).list,
+        { kind: 'ftp', value: 120, name: 'Tempo', mode: 'wait', wait_s: 15, kit: ['#4cc9f0', '#222222'] }]);""")
+    await b.until("document.querySelector('#pacer-count').textContent === '2'", 10, "pacers set up")
+    await b.js("window.openride.app.workoutId = null; document.querySelector('#ghost').value = '';"
+               "document.querySelector('#btn-ride').click();")
+    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "pacer ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && (window.openride.app.last.pacers || []).length === 2", 30, "pacers in the ride state")
+    await b.until("document.querySelectorAll('#pacer-panel .pc').length === 2 && !document.querySelector('#pacer-panel').classList.contains('hidden')",
+                  10, "pacers on the HUD")
+    first = await b.js("return document.querySelector('#pacer-panel .pc .g').textContent;")
+    await b.until(f"window.openride.app.last.pacers[0].gap_m > 3 && document.querySelector('#pacer-panel .pc .g').textContent !== {json.dumps(first)}",
+                  40, "the gap to the pacer to change")
+    drawn = await b.js("""const w = window.openride.world; const os = [];
+      w.scene.traverse(o => { if (o.userData && o.userData.draw) os.push(o); });
+      return [os.length, os.filter(t => t.parent && t.parent.visible).length];""")
+    assert drawn[0] == 2 and drawn[1] >= 1, f"pacers not drawn: {drawn}"
+    # +5% on the fly, with the key
+    await b.js("document.querySelector('#pacer-panel .pc').click();"
+               "window.dispatchEvent(new KeyboardEvent('keydown', { key: '.' }));")
+    await b.until("window.openride.app.last.pacers[0].target === '200 W +5%' && /\\+5%/.test(document.querySelector('#pacer-panel').textContent)",
+                  10, "pacer +5%")
+    print("  rode with pacers:", await b.js("return window.openride.app.last.pacers.map(p => `${p.name} ${p.target} ${p.power} W gap ${p.gap_m} m`).join(' | ');"))
+    await b.js("window.openride.world.cameraMode = 0;")
+    await asyncio.sleep(3)
+    if shots:
+        await b.shot(shots / "pacer-ride.png")
+        await b.js("window.openride.world.cameraMode = 2;")
+        await asyncio.sleep(2)
+        await b.shot(shots / "pacer-side.png")
+        await b.js("window.openride.world.cameraMode = 0;")
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .pacer-res')",
+                  60, "pacers in the ride summary")
+    if shots:
+        await b.shot(shots / "pacer-summary.png")
+    await b.js("document.querySelector('#sum-close').click(); window.openride.pacers.configure([]);")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && document.querySelector('#pacer-count').textContent === ''",
+                  10, "back to the menu, pacers off")
+    print("  pacer drawn, gap updating, +5% and the result in the summary")
+
+
+async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
+    """A road race against ~30 bots on the in-process race server, seen from the browser."""
+    # the shortest sample route: the bots must still be racing when we watch
+    rid = await b.js("return [...window.openride.app.routes].sort((a, b) => a.distance_m - b.distance_m)[0].id;")
+    ev = await b.js(f"""const r = await fetch('/api/race/events', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ name: 'Smoke race', route_id: '{rid}', start_in_s: 25, bots_per_category: 8, format: 'road' }}) }});
+      return [r.status, await r.json()];""")
+    assert ev[0] == 201, f"event not created: {ev}"
+    eid = ev[1]["event"]["id"]
+    await b.js("document.querySelector('[data-tab=events]').click();")
+    # a private ride: not on the calendar, joined with its invite code
+    priv = await b.js(f"""const r = await fetch('/api/race/events', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ name: 'Smoke private ride', route_id: '{rid}', start_in_s: 3600, bots_per_category: 1,
+        visibility: 'private' }}) }});
+      return [r.status, await r.json()];""")
+    assert priv[0] == 201 and priv[1].get("invite_code"), f"private ride not created: {priv}"
+    code, pid = priv[1]["invite_code"], priv[1]["event"]["id"]
+    await b.js(f"document.querySelector('#race-invite').value = '{code.lower()}'; document.querySelector('#race-invite-go').click();")
+    await b.until("document.querySelector('#su-ok') && document.querySelector('#su-cat').options.length"
+                  " && /Smoke private ride/.test(document.querySelector('#summary h2').textContent)", 20, "invite sign-up dialog")
+    await b.js("document.querySelector('#su-ok').click();")
+    pcard = f"#race-events .ev-card[data-id=\"{pid}\"]"
+    await b.until(f"document.querySelector('{pcard} .signed') && /Private/.test(document.querySelector('{pcard}').textContent)"
+                  f" && document.querySelector('{pcard} .invite').textContent === '{code}'", 20, "the private ride in the calendar")
+    print("  joined a private ride with its invite code", code)
+    card = f"#race-events .ev-card[data-id=\"{eid}\"]"
+    await b.until(f"document.querySelector('{card} button[data-act=signup]')", 20, "event card in the calendar")
+    await b.js(f"document.querySelector('{card} button[data-act=signup]').click();")
+    await b.until("document.querySelector('#su-ok') && document.querySelector('#su-cat').options.length"
+                  " && /Smoke race/.test(document.querySelector('#summary h2').textContent)"
+                  " && !document.querySelector('#summary').classList.contains('hidden')", 20, "sign-up dialog")
+    await b.js("document.querySelector('#su-ok').click();")
+    await b.until(f"document.querySelector('{card} button[data-act=ride]')", 20, "Ride button after signing up")
+    if shots:
+        await b.shot(shots / "race-calendar.png")
+    await b.js(f"document.querySelector('{card} button[data-act=ride]').click();")
+    await b.until("window.openride.app.racing && window.openride.app.last && window.openride.app.last.state === 'ready'"
+                  " && !document.querySelector('#race-wait').classList.contains('hidden')", 40, "waiting room")
+    await b.until("document.querySelectorAll('#race-panel tr[data-id]').length >= 30", 20, "the field in the leaderboard")
+    print("  signed up and in the waiting room with",
+          await b.js("return document.querySelectorAll('#race-panel tr[data-id]').length;"), "riders")
+    if shots:
+        await b.shot(shots / "race-waiting.png")
+    # the gun: the race clock starts our ride
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.race"
+                  " && window.openride.app.last.race.phase === 'racing'", 60, "the ride to start on the gun")
+    await b.until("window.openride.app.last.race.riders.filter(r => r.state === 'racing' && r.distance > 20).length >= 20",
+                  60, "bots racing")
+    drawn = await b.js("""const w = window.openride.world, rs = [...w.racers.values()];
+      return [rs.length, rs.filter(o => o.model).length, w.raceInst.count, rs.filter(o => o.tag).length];""")
+    assert drawn[0] >= 25 and drawn[1] >= 1 and drawn[1] + drawn[2] >= 25, f"competitors not drawn: {drawn}"
+    print(f"  racing: {drawn[0]} competitors drawn ({drawn[1]} full models, {drawn[2]} instanced, {drawn[3]} name tags)")
+    # a preset message: back from the race server as a toast in the panel and a bubble on our row
+    await b.until("document.querySelector('#race-panel [data-say=nice_pull]')", 10, "preset message buttons")
+    await b.js("document.querySelector('#race-panel [data-say=nice_pull]').click();")
+    await b.until("[...document.querySelectorAll('#race-panel .rp-msg')].some(m => /Nice pull!/.test(m.textContent))"
+                  " && document.querySelector('#race-panel tr.me .say')", 10, "the preset message shown")
+    print("  sent a preset message: Nice pull!")
+    # follow a bot from the leaderboard
+    bot = await b.js("""const tr = [...document.querySelectorAll('#race-panel tr[data-id]')].find(t => !t.classList.contains('me'));
+      tr.click(); return tr.dataset.id;""")
+    await b.until(f"window.openride.world.follow === '{bot}' && window.openride.app.last.race.follow === '{bot}'"
+                  " && document.querySelector('#race-panel .rp-me')", 20, "camera following a bot")
+    await asyncio.sleep(3)
+    if shots:
+        await b.shot(shots / "race-follow.png")
+    await b.js("document.querySelector('#race-panel .rp-me').click();")
+    await b.until("window.openride.world.follow === null", 10, "back to me")
+    print("  followed", bot, "and came back")
+    # abandon: DNF, the ride is saved with its race block
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && /Race complete/.test(document.querySelector('#summary').textContent)",
+                  60, "race summary")
+    if shots:
+        await b.shot(shots / "race-summary.png")
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+    # watch the rest as a spectator
+    await b.js("document.querySelector('[data-tab=events]').click();")
+    await b.until(f"document.querySelector('{card} button[data-act=watch]')", 30, "Watch button")
+    await b.js(f"document.querySelector('{card} button[data-act=watch]').click();")
+    await b.until("window.openride.app.spectating && !document.querySelector('#race-spec').classList.contains('hidden')"
+                  " && document.querySelectorAll('#race-panel tr[data-id]').length >= 30"
+                  " && window.openride.world.racers.size >= 20", 40, "spectator view")
+    await b.until("/Watching/.test(document.querySelector('#ride-state').textContent)", 20, "spectator HUD")
+    await asyncio.sleep(3)
+    if shots:
+        await b.shot(shots / "race-spectate.png")
+    await b.js("document.querySelector('#race-leave').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.openride.race.active", 20, "left the race")
+    print("  watched the race as a spectator")
 
 
 def main() -> int:

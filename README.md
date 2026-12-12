@@ -47,6 +47,16 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   and it rides beside you as a translucent cyclist. The HUD shows the gap in seconds
   (+0:12 behind, −0:05 ahead) and how far ahead or behind the ghost is. From the terminal:
   `openride ride ROUTE --ghost best`.
+- **Pacers**: up to three computer riders on any ride holding a target for you to follow (a
+  power, % FTP, W/kg, a speed, a finish time, your workout, a rider profile or your best ride
+  on the route), on your own bike's physics. See [Pacers](#pacers).
+- **Competitions**: create an event (road race or individual time trial, on any route, with
+  laps, categories, sprint and KOM points), sign up, and race a field of computer riders that
+  ride with the same physics as you, draft, attack on climbs and sprint for the line. Live
+  leaderboard per category, every competitor drawn on the road (about 100 riders stay
+  smooth), follow any rider with the camera, or just watch. Results with points and mountains
+  classifications. On your own computer with bots, or with other riders on a shared
+  **race server** (`openride race-server`). See [Competitions](#competitions).
 - **Smart trainer control (FTMS)**: simulation mode sends the real gradient, scaled by a
   difficulty slider like Zwift's, plus **24 virtual gears** (`+`/`−`) with the same ratios as
   Zwift's virtual shifting (0.75 to 5.49). ERG mode holds a target wattage.
@@ -263,6 +273,119 @@ and start the relay with `.venv/bin/openride relay --host 127.0.0.1 --behind-pro
 to keep it running). Riders then enter just `relay.example.org`. Limits: 60 riders a room, 16
 connections from one address, 2,000 rooms.
 
+### Competitions
+
+The **Events** tab is a calendar of races: *Live*, *Upcoming* and *Finished*.
+
+**Creating an event.** *Create event*: a name, one of your routes (optionally up and back), the
+format, the start time, laps (loop routes), bot difficulty (easy / normal / hard), drafting,
+and the categories. The default categories go by W/kg (FTP / weight): **A** 4.0 and up,
+**B** 3.2-4.0, **C** 2.5-3.2, **D** under 2.5, each with its own bots, start offset, ranking,
+points and KOM; change them or add your own. Timing points are *auto* (a KOM at the top of each
+categorised climb and an intermediate sprint half-way) or your own (sprint, KOM or split, at a
+distance).
+
+- **Road race**: mass start per category, drafting, packs. Ranked by finish order; points
+  for the finish and intermediate sprints (25, 20, 16, … and 10, 8, 6, …) and mountain points
+  by climb category (HC 20, 15, 12, … down to Cat 4: 1).
+- **Time trial**: riders start one at a time (every 30 s by default), no drafting, ranked by
+  time; timing points are splits.
+
+**Racing.** *Sign up* (you can race your category or a harder one), then *Ride* when the
+waiting room opens, 10 minutes before the start: the field by category and a countdown. Your
+ride starts by itself on the race clock (in a time trial, at your own start time). The
+leaderboard shows the overall and each category; click a rider to follow them with the
+camera (*Back to me* or `Esc` to return). The elevation profile and the map show every rider.
+*End ride* abandons (DNF); your ride is saved either way, with your place, which is updated
+when the results are final. *Watch* opens a race without riding (`←`/`→` change rider);
+*Results* shows the overall, category, points, mountains and timing-point classifications.
+
+**Racing bots on your own computer.** Nothing to set up: with no race server configured,
+openride runs one inside the app. Create an event a few minutes ahead with some bots per
+category, sign up, and ride. Everything stays on this computer (`~/.openride/race/`).
+
+**A central race server.** To race other people, everyone points openride at the same race
+server: Events → *Race server…* → its address (and the create key if it has one). The server
+owns the clock, the calendar, sign-ups, the race (bots ride there) and the results; each
+rider's openride sends its own rider 2 times a second and gets the whole field back. Run it like
+a relay (see above), on its own port:
+
+```bash
+.venv/bin/openride race-server --host 127.0.0.1 --behind-proxy --create-key "$KEY"
+# port 8768; data in ~/.openride/race-server (--data DIR); OPENRIDE_RACE_CREATE_KEY also works
+```
+
+behind an HTTPS proxy (`races.example.org { reverse_proxy 127.0.0.1:8768 }` with Caddy).
+Riders' names, categories, W/kg, kit colours and race positions are public on the server;
+weights and FTPs are not. A race running when the server stops is cancelled.
+
+**Who is who.** By default a race server gives each rider a secret rider key on their
+first sign-up (openride keeps it in `race_tokens.json`). With
+`--auth accounts --accounts-url https://accounts.example.org` (and the accounts service's
+introspect key in `OPENRIDE_ACCOUNTS_INTROSPECT_KEY`) riders sign in with their openride
+account instead: Settings → *openride accounts address* → Save → *Sign in*, which opens the
+accounts site to approve this openride. The account's name is the rider's name there.
+
+**Public events and private rides.** Only organisers put events on the public calendar:
+whoever has the create key, or riders listed with `--organiser RIDER_ID` (repeatable).
+Anyone else creates a **private ride**: not listed, joined with its invite code (Events →
+*Invite code* → *Join ride*), up to 20 riders and 50 bots, 3 upcoming per rider. A server
+caps events at 100 bots, and runs at most 50 races and 2000 bots at once; events start at
+most 90 days ahead. Change any of these with `--config policy.json` (see
+[docs/racing.md](docs/racing.md)).
+
+**Keeping it friendly.** Names and event titles are checked (no links, no slurs or
+profanity, also spelled with digits); in a race riders send only preset messages
+("Ride on", "Nice pull!", ...), one every 5 s, and anyone can mute a rider. Implausible
+numbers (over 25 W/kg for 5 s, 7 W/kg for 20 min, 120 km/h) are capped and the result is
+marked *under review*. Three sign-ups without starting in 30 days block sign-ups for a
+week. An event's organiser can remove and ban riders from it; the server's owner bans
+riders or addresses and hides events:
+
+```bash
+.venv/bin/openride race-server ban rk-0123456789ab --reason "abuse"   # or an address / network
+.venv/bin/openride race-server hide EVENT_ID                         # unban / unhide undo
+```
+
+Every moderation action is appended to `moderation.log.jsonl` in the server's data folder.
+
+**Rider profiles from a database.** Riders (name, weight, FTP, category, kit, country, and
+which ones are bots) are read through one small interface, `ProfileStore`. openride ships a
+JSON file (`profiles.json`); a database-backed store is a Python class with `get`, `get_many`
+and `list`, plugged in with one setting, `"profile_store": "python:package.module:factory"`
+in `settings.json`, or `openride race-server --profile-store python:package.module:factory`.
+Bots marked `is_bot` in the store join races before generated ones. See
+[docs/profiles-store.md](docs/profiles-store.md); the design of the whole feature is in
+[docs/racing.md](docs/racing.md).
+
+### Pacers
+
+Optional and off by default: press **Pacers** beside *Ride* to add up to three, or **Pacer**
+(`P`) during a ride. Each one is a rider on the road beside you with a name tag showing its
+target and the gap (`+12 s`: it is 12 s ahead of you; `−40 m`: you are 40 m ahead of it).
+The HUD lists them with the gap and their power; `−` / `+` (or `,` / `.` for the selected one,
+`;` to select the next) make it 5% easier or harder on the fly, `✕` removes it. Targets:
+
+| Target | The pacer rides |
+| --- | --- |
+| Power | a fixed wattage |
+| % of my FTP / W/kg | from your FTP or weight (Rider tab) |
+| Speed | a constant speed, whatever the gradient |
+| Finish time | so it reaches the end of the route at that time (`1:05:00`): the power is solved before the start over the route's gradients, either *constant power* or *harder on climbs* (more power uphill, less downhill), and corrected gently on the way |
+| Current workout | the workout's targets (a percentage of them) |
+| Rider profile | someone from your rider profiles (`profiles.json` or your `ProfileStore`): their weight and FTP, paced like a time-trialling race bot |
+| My earlier ride | a replay of one of your rides on this route ("My best on this route" by default), by time and distance like the ghost; a percentage makes it faster or slower |
+
+Pacers ride on the same physics as you (your weight, bike weight, CdA, rolling resistance, the
+road's gradient and surface), so a 200 W pacer goes exactly as fast as you do at 200 W.
+**Strict** pacers hold their target whatever you do; **waits for me** pacers ease off once they
+are more than half of the allowed gap ahead (20 s by default: the time you need to get to them
+at your speed) and never get further ahead than that. With **Draft behind pacers** on, sitting
+on a pacer's wheel saves the same air drag as in races. The ride summary (and the saved
+activity, under `summary.pacers`) has each pacer's time and yours against it. Pacers run in
+openride itself (the 4 Hz ride loop), not in the browser, so a tablet used as the screen shows
+the same; they are not used in races.
+
 ### Online accounts (in development)
 
 `openride accounts` is the start of a hosted service where riders keep a profile. So far a
@@ -299,6 +422,7 @@ Settings come from the environment:
 | `OPENRIDE_ACCOUNTS_BREACH_CHECK` | `0` turns off the breached-password check |
 | `OPENRIDE_GOOGLE_CLIENT_ID`, `OPENRIDE_GOOGLE_CLIENT_SECRET` | offer *Log in with Google* |
 | `OPENRIDE_MICROSOFT_CLIENT_ID`, `OPENRIDE_MICROSOFT_CLIENT_SECRET` | offer *Log in with Microsoft* (personal accounts: Outlook.com, Hotmail, Live) |
+| `OPENRIDE_ACCOUNTS_INTROSPECT_KEY` | a long random secret shared with race servers (`openride race-server --auth accounts`); unset, `/api/introspect` is off |
 
 How passwords are handled (following NIST SP 800-63B-4 and the OWASP cheat sheets): at least 15
 characters and up to 128, with no rules about capitals or symbols; passwords that are easy to
@@ -326,6 +450,25 @@ the password and a code. There is no other way back in if the app and the codes 
 that happened to the account: logins, wrong passwords, password and two-step changes. A login
 from a browser the account hasn't seen before is reported by email. The log keeps the network
 address and browser of each event for 180 days.
+
+**Connecting openride.** In openride, *Settings → Sign in* (with `accounts_url` set) opens
+`/connect/openride` in the browser. The rider logs in if needed and approves openride on this
+computer; the browser goes back to openride with a one-time code (valid two minutes, once),
+only ever to `http://127.0.0.1:PORT/api/account/callback` (or `localhost`, `[::1]`), and
+openride trades the code for an *app token* that it keeps in `~/.openride`, never in the page.
+An app token lasts 180 days and is listed on the security page under *Apps*, with when it was
+last used and a *Revoke* button. Logging out on every device does not disconnect apps;
+changing or resetting the password does. Signing out in openride revokes its token. What apps
+and race servers can call:
+
+| Call | What |
+| --- | --- |
+| `POST /api/connect/token` `{code, redirect_uri}` | openride exchanges the code: `{token, id, name, expires_at}` |
+| `GET /api/me`, `Authorization: Bearer TOKEN` | `{id: "acct-N", name, email_verified, created}`; never the email address; 401 for a revoked or expired token |
+| `POST /api/token/revoke`, `Authorization: Bearer TOKEN` | the token ends (204) |
+| `POST /api/introspect` `{token}`, `X-Openride-Introspect-Key: KEY` | for race servers: `{active: true, id, name, verified}` or `{active: false}`; not counted as a use |
+
+They are rate-limited per network address, and unknown tokens or wrong keys are slowed down.
 
 **Google and Microsoft.** Register an application with the provider (Google Cloud console →
 *OAuth client ID*, type *Web application*; Microsoft Entra → *App registrations*, account type
@@ -388,6 +531,8 @@ change the virtual rider's effort.
 | `V` / `F` | street-level photos on/off / full screen |
 | `L` | swap road side (keep left/right) |
 | `M` | sound on/off |
+| `P` | add a pacer |
+| `,` `.` / `;` | selected pacer −/+ 5% / select the next pacer |
 
 When you end the ride you get a summary with an interval table, and the ride is saved under
 **Activities** with charts and a TCX download. Rides are also checkpointed every minute, so
@@ -503,6 +648,11 @@ openride activities               list saved rides   (activities rm ID... delete
 openride upload ID... [--to strava|intervals]
 openride relay [--port 8766] [--behind-proxy]
                                   run a relay for group rides over the internet (on a server)
+openride race-server [--port 8768] [--data DIR] [--create-key KEY] [--profile-store SPEC] [--behind-proxy]
+                    [--auth rider-key|accounts] [--accounts-url URL] [--organiser ID] [--config policy.json]
+                                  host competitions for many riders (on a server)
+openride race-server ban|unban|hide|unhide TARGET [--reason TEXT] [--data DIR]
+                                  moderate: a rider id, an address or network, or an event id
 openride accounts [--port 8767] [--behind-proxy]
                                   run the online accounts service (on a server; in development)
 ```
@@ -519,6 +669,11 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `workouts/` | imported workouts |
 | `activities/` | each ride as `.json` (every second + intervals) and `.tcx` |
 | `cache/tiles/` | elevation and imagery cache: a route ridden once works offline |
+| `profiles.json` | rider profiles (the JSON `profile_store`), including roster bots |
+| `race/` | the in-process race server: events, results and their routes |
+| `race_tokens.json` | your rider key, sign-up and event admin tokens and invite codes, per race server |
+| `account.json` | your openride accounts app token, if you signed in (Settings) |
+| `race-server/` | `openride race-server`'s data (events, results, routes) |
 | `models/` | optional: your own rider model, `rider.glb` (see *Your look*) |
 
 ## Map data and terms
@@ -565,8 +720,12 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - `openride/route.py`: GPX/TCX parsing, 10 m resampling, DEM fill, median + Gaussian elevation
   smoothing, grade lookup.
 - `openride/session.py`: the ride loop (4 Hz), trainer updates, workouts, recording, TCX.
+- `openride/race/`: competitions: `events.py` (events, categories, timing points),
+  `engine.py` + `bots.py` (the race simulation, timing and scoring), `hub.py` (the race server,
+  central or in-process), `client.py` (openride talking to it), `profiles.py` (ProfileStore).
 - `openride/web/`: the 3D app (`world.js` renderer, `rider.js` cyclist with three levels of
-  detail, `look.js` the rider's look and its editor, `app.js` UI, `street.js` photos).
+  detail, `look.js` the rider's look and its editor, `app.js` UI, `street.js` photos,
+  `race.js` events and races).
 - `openride/look.py`: validation of the look in settings and group rides.
 
 Virtual speed comes from your power and the route's gradient, not from the trainer's flywheel,
@@ -591,8 +750,13 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
   simulated devices, then checks the saved activity and TCX.
+- `tests/test_race_*.py`: competitions: events, profiles, the engine and bots, the race server
+  (HTTP and websocket), the client, the UI's pure helpers, and `test_race_e2e.py` with the
+  real parts together (in-process and over the network).
 - `scripts/smoke_browser.py`: loads the real page in headless Chrome, builds the 3D world for
-  every route, rides, ends the ride, and fails on any JavaScript error. Run it from pytest with
+  every route, rides, ends the ride, races a ghost, then rides a race against ~30 bots
+  (waiting room, gun, leaderboard, follow a rider, abandon, watch), and fails on any
+  JavaScript error. Run it from pytest with
   `OPENRIDE_BROWSER_TEST=1`.
 - Run both locally before merging: `.venv/bin/python -m pytest -q`, then
   `.venv/bin/python scripts/smoke_browser.py`. The GitHub Actions workflows (the tests on

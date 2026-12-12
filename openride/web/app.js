@@ -1,6 +1,8 @@
 import { World, groupKit, setImageryKind } from './world.js';
 import { StreetView } from './street.js';
 import { RideSound } from './sound.js';
+import { initRace } from './race.js';
+import { initPacers } from './pacer.js';
 import { mountLookEditor, kitLook, normalizeLook } from './look.js';
 import { mountRiderPreview } from './rider.js';
 
@@ -51,7 +53,17 @@ function send(cmd) {
 
 function onMessage(m) {
   switch (m.type) {
-    case 'state': app.last = m; if (app.riding) { world.setState(m); world.setGroup(m.group); updateHud(m); } break;
+    case 'state':
+      app.last = m;
+      if (app.riding) {
+        world.setState(m);
+        if (m.race && race.active) race.onView(m.race, m); else world.setGroup(m.group);
+        pacers.onState(m);
+        updateHud(m);
+      }
+      break;
+    case 'race': if (app.spectating) race.onView(m); break;   // watching a race: no session
+    case 'session': if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000); break;
     case 'group': app.group = m; renderGroup(); break;
     case 'live': renderLive(m); break;
     case 'devices': app.devices = m.devices; renderDevices(); break;
@@ -60,6 +72,7 @@ function onMessage(m) {
     case 'finished': showSummary(m); break;
     case 'uploaded': toast(m.message, m.error ? 7000 : 3000); break;
     case 'error': toast(m.message); break;
+    case 'race_said': if (!m.ok) toast(m.message || 'Message not sent'); break;
   }
 }
 
@@ -70,6 +83,7 @@ $$('nav button').forEach(b => b.onclick = () => {
   // the Ride bar (route, workout, Ride) belongs to the tabs where a ride is set up
   $('#menu > footer').classList.toggle('hidden', !RIDE_TABS.has(b.dataset.tab));
   if (b.dataset.tab === 'activities') loadActivities();
+  if (b.dataset.tab === 'events') race.loadEvents();
 });
 const RIDE_TABS = new Set(['routes', 'workouts', 'group']);
 
@@ -412,6 +426,7 @@ const FIELDS = [
   ['auto_upload_strava', 'Upload every ride to Strava', 'check'],
   ['auto_upload_intervals', 'Upload every ride to intervals.icu', 'check'],
   ['scenery_from_osm', 'Buildings, guardrails, bridges and road widths (OpenStreetMap)', 'check'],
+  ['accounts_url', 'openride accounts address (empty: no online account)', 'url'],
 ];
 
 async function loadSettings() {
@@ -430,6 +445,7 @@ async function loadSettings() {
     : type === 'select'
     ? `<label>${label}<select name="${k}">${step.map(o => `<option ${app.settings[k] === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`
     : type === 'text' ? `<label>${label}<input name="${k}" type="password" autocomplete="off" value="${esc(app.settings[k])}"></label>`
+    : type === 'url' ? `<label>${label}<input name="${k}" type="url" autocomplete="off" placeholder="https://accounts.example.org" value="${esc(app.settings[k] || '')}"></label>`
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`).join('') +
     `<p class="hint full">Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−): 24 gears with the same ratios as Zwift's virtual shifting
      (0.75 to 5.49). Leave the chain in one real gear and enter it under "Real gear for virtual shifting"; gear 12 then feels like 36×15.
@@ -448,10 +464,15 @@ async function loadSettings() {
      <p class="hint full">Uploads: for Strava, create your own API application at strava.com/settings/api (any name and website;
      callback domain <code>localhost</code>), paste its client ID and secret above, save, then press Connect. For intervals.icu,
      copy the API key from intervals.icu → Settings → Developer. Rides are uploaded as TCX with power, cadence, HR and climbs.</p>
+     <div class="full uploads"><b>openride account</b> <span id="acct-state" class="hint">…</span> <span id="acct-btns"></span></div>
+     <p class="hint full">An openride account lets race servers that use openride accounts know it is you. Enter the accounts
+     address above, save, then press Sign in: your browser opens the accounts site to approve this openride. openride keeps
+     only an app token for it on this computer; Sign out revokes it.</p>
      <div class="full"><button class="primary" type="submit">Save</button></div>`;
   if (lookEditor) lookEditor.dispose();
   lookEditor = mountLookEditor($('#look-editor'), app.look, (l) => { app.look = l; applyLook(l); }, touchOnly ? null : mountRiderPreview);
   refreshStrava();
+  refreshAccount();
 }
 $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
@@ -518,6 +539,16 @@ async function refreshStrava() {
   b.innerHTML = st.connected ? '<button type="button" id="strava-off">Disconnect</button>'
     : st.configured ? '<a class="upload primary" href="/api/strava/connect">Connect Strava</a>' : '';
   if (st.connected) $('#strava-off').onclick = async () => { await fetch('/api/strava', { method: 'DELETE' }); refreshStrava(); };
+}
+
+// the openride accounts sign-in (the token itself never reaches the page)
+async function refreshAccount() {
+  const st = await (await fetch('/api/account')).json();
+  const s = $('#acct-state'), b = $('#acct-btns'); if (!s) return;
+  s.textContent = st.signed_in ? `Signed in as ${st.name || st.id}` : st.configured ? 'not signed in' : 'add the accounts address, then Save';
+  b.innerHTML = st.signed_in ? '<button type="button" id="acct-off">Sign out</button>'
+    : st.configured ? '<a class="upload primary" href="/api/account/connect">Sign in</a>' : '';
+  if (st.signed_in) $('#acct-off').onclick = async () => { await fetch('/api/account', { method: 'DELETE' }); refreshAccount(); };
 }
 
 const SERVICES = { strava: 'Strava', intervals: 'intervals.icu' };
@@ -641,27 +672,54 @@ async function startRide() {
   if (!app.routeId) return;
   if (!app.route || app.route.id !== app.routeId) await selectRoute(app.routeId);
   const back = outBackBox.checked && !app.route.loop;
-  app.rideRoute = back ? outAndBack(app.route) : app.route;
-  world.setTurnaround(back ? app.rideRoute.turnaround_m : null);
   const ghostId = $('.ghost-pick').classList.contains('hidden') ? '' : ghostSel.value;
-  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null });
+  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null,
+         pacers: pacers.forStart() });
   world.setGhost(!!ghostId);
   $('#m-ghost-box').classList.toggle('hidden', !ghostId);
+  enterHud(back ? outAndBack(app.route) : app.route, { workout: app.workouts.find(w => w.id === app.workoutId) || null });
+}
+
+// The HUD over the 3D view: riding (a session on the server), or watching a race (spectator:
+// no session, no trainer controls). racing: a competition (race.js drives the race panels).
+function enterHud(rideRoute, { workout = null, spectator = false, racing = false } = {}) {
+  app.rideRoute = rideRoute;
+  world.setTurnaround(rideRoute.out_and_back ? rideRoute.turnaround_m : null);
   sound.start(); sound.lastGear = null;   // the Ride click is the gesture browsers want before audio
   $('#btn-sound').classList.toggle('off', !sound.enabled);
-  app.riding = true; app.endSent = false; app.rideOpenedAt = performance.now();
+  app.riding = !spectator; app.spectating = spectator; app.racing = racing;
+  app.endSent = false; app.rideOpenedAt = performance.now();
   app.last = null;   // the previous ride's final state must not drive this one
-  app.wk = app.workouts.find(w => w.id === app.workoutId) || null;
+  app.wk = workout;
   $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
+  $('#hud').classList.toggle('spectating', spectator);
   $('#workout-panel').classList.toggle('hidden', !app.wk);
-  $('#street').classList.toggle('hidden', !street.enabled);
+  $('#street').classList.toggle('hidden', !street.enabled || spectator);
+  if (racing) { world.setGhost(false); $('#m-ghost-box').classList.add('hidden'); }
+  pacers.enter(racing || spectator);
   world.setPreview(false);
   world.dist = 0; world.targetDist = 0;
   setTimeout(drawHudProfile, 50);
 }
 
+// Back from the HUD (or the ride summary) to the menu.
+function leaveHud() {
+  $('#summary').classList.add('hidden'); $('#hud').classList.add('hidden'); $('#menu').classList.remove('hidden');
+  $('#hud').classList.remove('spectating');
+  if (race.active) race.leave();
+  app.riding = app.spectating = app.racing = false; app.autoStarted = false;
+  sound.update(0, 0, false);
+  loadActivities();
+  app.rideRoute = null; world.setTurnaround(null); world.setGhost(false); world.setGroup([]); world.setRace(null);
+  pacers.leave();
+  $('#group-panel').classList.add('hidden');
+  world.setPreview(true);
+  updateSelection();   // this ride is now a ghost you can race
+}
+
+// Returns at(d) -> [x, y] on the canvas, for marks on top (the race draws its riders).
 function drawHudProfile(pos) {
-  const r = app.rideRoute || app.route; if (!r) return;
+  const r = app.rideRoute || app.route; if (!r) return null;
   const c = $('#profile');
   const step = Math.max(1, Math.floor(r.points.length / 900));
   const pts = r.points.filter((_, i) => i % step === 0);
@@ -688,9 +746,25 @@ function drawHudProfile(pos) {
       if (b - a > g.measureText(label).width + 8) g.fillText(label, a + 4, 30);
     }
   }
+  if (!info) return null;
+  return (d) => {
+    const i = Math.min(pts.length - 1, Math.max(0, Math.round(d / r.distance_m * (pts.length - 1))));
+    return [info.x(i), info.y(pts[i][2])];
+  };
 }
 
-function drawMinimap(s) {
+// The map position at `d` metres along the ride route (minimap coordinates).
+function mapPoint(r, C, d) {
+  const P = r.points;
+  if (r.loop) d = ((d % r.distance_m) + r.distance_m) % r.distance_m;
+  let lo = 0, hi = P.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m][3] <= d) lo = m; else hi = m; }
+  const seg = P[hi][3] - P[lo][3], f = seg > 0 ? Math.max(0, Math.min(1, (d - P[lo][3]) / seg)) : 0;
+  return [C.pts[lo][0] + (C.pts[hi][0] - C.pts[lo][0]) * f, C.pts[lo][1] + (C.pts[hi][1] - C.pts[lo][1]) * f];
+}
+
+// s: {distance, lat?, lon?}; dots (a race): [{d, color, big}]
+function drawMinimap(s, dots = null) {
   const r = app.rideRoute || app.route; if (!r) return;
   const c = $('#minimap'), dpr = window.devicePixelRatio || 1;
   c.width = 220 * dpr; c.height = 220 * dpr;
@@ -710,7 +784,11 @@ function drawMinimap(s) {
   const done = Math.floor(s.distance / r.distance_m * (C.pts.length - 1));
   g.strokeStyle = '#ff6a13'; g.beginPath();
   C.pts.slice(0, done + 1).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
-  const px = s.lon * C.k * C.sc + C.ox, py = -s.lat * C.sc + C.oy;
+  for (const dt of dots || []) {
+    const [x, y] = mapPoint(r, C, dt.d);
+    g.fillStyle = dt.color; g.beginPath(); g.arc(x, y, dt.big ? 4.5 : 2.5, 0, 7); g.fill();
+  }
+  const [px, py] = s.lat != null ? [s.lon * C.k * C.sc + C.ox, -s.lat * C.sc + C.oy] : mapPoint(r, C, s.distance);
   g.fillStyle = '#fff'; g.beginPath(); g.arc(px, py, 5, 0, 7); g.fill();
   g.strokeStyle = '#ff6a13'; g.lineWidth = 2; g.stroke();
 }
@@ -757,11 +835,13 @@ function updateHud(s) {
   // auto-start when the rider starts pedalling
   // auto-start when the rider starts pedalling, once the terrain around them has loaded
   // (or after 30 s on a slow connection); Start / Space always starts immediately
-  if (s.state === 'ready' && s.power > 30 && !app.autoStarted &&
+  // (never in a race: that starts on the race clock)
+  if (s.state === 'ready' && s.power > 30 && !app.autoStarted && !app.racing &&
       (world.loading === 0 || performance.now() - app.rideOpenedAt > 30000)) { app.autoStarted = true; send({ cmd: 'resume' }); }
   street.update(s.lat, s.lon, s.heading);
   const now = performance.now();
-  if (now - lastProfileDraw > 1000) { lastProfileDraw = now; drawHudProfile(s.distance); drawMinimap(s); }
+  if (app.racing) race.afterHud(s);    // the race draws the profile and map, with every rider
+  else if (now - lastProfileDraw > 1000) { lastProfileDraw = now; drawHudProfile(s.distance); drawMinimap(s, pacers.dots()); }
   const w = s.workout;
   if (w && app.wk) {
     $('#wk-label').textContent = w.done ? 'Workout complete 🎉' : (w.label || (w.kind === 'free' ? 'Free ride' : 'Steady'));
@@ -777,10 +857,14 @@ function updateHud(s) {
 function togglePause() {
   sound.start();
   const st = app.last?.state;
+  if (app.racing && st === 'ready') return;   // the race clock starts the ride
   if (st === 'riding') send({ cmd: 'pause' }); else { app.autoStarted = true; send({ cmd: 'resume' }); }
 }
 $('#btn-go').onclick = togglePause;
-$('#btn-end').onclick = () => { if (confirm('End this ride and save it?')) send({ cmd: 'end' }); };
+$('#btn-end').onclick = () => {
+  const msg = app.racing && app.last?.state !== 'finished' ? 'Abandon the race (you will be DNF) and save the ride?' : 'End this ride and save it?';
+  if (confirm(msg)) send({ cmd: 'end' });
+};
 $('#btn-up').onclick = () => send({ cmd: 'shift', delta: 1 });
 $('#btn-down').onclick = () => send({ cmd: 'shift', delta: -1 });
 $('#btn-cam').onclick = () => world.cycleCamera();
@@ -835,24 +919,20 @@ window.addEventListener('keydown', (e) => {
 
 function showSummary(m) {
   const s = m.summary || {};
+  if (app.spectating) return;   // not ours
   app.riding = false; app.autoStarted = false;
   sound.update(0, 0, false);
   $('#hud').classList.add('hidden');
   $('#summary').classList.remove('hidden');
-  $('#summary').innerHTML = `<div class="box wide"><h2>Ride complete</h2><div>${esc(s.route_name)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
+  $('#summary').innerHTML = `<div class="box wide"><h2>${s.race ? 'Race complete' : 'Ride complete'}</h2><div>${esc(s.route_name)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
+    ${race.summaryBlock(s)}
+    ${pacers.summaryBlock(s)}
     ${statsGrid(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
     <div class="row">${m.activity_id ? `<span class="hint">Saved.</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">Download TCX</a> <button id="sum-detail">Charts</button> ${uploadButtons(m.activity_id, s)}` : '<p class="hint">Nothing was recorded.</p>'}
     <button id="sum-close">Back to menu</button></div></div>`;
-  const backToMenu = () => {
-    $('#summary').classList.add('hidden'); $('#menu').classList.remove('hidden');
-    loadActivities();
-    app.rideRoute = null; world.setTurnaround(null); world.setGhost(false); world.setGroup([]);
-    $("#group-panel").classList.add("hidden");
-    world.setPreview(true);
-    updateSelection();   // this ride is now a ghost you can race
-  };
+  const backToMenu = leaveHud;
   // the charts open over the menu, so closing them doesn't leave an empty screen
   if (m.activity_id) $('#sum-detail').onclick = () => { backToMenu(); showActivity(m.activity_id); };
   $('#sum-close').onclick = backToMenu;
@@ -960,14 +1040,25 @@ $('#g-leave').onclick = async () => { app.group = await (await fetch('/api/group
       failed: 'Strava sign-in failed; check the client ID and secret' }[st] || st, 6000);
     history.replaceState(null, '', '/');
   }
+  const ac = new URLSearchParams(location.search).get('account');      // back from the accounts site
+  if (ac) {
+    toast({ connected: 'Signed in to your openride account', denied: 'Sign-in was cancelled',
+      failed: 'Signing in failed: check the accounts address and try again' }[ac] || ac, 6000);
+    history.replaceState(null, '', '/');
+  }
 }
 world.onProgress = (n) => $('#loading').classList.toggle('hidden', n === 0);
 const tileInfo = fetch('/api/tiles').then(r => r.json()).then(t => {
   setImageryKind(t.imagery?.kind);
   $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');
 }).catch(() => {});
-window.openride = { world, app, sound };  // handy for debugging from the console
+const pacers = initPacers({ world, send, toast, app });
+const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, loadRoutes, selectRoute,
+  outAndBack, fmtTime });
+// handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
+window.openride = { world, app, sound, race, pacers, mockRace: (o) => race.mockRace(o) };
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();
 if (app.routes.length) selectRoute(app.routes[0].id);
+race.resume();   // reloaded during a race

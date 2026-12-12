@@ -19,6 +19,7 @@ from .workout import Workout
 
 if TYPE_CHECKING:
     from .ghost import Ghost
+    from .pacer import PacerGroup
 
 log = logging.getLogger("openride.session")
 
@@ -78,6 +79,13 @@ class RideSession:
         self.started_at: Optional[float] = None
         self.activity_id: Optional[str] = None
         self.on_finish: Callable[["RideSession"], None] = lambda s: None
+        # races (docs/racing.md): the event this ride is in, where its finish line is (a loop
+        # raced over laps ends there, not at the route's end), and the "race" summary block
+        self.race_event_id: Optional[str] = None
+        self.finish_at: Optional[float] = None
+        self.race: Optional[dict] = None
+        # pacers (pacer.py): computer riders holding a target beside you, None when off
+        self.pacers: Optional["PacerGroup"] = None
         self._task: Optional[asyncio.Task] = None
         self._last_sample = 0.0
         self._last_ele = route.at(0).ele
@@ -200,11 +208,16 @@ class RideSession:
         cw = 0.5 * self.bike.air_density(0) * self.bike.cda * q ** 3
         return max(s.min_trainer_grade, min(s.max_trainer_grade, g)), self.bike.crr * q, min(2.55, cw)
 
-    def surface(self) -> str:
-        d, turn = self.distance, self.route.data.get("turnaround_m")
+    def surface(self, d: Optional[float] = None) -> str:
+        d = self.distance if d is None else d
+        turn = self.route.data.get("turnaround_m")
         if turn and d > turn:          # out and back: the same road, ridden in reverse
             d = 2 * turn - d
         return osm.surface_at(self.scenery, d)
+
+    def crr_factor(self, d: float) -> float:
+        """Rolling resistance at `d` relative to smooth tarmac (pacers ride the same road)."""
+        return SURFACE_CRR.get(self.surface(d), 1.0) if self.scenery else 1.0
 
     def trainer_grade(self, grade: float) -> float:
         return self.trainer_params(grade)[0]
@@ -223,6 +236,9 @@ class RideSession:
         self.distance += self.speed * dt
         self.elapsed += dt
         self.workout_t += dt
+        if self.pacers is not None:
+            self.pacers.tick(dt, self.distance, self.speed, self.elapsed, self.crr_factor,
+                             self.workout_target()[0] if self.workout is not None else None)
         if self.speed > 0.3 or power > 0:
             self.moving += dt
         self.energy_j += power * dt
@@ -237,6 +253,9 @@ class RideSession:
 
         if not self.route.loop and self.distance >= self.route.length:
             self.distance = self.route.length
+            self.state = "finished"
+        if self.finish_at and self.distance >= self.finish_at:
+            self.distance = self.finish_at
             self.state = "finished"
 
         if self.elapsed - self._last_sample >= 1.0 or self.state == "finished":
@@ -307,6 +326,7 @@ class RideSession:
             "climb": self.segment_tracker.state(self.elapsed, self.distance),
             "draft": round(self.draft * 100),
             "surface": self.surface(),
+            "pacers": self.pacers.state(self.elapsed, self.distance) if self.pacers else None,
         }
 
     def summary(self) -> dict:
@@ -332,7 +352,14 @@ class RideSession:
             "workout": self.workout.name if self.workout else None,
             "workout_id": self.workout.id if self.workout else None,
             "workout_scale": self.workout_scale if self.workout else None,
+            **({"race": self.race} if self.race else {}),
+            **({"pacers": self.pacers.summary(self.elapsed, self.distance, self._at_finish())}
+               if self.pacers and self.pacers.pacers else {}),
         }
+
+    def _at_finish(self) -> bool:
+        end = self.finish_at or (None if self.route.loop else self.route.length)
+        return end is not None and self.distance >= end - 0.5
 
     def intervals(self) -> list[dict]:
         """Per-segment results for a workout ride (target vs actual)."""
@@ -387,6 +414,20 @@ class RideSession:
         base.with_suffix(".tcx").write_text(to_tcx(self.samples, self.route.name, intervals,
                                                    self.workout.name if self.workout else ""))
         return self.activity_id
+
+
+def update_race_summary(activities_dir: Path, activity_id: str, race: dict) -> bool:
+    """Rewrite a saved ride's "race" block (the final results arrive after the ride)."""
+    p = activities_dir / f"{activity_id}.json"
+    try:
+        doc = json.loads(p.read_text())
+        doc["summary"]["race"] = race
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    tmp = p.with_suffix(".json.part")
+    tmp.write_text(json.dumps(doc, separators=(",", ":")))
+    tmp.replace(p)
+    return True
 
 
 def normalized_power(powers: list[float]) -> float:
