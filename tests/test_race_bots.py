@@ -161,3 +161,16 @@ def test_same_seed_same_decisions():
         return [round(b.power(ctx(elapsed=i * 0.25, grade=(i % 40) / 4.0, climb_left_m=1000.0,
                                   distance=3000 + i), 0.25), 6) for i in range(500)]
     assert run(9) == run(9) and run(9) != run(10)
+
+
+def test_bot_ids_are_valid_for_categories_with_a_plus():
+    # "A+" is a valid category id but "+" is not allowed in rider ids: the field and tick
+    # validators would drop such bots on every client (invisible riders)
+    from openride.race.protocol import clean_field_entry
+    ev = event(categories=[{"id": "A+", "name": "A+", "min_wkg": 4.5, "bots": 5},
+                           {"id": "Ap", "name": "Ap", "min_wkg": 0, "max_wkg": 4.5, "bots": 5}])
+    field = make_field(ev, [], 7)
+    assert len(field) == 10 and len({e.id for e in field}) == 10
+    for e in field:
+        assert PROFILE_ID.match(e.id), e.id
+        assert clean_field_entry({"id": e.id, "category": e.category, "name": e.name}) is not None

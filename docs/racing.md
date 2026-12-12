@@ -199,9 +199,23 @@ Order classes: finished → racing → waiting → dnf → dns.
 - **Time trial**: ranking by time only; points and kom stay 0.
 - **DNF**: withdrew, not heard for STALE_S (60 s) while racing, or still racing when the
   race closes. **DNS**: real rider never heard from by start + LATE_JOIN_S.
-- **Closing**: per category, CLOSE_AFTER_S (1200 s) after that category's first finisher
-  (its riders still out become DNF); the race closes when nobody is waiting/racing, or
-  MAX_RACE_S (6 h) after the gun.
+- **Closing**: road race: per category, CLOSE_AFTER_S (1200 s) after that category's first
+  finisher (its riders still out become DNF). Time trial: per category at its last
+  starter's start + the winning time + CLOSE_AFTER_S, and only riders on the road become
+  DNF (a rider waiting for their slot never does). The race closes when nobody is
+  waiting/racing, or MAX_RACE_S (6 h) after the gun.
+- Places at lines and the finish go by crossing time, not by when the crossing reached the
+  engine: a real rider's report can arrive after a bot that crossed later, so each new
+  crossing re-scores its line (and the finish) for its category.
+- **Real riders' claims** (`update_real`): the distance grows at most by what they could
+  ride since the last report (a token bucket, BURST_S = 2 s of slack at MAX_SPEED_KMH; many
+  reports in quick succession share it), and never faster than a physics ceiling:
+  BikeModel at CEIL_POWER_X (3) x their FTP, CdA 0.18 (x 0.55 with drafting), Crr 0.001,
+  0.7-1.4 x their weight, on the steepest descent within reach, carrying speed from a
+  descent as long as it would last. Reported power is capped at 6 x FTP. A rider who
+  finishes on a report clamped at the line gets the crossing time from their speed.
+- A late entrant in a road race may start until max(start + LATE_JOIN_S, sign-up +
+  LATE_GRACE_S (120 s)).
 
 ### Results (`engine.results()`, stored by the hub, `GET .../results`)
 
@@ -293,11 +307,21 @@ or live):
 - An event cancelled while live: broadcast `cancelled`, drop the engine, no results.
 
 Sign-up uses `profiles.clean_profile(body.profile)`; if the hub's ProfileStore has that id
-the stored profile wins (the database is authoritative). Real riders are what openride
+the stored profile wins (the database is authoritative). Identity: the in-process hub
+trusts its own openride (`signup(..., trusted=True)`). Over HTTP a stored (non-bot) profile
+is only used when the store's optional `verify(profile_id, credential)` accepts the body's
+`credential` (else 403); any other id is bound to the first `credential` that signs up
+with it (`<data>/rider_claims.json`, sha256) and later sign-ups with that id must send the
+same one (400 without, 403 another). openride sends a random per-server credential kept
+in `race_tokens.json`. Real riders are what openride
 sends; bots come from the store (`is_bot`) or are generated. Data folder: `<data>/events`,
-`<data>/routes`. Rate limits: CREATES_PER_HOUR per address, SOCKETS_PER_ADDRESS,
+`<data>/routes`. Rate limits: CREATES_PER_HOUR per address (a create that uploads a
+route counts even when it fails; the route is only written once the event is valid),
+SIGNUPS_PER_HOUR (120) per address and SIGNUPS_PER_EVENT (20) per address and event,
+SOCKETS_PER_ADDRESS,
 MAX_SUBSCRIBERS per event, ws `max_msg_size` 64 KB, HTTP body 16 MB (routes), state
-messages over 10/s from one socket dropped. `trust_proxy`: take the address from
+messages over 10/s from one rider dropped (per rider, not per socket). One connection per
+rider and event: a second rider hello for the same rider closes the older socket with 4409. `trust_proxy`: take the address from
 X-Forwarded-For (last), like `group.Relay`.
 
 ### Race server HTTP API
@@ -313,7 +337,7 @@ Errors are `{"error": "message"}` with the status. All bodies JSON.
 | `GET /api/events/{id}` | | `{"event": EventPublic, "phase", "server_now"}`; 404 |
 | `PATCH /api/events/{id}` | update body, `X-Openride-Admin: <admin_token>` | `{"event"}`; 400, 403, 404, 409 |
 | `DELETE /api/events/{id}` | `X-Openride-Admin` | 204 (cancel; delete if already finished/cancelled); 403, 404 |
-| `POST /api/events/{id}/entries` | `{"profile": RiderProfile dict, "category": "B" \| null}` | 201 `{"entry": EntrantPublic, "entry_token", "allowed_categories", "start_offset_s": n \| null}`; 400, 404, 409 |
+| `POST /api/events/{id}/entries` | `{"profile": RiderProfile dict, "category": "B" \| null, "credential": "16-256 chars"}` | 201 `{"entry": EntrantPublic, "entry_token", "allowed_categories", "start_offset_s": n \| null}`; 400, 403, 404, 409, 429 |
 | `DELETE /api/events/{id}/entries/{rider_id}` | `X-Openride-Entry: <entry_token>` | 204; 403, 404 |
 | `GET /api/events/{id}/live` | | `live()`: `{"phase", "t", "server_now", "field", "riders"}` |
 | `GET /api/events/{id}/results` | | Results; 404 until finished |
@@ -332,7 +356,7 @@ client → hub:
 
 | type | fields | notes |
 |---|---|---|
-| `hello` | `event_id`, `role` (`rider`/`spectator`), `rider_id`, `token` (entry token, riders), `proto` | `protocol.clean_hello`. Bad: close 4400; unknown event 4404; bad token 4401 |
+| `hello` | `event_id`, `role` (`rider`/`spectator`), `rider_id`, `token` (entry token, riders), `proto` | `protocol.clean_hello`. Bad: close 4400; unknown event 4404; bad token 4401; replaced by a newer connection of the same rider 4409 |
 | `state` | `rider`: `{state, distance, speed_kmh, power, cadence, hr, elapsed}` | riders only, every SEND_EVERY (0.5 s); `protocol.clean_rider_state` then `engine.update_real` |
 | `ping` | `c`: client time.time() | answered with `pong` |
 | `withdraw` | | rider abandons (DNF / entry removed before the start) |
@@ -498,8 +522,12 @@ Readings of points the contract left open (each is also in its module's docstrin
 
 **Client / local server**
 - A bare race server address on the local network (`192.168.1.20`) means port 8767.
-- Our start offset comes from, in order: the welcome's `start_offset_s`, the sign-up's
-  answer (late entries), our field entry, the category's offset (road).
+- Our start offset comes from, in order: our entry in the latest `field` (time-trial slots
+  move as riders sign up or withdraw), the welcome's `start_offset_s`, the sign-up's
+  answer (late entries), the category's offset (road).
+- Results from a remote server go through `client.clean_results` (every number typed,
+  ids and categories matched, text bounded); race.js still escapes or `int()`s everything
+  it puts in the page.
 - `leave` withdraws only while the race is on and we have not finished; leaving the waiting
   room keeps the entry (`DELETE .../signup` un-signs). `leave` / `end` also stop and save the
   race ride and broadcast the usual `finished` message.

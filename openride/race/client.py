@@ -7,15 +7,19 @@ RemoteRaceClient (HTTP + websocket to ``settings.race_server_url``) or a LocalRa
 the same: same methods, same message dicts, same RaceError(status, message).
 
 Everything received from a remote server is validated (protocol.clean_tick / clean_field,
-``clean_event`` here for event dicts, ``_plain`` for results; events.Event.from_dict is NOT
+``clean_event`` here for event dicts, ``clean_results`` for results; events.Event.from_dict is NOT
 used for remote data: event dicts are only displayed and read for a few numbers).
 
 Choices where the contract left room (docs/racing.md):
 - A bare race server address on the local network ("192.168.1.20") means port 8767, the
   race server's default (group.host_url alone would pick openride's 8765).
-- The rider's start offset is, in order: the welcome's ``start_offset_s``, the one sign-up
-  answered (late entries), our field entry once the race is on, the category's offset in a
-  road race. A time trial rider before the gun has no known start yet (my_start_local None).
+- The rider's start offset is, in order: our entry in the latest "field" (it follows
+  sign-ups and withdrawals that move time-trial slots), the welcome's ``start_offset_s``,
+  the one sign-up answered (late entries), the category's offset in a road race. A time
+  trial rider with none of these has no known start yet (my_start_local None).
+- Sign-ups to a remote race server carry a per-server rider credential (a random secret
+  kept with the tokens): the server binds our rider id to it, so nobody else can enter
+  races under our id.
 - ``leave`` withdraws only when the race is on and we have not finished: leaving the
   waiting room keeps the entry.
 - The activity's ``race`` block: ``of`` is the number of competitors overall (``pos`` is
@@ -29,6 +33,7 @@ import logging
 import math
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -39,8 +44,8 @@ from .. import group as groups
 from .events import FORMATS, KOM_CATEGORIES, MAX_CATEGORIES, MAX_TIMING_POINTS, ROUTE_ID, STATUSES, TP_KINDS
 from .hub import RaceError, RaceHub   # noqa: F401  (RaceError is part of this module's API)
 from .profiles import CATEGORY_ID, COLOUR, PROFILE_ID, RiderProfile, category_for
-from .protocol import (ADMIN_HEADER, CREATE_HEADER, ENTRY_HEADER, EVENT_ID, MAX_RACE_S, PHASES, PROTO, SEND_EVERY,
-                       WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT, clean_field, clean_field_entry, clean_tick,
+from .protocol import (ADMIN_HEADER, CREATE_HEADER, ENTRY_HEADER, EVENT_ID, MAX_RACE_S, PHASES, PROTO, RIDER_STATES, SEND_EVERY,
+                       WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT, WS_REPLACED, clean_field, clean_field_entry, clean_tick,
                        clean_tick_row)
 
 log = logging.getLogger("openride.race")
@@ -52,6 +57,7 @@ PING_EVERY_S = 10.0
 MAX_WS_MSG = 8 * 1024 * 1024  # a tick of 1,000 riders is ~200 KB
 EXTRAPOLATE_MAX_S = 5.0       # move riders on from the last tick at most this long
 DRAFT_RANGE_M = 15.0
+MAX_RESULT_ROWS = 5000
 
 
 # ------------------------------------------------------------------ validation --
@@ -73,22 +79,71 @@ def _list(v: Any) -> list:
     return v if isinstance(v, list) else []
 
 
-def _plain(v: Any, depth: int = 0) -> Any:
-    """JSON from the network, kept to plain values: finite numbers, bounded strings and
-    sizes (results and polled live data, which are only displayed)."""
-    if depth > 8:
+def _int(v: Any, hi: float = 1e6) -> int:
+    return int(_n(v, 0, hi, 0))
+
+
+def _clean_result_row(d: Any) -> Optional[dict]:
+    if not isinstance(d, dict) or not PROFILE_ID.match(str(d.get("id") or "")):
         return None
-    if v is None or isinstance(v, bool):
-        return v
-    if isinstance(v, (int, float)):
-        return v if math.isfinite(v) else None
-    if isinstance(v, str):
-        return v[:500]
-    if isinstance(v, list):
-        return [_plain(x, depth + 1) for x in v[:5000]]
-    if isinstance(v, dict):
-        return {str(k)[:64]: _plain(x, depth + 1) for k, x in list(v.items())[:5000]}
-    return None
+    cat, country = str(d.get("category") or ""), str(d.get("country") or "")
+    return {"pos": _int(d.get("pos")), "cat_pos": _int(d.get("cat_pos")), "id": d["id"],
+            "name": _txt(d.get("name"), 24) or "Rider", "category": cat if CATEGORY_ID.match(cat) else "?",
+            "is_bot": bool(d.get("is_bot")), "country": country if re.match(r"^[A-Z]{2}$", country) else None,
+            "state": d.get("state") if d.get("state") in RIDER_STATES else "dnf",
+            "time_s": _n(d.get("time_s"), 0, 1e6, 2, None), "gap_s": _n(d.get("gap_s"), 0, 1e6, 1, None),
+            "distance_m": _n(d.get("distance_m"), 0, 5e6), "avg_power": _int(d.get("avg_power"), 3000),
+            "avg_wkg": _n(d.get("avg_wkg"), 0, 40, 2), "points": _int(d.get("points"), 10000),
+            "kom": _int(d.get("kom"), 10000)}
+
+
+def _clean_ranking(v: Any, key: str) -> dict:
+    out = {}
+    for cid, rows in list(v.items())[:MAX_CATEGORIES] if isinstance(v, dict) else []:
+        if CATEGORY_ID.match(str(cid)):
+            out[cid] = [{"pos": _int(r.get("pos")), "id": r["id"], "name": _txt(r.get("name"), 24) or "Rider",
+                         key: _int(r.get(key), 10000)}
+                        for r in _list(rows)[:MAX_RESULT_ROWS]
+                        if isinstance(r, dict) and PROFILE_ID.match(str(r.get("id") or ""))]
+    return out
+
+
+def clean_results(d: Any) -> Optional[dict]:
+    """Results JSON (docs/racing.md, "Results") from a race server, every field checked and
+    typed: numbers are numbers, ids and categories match their patterns, text is bounded.
+    None when it is not results at all."""
+    if not isinstance(d, dict):
+        return None
+    rows = lambda v: [r for r in map(_clean_result_row, _list(v)[:MAX_RESULT_ROWS]) if r]   # noqa: E731
+    cats = []
+    for c in _list(d.get("categories"))[:MAX_CATEGORIES]:
+        if isinstance(c, dict) and CATEGORY_ID.match(str(c.get("id") or "")):
+            colour = str(c.get("color") or "")
+            cats.append({"id": c["id"], "name": _txt(c.get("name"), 40) or c["id"],
+                         "color": colour if COLOUR.match(colour) else "#888888"})
+    tps = []
+    for tp in _list(d.get("timing_points"))[:1000]:
+        if not isinstance(tp, dict):
+            continue
+        cr = [{"id": c["id"], "category": str(c.get("category")) if CATEGORY_ID.match(str(c.get("category") or "")) else "?",
+               "time_s": _n(c.get("time_s"), 0, 1e6, 2, None), "points": _int(c.get("points"), 10000)}
+              for c in _list(tp.get("crossings"))[:MAX_RESULT_ROWS]
+              if isinstance(c, dict) and PROFILE_ID.match(str(c.get("id") or ""))]
+        tps.append({"id": _txt(tp.get("id"), 24), "name": _txt(tp.get("name"), 40),
+                    "kind": tp.get("kind") if tp.get("kind") in TP_KINDS else "split",
+                    "lap": _int(tp.get("lap"), 1000), "distance_m": _n(tp.get("distance_m"), 0, 5e6),
+                    "crossings": cr})
+    eid, rid = str(d.get("event_id") or ""), str(d.get("route_id") or "")
+    by_cat = d.get("by_category") if isinstance(d.get("by_category"), dict) else {}
+    return {"event_id": eid if EVENT_ID.match(eid) else "", "name": _txt(d.get("name"), 80),
+            "format": d.get("format") if d.get("format") in FORMATS else "road",
+            "route_id": rid if ROUTE_ID.match(rid) else "", "route_name": _txt(d.get("route_name"), 80),
+            "distance_m": _n(d.get("distance_m"), 0, 5e6), "laps": int(_n(d.get("laps"), 1, 1000, 0, 1)),
+            "start_at": _n(d.get("start_at"), 0, 1e11, 3), "finished_at": _n(d.get("finished_at"), 0, 1e11, 3, None),
+            "provisional": bool(d.get("provisional")), "categories": cats, "overall": rows(d.get("overall")),
+            "by_category": {cid: rows(v) for cid, v in list(by_cat.items())[:MAX_CATEGORIES] if CATEGORY_ID.match(str(cid))},
+            "points": _clean_ranking(d.get("points"), "points"), "kom": _clean_ranking(d.get("kom"), "kom"),
+            "timing_points": tps}
 
 
 def _clean_category(d: Any) -> Optional[dict]:
@@ -233,7 +288,7 @@ class RaceFeed:
                 return
             self.tick, self.tick_at, self.phase = msg, time.time(), msg["phase"]
         elif kind == "results" and isinstance(d.get("results"), dict):
-            self.results = _plain(d["results"])
+            self.results = clean_results(d["results"])
             self.phase = "finished"
             msg = {"type": "results", "results": self.results}
         elif kind == "cancelled":
@@ -349,10 +404,12 @@ class RemoteFeed(RaceFeed):
                             for t in tasks:
                                 t.cancel()
                         code = ws.close_code
-                        if code in (WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT):
+                        if code in (WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT, WS_REPLACED):
                             self.status = "closed"
                             self.error = self.error or {WS_BAD_TOKEN: "The race server did not accept our entry",
-                                                        WS_NO_EVENT: "The race server has no such event"}.get(code, "The race server refused us")
+                                                        WS_NO_EVENT: "The race server has no such event",
+                                                        WS_REPLACED: "This rider joined the race from another openride"
+                                                        }.get(code, "The race server refused us")
                             return
             except asyncio.CancelledError:
                 raise
@@ -411,7 +468,8 @@ class RaceClient:
     async def create_event(self, body: dict, route: Optional[dict] = None) -> dict: raise NotImplementedError
     async def update_event(self, eid: str, body: dict, admin_token: str) -> dict: raise NotImplementedError
     async def cancel_event(self, eid: str, admin_token: str) -> None: raise NotImplementedError
-    async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None) -> dict: raise NotImplementedError
+    async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None,
+                     credential: Optional[str] = None) -> dict: raise NotImplementedError
     async def withdraw(self, eid: str, rider_id: str, entry_token: str) -> None: raise NotImplementedError
     async def live(self, eid: str) -> dict: raise NotImplementedError
     async def results(self, eid: str) -> dict: raise NotImplementedError
@@ -465,8 +523,10 @@ class LocalRaceClient(RaceClient):
     async def cancel_event(self, eid: str, admin_token: str) -> None:
         _hub_call(self.hub.cancel_event, eid, admin_token)
 
-    async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None) -> dict:
-        return _hub_call(self.hub.signup, eid, profile.to_dict(), category)
+    async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None,
+                     credential: Optional[str] = None) -> dict:
+        # in-process: this computer's own rider, trusted like the profile store itself
+        return _hub_call(self.hub.signup, eid, profile.to_dict(), category, trusted=True)
 
     async def withdraw(self, eid: str, rider_id: str, entry_token: str) -> None:
         _hub_call(self.hub.withdraw, eid, rider_id, entry_token)
@@ -566,9 +626,10 @@ class RemoteRaceClient(RaceClient):
     async def cancel_event(self, eid: str, admin_token: str) -> None:
         await self._req("DELETE", f"/api/events/{self._eid(eid)}", None, {ADMIN_HEADER: admin_token})
 
-    async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None) -> dict:
+    async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None,
+                     credential: Optional[str] = None) -> dict:
         d = await self._req("POST", f"/api/events/{self._eid(eid)}/entries",
-                            {"profile": profile.to_dict(), "category": category})
+                            {"profile": profile.to_dict(), "category": category, "credential": credential})
         entry = _clean_entrant(d.get("entry"))
         tok = str(d.get("entry_token") or "")
         if entry is None or not 8 <= len(tok) <= 128:
@@ -592,7 +653,10 @@ class RemoteRaceClient(RaceClient):
                 "riders": [r for r in map(clean_tick_row, _list(d.get("riders"))[:1000]) if r]}
 
     async def results(self, eid: str) -> dict:
-        return _plain(await self._req("GET", f"/api/events/{self._eid(eid)}/results"))
+        res = clean_results(await self._req("GET", f"/api/events/{self._eid(eid)}/results"))
+        if res is None:
+            raise RaceError(502, "the race server sent broken results")
+        return res
 
     async def fetch_route(self, rid: str) -> dict:
         if not ROUTE_ID.match(str(rid)):
@@ -657,6 +721,9 @@ class RaceController:
         all_[self._key(eid)] = {k: v for k, v in cur.items() if v is not None}
         if not all_[self._key(eid)]:
             del all_[self._key(eid)]
+        self._write(all_)
+
+    def _write(self, all_: dict) -> None:
         tmp = self.tokens_path.with_suffix(".json.part")
         tmp.write_text(json.dumps(all_, indent=1))
         try:
@@ -704,9 +771,22 @@ class RaceController:
     async def cancel_event(self, eid: str) -> None:
         await self.client.cancel_event(eid, self._admin(eid))
 
+    def credential(self) -> str:
+        """Our rider credential for this race server (made on first use, kept with the
+        tokens; one per server, so a server can't replay it to another)."""
+        key = f"{self.client.url or 'local'}|@credential"
+        cur = self._tokens().get(key)
+        if isinstance(cur, dict) and isinstance(cur.get("secret"), str) and len(cur["secret"]) >= 16:
+            return cur["secret"]
+        secret = secrets.token_urlsafe(24)
+        all_ = self._tokens()
+        all_[key] = {"secret": secret}
+        self._write(all_)
+        return secret
+
     async def signup(self, eid: str, category: Optional[str] = None) -> dict:
         p = self.profile()
-        d = await self.client.signup(eid, p, category or None)
+        d = await self.client.signup(eid, p, category or None, self.credential() if self.client.url else None)
         self._keep(eid, entry=d["entry_token"], rider_id=p.id, category=d["entry"]["category"],
                    start_offset_s=d.get("start_offset_s"))
         return {"entry": d["entry"], "allowed_categories": d.get("allowed_categories", [])}
@@ -804,13 +884,13 @@ class RaceController:
         feed, ev = self.feed, self.event
         if feed is None or ev is None or self.me is None:
             return None
+        if self.me in feed.field:        # the latest field: slots move as riders come and go
+            return feed.field[self.me]["start_offset_s"]
         if feed.start_offset_s is not None:
             return feed.start_offset_s
         so = self.tokens(ev["id"]).get("start_offset_s")
         if isinstance(so, (int, float)):
             return float(so)
-        if feed.phase in ("racing", "finished") and self.me in feed.field:
-            return feed.field[self.me]["start_offset_s"]
         if ev["format"] == "road":
             cat = (self.joined or {}).get("category")
             c = next((c for c in ev["categories"] if c["id"] == cat), None)
@@ -939,9 +1019,11 @@ def tick_block(block: dict, feed: Optional[RaceFeed], me: str) -> dict:
 def result_block(block: dict, results: dict, me: str) -> dict:
     overall = results.get("overall") if isinstance(results.get("overall"), list) else []
     row = next((r for r in overall if isinstance(r, dict) and r.get("id") == me), None)
-    if row:
-        block.update({k: row.get(k) for k in ("pos", "cat_pos", "time_s", "points", "kom")},
-                     category=row.get("category") or block["category"], of=len(overall))
+    if row:     # typed again: this block is saved with the activity and shown later
+        cat = str(row.get("category") or "")
+        block.update({k: _int(row.get(k)) for k in ("pos", "cat_pos", "points", "kom")},
+                     time_s=_n(row.get("time_s"), 0, 1e6, 2, None),
+                     category=cat if CATEGORY_ID.match(cat) else block["category"], of=len(overall))
     return block
 
 

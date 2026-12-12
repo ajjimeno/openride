@@ -31,7 +31,9 @@ export function fmtClock(s) {
 }
 export const fmtGap = (s) => `+${fmtClock(s)}`;
 export const fmtKm = (m) => `${((m || 0) / 1000).toFixed(m >= 100000 ? 0 : 1)} km`;
-const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+// a whole number for HTML (results come from a race server: never interpolate them raw)
+const int = (x) => { const n = Math.round(Number(x)); return Number.isFinite(n) ? n : 0; };
+const ordinal = (n) => (n = int(n)) + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 
 // The leaderboard's time column: race time for a category leader, +m:ss behind it, the
 // distance when there is no time gap yet, the start offset while waiting, DNF / DNS.
@@ -683,25 +685,25 @@ export function initRace(ctx) {
       ...(road ? [['points', 'Points'], ['kom', 'Mountains']] : []), ...((res.timing_points || []).length ? [['tp', 'Timing points']] : [])];
     const colour = (cid) => safeColor((cats.find(c => c.id === cid) || {}).color);
     const table = (rows, catPos) => `<table class="iv res"><tr><th>#</th><th>Rider</th><th>Cat</th><th>Time</th><th>Gap</th><th>Avg W</th><th>W/kg</th>${road ? '<th>Pts</th><th>KOM</th>' : ''}</tr>
-      ${rows.map(r => `<tr class="${r.id === (S.info && S.info.profile && S.info.profile.id) ? 'me' : ''}"><td>${r.state === 'finished' ? (catPos ? r.cat_pos : r.pos) : esc(String(r.state).toUpperCase())}</td>
+      ${rows.map(r => `<tr class="${r.id === (S.info && S.info.profile && S.info.profile.id) ? 'me' : ''}"><td>${r.state === 'finished' ? int(catPos ? r.cat_pos : r.pos) : esc(String(r.state).toUpperCase())}</td>
       <td>${esc(r.name)}${r.is_bot ? ' <small class="hint">bot</small>' : ''}</td><td><i class="dot" style="background:${colour(r.category)}"></i>${esc(r.category)}</td>
       <td>${r.state === 'finished' ? fmtClock(r.time_s) : fmtKm(r.distance_m)}</td><td>${r.gap_s ? fmtGap(r.gap_s) : ''}</td>
-      <td>${r.avg_power ?? ''}</td><td>${r.avg_wkg != null ? Number(r.avg_wkg).toFixed(1) : ''}</td>${road ? `<td>${r.points || ''}</td><td>${r.kom || ''}</td>` : ''}</tr>`).join('')}</table>`;
+      <td>${r.avg_power != null ? int(r.avg_power) : ''}</td><td>${r.avg_wkg != null ? (Number(r.avg_wkg) || 0).toFixed(1) : ''}</td>${road ? `<td>${int(r.points) || ''}</td><td>${int(r.kom) || ''}</td>` : ''}</tr>`).join('')}</table>`;
     const ranking = (key) => cats.map(c => {
       const rows = (res[key] || {})[c.id] || [];
       return rows.length ? `<h3><i class="dot" style="background:${colour(c.id)}"></i>${esc(c.name)}</h3><table class="iv"><tr><th>#</th><th>Rider</th><th>${key === 'kom' ? 'KOM' : 'Points'}</th></tr>
-        ${rows.map(r => `<tr><td>${r.pos}</td><td>${esc(r.name)}</td><td>${r[key]}</td></tr>`).join('')}</table>` : '';
+        ${rows.map(r => `<tr><td>${int(r.pos)}</td><td>${esc(r.name)}</td><td>${int(r[key])}</td></tr>`).join('')}</table>` : '';
     }).join('') || '<p class="hint">Nobody scored.</p>';
-    const tpHtml = () => (res.timing_points || []).map(tp => `<h3>${esc(tp.name)} <small class="hint">${esc(tp.kind)} · lap ${tp.lap} · ${fmtKm(tp.distance_m)}</small></h3>
+    const tpHtml = () => (res.timing_points || []).map(tp => `<h3>${esc(tp.name)} <small class="hint">${esc(tp.kind)} · lap ${int(tp.lap)} · ${fmtKm(tp.distance_m)}</small></h3>
       <table class="iv"><tr><th>#</th><th>Rider</th><th>Cat</th><th>Time</th>${tp.kind !== 'split' ? '<th>Points</th>' : ''}</tr>
       ${(tp.crossings || []).slice(0, 30).map((c, i) => `<tr><td>${i + 1}</td><td>${esc(names[c.id] || c.id)}</td><td><i class="dot" style="background:${colour(c.category)}"></i>${esc(c.category)}</td>
-        <td>${fmtClock(c.time_s)}</td>${tp.kind !== 'split' ? `<td>${c.points || ''}</td>` : ''}</tr>`).join('')}</table>`).join('');
+        <td>${fmtClock(c.time_s)}</td>${tp.kind !== 'split' ? `<td>${int(c.points) || ''}</td>` : ''}</tr>`).join('')}</table>`).join('');
     const body = (t) => t === 'overall' ? table(res.overall || [], false)
       : t.startsWith('cat:') ? table((res.by_category || {})[t.slice(4)] || [], true)
       : t === 'points' ? ranking('points') : t === 'kom' ? ranking('kom') : tpHtml();
     const render = () => {
       m.innerHTML = `<div class="box wide"><h2>${esc(res.name)}</h2>
-        <div class="hint">${res.format === 'tt' ? 'Time trial' : 'Road race'} · ${esc(res.route_name)} · ${fmtKm(res.distance_m)}${res.laps > 1 ? ` · ${res.laps} laps` : ''}
+        <div class="hint">${res.format === 'tt' ? 'Time trial' : 'Road race'} · ${esc(res.route_name)} · ${fmtKm(res.distance_m)}${int(res.laps) > 1 ? ` · ${int(res.laps)} laps` : ''}
           · ${new Date(localTime(res.start_at)).toLocaleString()}${res.provisional ? ' · <b>provisional</b>' : ''}</div>
         <div class="chips">${tabs.map(([k, l]) => `<button class="chip ${k === S.resTab ? 'on' : ''}" data-rt="${esc(k)}">${esc(l)}</button>`).join('')}</div>
         <div class="ivwrap res-wrap">${body(S.resTab)}</div>
@@ -715,8 +717,8 @@ export function initRace(ctx) {
   // The ride summary's race block (activity summary "race").
   function summaryBlock(s) {
     const r = s && s.race; if (!r) return '';
-    return `<div class="race-sum"><b>${r.pos ? ordinal(r.pos) : '--'}</b>${r.of ? ` of ${r.of}` : ''}${r.cat_pos ? ` · ${ordinal(r.cat_pos)} in ${esc(r.category)}` : ''}
-      · ${esc(r.event_name)} · ${fmtClock(r.time_s)}${r.points ? ` · ${r.points} pts` : ''}${r.kom ? ` · ${r.kom} KOM` : ''}
+    return `<div class="race-sum"><b>${int(r.pos) ? ordinal(r.pos) : '--'}</b>${int(r.of) ? ` of ${int(r.of)}` : ''}${int(r.cat_pos) ? ` · ${ordinal(r.cat_pos)} in ${esc(r.category)}` : ''}
+      · ${esc(r.event_name)} · ${fmtClock(r.time_s)}${int(r.points) ? ` · ${int(r.points)} pts` : ''}${int(r.kom) ? ` · ${int(r.kom)} KOM` : ''}
       <button type="button" data-race-results="${esc(r.event_id)}">Results</button></div>`;
   }
   document.addEventListener('click', (e) => {

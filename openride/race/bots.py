@@ -65,7 +65,8 @@ def generate_bots(category: Category, n: int, seed: int, *, taken: Sequence[str]
     - W/kg spread evenly over the category's range (max_wkg None: up to min_wkg + 1.0;
       min_wkg 0: from max(1.5, max_wkg - 1.0)), shuffled; weight uniform in DEFAULT_WEIGHTS;
       ftp_w = round(wkg x weight); bike_weight_kg 8.
-    - id ``f"bot-{category.id.lower()}-{i}-{seed % 65536:04x}"``, unique against ``taken``.
+    - id ``f"bot-{cid}-{i}-{seed % 65536:04x}"`` (cid: category.id lower case, "+" -> "p", so
+      the id is a valid PROFILE_ID), unique against ``taken``.
     - a name (first name + surname from built-in lists, never a real pro's), a country,
       kit colours; is_bot True; category = category.id.
     Deterministic for a given (category, n, seed)."""
@@ -75,12 +76,13 @@ def generate_bots(category: Category, n: int, seed: int, *, taken: Sequence[str]
     rng.shuffle(wkgs)
     used = set(taken)
     names = set()
+    cid = category.id.lower().replace("+", "p")      # PROFILE_ID has no "+"
     out = []
     for i, wkg in enumerate(wkgs):
-        pid = f"{BOT_PREFIX}{category.id.lower()}-{i}-{seed % 65536:04x}"
+        pid = f"{BOT_PREFIX}{cid}-{i}-{seed % 65536:04x}"
         k = 2
         while pid in used:
-            pid = f"{BOT_PREFIX}{category.id.lower()}-{i}-{seed % 65536:04x}-{k}"
+            pid = f"{BOT_PREFIX}{cid}-{i}-{seed % 65536:04x}-{k}"
             k += 1
         used.add(pid)
         weight = round(rng.uniform(*DEFAULT_WEIGHTS), 1)

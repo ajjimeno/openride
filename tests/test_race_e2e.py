@@ -184,7 +184,7 @@ def test_local_openride_with_its_in_process_hub(tmp_path, monkeypatch):
             assert seen, "the waiting room's field never reached the browser"
             race = seen["race"]
             assert race["phase"] == "waiting" and seen["state"] == "ready"
-            assert 200 < race["countdown_s"] <= 300 + 10 * 17 + 60     # our TT slot, known before the gun
+            assert 300 < race["countdown_s"] <= 300 + 30 * 17 + 60     # our TT slot (30 s apart), known before the gun
             assert {r["category"] for r in race["riders"]} == {"A", "B", "C", "D"}
             await ws.close()
             assert (await c.post("/api/race/leave")).status == 200
@@ -194,4 +194,35 @@ def test_local_openride_with_its_in_process_hub(tmp_path, monkeypatch):
             assert core.race_hub.profiles.path == tmp_path / "club.json"
         finally:
             await c.close()
+    asyncio.run(go())
+
+
+def test_time_trial_slot_follows_later_signups(tmp_path):
+    """Our TT start moves when someone signs up in an earlier category: the client must
+    take it from the latest field, not the welcome it got when it joined."""
+    async def go():
+        clock = Clock()
+        hub = RaceHub(tmp_path / "race", JsonProfileStore(tmp_path / "profiles.json"), clock=clock)
+        ctl = controller(tmp_path, LocalRaceClient(hub))
+        cats = [{"id": "A", "name": "A", "min_wkg": 4.0, "bots": 3}, {"id": "B", "name": "B", "max_wkg": 4.0, "bots": 3}]
+        ev = (await ctl.create_event({"name": "TT", "route_id": "e2e0abcd01", "start_in_s": 120, "format": "tt",
+                                      "tt_interval_s": 30, "categories": cats}, road()))["event"]
+        eid = ev["id"]
+        assert (await ctl.signup(eid))["entry"]["category"] == "B"
+        clock.t += 60
+        await hub.run_once()
+        await ctl.join(eid)
+        await hub.run_once()
+        before = ctl._my_offset()
+        assert before == ctl.feed.start_offset_s == 90.0          # after A's three bots
+        strong = RiderProfile(id="u-strong", name="Bea", weight_kg=60, ftp_w=300)
+        hub.signup(eid, strong.to_dict(), "A", trusted=True)      # A gets one more starter
+        await hub.run_once()
+        assert ctl.feed.field["u-me"]["start_offset_s"] == 120.0
+        assert ctl._my_offset() == 120.0 and ctl.my_start_local() == ev["start_at"] + 120.0 - ctl.feed.offset
+        clock.t = ev["start_at"] + 1
+        await hub.run_once()
+        assert ctl._my_offset() == 120.0 == hub._live[eid].engine.start_offset("u-me")
+        await ctl.close()
+        await hub.close()
     asyncio.run(go())

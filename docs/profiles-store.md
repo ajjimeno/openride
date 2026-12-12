@@ -34,6 +34,7 @@ class ProfileStore(Protocol):
     def list(self, *, is_bot: Optional[bool] = None, category: Optional[str] = None,
              limit: int = 1000) -> list[RiderProfile]: ...
     def save(self, profile: RiderProfile) -> None: ...      # optional
+    def verify(self, profile_id: str, credential: str) -> bool: ...   # optional
 ```
 
 - `get`: one profile, or `None` when the id doesn't exist (never raise for "not found").
@@ -45,6 +46,11 @@ class ProfileStore(Protocol):
 - `save`: insert or replace by id. A store openride may not write to sets
   `readonly = True` and raises `ReadOnlyStore` from `save` (or has no `save`: then
   `load_store` sets `readonly = True` for you).
+- `verify` (optional, race servers): `True` when ``credential`` proves the caller is the
+  rider ``profile_id`` (a password check, a signed token from your profile service, ...).
+  A race server only lets a sign-up over the network use a stored profile when `verify`
+  says so; without `verify`, stored riders can't sign up remotely (403) and must use the
+  race server's own openride or another id. Never raise: return `False`.
 - Calls are **synchronous** and made from the asyncio event loop, rarely (sign-up, race
   start, settings). Keep them fast: under ~100 ms, caching if the database is remote.
   They must be safe to call from any thread.
@@ -131,7 +137,8 @@ environment variables or files under `home`: the spec has no room for secrets, o
   rider's database id as `profile_id` in settings.
 - **Race server sign-up**: the rider's openride sends its profile; if the server's store
   has that id, the **stored** profile is used instead (the database is authoritative for
-  weight, FTP and category). Unknown ids race with what they sent.
+  weight, FTP and category), once `verify` accepts the request's credential. Unknown ids
+  race with what they sent, bound to the credential they first signed up with.
 - **Bots**: at the start of a race, `list(is_bot=True)` gives roster bots, placed in each
   category by `category_for`; generated bots fill the rest.
 - The numbers are copied into the event entry at sign-up; later profile changes don't

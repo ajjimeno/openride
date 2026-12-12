@@ -30,6 +30,8 @@ ENTRY_HEADER = "X-Openride-Entry"      # a rider's entry token (withdraw)
 CREATE_HEADER = "X-Openride-Create-Key"   # the server's create key, when it has one
 WS_BAD_TOKEN = 4401       # websocket close codes
 WS_NO_EVENT = 4404
+WS_REPLACED = 4409        # the same rider connected again (from another openride): this one is closed
+CREDENTIAL = re.compile(r"^[A-Za-z0-9_.~+/=-]{16,256}$")   # a rider's sign-up credential
 WS_BAD_HELLO = 4400
 
 RIDER_STATES = ("waiting", "racing", "finished", "dnf", "dns")

@@ -22,9 +22,21 @@ Readings of the contract where it left room:
   "finished" report within 10 m of it (rounding in their openride). Their timing-line
   crossings and 50 m track come from their reports; between reports the leaderboard shows
   them extrapolated (never past the line).
-- Closing is per category: a category closes CLOSE_AFTER_S after *its* first finisher
-  (otherwise a slow category on a long course would be all DNF when the fastest one
-  finishes); the race closes when nobody is left racing or waiting, or at MAX_RACE_S.
+- Closing is per category: in a road race a category closes CLOSE_AFTER_S after *its*
+  first finisher (otherwise a slow category on a long course would be all DNF when the
+  fastest one finishes). In a time trial a category closes at its last starter's start +
+  its winning time + CLOSE_AFTER_S (late starters are never cut short, and a rider waiting
+  for their slot is never DNS by it).
+  The race closes when nobody is left racing or waiting, or at MAX_RACE_S.
+- Places and points at lines and the finish follow the crossing times, not the order the
+  crossings reach the engine (a real rider's report can arrive after a bot that crossed
+  later): each new crossing re-scores its line / the finish for its category.
+- Real riders' claims: the distance may grow by at most what a rider could ride since the
+  last report (no fresh allowance per report: a token bucket with BURST_S of slack at
+  MAX_SPEED_KMH), and never faster than a physics ceiling: BikeModel at CEIL_POWER_X x their
+  FTP, very aero (CEIL_CDA, full draft when the event drafts), low rolling resistance,
+  0.7-1.4 x their weight, on the steepest descent ahead. Reported power is capped at
+  MAX_POWER_X x FTP. A late entrant in a road race has LATE_GRACE_S from sign-up to start.
 - Timing point results: in a time trial every point is reported as kind "split".
   Crossings are listed by time since the rider's own start.
 """
@@ -53,6 +65,11 @@ DRAFT_RANGE_M = 15.0
 SEE_M = 200.0                # a bot sees riders this far ahead / behind
 GROUP_GAP_M = 10.0
 MIN_GAP_M = 0.8             # a rider level with another drafts as if this far behind
+BURST_S = 2.0               # real riders: report jitter allowed, as seconds at MAX_SPEED_KMH
+CEIL_POWER_X = 3.0          # the speed ceiling assumes this x FTP for as long as they like ...
+CEIL_CDA, CEIL_CRR = 0.18, 0.001   # ... on a time-trial position and perfect tyres
+MAX_POWER_X = 6.0           # reported power above this x FTP is not believed
+LATE_GRACE_S = 120.0        # road race: a late entrant may start up to this long after signing up
 _CLASS = {"finished": 0, "racing": 1, "waiting": 2, "dnf": 3, "dns": 4}
 
 
@@ -60,7 +77,7 @@ class _Racer:
     """One competitor's race state."""
     __slots__ = ("idx", "e", "bot", "start", "state", "dist", "v", "power", "draft", "time_s", "seq",
                  "track", "points", "kom", "next_x", "energy", "ride_s", "heard_t", "rep_d", "rep_e",
-                 "rep_v", "brain", "model", "x_scored")
+                 "rep_v", "brain", "model", "allow", "vcap", "fin_pts", "join_by")
 
     def __init__(self, idx: int, e: Entrant):
         self.idx, self.e, self.bot = idx, e, e.is_bot
@@ -77,6 +94,9 @@ class _Racer:
         self.rep_d = self.rep_e = self.rep_v = 0.0
         self.brain: Optional[BotBrain] = None
         self.model: Optional[BikeModel] = None
+        self.allow = self.vcap = 0.0           # real riders: distance allowance (m), speed ceiling
+        self.fin_pts = 0                       # finish points (re-scored as crossings arrive)
+        self.join_by: Optional[float] = None   # real riders: DNS if not heard by (None: start + LATE_JOIN_S)
 
 
 class RaceEngine:
@@ -107,9 +127,10 @@ class RaceEngine:
         self._lines = sorted(((d, tp, lap) for tp in event.timing_points
                               for lap, d in tp.crossings(self.lap, self.laps) if 0 < d < self.distance),
                              key=lambda x: x[0])
-        self._line_counts: list = [dict() for _ in self._lines]    # category -> places awarded
         self._crossings: list = [[] for _ in self._lines]
-        self._finish_count: dict = {}
+        self._line_order: list = [[] for _ in self._lines]   # [(race clock, tie, idx, racer, crossing)]
+        self._finishers: dict = {}             # category -> [(race clock, tie, seq, racer)]
+        self._win: dict = {}                   # TT: category -> winning time
         self._best: dict = {}                  # TT: category -> fastest time to each 50 m mark
         self._grade_fn()
         self._climbs()
@@ -242,6 +263,7 @@ class RaceEngine:
             r.start = base + k * step
         else:
             r.start = base
+            r.join_by = max(base + LATE_JOIN_S, self.t + LATE_GRACE_S)
         self._version += 1
         return r.start
 
@@ -249,9 +271,9 @@ class RaceEngine:
         """A real rider's state (protocol.clean_rider_state) at race time ``self.t``.
 
         Ignored (False) before their start, for bots, unknown ids, finished/dnf riders.
-        ``state["distance"]`` is from their own start line: race distance. Plausibility: the
-        distance may grow by at most MAX_SPEED_KMH/3.6 x (time since last update + 2 s) and
-        never goes back; a bigger claim is clamped. Crossing the race distance finishes them
+        ``state["distance"]`` is from their own start line: race distance. Plausibility (see
+        the module docstring): the distance grows at most by the allowance earned since the
+        last report and never goes back; a bigger claim is clamped. Crossing the race distance finishes them
         (time interpolated within the update). state "riding" -> racing; first update after
         their start also marks them racing."""
         r = self._by_id.get(rider_id)
@@ -259,10 +281,11 @@ class RaceEngine:
                 or self.t < r.start or not isinstance(state, dict)):
             return False
         if r.state == "waiting":
-            if self.t > r.start + LATE_JOIN_S:
+            if self.t > self._join_by(r):
                 return False
             r.state, r.track, r.heard_t = "racing", [0.0], r.start
-            r.rep_d = r.rep_e = 0.0
+            r.rep_d = r.rep_e = r.vcap = 0.0
+            r.allow = MAX_SPEED_KMH / 3.6 * BURST_S
         try:
             claim = float(state.get("distance") or 0.0)
             speed = float(state.get("speed_kmh") or 0.0) / 3.6
@@ -272,24 +295,59 @@ class RaceEngine:
         if not (math.isfinite(claim) and math.isfinite(speed) and math.isfinite(power)):
             return False
         since = max(0.0, self.t - r.heard_t)
-        d1 = min(max(claim, r.rep_d), r.rep_d + MAX_SPEED_KMH / 3.6 * (since + 2.0))
+        vmax = MAX_SPEED_KMH / 3.6
+        v_lim = self._speed_ceiling(r, since)
+        # a token bucket: what they could ride since the last report, plus a little carried
+        # over for jitter; reports in quick succession share it instead of each adding some
+        r.allow = min(r.allow + v_lim * since, v_lim * since + vmax * BURST_S)
+        d1 = min(max(claim, r.rep_d), r.rep_d + r.allow)
+        r.allow = max(0.0, r.allow - (d1 - r.rep_d))
         e0, e1 = r.rep_e, self.t - r.start
         r.energy += r.power * since
         r.ride_s += since
-        r.power = min(3000.0, max(0.0, power))
-        r.v = min(MAX_SPEED_KMH / 3.6, max(0.0, speed))
+        r.power = min(3000.0, MAX_POWER_X * r.e.ftp_w, max(0.0, power))
+        r.v = min(v_lim, max(0.0, speed))
         finishing = d1 >= self.distance - 1.0 or (state.get("state") == "finished" and d1 >= self.distance - 10.0)
         events: list = []
         self._advance(r, r.rep_d, max(d1, self.distance) if finishing else d1, e0, e1, events)
         if finishing:     # when they crossed the line, between the last report and this one
-            fin = e1 if d1 <= max(r.rep_d, self.distance) else \
-                e0 + (e1 - e0) * (self.distance - r.rep_d) / (d1 - r.rep_d)
+            if d1 > max(r.rep_d, self.distance):
+                fin = e0 + (e1 - e0) * (self.distance - r.rep_d) / (d1 - r.rep_d)
+            else:         # their openride stops at the line: from the speed they were doing
+                v = (r.rep_v + r.v) / 2 if r.rep_v > 0 and r.v > 0 else max(r.rep_v, r.v)
+                fin = e1 if v <= 0.5 else min(e1, max(e0, e0 + (self.distance - r.rep_d) / v))
             events.append((fin, -(d1 - self.distance), r.idx, "finish", r, None))
         r.rep_d, r.rep_e, r.rep_v, r.heard_t = min(d1, self.distance), e1, r.v, self.t
         r.dist = r.rep_d
         self._apply(events)
         self._version += 1
         return True
+
+    def _join_by(self, r: _Racer) -> float:
+        return r.start + LATE_JOIN_S if r.join_by is None else r.join_by
+
+    def _speed_ceiling(self, r: _Racer, since: float) -> float:
+        """The fastest (m/s) a real rider can plausibly have gone over the last ``since``
+        seconds; r.vcap follows their best case (BikeModel from vcap at CEIL_POWER_X x FTP)
+        so speed carried from a descent is allowed for as long as it would last."""
+        vmax = MAX_SPEED_KMH / 3.6
+        if since <= 0:
+            return max(r.vcap, 0.1)
+        # the steepest descent within reach
+        grade, ele = self._at(r.rep_d)
+        reach = min(vmax * (since + BURST_S), self.distance - r.rep_d)
+        n = min(200, int(reach // 25.0))
+        for k in range(1, n + 1):
+            g, e = self._at(r.rep_d + k * 25.0)
+            if g < grade:
+                grade, ele = g, e
+        cda = CEIL_CDA * (1.0 - (0.45 if self.drafting else 0.0))
+        p = CEIL_POWER_X * r.e.ftp_w
+        mass = r.e.weight_kg + r.e.bike_weight_kg
+        v0 = r.vcap
+        r.vcap = min(vmax, max(BikeModel(mass_kg=m, cda=cda, crr=CEIL_CRR, efficiency=1.0).step(v0, p, grade, since, ele)
+                               for m in (0.7 * mass, 1.4 * mass)))
+        return max(v0, r.vcap, 0.1)
 
     def withdraw(self, rider_id: str) -> None:
         """The rider abandons: DNF (DNS before their start)."""
@@ -392,7 +450,7 @@ class RaceEngine:
                     r.v = r.power = r.draft = 0.0
                 else:
                     r.dist = min(self.distance - 0.1, r.rep_d + r.rep_v * since)
-            elif r.state == "waiting" and t1 > r.start + LATE_JOIN_S:
+            elif r.state == "waiting" and t1 > self._join_by(r):
                 r.state = "dns"
         self._maybe_close()
 
@@ -441,43 +499,72 @@ class RaceEngine:
             events.append((when(self.distance), -(d1 - self.distance), r.idx, "finish", r, None))
 
     def _apply(self, events: list) -> None:
-        """Award places at lines and the finish in the order riders crossed."""
+        """Record crossings of lines and the finish; places go by crossing time (re-scored)."""
         events.sort(key=lambda ev: (round(ev[4].start + ev[0], 2), ev[1], ev[2]))
-        for el, _, _, what, r, x in events:
+        for el, tie, _, what, r, x in events:
             cat = r.e.category
+            at = (round(r.start + el, 3), tie, r.idx)
             if what == "line":
-                _, tp, _ = self._lines[x]
-                place = self._line_counts[x].get(cat, 0)
-                self._line_counts[x][cat] = place + 1
-                pts = 0
-                if not self.tt and tp.kind == "sprint":
-                    pts = SPRINT_POINTS[place] if place < len(SPRINT_POINTS) else 0
-                    r.points += pts
-                elif not self.tt and tp.kind == "kom":
-                    table = KOM_POINTS.get(tp.kom_category or "Cat 4", [])
-                    pts = table[place] if place < len(table) else 0
-                    r.kom += pts
-                self._crossings[x].append({"id": r.e.id, "category": cat, "time_s": round(el, 2), "points": pts})
+                c = {"id": r.e.id, "category": cat, "time_s": round(el, 2), "points": 0}
+                self._crossings[x].append(c)
+                bisect.insort(self._line_order[x], (*at, id(c), r, c))
+                self._score_line(x, cat)
             elif r.state == "racing":
-                place = self._finish_count.get(cat, 0)
-                self._finish_count[cat] = place + 1
-                if not self.tt:
-                    r.points += FINISH_POINTS[place] if place < len(FINISH_POINTS) else 0
                 self._seq += 1
                 r.state, r.seq, r.time_s = "finished", self._seq, round(el, 2)
                 r.dist, r.v, r.power, r.draft = self.distance, 0.0, 0.0, 0.0
-                self._first_finish.setdefault(cat, r.start + el)
+                fin = self._finishers.setdefault(cat, [])
+                bisect.insort(fin, (*at, r.seq, r))
+                if self.tt:
+                    self._win[cat] = min(self._win.get(cat, r.time_s), r.time_s)
+                else:
+                    for place, f in enumerate(fin):
+                        rr = f[-1]
+                        pts = FINISH_POINTS[place] if place < len(FINISH_POINTS) else 0
+                        rr.points += pts - rr.fin_pts
+                        rr.fin_pts = pts
+                self._first_finish[cat] = min(self._first_finish.get(cat, r.start + el), r.start + el)
+
+    def _score_line(self, x: int, cat: str) -> None:
+        """(Re)award a timing line's places in one category, in crossing order."""
+        tp = self._lines[x][1]
+        if self.tt or tp.kind not in ("sprint", "kom"):
+            return
+        table = SPRINT_POINTS if tp.kind == "sprint" else KOM_POINTS.get(tp.kom_category or "Cat 4", [])
+        place = 0
+        for *_, r, c in self._line_order[x]:
+            if r.e.category != cat:
+                continue
+            pts = table[place] if place < len(table) else 0
+            place += 1
+            if pts != c["points"]:
+                if tp.kind == "sprint":
+                    r.points += pts - c["points"]
+                else:
+                    r.kom += pts - c["points"]
+                c["points"] = pts
 
     def _maybe_close(self) -> None:
-        """A category closes CLOSE_AFTER_S after its first finisher (everyone still out is
-        DNF); the race closes when nobody is left, or at MAX_RACE_S."""
+        """Road race: a category closes CLOSE_AFTER_S after its first finisher (everyone
+        still out is DNF). Time trial: at its last starter's start + the winning time +
+        CLOSE_AFTER_S, and only for riders on the road. The race closes when nobody is
+        left, or at MAX_RACE_S."""
         everyone = self.t >= MAX_RACE_S
         live = False
+        last: dict = {}
+        if self.tt and self._win:
+            for r in self.racers:
+                last[r.e.category] = max(last.get(r.e.category, 0.0), r.start)
         for r in self.racers:
             if r.state not in ("waiting", "racing"):
                 continue
-            first = self._first_finish.get(r.e.category)
-            if everyone or (first is not None and self.t >= first + CLOSE_AFTER_S):
+            if self.tt:
+                win = self._win.get(r.e.category)
+                out = r.state == "racing" and win is not None and self.t >= last[r.e.category] + win + CLOSE_AFTER_S
+            else:
+                first = self._first_finish.get(r.e.category)
+                out = first is not None and self.t >= first + CLOSE_AFTER_S
+            if everyone or out:
                 if r.state == "racing":
                     r.state, r.time_s = "dnf", round(self.t - r.start, 2)
                     r.v = r.power = r.draft = 0.0

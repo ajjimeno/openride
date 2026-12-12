@@ -177,7 +177,11 @@ def category_for(profile: RiderProfile, categories: Sequence[Any]) -> Optional[s
 @runtime_checkable
 class ProfileStore(Protocol):
     """Where rider profiles come from. Implementations must be safe to call from any thread
-    and quick (cache if the backing store is remote): callers are in the event loop."""
+    and quick (cache if the backing store is remote): callers are in the event loop.
+
+    Optional (not part of the protocol check): ``verify(profile_id, credential) -> bool``,
+    True when the credential proves the caller is that rider. A race server lets a sign-up
+    over the network use a stored profile only when it does (docs/profiles-store.md)."""
 
     readonly: bool
 

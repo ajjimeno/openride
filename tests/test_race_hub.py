@@ -15,6 +15,7 @@ from openride.race.events import Entrant
 from openride.race.hub import RaceError, RaceHub
 from openride.race.profiles import JsonProfileStore, RiderProfile
 
+CRED = "c" * 24                      # a rider credential (sign-ups over HTTP)
 NOW = 1_800_000_000.0
 
 
@@ -207,16 +208,16 @@ def test_signup_store_wins_and_withdraw(hub, tmp_path):
     hub.profiles.save(RiderProfile.from_dict(prof("u-1", ftp=320, weight=64, name="Stored Ann")))
     hub.profiles.save(RiderProfile.from_dict(prof("botty", is_bot=True)))
     eid = hub.create_event(body())["event"]["id"]
-    s = hub.signup(eid, prof("u-1", ftp=150, name="Claimed"))           # the database is authoritative
+    s = hub.signup(eid, prof("u-1", ftp=150, name="Claimed"), trusted=True)           # the database is authoritative
     assert s["entry"]["name"] == "Stored Ann" and s["entry"]["category"] == "A" and s["start_offset_s"] is None
     assert s["allowed_categories"] == ["A"] and len(s["entry_token"]) >= 16
     assert "ftp_w" not in s["entry"]
     for bad, status in [({"id": "x"}, 400), (prof("bot-a-1"), 400), (prof("botty"), 400), (prof("u-1"), 409),
                         (prof("u-3", ftp=320, weight=64), 400)]:
         with pytest.raises(RaceError) as e:
-            hub.signup(eid, bad, "D" if bad.get("id") == "u-3" else None)    # 5 W/kg can't ride D
+            hub.signup(eid, bad, "D" if bad.get("id") == "u-3" else None, trusted=True)    # 5 W/kg can't ride D
         assert e.value.status == status, bad
-    s2 = hub.signup(eid, prof("u-2", ftp=150, is_bot=True), None)
+    s2 = hub.signup(eid, prof("u-2", ftp=150, is_bot=True), None, trusted=True)
     assert s2["entry"]["category"] == "D" and s2["entry"]["is_bot"] is False   # riders are never bots
     with pytest.raises(RaceError) as e:
         hub.withdraw(eid, "u-1", s2["entry_token"])
@@ -235,7 +236,7 @@ def test_race_lifecycle(hub):
         clock = hub.clock
         hub.profiles.save(RiderProfile.from_dict(prof("roster-1", name="Club Bot", is_bot=True, category="B")))
         eid = hub.create_event(body(start_at=NOW + 900))["event"]["id"]
-        s = hub.signup(eid, prof("u-1"))
+        s = hub.signup(eid, prof("u-1"), trusted=True)
         got, send = collect()
         spect, ssend = collect()
         with pytest.raises(RaceError) as e:
@@ -257,7 +258,7 @@ def test_race_lifecycle(hub):
         assert "u-1" in ids and "roster-1" in ids and "bot-a-0" in ids          # roster bots, then generated
         assert got[2]["phase"] == "waiting" and got[2]["t"] == -300.0
         assert hub.get_event(eid)["phase"] == "waiting"
-        late = hub.signup(eid, prof("u-2", ftp=180))             # field rebuilt and re-sent
+        late = hub.signup(eid, prof("u-2", ftp=180), trusted=True)             # field rebuilt and re-sent
         assert got[-1]["type"] == "field" and "u-2" in [f["id"] for f in got[-1]["riders"]]
         clock.t += 0.25
         await hub.run_once()                                     # within BROADCAST_S: no tick
@@ -313,7 +314,7 @@ def test_missed_and_interrupted_events_are_cancelled(hub, tmp_path):
     async def go():
         a = hub.create_event(body(start_at=NOW + 60))["event"]["id"]
         b = hub.create_event(body(start_at=NOW + 120))["event"]["id"]
-        hub.signup(a, prof("u-1"))                               # silent: the fake race goes on
+        hub.signup(a, prof("u-1"), trusted=True)                               # silent: the fake race goes on
         hub.clock.t = NOW + 70
         await hub.run_once()                                     # a starts
         assert hub.get_event(a)["phase"] == "racing"
@@ -397,10 +398,10 @@ def test_http_api(hub):
             assert r.status == 403
             r = await c.patch(f"/api/events/{eid}", json={"name": "New"}, headers={P.ADMIN_HEADER: tok})
             assert (await r.json())["event"]["name"] == "New"
-            r = await c.post(f"/api/events/{eid}/entries", json={"profile": prof("u-1"), "category": None})
+            r = await c.post(f"/api/events/{eid}/entries", json={"profile": prof("u-1"), "category": None, "credential": CRED})
             assert r.status == 201
             entry = await r.json()
-            assert (await c.post(f"/api/events/{eid}/entries", json={"profile": prof("u-1")})).status == 409
+            assert (await c.post(f"/api/events/{eid}/entries", json={"profile": prof("u-1"), "credential": CRED})).status == 409
             assert (await c.post(f"/api/events/{eid}/entries", json=[1])).status == 400
             assert (await c.get(f"/api/events/{eid}/live")).status == 200
             assert (await c.get(f"/api/events/{eid}/results")).status == 404
@@ -431,7 +432,7 @@ def test_http_create_rate_limit(hub, monkeypatch):
 def test_websocket(hub):
     async def go():
         eid = hub.create_event(body(start_at=NOW + 5))["event"]["id"]
-        s = hub.signup(eid, prof("u-1"))
+        s = hub.signup(eid, prof("u-1"), trusted=True)
         c = await client_for(hub)
         try:
             async def closed_with(hello):
@@ -507,3 +508,110 @@ def test_cli_race_server(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENRIDE_RACE_CREATE_KEY", "envkey")
     cli.main(["race-server", "--port", "9000", "--data", str(tmp_path), "--behind-proxy"])
     assert seen["args"] == ("0.0.0.0", 9000, tmp_path, "json", "envkey", True)
+
+
+# -------------------------------------------------------------- review fixes --
+def test_signup_identity(hub):
+    """Over the network a stored (database) profile needs the store's verify hook; any
+    other id is bound to the first credential that used it."""
+    hub.profiles.save(RiderProfile.from_dict(prof("db-7", ftp=320, weight=64, name="Stored Ann")))
+    a = hub.create_event(body())["event"]["id"]
+    b = hub.create_event(body())["event"]["id"]
+    with pytest.raises(RaceError) as e:                    # impersonating a stored rider
+        hub.signup(a, prof("db-7", name="x"), credential=CRED)
+    assert e.value.status == 403 and not hub.get_event(a)["event"]["entrants"]
+    hub.profiles.verify = lambda pid, cred: pid == "db-7" and cred == "ann-secret-from-the-db"
+    with pytest.raises(RaceError):
+        hub.signup(a, prof("db-7"), credential=CRED)
+    assert hub.signup(a, prof("db-7"), credential="ann-secret-from-the-db")["entry"]["name"] == "Stored Ann"
+    with pytest.raises(RaceError) as e:                    # an anonymous id needs a credential ...
+        hub.signup(a, prof("local-1"))
+    assert e.value.status == 400
+    hub.signup(a, prof("local-1"), credential=CRED)       # ... and is bound to it
+    with pytest.raises(RaceError) as e:                    # someone who saw the id in a field
+        hub.signup(b, prof("local-1"), credential="d" * 24)
+    assert e.value.status == 403
+    assert hub.signup(b, prof("local-1"), credential=CRED)["entry"]["id"] == "local-1"
+    # the binding survives a restart
+    again = RaceHub(hub.dir, hub.profiles, clock=hub.clock)
+    with pytest.raises(RaceError):
+        again.signup(b, prof("local-1"), credential="d" * 24)
+
+
+def test_http_signups_and_creates_are_rate_limited(hub, monkeypatch):
+    monkeypatch.setattr(RaceHub, "SIGNUPS_PER_EVENT", 3)
+    monkeypatch.setattr(RaceHub, "CREATES_PER_HOUR", 2)
+
+    async def go():
+        c = await client_for(hub)
+        try:
+            eid = hub.create_event(body(max_riders=50))["event"]["id"]
+            codes = [(await c.post(f"/api/events/{eid}/entries",
+                                   json={"profile": prof(f"r{i}"), "credential": CRED + str(i)})).status
+                     for i in range(5)]
+            assert codes == [201, 201, 201, 429, 429]
+            # failed creates that upload a route count, and store nothing
+            junk = {**body(route_id="0badc0de"), "name": "", "route": flat_route("0badc0de")}
+            codes = [(await c.post("/api/events", json=junk)).status for _ in range(3)]
+            assert codes == [400, 400, 429]
+            with pytest.raises(RaceError):
+                hub.get_route("0badc0de")
+        finally:
+            await c.close()
+    asyncio.run(go())
+
+
+def test_failed_create_does_not_store_the_route(hub):
+    with pytest.raises(RaceError):
+        hub.create_event(body(route_id="0123abcd", name=""), flat_route("0123abcd"))
+    with pytest.raises(RaceError) as e:
+        hub.get_route("0123abcd")
+    assert e.value.status == 404
+
+
+def test_rate_books_forget_old_addresses(monkeypatch):
+    t = [1000.0]
+    monkeypatch.setattr(hubmod.time, "monotonic", lambda: t[0])
+    book = {}
+    assert RaceHub._allow(book, "1.2.3.4", 2) and RaceHub._allow(book, "1.2.3.4", 2)
+    assert not RaceHub._allow(book, "1.2.3.4", 2)
+    assert RaceHub._allow(book, "5.6.7.8", 2, record=False) and "5.6.7.8" not in book
+    t[0] += 3601
+    assert RaceHub._allow(book, "1.2.3.4", 2, record=False) and book == {}
+    monkeypatch.setattr(hubmod, "RATE_BOOK_MAX", 10)
+    for i in range(50):
+        RaceHub._allow(book, f"10.0.0.{i}", 2)
+    assert len(book) <= 10
+
+
+def test_one_connection_per_rider_and_states_limited_per_rider(hub):
+    async def go():
+        eid = hub.create_event(body(start_at=NOW + 5))["event"]["id"]
+        s = hub.signup(eid, prof("u-1"), trusted=True)
+        c = await client_for(hub)
+        try:
+            hello = {"type": "hello", "event_id": eid, "role": "rider", "rider_id": "u-1",
+                     "token": s["entry_token"], "proto": P.PROTO}
+            first = await c.ws_connect("/api/race/ws")
+            await first.send_json(hello)
+            assert (await first.receive_json(timeout=5))["type"] == "welcome"
+            second = await c.ws_connect("/api/race/ws")
+            await second.send_json(hello)
+            assert (await second.receive_json(timeout=5))["type"] == "welcome"
+            async for _ in first:
+                pass
+            assert first.close_code == P.WS_REPLACED
+            assert sum(1 for x in hub._subs[eid] if x.rider_id == "u-1") == 1
+            hub.clock.t = NOW + 6
+            await hub.run_once()
+            eng = FakeEngine.made[-1]
+            hub.rider_state(eid, "u-1", {"state": "riding", "distance": 10})
+            hub.rider_state(eid, "u-1", {"state": "riding", "distance": 20})     # same instant: dropped
+            assert [u[1]["distance"] for u in eng.updates] == [10]
+            hub.clock.t += 0.5
+            hub.rider_state(eid, "u-1", {"state": "riding", "distance": 20})
+            assert [u[1]["distance"] for u in eng.updates] == [10, 20]
+            await second.close()
+        finally:
+            await c.close()
+    asyncio.run(go())

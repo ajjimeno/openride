@@ -107,7 +107,7 @@ class FakeHub:
         ev.cancelled = True
         self.send(eid, {"type": "cancelled", "reason": "by its creator"})
 
-    def signup(self, eid, profile, category=None):
+    def signup(self, eid, profile, category=None, credential=None, trusted=False):
         ev, p = self._ev(eid), clean_profile(profile)
         if p is None:
             raise RaceError(400, "bad profile")
@@ -728,3 +728,41 @@ def test_profile_store_is_the_source_of_the_rider(env):
     core.settings.profile_store = "python:no.such.module:make"
     assert core.race_profile().id == "someone-else" and "no.such" in core.race_error
     assert not math.isnan(core.race_profile().wkg)
+
+
+def test_results_from_a_race_server_are_typed():
+    """Results are shown in the page and saved with the activity: a hostile server's
+    strings where numbers belong must not get through (race.js interpolates them)."""
+    xss = "<img src=x onerror=alert(1)>"
+    raw = {"event_id": "0123456789ab", "name": xss, "format": "road", "route_id": "abcdef12", "laps": xss,
+           "categories": [{"id": "A", "name": xss, "color": "red;x"}, {"id": xss}],
+           "overall": [{"id": "u-1", "pos": xss, "cat_pos": "2", "name": xss, "category": xss, "state": xss,
+                        "time_s": xss, "avg_power": xss, "points": [1], "kom": {"a": 1}, "country": xss},
+                       {"id": xss, "pos": 1}, "junk"],
+           "by_category": {"A": [{"id": "u-1", "pos": xss}], xss: []},
+           "points": {"A": [{"id": "u-1", "pos": xss, "points": xss, "name": "Ann"}]},
+           "kom": {"A": [{"id": "u-1", "pos": 1, "kom": "7"}]},
+           "timing_points": [{"name": xss, "kind": xss, "lap": xss, "crossings": [{"id": "u-1", "points": xss,
+                                                                                     "category": xss}]}]}
+    res = rc.clean_results(raw)
+    row = res["overall"][0]
+    assert len(res["overall"]) == 1 and row["pos"] == 0 and row["cat_pos"] == 2 and row["avg_power"] == 0
+    assert row["points"] == 0 and row["kom"] == 0 and row["state"] == "dnf" and row["time_s"] is None
+    assert row["category"] == "?" and row["country"] is None and row["name"] == xss[:24]   # text: escaped by the page
+    assert res["laps"] == 1 and res["categories"] == [{"id": "A", "name": xss, "color": "#888888"}]
+    assert list(res["by_category"]) == ["A"] and res["by_category"]["A"][0]["pos"] == 0
+    assert res["points"]["A"][0] == {"pos": 0, "id": "u-1", "name": "Ann", "points": 0}
+    assert res["kom"]["A"][0]["kom"] == 7
+    tp = res["timing_points"][0]
+    assert tp["kind"] == "split" and tp["lap"] == 0 and tp["crossings"][0]["points"] == 0
+    assert rc.clean_results("nope") is None
+    # what is saved with the activity is typed too (also from an in-process hub)
+    block = {"category": "B", "pos": None, "cat_pos": None, "of": 0, "time_s": None, "points": 0, "kom": 0}
+    out = rc.result_block(dict(block), raw, "u-1")
+    assert out["pos"] == 0 and out["cat_pos"] == 2 and out["points"] == 0 and out["time_s"] is None
+    assert out["category"] == "B" and out["of"] == 3
+    # numbers survive
+    good = {"overall": [{"id": "u-1", "pos": 3, "cat_pos": 1, "category": "A", "state": "finished", "time_s": 61.25,
+                         "points": 12, "kom": 2, "avg_power": 251}]}
+    out = rc.result_block(dict(block), rc.clean_results(good), "u-1")
+    assert (out["pos"], out["cat_pos"], out["time_s"], out["points"], out["kom"], out["category"]) == (3, 1, 61.25, 12, 2, "A")

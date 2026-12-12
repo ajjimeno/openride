@@ -351,3 +351,97 @@ def test_time_trial_gaps_compare_riders_at_the_same_distance():
     assert len(rows) == 4
     gaps = [r["gap_s"] for r in rows]
     assert gaps == sorted(gaps) and gaps[0] == 0.0
+
+
+# --------------------------------------------------------------- review fixes --
+def test_time_trial_closing_never_cuts_late_starters():
+    # 60 riders 30 s apart: the last start ~30 min after the gun, long after the first finisher
+    cats = [{"id": "O", "name": "Open", "min_wkg": 2.0, "max_wkg": 5.0, "bots": 60}]
+    eng = engine(road(10000), format="tt", categories=cats, tt_interval_s=30, seed=4)
+    res = run(eng, dt=1.0)
+    assert [r["state"] for r in res["overall"]].count("finished") == 60
+
+
+def test_time_trial_close_still_cuts_a_rider_who_stops(monkeypatch):
+    from openride.race import engine as engine_mod
+    monkeypatch.setattr(engine_mod, "CLOSE_AFTER_S", 30.0)
+    eng = engine(road(2000), real=[(rider("slow"), "O")], format="tt", tt_interval_s=10,
+                 categories=[{"id": "O", "name": "Open", "bots": 2}])
+    while not eng.done:
+        eng.tick(1.0)
+        if eng.t >= eng.start_offset("slow") and eng._by_id["slow"].state in ("waiting", "racing"):
+            eng.update_real("slow", {"state": "riding", "distance": (eng.t - eng.start_offset("slow")) * 1.0,
+                                     "speed_kmh": 3.6})
+    win = min(r.time_s for r in eng.racers if r.state == "finished")
+    assert eng._by_id["slow"].state == "dnf"
+    assert eng.t <= max(r.start for r in eng.racers) + win + 30.0 + 1.0
+
+
+def test_flooding_reports_does_not_buy_distance():
+    eng = engine(road(40000), real=[(rider(ftp=250, weight=70.0), None)], bots_per_category=0)
+    me = eng._by_id["me"]
+    eng.tick(0.25)
+    for _ in range(480):                     # 240 s, three lying reports in every 0.5 s
+        eng.tick(0.5)
+        for _ in range(3):
+            eng.update_real("me", {"state": "riding", "distance": 1e6, "speed_kmh": 40, "power": 150})
+    assert me.state == "racing"
+    # 3 x FTP on a time-trial bike with full draft is ~85 km/h: nowhere near the 40 km
+    assert me.rep_d < 240 * 24.0 + 70.0
+    assert me.v <= 24.0 and me.power == 150
+
+
+def test_honest_descent_speed_is_believed():
+    # 2 km at -8%: a 75 kg rider coasts at ~70 km/h; their reports must not be clamped
+    eng = engine(road(4000, ele=lambda d: 500 - 0.08 * min(d, 2000)), real=[(rider(ftp=200), None)],
+                 bots_per_category=0)
+    me = eng._by_id["me"]
+    from openride.physics import BikeModel
+    bike, v, d, top = BikeModel(mass_kg=83.0), 0.0, 0.0, 0.0
+    eng.tick(0.25)
+    for _ in range(1000):
+        eng.tick(0.5)
+        for _ in range(10):
+            v = bike.step(v, 200.0, -8.0 if d < 2000 else 0.0, 0.05)
+            d += v * 0.05
+        eng.update_real("me", {"state": "riding", "distance": d, "speed_kmh": v * 3.6, "power": 200})
+        if me.state != "racing":
+            break
+        assert me.rep_d == pytest.approx(d, abs=0.2) and me.v == pytest.approx(v, abs=0.1)
+        top = max(top, v)
+    assert me.state == "finished" and top > 18
+
+
+def test_points_follow_crossing_time_not_report_order():
+    # the real rider is 3 m ahead of the bot on the line but their report arrives later
+    eng = engine(road(1500), real=[(rider(ftp=300, weight=70.0), "B")], categories=[{"id": "B", "bots": 1}])
+    bot = next(r for r in eng.racers if r.bot)
+    me = eng._by_id["me"]
+    while bot.state != "finished":
+        eng.tick(0.25)
+        if bot.state == "racing" and bot.dist < eng.distance - 20:
+            eng.update_real("me", {"state": "riding", "distance": bot.dist + 3.0, "speed_kmh": bot.v * 3.6})
+    assert bot.points == FINISH_POINTS[0]
+    eng.tick(0.25)
+    eng.update_real("me", {"state": "finished", "distance": eng.distance, "speed_kmh": bot.v * 3.6 if bot.v else 40})
+    assert me.state == "finished" and me.start + me.time_s < bot.start + bot.time_s
+    assert me.points == FINISH_POINTS[0] and bot.points == FINISH_POINTS[1]
+    assert eng.results()["overall"][0]["id"] == "me"
+
+
+def test_road_race_late_entrant_gets_time_to_start():
+    eng = engine(road(50000), categories=[{"id": "X", "bots": 1}])
+    while eng.t < protocol.LATE_JOIN_S - 5:
+        eng.tick(1.0)
+    assert eng.add_entrant(Entrant.from_profile(rider("late"), "X", NOW)) == 0
+    for _ in range(30):                      # joining takes a while (route, feed, session)
+        eng.tick(1.0)
+    assert eng._by_id["late"].state == "waiting"
+    assert eng.update_real("late", {"state": "riding", "distance": 5, "speed_kmh": 20})
+    assert eng._by_id["late"].state == "racing"
+    other = engine(road(50000), categories=[{"id": "X", "bots": 1}])
+    other.tick(1.0)
+    other.add_entrant(Entrant.from_profile(rider("late"), "X", NOW))
+    while other.t < protocol.LATE_JOIN_S + 1:
+        other.tick(1.0)
+    assert other._by_id["late"].state == "dns"
