@@ -1,6 +1,8 @@
 import { World, groupKit, setImageryKind } from './world.js';
 import { StreetView } from './street.js';
 import { RideSound } from './sound.js';
+import { mountLookEditor, kitLook, normalizeLook } from './look.js';
+import { mountRiderPreview } from './rider.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -14,9 +16,12 @@ const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(point
 const quality = localStorage.getItem('openride.quality') || (touchOnly || /Silk\//.test(navigator.userAgent) ? 'tablet' : 'medium');
 // localStorage['openride.maxfps'] caps the frame rate (e.g. 30 on a laptop on battery)
 const world = new World($('#view'), quality, Number(localStorage.getItem('openride.maxfps')) || 0);
-const applyKit = () => world.rider.userData.setKit(localStorage.getItem('openride.kit1') || '#ff6a13',
-  localStorage.getItem('openride.kit2') || '#1d3557');
-applyKit();
+// Your look (Rider tab) lives in settings.json. Until the settings load, and to migrate them
+// there once, use the two jersey colours this browser used to keep.
+const oldKit = () => [localStorage.getItem('openride.kit1'), localStorage.getItem('openride.kit2')];
+const applyLook = (look) => world.rider.userData.setLook(look);
+applyLook(kitLook(...oldKit()));
+let lookEditor = null;
 const street = new StreetView($('#street'));
 const sound = new RideSound();
 const app = {
@@ -404,6 +409,13 @@ const FIELDS = [
 
 async function loadSettings() {
   app.settings = await (await fetch('/api/settings')).json();
+  if (!app.settings.look || !Object.keys(app.settings.look).length) {
+    app.settings = await (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ look: kitLook(...oldKit()) }) })).json();
+    localStorage.removeItem('openride.kit1'); localStorage.removeItem('openride.kit2');
+  }
+  app.look = normalizeLook(app.settings.look);
+  applyLook(app.look);
   app.ftp = app.settings.ftp_w;
   street.configure(app.settings);
   $('#settings-form').innerHTML = FIELDS.map(([k, label, type, step]) => type === 'check'
@@ -421,8 +433,7 @@ async function loadSettings() {
     <p class="hint full">Street-level photos follow you along the route next to the 3D view. Mapillary is open and free
      (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills
      Street View loads beyond its free monthly quota. Coverage on remote roads varies.</p>
-     <label>Jersey colours<span class="row"><input type="color" id="kit1" value="${localStorage.getItem('openride.kit1') || '#ff6a13'}">
-       <input type="color" id="kit2" value="${localStorage.getItem('openride.kit2') || '#1d3557'}"></span></label>
+     <div id="look-editor" class="full"></div>
      <label>Graphics quality<select id="quality">${['tablet', 'low', 'medium', 'high'].map(q => `<option ${q === quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
      <p class="hint full">Graphics: <b>tablet</b> for Amazon Fire and other budget tablets, <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent
      integrated graphics, <b>high</b> for gaming GPUs / Apple M-series (sharper imagery, larger shadows). Changing it reloads the page.</p>
@@ -431,6 +442,8 @@ async function loadSettings() {
      callback domain <code>localhost</code>), paste its client ID and secret above, save, then press Connect. For intervals.icu,
      copy the API key from intervals.icu → Settings → Developer. Rides are uploaded as TCX with power, cadence, HR and climbs.</p>
      <div class="full"><button class="primary" type="submit">Save</button></div>`;
+  if (lookEditor) lookEditor.dispose();
+  lookEditor = mountLookEditor($('#look-editor'), app.look, (l) => { app.look = l; applyLook(l); }, touchOnly ? null : mountRiderPreview);
   refreshStrava();
 }
 $('#settings-form').onsubmit = async (e) => {
@@ -440,8 +453,7 @@ $('#settings-form').onsubmit = async (e) => {
   const q = $('#quality').value;
   if (q !== quality) { localStorage.setItem('openride.quality', q); }
   const before = [app.settings.imagery_provider, app.settings.cesium_ion_token];
-  localStorage.setItem('openride.kit1', $('#kit1').value); localStorage.setItem('openride.kit2', $('#kit2').value);
-  applyKit();
+  data.look = app.look;
   app.settings = await (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
   app.ftp = app.settings.ftp_w;
   street.configure(app.settings);
@@ -842,8 +854,8 @@ function showSummary(m) {
 // ----------------------------------------------------------- group ride --
 // Riders on other computers who joined the same host; the server sends who is where.
 const fmtGapM = (m) => Math.abs(m) < 1000 ? `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(Math.round(m))} m` : `${m > 0 ? '+' : '−'}${(Math.abs(m) / 1000).toFixed(1)} km`;
-const myKit = () => localStorage.getItem('openride.kit1') || '#ff6a13';
-const kitDot = (id) => `<i style="background:${app.group && id === app.group.rider_id ? myKit() : groupKit(id)[0]}"></i>`;
+const myKit = () => (app.look ? app.look.jersey.colors[0] : '#ff6a13');
+const kitDot = (id, look) => `<i style="background:${app.group && id === app.group.rider_id ? myKit() : look ? normalizeLook(look).jersey.colors[0] : groupKit(id)[0]}"></i>`;
 
 function updateGroupPanel(s) {
   const el = $('#group-panel'), g = s.group || [];
@@ -856,7 +868,7 @@ function updateGroupPanel(s) {
   const i = rows.findIndex(r => r.me), from = Math.max(0, Math.min(i - 3, rows.length - 7));
   const draft = s.draft >= 3 ? `<div class="draft" title="Air drag saved by riding behind others">Sheltered: −${s.draft}% air drag</div>` : '';
   el.innerHTML = draft + rows.slice(from, from + 7).map(r => `<div class="gr${r.me ? ' me' : ''}">
-    ${r.me ? `<i style="background:${myKit()}"></i>` : kitDot(r.id)}
+    ${r.me ? `<i style="background:${myKit()}"></i>` : kitDot(r.id, r.look)}
     <span class="n">${esc(r.name)}</span>
     <span class="g ${r.gap_m > 0 ? 'ahead' : r.gap_m < 0 ? 'behind' : ''}">${r.me ? '' : fmtGapM(r.gap_m)}</span>
     <span class="w">${(r.wkg || 0).toFixed(1)} W/kg</span></div>`).join('');
@@ -897,7 +909,7 @@ function renderGroup() {
       : 'in the menu';
     const join = !me && r.route_id && r.state !== 'menu' && r.state !== 'finished'
       ? `<button data-ride-with="${esc(r.id)}">Ride with ${esc(r.name)}</button>` : '';
-    return `<div class="gr">${kitDot(r.id)}<span class="n">${esc(r.name)}${me ? ' (you)' : ''}</span><span class="s">${where}</span>${join}</div>`;
+    return `<div class="gr">${kitDot(r.id, r.look)}<span class="n">${esc(r.name)}${me ? ' (you)' : ''}</span><span class="s">${where}</span>${join}</div>`;
   }).join('');
 }
 

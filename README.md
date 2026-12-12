@@ -30,7 +30,10 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   cyclist pedals at your real cadence, with feet that stay on the pedals, in jersey colours you
   choose. It rides like one too: out of the saddle for a few strokes now and then on steep
   pitches (more often the steeper it gets) and to sprint, hands on the tops on steady climbs,
-  in the drops when riding hard and fast, and tucked with level pedals on fast descents. Four camera views, and three graphics quality levels.
+  in the drops when riding hard and fast, and tucked with level pedals on fast descents. The
+  shoulders rock under big efforts, the bike sways when standing, the ankles move through the
+  pedal stroke, the head turns now and then (and looks back when freewheeling), and the chain
+  runs with the cranks. You set up **your look** in the Rider tab (see below). Four camera views, and three graphics quality levels.
 - **Ride back down**: tick *Ride back down* to turn a climb into an out-and-back ride. You
   turn at the top and descend the same road; the gradient, the trainer and the 3D view all
   follow.
@@ -70,6 +73,42 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   <img src="docs/activity.jpg" alt="Saved ride with workout intervals" width="58%">
   <img src="docs/cyclist.jpg" alt="The cyclist model" width="38%">
 </p>
+
+## Your look
+
+**Rider → Your look** sets how your cyclist looks, with a turning preview: jersey pattern
+(plain, sash, hoops, chevron, side panels, gradient) in up to three colours, a number and a
+name on the back, shorts (black, matched to the jersey, or bib with coloured bands), helmet
+colour and shape (road or aero), glasses (dark, mirror, gold, clear or none), sock colour and
+height, shoe colour, skin tone, an optional ponytail, height (1.50–2.05 m, the frame grows
+with you) and build, and the bike's frame colour, wheels (shallow, deep or a rear disc) and bar
+tape. It is saved in `settings.json` as `look`, and in a group ride the others see you as
+you set yourself up (every value is checked: known keys only, colours as `#rrggbb`, choices
+from fixed lists).
+
+Riders far away are drawn with a simpler model, and the *tablet* and *low* graphics presets
+use a lighter rider up close too.
+
+### Your own 3D rider model (optional)
+
+You can replace the built-in body with your own rigged model: save it as
+`~/.openride/models/rider.glb` (or `rider.gltf` with its `.bin` and textures next to it) and
+reload the app. The local server serves only that folder, read-only, at `/models/`. No model
+is bundled or downloaded. The bike, and the IK that keeps the feet on the pedals and the hands
+on the bars, stay the same; the model's bones are turned to follow them. The model needs:
+
+- a humanoid skeleton with **Mixamo-style bone names** (a `mixamorig:` or similar prefix is
+  ignored): `Hips`, `Spine` (`Spine1`, `Spine2` optional), `Neck`, `Head`, `LeftUpLeg`,
+  `LeftLeg`, `LeftFoot`, `RightUpLeg`, `RightLeg`, `RightFoot`, `LeftArm`, `LeftForeArm`,
+  `LeftHand`, `RightArm`, `RightForeArm`, `RightHand`. Models exported from Mixamo, Blender's
+  Rigify (renamed) or Ready Player Me-style avatars fit;
+- Y up, standing in a T- or A-pose; it may face +Z (the glTF convention) or −Z, which is
+  detected from the legs;
+- any scale: it is resized so its leg length (hip to knee to ankle) matches the rider height
+  set under *Your look*. Arms and torso keep the model's own proportions.
+
+If the file is missing or a bone can't be found, the built-in rider is used (the browser
+console says why). Your look's kit colours don't apply to a model's own textures.
 
 ## Hardware requirements
 
@@ -392,6 +431,7 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `workouts/` | imported workouts |
 | `activities/` | each ride as `.json` (every second + intervals) and `.tcx` |
 | `cache/tiles/` | elevation and imagery cache: a route ridden once works offline |
+| `models/` | optional: your own rider model, `rider.glb` (see *Your look*) |
 
 ## Map data and terms
 
@@ -435,8 +475,9 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - `openride/route.py`: GPX/TCX parsing, 10 m resampling, DEM fill, median + Gaussian elevation
   smoothing, grade lookup.
 - `openride/session.py`: the ride loop (4 Hz), trainer updates, workouts, recording, TCX.
-- `openride/web/`: the 3D app (`world.js` renderer, `rider.js` cyclist, `app.js` UI,
-  `street.js` photos).
+- `openride/web/`: the 3D app (`world.js` renderer, `rider.js` cyclist with three levels of
+  detail, `look.js` the rider's look and its editor, `app.js` UI, `street.js` photos).
+- `openride/look.py`: validation of the look in settings and group rides.
 
 Virtual speed comes from your power and the route's gradient, not from the trainer's flywheel,
 so it's consistent across trainers.
@@ -468,4 +509,5 @@ real trainer: `openride scan`, then a short ride.
 
 ## License
 
-MIT. Three.js (vendored in `openride/web/vendor`) is MIT licensed.
+MIT. Three.js (vendored in `openride/web/vendor`: the r170 build, Sky.js, and from the same
+release's examples `GLTFLoader.js` and `BufferGeometryUtils.js`) is MIT licensed.
