@@ -47,7 +47,7 @@ from urllib.parse import quote, urlsplit
 from aiohttp import web
 
 from .. import config as core_config
-from . import pages, passwords, providers as provider_mod, totp
+from . import pages, profile, passwords, providers as provider_mod, totp
 from .providers import ProviderError
 from .db import SESSION_TTL_S, Store
 from .mail import SmtpMailer
@@ -663,7 +663,92 @@ class Accounts:
     async def account(self, request):
         user = self._member(request)
         note = "Your password has been changed. Every other device has been logged out." if "changed" in request.query else ""
+        if "saved" in request.query:
+            note = "Rider profile saved."
+        if "email_updated" in request.query:
+            note = "Email address updated. Every other device has been logged out."
         return self._page(request, pages.account(self._csrf(request)[0], user, note))
+
+    async def rider_profile(self, request):
+        user = self._member(request)
+        csrf = self._csrf(request)[0]
+        if request.method != "POST":
+            return self._page(request, pages.edit_profile(csrf, user, {}))
+        form = await request.post()
+        if not self._csrf_ok(request, form):
+            return self._expired_form(request)
+        values, errors = profile.parse(form, clean_name)
+        if errors:
+            return self._page(request, pages.edit_profile(csrf, values, errors), 400)
+        if not await asyncio.to_thread(self.store.save_profile, request[SESSION], values):
+            raise web.HTTPSeeOther("/login")
+        raise web.HTTPSeeOther("/account?saved")
+
+    async def account_action(self, request):
+        user = self._member(request)
+        action = request.match_info["action"]
+        csrf = self._csrf(request)[0]
+
+        def page(error=""):
+            return self._page(request, pages.account_action(csrf, user, action, error), 400 if error else 200)
+
+        if request.method != "POST":
+            return page()
+        form = await request.post()
+        if not self._csrf_ok(request, form):
+            return self._expired_form(request)
+        if action == "delete" and form.get("confirm") != "DELETE":
+            return page("Type DELETE to confirm permanent deletion.")
+        if action == "email":
+            email = clean_email(str(form.get("email", "")))
+            if not email or email == user["email"]:
+                return page("Enter a different, valid email address.")
+        wrong = await self._confirm_password(request, user, form)
+        if wrong:
+            return page(wrong)
+        session = request[SESSION]
+        if action == "export":
+            data = await asyncio.to_thread(self.store.export_account, session)
+            if data is None:
+                raise web.HTTPSeeOther("/login")
+            await self._event(request, user["id"], "export")
+            return web.json_response(data, headers={"Content-Disposition": 'attachment; filename="openride-account.json"'})
+        if action == "delete":
+            if not await asyncio.to_thread(self.store.delete_account, session):
+                raise web.HTTPSeeOther("/login")
+            self._later(self._send(user["email"], "Your openride account was deleted",
+                                   "Your online account has been deleted. Local rides are unchanged."))
+            response = self._page(request, pages.message("Account deleted", "You have been logged out on every device."))
+            self._log_out(response)
+            return response
+        if (await self._allow(f"change-email:{user['id']}", *MAILS_PER_ADDRESS)
+                and await self._allow("mail:" + email, *MAILS_PER_ADDRESS)):
+            token = await asyncio.to_thread(self.store.request_email, session, email)
+            if token:
+                link = f"{self.cfg.base_url}/account/email/confirm?token={quote(token)}"
+                self._later(self._send(email, "Confirm your new openride email",
+                                       f"Open this link in the same browser within one hour:\n\n{link}\n\n"
+                                       "If you did not request the change, ignore this email."))
+        return self._page(request, pages.message("Check your new inbox",
+                          "If the address is available, open the link in this browser within one hour."))
+
+    async def confirm_email(self, request):
+        user = self._member(request)
+        confirm = request.method == "POST"
+        fields = await request.post() if confirm else request.query
+        if confirm and not self._csrf_ok(request, fields):
+            return self._expired_form(request)
+        token = str(fields.get("token", ""))
+        email = await asyncio.to_thread(self.store.change_email, request[SESSION], token, confirm=confirm)
+        if not email:
+            return self._page(request, pages.message("Link unavailable",
+                              "Use the latest link in the browser where you requested the change."), 400)
+        if not confirm:
+            return self._page(request, pages.confirm_email_change(self._csrf(request)[0], token, email))
+        await self._event(request, user["id"], "email_changed")
+        self._later(self._send(user["email"], "Your openride email changed",
+                               "The email address on your account has changed. Contact support if this was unexpected."))
+        raise web.HTTPSeeOther("/account?email_updated")
 
     # ------------------------------------------------------------ security --
     NOTES = {"codes": "Your recovery codes are saved.", "off": "Two-step login is off.",
@@ -1002,7 +1087,9 @@ class Accounts:
         if await self._allow("mail:" + email, *MAILS_PER_ADDRESS):
             user = await asyncio.to_thread(self.store.user_by_email, email)
             if user and user["email_verified_at"]:       # anyone else gets no mail, and the same page
-                token = await asyncio.to_thread(self.store.start_reset, user["id"])
+                token = await asyncio.to_thread(self.store.start_reset, user["id"], email)
+                if not token:
+                    raise web.HTTPSeeOther("/forgot/sent")
                 link = f"{self.cfg.base_url}/reset?token={quote(token)}"
                 self._later(self._send(email, *pages.password_reset(user["display_name"], link)))
                 await self._event(request, user["id"], "reset_requested")
@@ -1124,6 +1211,11 @@ class Accounts:
         r.add_post("/logout", self.logout)
         r.add_post("/logout/everywhere", self.logout)
         r.add_get("/account", self.account)
+        for path, handler in (("/account/profile", self.rider_profile),
+                              ("/account/{action:email|export|delete}", self.account_action),
+                              ("/account/email/confirm", self.confirm_email)):
+            r.add_get(path, handler)
+            r.add_post(path, handler)
         r.add_get("/account/password", self.password_form)
         r.add_post("/account/password", self.password_change)
         r.add_get("/forgot", self.forgot_form)

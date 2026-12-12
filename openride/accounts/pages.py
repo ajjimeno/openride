@@ -6,6 +6,7 @@ from __future__ import annotations
 import time
 from html import escape as esc
 
+from . import profile
 from .passwords import MAX_LENGTH, MIN_LENGTH
 
 
@@ -19,12 +20,12 @@ def layout(title: str, body: str) -> str:
 </main></body></html>"""
 
 
-def _field(name: str, label: str, kind: str, value: str, errors: dict, hint: str = "", attrs: str = "") -> str:
+def _field(name: str, label: str, kind: str, value: str, errors: dict, hint: str = "", attrs: str = "", required: bool = True) -> str:
     err = errors.get(name, "")
     described = " ".join(x for x in (f"{name}-hint" if hint else "", f"{name}-error" if err else "") if x)
     extra = (" aria-invalid=true" if err else "") + (f' aria-describedby="{described}"' if described else "")
     html = (f'<label for="{name}">{esc(label)}</label>'
-            f'<input id="{name}" name="{name}" type="{kind}" value="{esc(value)}" required {attrs}{extra}>')
+            f'<input id="{name}" name="{name}" type="{kind}" value="{esc(value)}" {"required" if required else ""} {attrs}{extra}>')
     if hint:
         html += f'<p class="hint" id="{name}-hint">{esc(hint)}</p>'
     if err:
@@ -141,7 +142,13 @@ def account(csrf: str, user, note: str = "") -> str:
     return layout("Your account", f"""<h1>{esc(user["display_name"])}</h1>
 <p class="dim">{esc(user["email"])}</p>
 {f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}
+{rider_stats(user)}
+<p><a href="/account/profile">Edit rider profile</a></p>
+<h2>Account settings</h2>
+<p><a href="/account/email">Change email address</a></p>
 <p><a href="/account/security">Security: password, two-step login, devices</a></p>
+<p><a href="/account/export">Download account data</a></p>
+<p><a class="danger" href="/account/delete">Delete account</a></p>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="{esc(csrf)}">
 <button class="quiet">Log out</button></form>
 <form method="post" action="/logout/everywhere"><input type="hidden" name="csrf" value="{esc(csrf)}">
@@ -180,6 +187,7 @@ EVENTS = {
     "2fa_on": "Two-step login turned on", "2fa_off": "Two-step login turned off", "2fa_failed": "Wrong login code",
     "recovery_used": "Logged in with a recovery code", "recovery_new": "New recovery codes made",
     "provider_linked": "Sign-in connected", "provider_unlinked": "Sign-in disconnected",
+    "email_changed": "Email address changed", "export": "Account data downloaded",
     "reauth": "Confirmed it was you",
 }
 
@@ -475,3 +483,75 @@ password here, so you will be asked to choose a new one the next time you visit:
 
 {base}/account/password
 """
+
+
+def rider_stats(user):
+    avatar = profile.CHOICES["avatar"][1][user["avatar"]].split()[0]
+    weight, power = user["weight_kg"], user["ftp_w"]
+    stats = []
+    if power:
+        stats.append(f"{power} W FTP")
+    if weight:
+        stats.append(f"{weight * 2.20462262:.1f} lb" if user["units"] == "imperial" else f"{weight:g} kg")
+    if power and weight:
+        stats.append(f"{power / weight:.2f} W/kg")
+    place = ", ".join(filter(None, (user["region"], user["country"])))
+    return f'<p class="stats">{esc(avatar)} {esc(" · ".join(stats) or "Rider profile")}</p><p>{esc(place)}</p>'
+
+
+def edit_profile(csrf, values, errors):
+    def field(key, label, kind="text", attrs='maxlength="80"'):
+        value = values[key]
+        return _field(key, label, kind, "" if value is None else str(value), errors,
+                      attrs=attrs, required=key == "display_name")
+
+    fields = field("display_name", "Display name", attrs='maxlength="40" autocomplete="nickname"')
+    for key, (label, low, high) in profile.NUMBERS.items():
+        step = "0.1" if key == "weight_kg" else "1"
+        fields += field(key, label, "number", f'min="{low}" max="{high}" step="{step}"')
+    for key, label in profile.PLACES.items():
+        fields += field(key, label)
+    for key, (label, options) in profile.CHOICES.items():
+        fields += f'<label for="{key}">{esc(label)}</label><select name="{key}" id="{key}">'
+        for value, text in options.items():
+            selected = " selected" if value == values[key] else ""
+            fields += f'<option value="{esc(value)}"{selected}>{esc(text)}</option>'
+        fields += "</select>"
+        if key in errors:
+            fields += f'<p class="error">{esc(errors[key])}</p>'
+    return layout("Rider profile", f"""<h1>Rider profile</h1>
+<p class="dim">Only your display name is required. Clear an optional field to remove it.
+Enter measurements in kg and cm regardless of display units.</p>
+<form method="post" action="/account/profile" novalidate>
+<input type="hidden" name="csrf" value="{esc(csrf)}">{fields}
+<button>Save profile</button></form><p class="foot"><a href="/account">Cancel</a></p>""")
+
+
+ACTIONS = {
+    "email": ("Change email address", "Open the link in the new inbox using this browser. Other devices will be logged out.", "Send confirmation link"),
+    "export": ("Download account data", "The JSON file contains your profile, connected accounts, devices and security history. Keep it private.", "Download JSON"),
+    "delete": ("Delete account", "Permanently remove your online profile, logins and security history. Local rides stay on your computer. This cannot be undone.", "Delete my account"),
+}
+
+
+def account_action(csrf, user, action, error=""):
+    title, description, label = ACTIONS[action]
+    fields = ""
+    if action == "email":
+        fields = _field("email", "New email address", "email", "", {}, attrs='maxlength="254"')
+    elif action == "delete":
+        fields = _field("confirm", "Type DELETE to confirm", "text", "", {}, attrs='autocomplete="off"')
+    proof = _password_field(user, {}) or ('<p>First <a href="/account/security">confirm with your provider</a> '
+                                          'on the security page, then return here within five minutes.</p>')
+    return layout(title, f"""<h1>{esc(title)}</h1><p>{esc(description)}</p>
+{_notice({"form": error})}
+{_post("/account/" + action, csrf, label, fields + proof, quiet=False)}
+<p class="foot"><a href="/account">Back to account</a></p>""")
+
+
+def confirm_email_change(csrf, token, email):
+    fields = f'<input type="hidden" name="token" value="{esc(token)}">'
+    return layout("Confirm email", f"""<h1>Confirm email change</h1>
+<p>Use {esc(email)} for this account and log out every other device?</p>
+{_post("/account/email/confirm", csrf, "Confirm email change", fields, quiet=False)}
+<p class="foot"><a href="/account">Cancel</a></p>""")

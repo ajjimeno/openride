@@ -1970,3 +1970,135 @@ def test_refused_recipient_is_private(tmp_path, caplog):
         await e.sign_up()
         assert "mail not sent" in caplog.text and "rider@example.com" not in caplog.text
     run(test, tmp_path)
+
+
+def test_rider_profile_and_account_export(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        fields = dict(display_name="  Ada   Rider ", age="38", weight_kg="72.5", height_cm="176",
+                      ftp_w="290", max_hr="185", country="Australia", region="<script>test</script>",
+                      avatar="mountain", units="imperial")
+        for key, invalid in (("age", "-1"), ("weight_kg", "nan"), ("height_cm", "999"),
+                             ("ftp_w", "0"), ("max_hr", "90.5"), ("display_name", " "),
+                             ("country", "a" * 81), ("avatar", "url"), ("units", "bad")):
+            r = await e.post("/account/profile", **{**fields, key: invalid})
+            assert r.status == 400 and e.user()["age"] is None
+        r = await e.post("/account/profile", **fields, email="other@example.com", password_hash="bogus")
+        assert r.headers["Location"] == "/account?saved"
+        u = e.user()
+        assert u["display_name"] == "Ada Rider" and u["age"] == 38 and u["password_hash"] != "bogus"
+        page = await (await e.c.get("/account")).text()
+        assert "4.00 W/kg" in page and "159.8 lb" in page and "&lt;script&gt;" in page
+        html = await (await e.c.get("/account/profile")).text()
+        assert 'value="72.5"' in html and "<script>test" not in html
+        assert (await e.post("/account/export", current="wrong")).status == 400
+        r = await e.post("/account/export", current=GOOD)
+        assert "attachment" in r.headers["Content-Disposition"] and r.headers["Cache-Control"] == "no-store"
+        data = await r.json()
+        assert data["ftp_w"] == 290 and data["weight_kg"] == 72.5 and data["events"]
+        raw = await r.text()
+        for key in ("password_hash", "totp_secret", "token_hash", "device_hash", e.cookie(e.c)):
+            assert key not in raw
+        assert (await e.post("/account/profile", display_name="Ada", weight_kg="")).status == 303
+        assert e.user()["weight_kg"] is None
+    run(test, tmp_path)
+
+
+def test_account_changes_require_login_and_csrf(tmp_path):
+    async def test(e):
+        paths = ("/account/profile", "/account/email", "/account/email/confirm", "/account/export", "/account/delete")
+        for path in paths:
+            assert (await e.c.get(path, allow_redirects=False)).headers["Location"] == "/login"
+        await e.register()
+        await e.login()
+        for path in paths:
+            assert (await e.c.post(path, data={"current": GOOD, "confirm": "DELETE"})).status == 403
+        assert e.count() == 1
+    run(test, tmp_path)
+
+
+def test_change_email_needs_both_proofs_and_ends_other_sessions(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.register("taken@example.com")
+        await e.login()
+        b = await e.browser()
+        await e.login(c=b)
+        await e.post("/forgot", c=await e.browser(), email="rider@example.com")
+        reset = e.reset_link()
+        e.outbox.sent.clear()
+        new = "new@example.com"
+        assert (await e.post("/account/email", current="wrong", email=new)).status == 400
+        taken = await e.post("/account/email", current=GOOD, email="taken@example.com")
+        assert not e.outbox.sent
+        sent = await e.post("/account/email", current=GOOD, email=new.upper())
+        assert taken.status == sent.status == 200 and await taken.text() == await sent.text()
+        assert e.outbox.sent[-1]["to"] == new
+        path = re.search(r"(/account/email/confirm\?token=\S+)", e.outbox.sent[-1]["text"]).group(1)
+        token = path.split("=")[1]
+        url = "/account/email/confirm"
+        assert (await e.c.get(path)).status == 200 and not e.user(new)
+        assert (await e.post(url, form_at="/account", token=token, c=b)).status == 400
+        assert (await e.post(url, form_at=path, token=token)).status == 303
+        assert e.user(new) and not e.user() and await e.logged_in() and not await e.logged_in(b)
+        assert e.outbox.sent[-1]["to"] == "rider@example.com"
+        assert (await e.c.get(path)).status == 400 and (await b.get(reset)).status == 400
+        assert e.acc.store.start_reset(e.user(new)["id"], "rider@example.com") is None
+        assert (await e.login(email=new, c=b)).status == 303
+    run(test, tmp_path)
+
+
+def test_delete_requires_explicit_confirmation_and_removes_related_data(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.register("other@example.com")
+        await e.login()
+        await turn_on_two_step(e)
+        assert (await e.post("/account/delete", current=GOOD)).status == 400
+        assert (await e.post("/account/delete", confirm="DELETE", current="wrong")).status == 400
+        assert e.count() == 2
+        uid = e.user()["id"]
+        r = await e.post("/account/delete", confirm="DELETE", current=GOOD)
+        assert r.status == 200 and not await e.logged_in() and not e.user() and e.user("other@example.com")
+        for table in ("sessions", "devices", "events", "recovery_codes", "email_tokens", "identities", "oauth_states"):
+            assert not e.acc.store.db.execute(f"SELECT 1 FROM {table} WHERE user_id = ?", (uid,)).fetchone()
+    run(test, tmp_path)
+
+
+def test_provider_account_actions_consume_one_fresh_sign_in(tmp_path):
+    async def test(e):
+        await provider_sign_in(e, e.c, sub="g-ada", email="ada@gmail.com", name="Ada")
+        for action, values in (("delete", {"confirm": "DELETE"}), ("email", {"email": "a@example.com"}), ("export", {})):
+            assert (await e.post("/account/" + action, **values)).status == 400
+        await confirm_with_provider(e, e.c, sub="g-ada", email="ada@gmail.com")
+        assert (await e.post("/account/export")).status == 200
+        assert (await e.post("/account/delete", confirm="DELETE")).status == 400
+    run(test, tmp_path, **GOOGLE)
+
+
+def test_deleted_rider_id_is_not_reassigned(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        uid = e.user()["id"]
+        await e.post("/account/delete", current=GOOD, confirm="DELETE")
+        await e.register("new@example.com")
+        assert e.user("new@example.com")["id"] > uid
+    run(test, tmp_path)
+
+
+def test_email_change_link_expires_and_is_replaced(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        links = []
+        for address in ("one@example.com", "two@example.com"):
+            await e.post("/account/email", current=GOOD, email=address)
+            links.append(re.search(r"(/account/email/confirm\?token=\S+)", e.outbox.sent[-1]["text"]).group(1))
+        assert (await e.c.get(links[0])).status == 400
+        assert (await e.c.get(links[1])).status == 200
+        e.clock.t += db.VERIFY_TTL_S
+        assert (await e.c.get(links[1])).status == 400
+        assert e.user()["email"] == "rider@example.com"
+    run(test, tmp_path)

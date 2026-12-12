@@ -270,10 +270,30 @@ rider can sign up with a name, an email address and a password, confirm the addr
 a link sent by email, log in and out (on one device or all of them), change the password,
 and reset a forgotten one by email. They can also sign in with Google or Microsoft, turn on
 two-step login with an authenticator app, and see their devices and recent activity on a
-security page. The rider profile, subscriptions and ride upload are not built yet. It is not
-needed to ride.
+security page. Online accounts are optional. Subscriptions, ride uploads and synchronisation
+with the local cycling app are still planned.
 
-It runs on a server, like the relay, and needs one extra package:
+**Rider profile.** After login, choose *Edit rider profile* to change your display name,
+age, weight, height, functional threshold power (FTP), maximum heart rate, country, region,
+preferred units and avatar. Only the display name is required. Clear an optional measurement
+to remove it. Age is entered in years and does not update automatically. Enter weight in kg
+and height in cm. The overview shows weight in your preferred units and calculates W/kg
+when both FTP and weight are present. These settings apply only to the online account.
+
+**Account settings.** Confirm your password before changing your email, downloading your
+account data or deleting your account. With provider-only login, confirm your identity on
+the Security page first, then return to the action within five minutes. Each confirmation
+allows one action.
+
+- To change email, open the newest link in the same logged-in browser within one hour and
+  confirm. The old address receives a notice. Other sessions and outstanding reset links end.
+- *Download account data* saves a private JSON file with your profile, connected identities,
+  devices, sessions and retained security activity. Times are Unix seconds.
+- *Delete account* requires typing `DELETE`. It permanently removes the online account and
+  associated records from the live database. Local rides and settings remain on your computer.
+  Hashed rate-limit counters expire separately.
+
+It runs on a server, like the relay, and uses the server extra:
 
 ```bash
 .venv/bin/pip install ".[server]"
