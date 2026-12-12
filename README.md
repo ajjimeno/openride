@@ -78,10 +78,20 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 | **Computer** | Any 64-bit Windows 10/11, macOS 11+ or Linux machine from the last ~8 years | Recent laptop/desktop, or Apple M-series |
 | **CPU / RAM** | Dual-core, 4 GB RAM | Quad-core, 8 GB RAM |
 | **Graphics** | WebGL 2 capable integrated GPU (Intel UHD 620 class); use *Graphics quality: low* | Intel Iris Xe / AMD Radeon 680M / Apple M1 or better for *medium*; a discrete GPU (GTX 1060 / RX 580 or newer) for *high* |
-| **Browser** | Current Chrome, Edge, Firefox or Safari | Chrome / Edge (fastest WebGL) |
+| **Browser** | Any current browser with WebGL 2: Chrome, Edge, Firefox, or Safari 16.4+ | Chrome / Edge (fastest WebGL) |
 | **Bluetooth** | Bluetooth 4.0 LE, built in or a USB dongle | Bluetooth 5 dongle on a USB extension cable near the trainer (fewer dropouts) |
 | **Internet** | Needed the first time you ride a route (about 50–150 MB of terrain and imagery for a 30 km route at *medium*; cached afterwards) | Broadband for faster first loads |
 | **Disk** | ~200 MB plus the tile cache | 1–2 GB for a library of cached routes |
+
+**Browsers:**
+
+- **Chrome and Edge** draw the 3D world fastest, and Chrome is the browser the automated tests use.
+- **Firefox** works, usually a little slower in 3D.
+- **Safari** needs version 16.4 or later (2023): older versions can't load the terrain.
+- **Tablets** on your network (`openride serve --lan`): Amazon Fire tablets get the light *tablet*
+  graphics preset automatically; iPads and Android tablets work in their usual browser.
+- No Web Bluetooth is needed: openride's Python side talks to the trainer and sensors, so the
+  browser only draws the ride.
 
 **Trainers and sensors (Bluetooth LE only; ANT+ is not supported):**
 
