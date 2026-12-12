@@ -124,8 +124,9 @@ a { color: var(--accent); }
 .group-box { background: rgba(255,255,255,.04); border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
 .group-box h3 { margin: 2px 0 6px; }
 .group-box .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.group-box input#g-addr { flex: 1; min-width: 220px; }
-.group-box .big-code { font-size: 1.5rem; font-weight: 700; color: var(--accent, #ff6a13); letter-spacing: .08em; }
+.group-box input#g-addr, .group-box input#g-relay { flex: 1; min-width: 220px; }
+#g-code { text-transform: uppercase; }
+.group-box .big-code { font-size: 1.5rem; font-weight: 700; color: var(--accent, #ff6a13); letter-spacing: .08em; white-space: nowrap; }
 .group-form label { display: flex; gap: 10px; align-items: center; }
 #g-riders .gr { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.04); margin: 6px 0; }
 #g-riders .gr i { width: 12px; height: 12px; border-radius: 3px; }

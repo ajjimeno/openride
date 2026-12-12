@@ -696,7 +696,9 @@ export class World {
         this.others.set(r.id, o);
       }
       o.speed = r.state === 'riding' ? r.speed_kmh / 3.6 : 0;
-      o.cadence = o.speed > 0.5 ? 86 : 0;
+      // other riders' cadence isn't shared: pedal unless they are putting out no power
+      o.cadence = o.speed > 0.5 && r.power > 15 ? 86 : 0;
+      o.wkg = r.wkg || 0;
       if (Math.abs(r.distance - o.dist) > 80) o.dist = r.distance;
       o.target = r.distance;
       o.heard = now;
@@ -1151,6 +1153,7 @@ export class World {
     this.targetDist = target;
     this.speed = s.state === 'riding' ? s.speed_kmh / 3.6 : 0;
     this.cadence = s.state === 'riding' ? s.cadence : 0;
+    this.wkg = s.state === 'riding' ? s.wkg || 0 : 0;
     this.preview = false;
     if (this.ghostOn && s.ghost) {
       const now = performance.now() / 1000, d = s.ghost.distance;
@@ -1174,20 +1177,22 @@ export class World {
         this.targetDist += this.speed * dt;
       }
       this.updateTiles();
-      const { p, dir } = this.placeRider(this.rider, this.dist, this.lane, 'lastDir', dt);
-      this.animateRider(dt);
+      const { p, dir, grade } = this.placeRider(this.rider, this.dist, this.lane, 'lastDir', dt);
+      this.animateRider(dt, grade);
       if (this.ghostOn && this.ghost) {
         this.ghostDist += this.ghostSpeed * dt + (this.ghostTarget - this.ghostDist) * Math.min(1, dt * 1.5);
         this.ghostTarget += this.ghostSpeed * dt;
-        this.placeRider(this.ghost, this.ghostDist, this.lane - Math.sign(this.lane) * 0.9, 'ghostDir', dt);
-        this.ghost.userData.update(this.ghostSpeed, this.ghostSpeed > 0.5 ? 88 : 0, dt);
+        const g = this.placeRider(this.ghost, this.ghostDist, this.lane - Math.sign(this.lane) * 0.9, 'ghostDir', dt).grade;
+        // the ghost freewheels where we would (fast and downhill)
+        const coast = this.ghostSpeed > 12 && g < -0.03;
+        this.ghost.userData.update(this.ghostSpeed, this.ghostSpeed > 0.5 && !coast ? 88 : 0, dt, g, 3);
       }
       if (this.others) for (const o of this.others.values()) {
         o.dist += o.speed * dt + (o.target - o.dist) * Math.min(1, dt * 1.5);
         o.target += o.speed * dt;
         // the other riders keep toward the middle of the road from us, in their own line
-        this.placeRider(o.obj, o.dist, this.lane - Math.sign(this.lane) * o.lane, o.dirKey, dt);
-        o.obj.userData.update(o.speed, o.cadence, dt);
+        const g = this.placeRider(o.obj, o.dist, this.lane - Math.sign(this.lane) * o.lane, o.dirKey, dt).grade;
+        o.obj.userData.update(o.speed, o.cadence, dt, g, o.wkg);
       }
       this.updateCamera(dt, p, dir);
       const rp = this.rider.position;
@@ -1225,11 +1230,11 @@ export class World {
     obj.position.y += 0.12;
     obj.rotation.set(0, yaw, 0);
     obj.rotateX(Math.atan2(ahead.y - back.y, 12));
-    return { p, dir };
+    return { p, dir, grade: isFinite(ahead.y - back.y) ? (ahead.y - back.y) / 12 : 0 };
   }
 
-  animateRider(dt) {
-    this.rider.userData.update(this.speed, this.cadence, dt);
+  animateRider(dt, grade = 0) {
+    this.rider.userData.update(this.speed, this.cadence, dt, grade, this.wkg);
   }
 
   updateCamera(dt, p, dir) {

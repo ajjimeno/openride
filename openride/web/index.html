@@ -125,13 +125,21 @@
       <label>Your name on the road <input id="g-name" maxlength="24" placeholder="Rider"></label>
     </div>
     <div id="g-host" class="group-box"></div>
+    <div id="g-online" class="group-box">
+      <h3>Ride over the internet</h3>
+      <p class="hint">Start a ride on a relay (a server running <code>openride relay</code>) and send the others its address and the code you get.</p>
+      <div class="row">
+        <input id="g-relay" placeholder="Relay, e.g. relay.example.org">
+        <button id="g-start-online">Start online ride</button>
+      </div>
+    </div>
     <div class="group-box">
       <h3>Join a group ride</h3>
       <p class="hint">Every rider runs openride on their own computer with their own trainer.
-        One of you starts it with <code>openride serve --lan</code> and reads out its address and group code.</p>
+        Enter the address and code the host gave you: a computer on your network, or a relay for a ride over the internet.</p>
       <div class="row">
-        <input id="g-addr" placeholder="Host address, e.g. 192.168.1.20:8765">
-        <input id="g-code" placeholder="Code" inputmode="numeric" maxlength="12" size="6">
+        <input id="g-addr" placeholder="Host or relay, e.g. 192.168.1.20:8765">
+        <input id="g-code" placeholder="Code" maxlength="16" size="11" autocapitalize="characters" spellcheck="false">
         <button id="g-join" class="primary">Join</button>
         <button id="g-leave" class="hidden">Leave</button>
       </div>

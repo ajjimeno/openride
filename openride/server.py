@@ -121,7 +121,9 @@ class App:
             "hosting": self.lan and link is None,
             "addresses": [f"{a}:{self.port}" for a in self.addresses] if self.lan else [],
             "code": self.settings.group_code if self.lan else "",   # only trusted pages get here
-            "joined": {"host": link.base, "status": link.status, "error": link.error} if link else None,
+            "joined": {"host": link.base, "status": link.status, "error": link.error,
+                       "online_code": link.code if link.online else ""} if link else None,
+            "relay": self.settings.relay_url,
             "join_host": self.settings.join_host, "riders": self.group_riders(),
         }
 
@@ -348,11 +350,33 @@ class App:
             self.settings.rider_name = str(d["name"]).strip()[:24]
         self.settings.join_host, self.settings.join_code = host, code
         self.settings.save()
+        await self._link(host, code)
+        return web.json_response(self.group_info())
+
+    async def group_online(self, request):
+        """Start a group ride on a relay: a new room code for the others to join with."""
+        d = await request.json()
+        relay = str(d.get("relay") or self.settings.relay_url or "").strip()
+        if not relay:
+            return web.json_response({"error": "enter the relay's address"}, status=400)
+        if d.get("name") is not None:
+            self.settings.rider_name = str(d["name"]).strip()[:24]
+        self.settings.relay_url = relay
+        self.settings.save()
+        await self._link(relay, groups.new_room_code(), online=True)
+        return web.json_response(self.group_info())
+
+    def _shared_route(self, rid: str) -> Optional[dict]:
+        try:
+            return self.routes.get(rid)
+        except KeyError:
+            return None
+
+    async def _link(self, host: str, code: str, online: bool = False) -> None:
         if self.link:
             await self.link.close()
-        self.link = groups.GroupLink(host, code, self.me)
+        self.link = groups.GroupLink(host, code, self.me, route=self._shared_route, online=online)
         self.link.start()
-        return web.json_response(self.group_info())
 
     async def group_leave(self, request):
         if self.link:
@@ -684,6 +708,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_get("/ws", core.ws)
     r.add_get("/api/group", core.group_status)
     r.add_post("/api/group/join", core.group_join)
+    r.add_post("/api/group/online", core.group_online)
     r.add_post("/api/group/name", core.group_name)
     r.add_post("/api/group/route", core.group_route)
     r.add_delete("/api/group", core.group_leave)

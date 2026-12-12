@@ -1,8 +1,13 @@
-"""Group rides on the local network.
+"""Group rides, on the local network or over the internet.
 
-One openride is the host (started with ``openride serve --lan``): it keeps the list of riders.
-Every other rider runs openride on their own computer, with their own trainer, and joins the
-host with its address and group code. Each openride sends where its rider is a few times a second and
+On a local network one openride is the host (started with ``openride serve --lan``): it keeps
+the list of riders. Every other rider runs openride on their own computer, with their own
+trainer, and joins the host with its address and group code.
+
+Over the internet a relay (``openride relay``, on any server with a public address) plays the
+host for any number of separate rides, each found by a long random room code: one rider starts
+an online ride, which makes the code, and the others join with the relay's address and that
+code. The route each rider is on is passed through the relay so the others can copy it. Each openride sends where its rider is a few times a second and
 gets everyone back; riders on the same route then see each other on the road. Only positions
 and the numbers on the rider list are shared: no rides, settings or devices.
 """
@@ -25,6 +30,8 @@ STALE_S = 10.0       # a rider not heard from for this long has left
 CODE_HEADER = "X-Openride-Group"   # the group code: opens only the group socket and routes
 
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+_ROUTE_ID = re.compile(r"^[a-f0-9]{6,32}$")
+MAX_POINTS = 200_000       # a 1,000 km route at the 5 m resampling step
 _STATES = {"menu", "ready", "riding", "paused", "finished"}
 
 
@@ -57,6 +64,35 @@ def clean(r: dict) -> Optional[dict]:
         "elapsed": num("elapsed", 0, 1e6, 0),
         "age": num("age", 0, 30, 2),    # seconds since the host heard from this rider
     }
+
+
+def clean_route(d) -> Optional[dict]:
+    """Validate a route received from another openride or a relay: only the fields a ride
+    needs, every number finite and every coordinate on the globe."""
+    if not isinstance(d, dict) or not _ROUTE_ID.match(str(d.get("id", ""))):
+        return None
+    pts, dem = d.get("points"), d.get("ele_dem")
+    if not isinstance(pts, list) or not 2 <= len(pts) <= MAX_POINTS:
+        return None
+    try:
+        points = []
+        for p in pts:
+            lat, lon, ele, dist = (float(v) for v in p[:4])
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180 and -500 <= ele <= 9000 and 0 <= dist <= 5e6):
+                return None
+            points.append([lat, lon, ele, dist])
+        if dem is not None:
+            dem = [float(v) for v in dem]
+            if len(dem) != len(points) or not all(-500 <= v <= 9000 for v in dem):
+                return None
+        dist_m, ascent = float(d.get("distance_m") or points[-1][3]), float(d.get("ascent_m") or 0)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not (0 <= dist_m <= 5e6 and 0 <= ascent <= 1e6):
+        return None
+    return {"id": d["id"], "name": (str(d.get("name") or "").strip() or "Shared route")[:120],
+            "distance_m": round(dist_m, 1), "ascent_m": round(ascent, 1), "loop": bool(d.get("loop")),
+            "has_gpx_elevation": bool(d.get("has_gpx_elevation")), "points": points, "ele_dem": dem}
 
 
 def draft_saving(gaps: list[float]) -> float:
@@ -99,8 +135,9 @@ class GroupHub:
             del self._riders[rid]
         return [{**r, "age": round(now - t, 2)} for t, r in self._riders.values()]
 
-    async def serve(self, ws) -> None:
-        """One joined openride, on the host's /api/group/ws socket."""
+    async def serve(self, ws, on_route: Optional[Callable[[dict], None]] = None) -> None:
+        """One joined openride, on the host's /api/group/ws socket (or a relay room's).
+        `on_route` takes the routes riders share (a relay keeps them for the others)."""
         ids: set[str] = set()
 
         async def pump():
@@ -117,7 +154,11 @@ class GroupHub:
                     d = json.loads(msg.data)
                 except ValueError:
                     continue
-                if isinstance(d, dict) and d.get("type") == "state":
+                if isinstance(d, dict) and d.get("type") == "route" and on_route and ids:
+                    route = clean_route(d.get("route"))
+                    if route:
+                        on_route(route)
+                elif isinstance(d, dict) and d.get("type") == "state":
                     r = clean(d.get("rider"))
                     # one connection speaks for one rider, never for the host's own
                     if r and (not ids or r["id"] in ids) and r["id"] != self.own_id:
@@ -132,22 +173,32 @@ class GroupHub:
 
 
 def host_url(address: str) -> str:
-    """'192.168.1.20', '192.168.1.20:8765' or a full URL -> 'http://192.168.1.20:8765'."""
+    """Where to reach a host or relay.
+
+    A computer on the local network ('192.168.1.20', 'mypc.local', '192.168.1.20:8765') is
+    plain http on openride's port; an internet name ('relay.example.org') is https; a full
+    URL is kept as it is."""
     a = address.strip().rstrip("/")
-    if not re.match(r"^https?://", a):
-        a = "http://" + a
-    if not re.search(r":\d+$", a.split("://", 1)[1]):
-        a += ":8765"
-    return a
+    if re.match(r"^(https?|wss?)://", a):
+        return re.sub(r"^ws", "http", a)
+    host, _, port = a.partition(":")
+    local = (re.fullmatch(r"[\d.]+|\[?[0-9a-fA-F:]+\]?", host) or "." not in host
+             or host.endswith((".local", ".lan", ".home", ".internal")))
+    if port or local:
+        return f"http://{host}:{port or 8765}"
+    return "https://" + host
 
 
 class GroupLink:
     """This openride joined to a host: send our rider, receive everyone."""
 
-    def __init__(self, address: str, code: str, me: Callable[[], dict]):
+    def __init__(self, address: str, code: str, me: Callable[[], dict],
+                 route: Optional[Callable[[str], Optional[dict]]] = None, online: bool = False):
         self.base = host_url(address)
         self.code = code
         self.me = me
+        self.route = route       # our route by id, to share through a relay
+        self.online = online     # we started this ride on a relay (and show its code)
         self.status = "connecting"     # connecting | connected | bad_code | unreachable
         self.error = ""
         self.riders: list[dict] = []
@@ -207,9 +258,17 @@ class GroupLink:
             self.status = "connecting"
 
     async def _send(self, ws) -> None:
+        shared: set[str] = set()     # routes already sent on this connection
         while not ws.closed:
             try:
-                await ws.send_str(json.dumps({"type": "state", "rider": self.me()}))
+                me = self.me()
+                await ws.send_str(json.dumps({"type": "state", "rider": me}))
+                rid = me.get("route_id")
+                if self.route and rid and rid not in shared and me.get("state") != "menu":
+                    shared.add(rid)
+                    data = self.route(rid)
+                    if data:
+                        await ws.send_str(json.dumps({"type": "route", "route": data}, separators=(",", ":")))
             except Exception:
                 return
             await asyncio.sleep(SEND_EVERY)
@@ -223,7 +282,127 @@ class GroupLink:
                 if r.status != 200:
                     raise KeyError(rid)
                 data = await r.json()
-        data.pop("climbs", None)
-        if data.get("id") != rid or not isinstance(data.get("points"), list):
+        data = clean_route(data)
+        if data is None or data["id"] != rid:
             raise KeyError(rid)
         return data
+
+
+# --------------------------------------------------------------------------- relay --
+ROOM_RE = re.compile(r"^[A-Z0-9]{8,32}$")
+ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"    # no 0/O or 1/I to misread
+
+
+def new_room_code() -> str:
+    """Ten characters (50 bits): too many to guess, short enough to read out."""
+    import secrets
+    c = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(10))
+    return f"{c[:5]}-{c[5:]}"
+
+
+def room_key(code: str) -> Optional[str]:
+    k = re.sub(r"[\s-]", "", code or "").upper()
+    return k if ROOM_RE.match(k) else None
+
+
+class Room:
+    def __init__(self):
+        self.hub = GroupHub()
+        self.routes: dict[str, dict] = {}
+        self.sockets = 0
+        self.empty_since: Optional[float] = time.monotonic()
+
+    def keep_route(self, route: dict) -> None:
+        self.routes.pop(route["id"], None)
+        self.routes[route["id"]] = route
+        while len(self.routes) > Relay.ROUTES_PER_ROOM:
+            self.routes.pop(next(iter(self.routes)))
+
+
+class Relay:
+    """Group rides over the internet: many separate rooms, each one a GroupHub.
+
+    It speaks the same two requests as an openride hosting on its network
+    (``/api/group/ws`` and ``GET /api/routes/{id}``, with the room code in place of the group
+    code), so joining either is the same. It stores nothing on disk: a room, its riders and
+    its routes live in memory and go a while after the last rider leaves."""
+
+    MAX_ROOMS = 2000
+    RIDERS_PER_ROOM = 60
+    ROUTES_PER_ROOM = 8
+    PER_ADDRESS = 16          # open sockets from one address (a club behind one router)
+    EMPTY_ROOM_S = 900.0      # an empty room (and its routes) is kept this long for reconnects
+
+    def __init__(self, trust_proxy: bool = False):
+        self.rooms: dict[str, Room] = {}
+        self.per_ip: dict[str, int] = {}
+        self.trust_proxy = trust_proxy
+
+    def _ip(self, request) -> str:
+        if self.trust_proxy:
+            fwd = request.headers.get("X-Forwarded-For", "")
+            if fwd:
+                return fwd.split(",")[-1].strip()
+        return request.remote or "?"
+
+    def _sweep(self) -> None:
+        now = time.monotonic()
+        for k in [k for k, r in self.rooms.items() if r.sockets == 0 and r.empty_since and now - r.empty_since > self.EMPTY_ROOM_S]:
+            del self.rooms[k]
+
+    async def ws(self, request):
+        from aiohttp import web
+        key = room_key(request.headers.get(CODE_HEADER, ""))
+        if key is None:
+            raise web.HTTPUnauthorized(text="room codes are 10 letters and digits, e.g. ABCDE-FGH23")
+        self._sweep()
+        room = self.rooms.get(key)
+        if room is None:
+            if len(self.rooms) >= self.MAX_ROOMS:
+                raise web.HTTPServiceUnavailable(text="the relay is full")
+            room = self.rooms[key] = Room()
+        ip = self._ip(request)
+        if room.sockets >= self.RIDERS_PER_ROOM or self.per_ip.get(ip, 0) >= self.PER_ADDRESS:
+            raise web.HTTPTooManyRequests(text="too many riders")
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=8 * 1024 * 1024)
+        await ws.prepare(request)
+        room.sockets += 1
+        room.empty_since = None
+        self.per_ip[ip] = self.per_ip.get(ip, 0) + 1
+        try:
+            await room.hub.serve(ws, on_route=room.keep_route)
+        finally:
+            room.sockets -= 1
+            if room.sockets == 0:
+                room.empty_since = time.monotonic()
+            self.per_ip[ip] -= 1
+            if not self.per_ip[ip]:
+                del self.per_ip[ip]
+        return ws
+
+    async def route(self, request):
+        from aiohttp import web
+        key = room_key(request.headers.get(CODE_HEADER, ""))
+        room = self.rooms.get(key) if key else None
+        r = room.routes.get(request.match_info["rid"]) if room else None
+        if r is None:
+            raise web.HTTPNotFound()
+        return web.json_response(r)
+
+    async def index(self, request):
+        from aiohttp import web
+        return web.Response(text=f"openride relay: {len(self.rooms)} rooms, {sum(r.sockets for r in self.rooms.values())} riders\n")
+
+    def app(self):
+        from aiohttp import web
+        app = web.Application(client_max_size=1024 ** 2)
+        app.router.add_get("/", self.index)
+        app.router.add_get("/api/group/ws", self.ws)
+        app.router.add_get(r"/api/routes/{rid:[a-f0-9]{6,32}}", self.route)
+        return app
+
+
+def run_relay(host: str = "0.0.0.0", port: int = 8766, trust_proxy: bool = False) -> None:
+    from aiohttp import web
+    print(f"openride relay on {host}:{port}  (put it behind HTTPS: see the README)")
+    web.run_app(Relay(trust_proxy).app(), host=host, port=port, print=None)

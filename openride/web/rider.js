@@ -273,30 +273,81 @@ export function makeRider() {
   const tmp = { hip: new THREE.Vector3(), knee: new THREE.Vector3(), ankle: new THREE.Vector3(), pedal: new THREE.Vector3(),
     sh: new THREE.Vector3(), el: new THREE.Vector3(), hand: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() };
 
-  function pose(speed, cadence, dt) {
+  // Posture: where the hips, shoulders and hands go, eased from one position to the next.
+  // Seated on the hoods is the default; riders stand on steep pitches (in turns, as on a long
+  // climb) and to sprint, sit up with hands on the tops on steady climbs, go to the drops when
+  // riding hard and fast, and tuck with level pedals on fast descents.
+  const POSTURES = {
+    hoods: { hip: [0, HIP.y, HIP.z], sh: [SHOULDER_Y, SHOULDER_Z], hand: [HOODS_X, HOODS_Y, HOODS_Z - 0.06], head: 0.35 },
+    tops: { hip: [0, HIP.y, HIP.z + 0.01], sh: [1.36, -0.22], hand: [0.13, 0.9, -0.53], head: 0.25 },
+    drops: { hip: [0, HIP.y, HIP.z + 0.01], sh: [1.25, -0.33], hand: [0.215, 0.79, -0.585], head: 0.6 },
+    stand: { hip: [0, 1.06, -0.05], sh: [1.38, -0.38], hand: [HOODS_X, HOODS_Y, HOODS_Z - 0.06], head: 0.5 },
+    tuck: { hip: [0, 0.99, 0.23], sh: [1.17, -0.33], hand: [0.215, 0.79, -0.585], head: 0.85 },
+  };
+  const cur = { hip: new THREE.Vector3(...POSTURES.hoods.hip), sh: new THREE.Vector2(...POSTURES.hoods.sh),
+    hand: new THREE.Vector3(...POSTURES.hoods.hand), head: POSTURES.hoods.head };
+  let posture = 'hoods', held = 0, standW = 0, tuckW = 0, forced = null;
+  let climbClock = Math.random() * 30;    // riders on the same climb don't all stand at once
+
+  function choose(speed, cadence, grade, wkg, dt) {
+    held += dt;
+    const pedalling = cadence > 15;
+    let want;
+    if (!pedalling) want = speed > (posture === 'tuck' ? 9.5 : 12.5) ? 'tuck' : 'hoods';
+    else if (wkg > 8.5 && cadence > 60) want = 'stand';                       // sprinting
+    else if (grade > 0.06 && cadence < 85) {
+      // on a climb: mostly seated, standing for a few pedal strokes every so often, more
+      // often the steeper it gets
+      climbClock += dt;
+      const cycle = grade > 0.1 ? 28 : 55, up = grade > 0.1 ? 9 : 7;
+      want = climbClock % cycle < up ? 'stand' : (wkg < 4.5 ? 'tops' : 'hoods');
+    } else if (speed > 11 && wkg > 3) want = 'drops';
+    else want = 'hoods';
+    // hold a position at least a couple of seconds, so it doesn't flicker between two
+    if (forced) want = forced;
+    if (want !== posture && (held > 2 || forced || want === 'tuck' || posture === 'tuck')) { posture = want; held = 0; }
+  }
+
+  function pose(speed, cadence, dt, grade = 0, wkg = 3) {
     wheelA -= speed * dt / WHEEL_R;
     B.rear.rotation.x = B.front.rotation.x = wheelA;
-    crank += cadence / 60 * Math.PI * 2 * dt;
+    choose(speed, cadence, grade, wkg, dt);
+    if (cadence > 5) crank += cadence / 60 * Math.PI * 2 * dt;
+    else if (dt) {
+      // freewheeling: bring the pedals level (right or left foot forward, whichever is nearer)
+      const level = Math.round((crank - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2;
+      crank += (level - crank) * Math.min(1, dt * 2.5);
+    }
     const effort = Math.min(1, cadence / 90);
     sway += ((cadence > 5 ? 1 : 0) - sway) * Math.min(1, dt * 2);
+    const P = POSTURES[posture], k = dt ? 1 - Math.exp(-dt * 3.5) : 1;
+    cur.hip.lerp(tmp.a.set(...P.hip), k); cur.sh.lerp(new THREE.Vector2(...P.sh), k);
+    cur.hand.lerp(tmp.a.set(...P.hand), k); cur.head += (P.head - cur.head) * k;
+    standW += ((posture === 'stand' ? 1 : 0) - standW) * k;
+    tuckW += ((posture === 'tuck' ? 1 : 0) - tuckW) * k;
 
-    // torso with a little rock from the pedal stroke; the bike rocks the other way under load
-    const rock = Math.sin(crank) * 0.03 * sway * effort;
-    const roll = -Math.sin(crank) * 0.022 * sway * effort * effort;
-    B.group.rotation.z = roll; R.group.rotation.z = roll * 0.5;
+    // the bike rocks under the pedal stroke: a little seated, side to side out of the saddle,
+    // while the body stays over it
+    const rock = Math.sin(crank) * 0.03 * sway * effort * (1 - standW);
+    const roll = -Math.sin(crank) * sway * (0.022 * effort * effort * (1 - standW) + 0.11 * standW);
+    B.group.rotation.z = roll; R.group.rotation.z = roll * (0.5 + 0.5 * standW);
+    const counter = -roll * standW;                     // lean the body back over the wheels
     breath += dt * (1.6 + 2.2 * effort);                    // breathing quickens with cadence
-    const shoulderC = new THREE.Vector3(0, SHOULDER_Y + Math.abs(Math.cos(crank)) * 0.006 * sway, SHOULDER_Z);
-    const hipC = HIP.clone();
+    const shoulderC = new THREE.Vector3(counter * 1.3, cur.sh.x + Math.abs(Math.cos(crank)) * (0.006 + 0.025 * standW) * sway, cur.sh.y);
+    const hipC = cur.hip.clone();
+    hipC.x = counter * 0.9 + Math.sin(crank) * 0.035 * standW;   // standing, the hips move over the pushing leg
+    hipC.y -= Math.abs(Math.sin(crank)) * 0.02 * standW;
     span(R.P.torso, hipC.clone().add(new THREE.Vector3(0, 0.02, -0.03)), shoulderC.clone().add(new THREE.Vector3(0, -0.04, 0.02)));
     const chest = 1 + Math.sin(breath) * 0.018 * (0.3 + effort);
     R.P.torso.scale.x = 1.3 * chest; R.P.torso.scale.z = 0.85 * chest; R.P.torso.scale.y = 1;
-    R.P.torso.position.x = rock * 0.5;
-    R.P.hips.position.copy(hipC).add(new THREE.Vector3(0, 0, 0.0));
+    R.P.torso.position.x += rock * 0.5;
+    R.P.hips.position.copy(hipC);
     R.P.hips.quaternion.copy(R.P.torso.quaternion);
-    const neckTop = shoulderC.clone().add(new THREE.Vector3(rock, 0.08, -0.1));
+    const neckTop = shoulderC.clone().add(new THREE.Vector3(rock, 0.08 - 0.02 * tuckW, -0.1 - 0.02 * tuckW));
     span(R.P.neck, shoulderC.clone().add(new THREE.Vector3(0, 0.02, 0.0)), neckTop);
     R.P.head.position.copy(neckTop).add(new THREE.Vector3(0, 0.07, -0.05));
-    R.P.head.rotation.set(0.35, 0, rock * 2);
+    // the flatter the back, the further the head tips back to look up the road
+    R.P.head.rotation.set(0.35 - (cur.head - 0.35) * 0.6, 0, rock * 2);
 
     // legs: hip -> knee -> ankle, foot on the pedal
     for (const L of R.P.legs) {
@@ -310,7 +361,7 @@ export function makeRider() {
       // ankle sits above and slightly behind the pedal spindle; the foot flattens at the bottom
       const ankleTilt = 0.25 + Math.sin(a) * 0.25;
       tmp.ankle.set(x, tmp.pedal.y + 0.07, tmp.pedal.z + 0.07 + Math.cos(ankleTilt) * 0.01);
-      tmp.hip.set(x * 0.9, HIP.y - 0.02, HIP.z);
+      tmp.hip.set(hipC.x + x * 0.9, hipC.y - 0.02, hipC.z);
       ik(tmp.hip, tmp.ankle, THIGH, SHIN, 1, tmp.knee);   // knee forward
       span(L.thigh, tmp.hip, tmp.knee);
       span(L.gripper, tmp.a.copy(tmp.hip).lerp(tmp.knee, 0.8), tmp.b.copy(tmp.hip).lerp(tmp.knee, 0.86));
@@ -329,8 +380,8 @@ export function makeRider() {
 
     // arms: shoulder -> elbow -> hands on the hoods
     for (const A of R.P.arms) {
-      tmp.sh.set(A.s * SHOULDER_X + rock * 0.5, shoulderC.y - 0.02, shoulderC.z + 0.02);
-      tmp.hand.set(A.s * HOODS_X, HOODS_Y, HOODS_Z - 0.06);
+      tmp.sh.set(A.s * SHOULDER_X + shoulderC.x + rock * 0.5, shoulderC.y - 0.02, shoulderC.z + 0.02);
+      tmp.hand.set(A.s * cur.hand.x, cur.hand.y, cur.hand.z);
       ik(tmp.sh, tmp.hand, UPPER_ARM, FOREARM, -1, tmp.el); // elbow down
       tmp.el.x += A.s * 0.04;                               // elbows slightly out
       span(A.upper, tmp.sh, tmp.el);
@@ -343,5 +394,7 @@ export function makeRider() {
   }
   pose(0, 0, 0);
   root.userData.update = pose;
+  root.userData.posture = () => posture;
+  root.userData.force = p => { forced = POSTURES[p] ? p : null; };   // for screenshots and tests
   return root;
 }

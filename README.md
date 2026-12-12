@@ -26,7 +26,9 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   on that day at that latitude. Distant ranges 60–80 km away fade into the
   horizon haze, following the Earth's curvature, under a drifting cloud deck. A modelled road
   cyclist pedals at your real cadence, with feet that stay on the pedals, in jersey colours you
-  choose. Four camera views, and three graphics quality levels.
+  choose. It rides like one too: out of the saddle for a few strokes now and then on steep
+  pitches (more often the steeper it gets) and to sprint, hands on the tops on steady climbs,
+  in the drops when riding hard and fast, and tucked with level pedals on fast descents. Four camera views, and three graphics quality levels.
 - **Ride back down**: tick *Ride back down* to turn a climb into an out-and-back ride. You
   turn at the top and descend the same road; the gradient, the trainer and the 3D view all
   follow.
@@ -174,6 +176,39 @@ behind someone and you save air drag, about 30% on their wheel, a fifth at 3 m, 
 past 15 m. Your speed goes up and the trainer gets lighter; the HUD shows how sheltered you are. Only positions and those numbers are
 shared. The group code opens nothing else on the host: not its settings, rides or Strava
 connection (that needs the PIN, which is for your own tablet).
+
+### Group rides over the internet
+
+For friends in different places the riders meet on a **relay**: a small server that passes the
+positions (and the route being ridden) between them. openride doesn't run a public relay;
+anyone can run one (see below) and share its address.
+
+1. One rider opens the **Group ride** tab, enters the relay's address under *Ride over the
+   internet* and presses **Start online ride**. That makes a 10-character **room code**
+   (like `K7QF2-M9XWB`).
+2. The others enter the relay's address and that code under *Join a group ride*.
+3. Then as on a network: **Ride with …** copies the route (through the relay) and selects it.
+
+Everything works as on a network, drafting included; positions are extrapolated to hide the
+internet's delay. A relay keeps rooms in memory only and forgets them 15 minutes after the last
+rider leaves. It sees the names, positions, speeds and W/kg of the riders in a room, and the
+routes they share. A wrong code finds an empty room, never someone else's ride.
+
+**Running a relay.** On any server with a public address (a €4/month VPS is plenty for hundreds of
+riders): copy openride there, `python3 -m venv .venv && .venv/bin/pip install .`, and run
+`.venv/bin/openride relay` (port 8766; no Bluetooth or graphics needed) behind an HTTPS proxy,
+for example [Caddy](https://caddyserver.com/), which gets the certificate by itself:
+
+```text
+# /etc/caddy/Caddyfile
+relay.example.org {
+    reverse_proxy 127.0.0.1:8766
+}
+```
+
+and start the relay with `.venv/bin/openride relay --host 127.0.0.1 --behind-proxy` (as a systemd service
+to keep it running). Riders then enter just `relay.example.org`. Limits: 60 riders a room, 16
+connections from one address, 2,000 rooms.
 
 ### A tablet as the screen (Amazon Fire, iPad, Android)
 
@@ -339,6 +374,8 @@ openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost be
                                   ride headless with a live terminal dashboard
 openride activities               list saved rides   (activities rm ID... deletes them)
 openride upload ID... [--to strava|intervals]
+openride relay [--port 8766] [--behind-proxy]
+                                  run a relay for group rides over the internet (on a server)
 ```
 
 ## Where things are stored

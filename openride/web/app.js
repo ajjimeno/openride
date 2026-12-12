@@ -845,6 +845,7 @@ async function refreshGroup() {
   try { app.group = await (await fetch('/api/group')).json(); } catch { return; }
   $('#g-name').value = app.group.name || '';
   if (!$('#g-addr').value) $('#g-addr').value = app.group.join_host || '';
+  if (!$('#g-relay').value) $('#g-relay').value = app.group.relay || '';
   renderGroup();
 }
 
@@ -852,10 +853,15 @@ function renderGroup() {
   const g = app.group; if (!g) return;
   const others = g.riders.filter(r => r.id !== g.rider_id);
   $('#group-count').textContent = others.length ? String(others.length) : '';
-  $('#g-host').innerHTML = g.hosting
+  const online = g.joined && g.joined.online_code;
+  $('#g-host').innerHTML = online
+    ? `<h3>Your online ride</h3><p>Other riders join with the relay <b>${esc(g.joined.host.replace(/^https?:\/\//, ''))}</b>
+       and the code <span class="big-code">${esc(online)}</span></p>`
+    : g.hosting
     ? `<h3>You are hosting</h3><p>Other riders join with <b>${g.addresses.map(esc).join('</b> or <b>') || "this computer's address"}</b>
        and the code <span class="big-code">${esc(g.code)}</span></p>`
-    : g.joined ? '' : '<p class="hint">To host a group ride, start openride with <code>openride serve --lan</code>.</p>';
+    : g.joined ? '' : '<p class="hint">To host a group ride on your network, start openride with <code>openride serve --lan</code>.</p>';
+  $('#g-online').classList.toggle('hidden', !!g.joined);
   $('#g-host').classList.toggle('hidden', !$('#g-host').innerHTML);
   const j = g.joined;
   $('#g-leave').classList.toggle('hidden', !j);
@@ -895,6 +901,13 @@ $('#g-join').onclick = async () => {
     body: JSON.stringify({ host: $('#g-addr').value, code: $('#g-code').value, name: $('#g-name').value }) });
   const j = await res.json();
   if (!res.ok) { toast(j.error || 'Could not join'); return; }
+  app.group = j; renderGroup();
+};
+$('#g-start-online').onclick = async () => {
+  const res = await fetch('/api/group/online', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ relay: $('#g-relay').value, name: $('#g-name').value }) });
+  const j = await res.json();
+  if (!res.ok) { toast(j.error || 'Could not start the ride'); return; }
   app.group = j; renderGroup();
 };
 $('#g-leave').onclick = async () => { app.group = await (await fetch('/api/group', { method: 'DELETE' })).json(); renderGroup(); };

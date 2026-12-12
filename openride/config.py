@@ -108,6 +108,7 @@ class Settings:
     group_code: str = ""
     join_host: str = ""
     join_code: str = ""
+    relay_url: str = ""         # the relay for group rides over the internet (`openride relay`)
 
     # Street-level photos beside the 3D view: "off", "mapillary" or "google"
     street_provider: str = "off"

@@ -468,6 +468,101 @@ def test_group_rider_state_is_sanitised():
     assert r["state"] == "menu" and r["route_id"] is None
     assert host_url("192.168.1.5") == "http://192.168.1.5:8765"
     assert host_url("http://pi.local:9000/") == "http://pi.local:9000"
+    assert host_url("mypc.local") == "http://mypc.local:8765"
+    assert host_url("relay.example.org") == "https://relay.example.org"
+    assert host_url("relay.example.org:8766") == "http://relay.example.org:8766"
+    assert host_url("wss://relay.example.org/") == "https://relay.example.org"
+
+
+def test_shared_routes_are_validated():
+    from openride.group import clean_route, new_room_code, room_key
+    good = {"id": "abc123", "name": "Climb", "distance_m": 10, "ascent_m": 1, "loop": False,
+            "points": [[1, 2, 3, 0], [1.0001, 2, 4, 10]], "ele_dem": None, "climbs": [1], "evil": "x"}
+    r = clean_route(good)
+    assert r["points"][1] == [1.0001, 2.0, 4.0, 10.0] and "evil" not in r and "climbs" not in r
+    assert clean_route({**good, "id": "../../etc"}) is None
+    assert clean_route({**good, "points": [[1, 2, 3, 0], [91, 2, 3, 5]]}) is None
+    assert clean_route({**good, "points": [[1, 2, "nan", 0], [1, 2, 3, 5]]}) is None
+    assert clean_route({**good, "points": [[1, 2, 3, 0]]}) is None
+    assert clean_route({**good, "ele_dem": [1]}) is None
+    code = new_room_code()
+    assert room_key(code.lower().replace("-", " ")) == code.replace("-", "")
+    assert room_key("1234") is None
+
+
+def test_group_ride_over_a_relay(env, monkeypatch, tmp_path):
+    """One rider starts an online ride on a relay; another joins with the relay's address and
+    the room code, copies the route through the relay, and they see each other on the road.
+    A wrong code finds an empty room, never somebody else's ride."""
+    from openride import group as groups
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(server.asyncio, "sleep", lambda s: real_sleep(min(s, 0.05)) if s >= 1 else real_sleep(s))
+
+    async def wait(cond, what):
+        for _ in range(200):
+            if cond():
+                return
+            await real_sleep(0.05)
+        raise AssertionError(what)
+
+    async def go():
+        relay = groups.Relay()
+        rs = TestServer(relay.app())
+        await rs.start_server()
+        relay_addr = f"http://127.0.0.1:{rs.port}"
+        monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "a"))
+        a = await client(sim=True)
+        monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "b"))
+        b = await client(sim=True)
+        try:
+            ac, bc = a.server.app[server.CORE], b.server.app[server.CORE]
+            monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "a"))
+            rid = (await (await upload(a, "/api/routes", SAMPLES[0])).json())["id"]
+            info = await (await a.post("/api/group/online", json={"relay": relay_addr, "name": "Ann"})).json()
+            code = info["joined"]["online_code"]
+            assert len(code) == 11 and info["relay"] == relay_addr and ac.settings.relay_url == relay_addr
+            await wait(lambda: ac.link.status == "connected", "never connected")
+            aws = await a.ws_connect("/ws")
+            await aws.send_json({"cmd": "start_route", "route_id": rid})
+            await wait(lambda: ac.session is not None, "A never started")
+
+            monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "b"))
+            # a wrong code: an empty room of its own
+            r = await b.post("/api/group/join", json={"host": relay_addr, "code": "ZZZZZ-ZZZZZ", "name": "Ben"})
+            await wait(lambda: bc.link.status == "connected", "wrong room never connected")
+            await real_sleep(0.3)
+            assert [x["name"] for x in bc.group_riders()] == ["Ben"]
+            # the right one, typed in lower case with a space
+            r = await b.post("/api/group/join", json={"host": relay_addr, "code": code.lower().replace("-", " "), "name": "Ben"})
+            assert r.status == 200
+            await wait(lambda: sorted(x["name"] for x in bc.group_riders()) == ["Ann", "Ben"], "B never saw A")
+            await wait(lambda: sorted(x["name"] for x in ac.group_riders()) == ["Ann", "Ben"], "A never saw B")
+
+            # B copies A's route through the relay and rides it with A
+            await wait(lambda: any(rid in room.routes for room in relay.rooms.values()), "route never shared")
+            r = await b.post("/api/group/route", json={"route_id": rid})
+            assert r.status == 200 and (await r.json())["id"] == rid
+            bws = await b.ws_connect("/ws")
+            await bws.send_json({"cmd": "start_route", "route_id": rid})
+            await wait(lambda: bc.session is not None, "B never started")
+            for _ in range(200):
+                m = await bws.receive_json(timeout=5)
+                if m.get("type") == "state" and m.get("group"):
+                    assert [x["name"] for x in m["group"]] == ["Ann"]
+                    break
+            else:
+                raise AssertionError("Ann not on the road")
+            # the route is not given out without the room code
+            async with aiohttp.ClientSession() as http:
+                assert (await http.get(f"{relay_addr}/api/routes/{rid}")).status == 404
+            for ws in (aws, bws):
+                await ws.send_json({"cmd": "end"})
+                await ws.close()
+        finally:
+            await a.close()
+            await b.close()
+            await rs.close()
+    run(go())
 
 
 def test_route_scenery_endpoint_and_gravel(env, monkeypatch):

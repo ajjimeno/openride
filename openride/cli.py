@@ -40,6 +40,11 @@ def cmd_serve(a) -> None:
     serve("0.0.0.0" if a.lan else a.host, a.port, sim=a.sim, open_browser=not a.no_browser)
 
 
+def cmd_relay(a) -> None:
+    from .group import run_relay
+    run_relay(a.host, a.port, a.behind_proxy)
+
+
 def cmd_scan(a) -> None:
     from .ble.devices import scan
     print(f"Scanning for {a.timeout:.0f}s ...")
@@ -296,6 +301,13 @@ def main(argv=None) -> None:
     sp.add_argument("--sim", action="store_true", help="simulated trainer and HR strap")
     sp.add_argument("--no-browser", action="store_true")
     sp.set_defaults(func=cmd_serve)
+
+    sp = sub.add_parser("relay", help="run a relay for group rides over the internet (on a server)")
+    sp.add_argument("--host", default="0.0.0.0")
+    sp.add_argument("--port", type=int, default=8766)
+    sp.add_argument("--behind-proxy", action="store_true",
+                    help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limit)")
+    sp.set_defaults(func=cmd_relay)
 
     sp = sub.add_parser("scan", help="find Bluetooth trainers / HR straps")
     sp.add_argument("--timeout", type=float, default=8.0)
