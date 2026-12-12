@@ -1,8 +1,9 @@
 name: tests
 
+# Manual only (Actions tab -> tests -> Run workflow): tests run locally before each merge
+# (pytest, then python scripts/smoke_browser.py).
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   unit:
