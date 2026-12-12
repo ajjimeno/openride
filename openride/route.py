@@ -2,7 +2,8 @@
 
 A route is stored as JSON with points resampled every ``STEP_M`` metres:
 ``{"id", "name", "distance_m", "ascent_m", "loop", "points": [[lat, lon, ele, dist], ...],
-   "ele_gpx": [...]|None, "ele_dem": [...]|None}``.
+   "ele_gpx": [...]|None, "ele_dem": [...]|None, "place": {"country", "region"}}``
+(``place`` is added by :mod:`openride.places`).
 ``ele`` is the elevation actually used for riding (picked from GPX/DEM by
 the ``elevation_source`` setting); ``ele_dem`` (if available) is what the 3D
 renderer uses so the road sits exactly on the terrain mesh.
@@ -12,6 +13,7 @@ from __future__ import annotations
 import bisect
 import json
 import math
+import os
 import re
 import uuid
 import xml.etree.ElementTree as ET
@@ -337,8 +339,14 @@ class RouteStore:
             raise KeyError(rid)
         return self.dir / f"{rid}.json"
 
-    def save(self, route: dict) -> None:
-        self._path(route["id"]).write_text(json.dumps(route, separators=(",", ":")))
+    def save(self, route: dict, keep_time: bool = False) -> None:
+        """``keep_time`` keeps the file's date, so a route updated in place stays where it
+        was in the list (newest first)."""
+        p = self._path(route["id"])
+        st = p.stat() if keep_time and p.exists() else None
+        p.write_text(json.dumps(route, separators=(",", ":")))
+        if st:
+            os.utime(p, (st.st_atime, st.st_mtime))
 
     def get(self, rid: str) -> dict:
         p = self._path(rid)
@@ -360,10 +368,13 @@ class RouteStore:
                 continue
             pts = r["points"]
             step = max(1, len(pts) // 150)  # small preview for list thumbnails
+            place = r.get("place") if isinstance(r.get("place"), dict) else None
             out.append({
                 "id": r["id"], "name": r["name"], "distance_m": r["distance_m"],
                 "ascent_m": r["ascent_m"], "loop": r.get("loop", False),
                 "start": pts[0][:2],
+                "country": (place or {}).get("country", ""), "region": (place or {}).get("region", ""),
+                "located": place is not None,
                 "preview": [[p[0], p[1], p[2]] for p in pts[::step]],
             })
         return out

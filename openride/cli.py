@@ -77,16 +77,21 @@ def cmd_controller(a) -> None:
 
 
 def cmd_route(a) -> None:
+    from . import places
     from .route import RouteError, RouteStore, build_route
     from .tiles import DemSampler, TileCache
 
     store = RouteStore(config.routes_dir())
     if a.action == "list":
+        places.tag_all(store)
         routes = store.list()
         if not routes:
             print("No routes yet. Import one with: openride route add my-ride.gpx")
-        for r in routes:
-            print(f"  {r['id']}  {r['distance_m'] / 1000:7.1f} km  {r['ascent_m']:6.0f} m up  {r['name']}")
+        for country, group in places.grouped(routes):
+            print(f"{country}")
+            for r in group:
+                region = f"  ({r['region']})" if r["region"] else ""
+                print(f"  {r['id']}  {r['distance_m'] / 1000:7.1f} km  {r['ascent_m']:6.0f} m up  {r['name']}{region}")
     elif a.action == "add":
         s = config.Settings.load()
         sampler = None if a.no_dem else DemSampler(TileCache(config.cache_dir(), s.tile_sources))
@@ -98,9 +103,12 @@ def cmd_route(a) -> None:
             except (OSError, RouteError) as e:
                 print(f"  {f}: {e}")
                 continue
+            places.tag(r)
             store.save(r)
             dem = "DEM ok" if r["ele_dem"] else "no DEM (offline?)"
-            print(f"  {r['id']}  {r['distance_m'] / 1000:.1f} km  {r['ascent_m']:.0f} m up  {r['name']}  [{dem}]")
+            where = ", ".join(x for x in (r.get("place", {}).get("region"), r.get("place", {}).get("country")) if x)
+            print(f"  {r['id']}  {r['distance_m'] / 1000:.1f} km  {r['ascent_m']:.0f} m up  {r['name']}"
+                  f"{'  (' + where + ')' if where else ''}  [{dem}]")
     elif a.action == "rm":
         for rid in a.files:
             store.delete(rid)

@@ -18,7 +18,7 @@ from typing import Optional
 import aiohttp
 from aiohttp import WSMsgType, web
 
-from . import config
+from . import config, places
 from .ble.devices import DeviceManager, scan
 from . import ghost as ghosts
 from . import group as groups
@@ -62,6 +62,7 @@ class App:
         self.port = 8765
         self._ticks = 0
         self._scenery_locks: dict[str, asyncio.Lock] = {}
+        self._places_lock = asyncio.Lock()
 
     # ------------------------------------------------------------ helpers --
     def _devices_changed(self) -> None:
@@ -170,6 +171,7 @@ class App:
     def import_route(self, data: bytes, name: str = "", fallback_name: str = "") -> dict:
         sampler = DemSampler(self.tiles)
         route = build_route(data, name, self.settings.elevation_source, sampler, fallback_name)
+        places.tag(route)         # country and region, for the grouped route list
         self.routes.save(route)
         return route
 
@@ -181,7 +183,13 @@ class App:
         return web.FileResponse(WEB / "favicon.svg")
 
     async def list_routes(self, request):
-        return web.json_response(self.routes.list())
+        routes = self.routes.list()
+        if not all(r["located"] for r in routes):
+            # routes from before areas existed, imported offline, or copied from a group ride
+            async with self._places_lock:
+                if await asyncio.to_thread(places.tag_all, self.routes):
+                    routes = self.routes.list()
+        return web.json_response(routes)
 
     async def get_route(self, request):
         try:

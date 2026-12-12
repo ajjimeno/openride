@@ -16,6 +16,8 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 
 - **Any GPX / TCX route**: tracks, routes or waypoints, with or without elevation. Missing or
   noisy elevation is rebuilt from a terrain model and smoothed to realistic road gradients.
+- **Routes grouped by area**: the route list is organised by country (Australia, Spain, United
+  States…), with the state or region on each route, worked out from where the route starts.
 - **Realistic 3D world** built from the route: terrain mesh from the
   [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), draped with satellite imagery,
   the road carved into the hillside, trees placed where the imagery shows forest, sun shadows,
@@ -402,6 +404,10 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - Buildings, road widths, bridges, guardrails and road surfaces: © OpenStreetMap contributors
   (ODbL), downloaded once per route from a public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
   server and cached. Turn it off under Rider (*Buildings, guardrails, bridges and road widths*).
+- Route areas (country and region): © OpenStreetMap contributors, from
+  [Nominatim](https://nominatim.org/), asked once per route when it is imported. Only the
+  route's start, rounded to about a kilometre, is sent. Routes imported offline are listed
+  under *Other* until the next time the list loads with a connection.
 - The sample routes' road geometry comes from OpenStreetMap (© OpenStreetMap contributors, ODbL).
 
 ## How it works
@@ -421,6 +427,7 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - `openride/ble/devices.py`: BLE connections with auto-reconnect, plus simulators.
 - `openride/physics.py`: power → speed (gravity, rolling resistance, aerodynamic drag with
   altitude, inertia).
+- `openride/places.py`: the country and region of a route's start, for the grouped route list.
 - `openride/route.py`: GPX/TCX parsing, 10 m resampling, DEM fill, median + Gaussian elevation
   smoothing, grade lookup.
 - `openride/session.py`: the ride loop (4 Hz), trainer updates, workouts, recording, TCX.
