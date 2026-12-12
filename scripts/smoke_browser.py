@@ -12,6 +12,8 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * starts a ride with a workout, checks the HUD updates and the rider moves
   * ends the ride and opens the saved activity
   * races a ghost of that ride
+  * rides a route with a 200 W pacer: it is drawn in 3D with its name tag, the HUD shows the
+    gap and it changes, +5% on the fly, and the summary has the time against it
   * competitions: creates a road race with ~30 bots on a sample route (in-process race
     server), signs up from the Events tab, rides it from the waiting room through the gun,
     checks the leaderboard and the competitors in 3D, follows a bot, abandons, then watches
@@ -272,6 +274,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         print("  raced the recorded ride as a ghost")
         if shots:
             await b.shot(shots / "smoke-activity.png")
+        await pacer_step(b, shots)
         await race_step(b, ids, shots)
         return b.errors
     except Exception:
@@ -316,6 +319,59 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         elif "Traceback" in (out or ""):
             print(out)
             raise AssertionError("server raised an exception (see log above)")
+
+
+async def pacer_step(b: Browser, shots: Path | None) -> None:
+    """A route with a 200 W pacer (and a stronger one that waits) from the Pacers dialog."""
+    await b.js("document.querySelector('[data-tab=routes]').click(); document.querySelector('#btn-pacers').click();")
+    await b.until("!document.querySelector('#pacer-dialog').classList.contains('hidden') && document.querySelector('#pacer-dialog [data-act=new]')",
+                  10, "pacers dialog")
+    await b.js("document.querySelector('#pacer-dialog [data-act=new]').click();")
+    await b.until("document.querySelectorAll('#pacer-dialog .pc-row').length === 1", 10, "a pacer row")
+    await b.js("""const row = document.querySelector('#pacer-dialog .pc-row');
+      row.querySelector('[data-f=name]').value = 'Steady';
+      row.querySelector('[data-f=value]').value = '200';
+      document.querySelector('#pacer-dialog [data-act=done]').click();
+      window.openride.pacers.configure([...JSON.parse(localStorage.getItem('openride.pacers')).list,
+        { kind: 'ftp', value: 120, name: 'Tempo', mode: 'wait', wait_s: 15, kit: ['#4cc9f0', '#222222'] }]);""")
+    await b.until("document.querySelector('#pacer-count').textContent === '2'", 10, "pacers set up")
+    await b.js("window.openride.app.workoutId = null; document.querySelector('#ghost').value = '';"
+               "document.querySelector('#btn-ride').click();")
+    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "pacer ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && (window.openride.app.last.pacers || []).length === 2", 30, "pacers in the ride state")
+    await b.until("document.querySelectorAll('#pacer-panel .pc').length === 2 && !document.querySelector('#pacer-panel').classList.contains('hidden')",
+                  10, "pacers on the HUD")
+    first = await b.js("return document.querySelector('#pacer-panel .pc .g').textContent;")
+    await b.until(f"window.openride.app.last.pacers[0].gap_m > 3 && document.querySelector('#pacer-panel .pc .g').textContent !== {json.dumps(first)}",
+                  40, "the gap to the pacer to change")
+    drawn = await b.js("""const w = window.openride.world; const os = [];
+      w.scene.traverse(o => { if (o.userData && o.userData.draw) os.push(o); });
+      return [os.length, os.filter(t => t.parent && t.parent.visible).length];""")
+    assert drawn[0] == 2 and drawn[1] >= 1, f"pacers not drawn: {drawn}"
+    # +5% on the fly, with the key
+    await b.js("document.querySelector('#pacer-panel .pc').click();"
+               "window.dispatchEvent(new KeyboardEvent('keydown', { key: '.' }));")
+    await b.until("window.openride.app.last.pacers[0].target === '200 W +5%' && /\\+5%/.test(document.querySelector('#pacer-panel').textContent)",
+                  10, "pacer +5%")
+    print("  rode with pacers:", await b.js("return window.openride.app.last.pacers.map(p => `${p.name} ${p.target} ${p.power} W gap ${p.gap_m} m`).join(' | ');"))
+    await b.js("window.openride.world.cameraMode = 0;")
+    await asyncio.sleep(3)
+    if shots:
+        await b.shot(shots / "pacer-ride.png")
+        await b.js("window.openride.world.cameraMode = 2;")
+        await asyncio.sleep(2)
+        await b.shot(shots / "pacer-side.png")
+        await b.js("window.openride.world.cameraMode = 0;")
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .pacer-res')",
+                  60, "pacers in the ride summary")
+    if shots:
+        await b.shot(shots / "pacer-summary.png")
+    await b.js("document.querySelector('#sum-close').click(); window.openride.pacers.configure([]);")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && document.querySelector('#pacer-count').textContent === ''",
+                  10, "back to the menu, pacers off")
+    print("  pacer drawn, gap updating, +5% and the result in the summary")
 
 
 async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:

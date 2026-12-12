@@ -1,0 +1,24 @@
+/* Pacers (pacer.js): the HUD panel, the set-up dialog and the menu button. */
+#pacer-panel { background: var(--bg); backdrop-filter: blur(10px); border-radius: 14px; padding: 8px 10px; font-size: .88rem; }
+#pacer-panel .pc { display: flex; align-items: center; gap: 6px; padding: 4px 2px; border-radius: 6px; font-variant-numeric: tabular-nums; cursor: pointer; }
+#pacer-panel .pc.sel { background: rgba(255,255,255,.08); }
+#pacer-panel .pc i { width: 10px; height: 26px; border-radius: 3px; flex: none; }
+#pacer-panel .pc .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#pacer-panel .pc .n small { display: block; font-weight: 400; color: var(--dim); font-size: .78rem; white-space: normal; }
+#pacer-panel .pc .g { min-width: 4.2em; text-align: right; font-weight: 700; font-size: 1.05rem; }
+#pacer-panel .pc .g.behind { color: #ff9b8f; } #pacer-panel .pc .g.ahead { color: #7be495; }
+#pacer-panel .pc .w { min-width: 3.6em; text-align: right; color: var(--dim); }
+#pacer-panel .pc button { padding: 2px 6px; min-width: 0; font-size: .85rem; }
+#pacer-panel .pc-add { margin-top: 4px; width: 100%; font-size: .85rem; padding: 4px; }
+#btn-pacers.on { border-color: #ffd60a; }
+#pacer-count:not(:empty) { font-style: normal; background: #ffd60a; color: #111; border-radius: 9px; padding: 0 6px; margin-left: 4px; font-size: .8rem; }
+.pacer-box .pc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; margin: 8px 0; border-radius: 10px; background: rgba(255,255,255,.04); }
+.pacer-box .pc-row input[data-f=name] { width: 11em; }
+.pacer-box .pc-row label.v { display: flex; align-items: center; gap: 4px; color: var(--dim); }
+.pacer-box .pc-row label.v input { width: 6em; }
+.pacer-box .pc-row label.v.hidden { display: none; }
+.pacer-box .pc-row .kit input { width: 34px; height: 28px; padding: 0; border: 0; background: none; }
+.pacer-box .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.pacer-box .row .sep { flex: 1; }
+.pacer-box .pc-draft { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+table.pacer-res td.behind { color: #ff9b8f; } table.pacer-res td.ahead { color: #7be495; }

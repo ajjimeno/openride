@@ -617,6 +617,7 @@ export class World {
     this.dist = 0; this.speed = 0; this.cadence = 0;
     this.camPos = null; this.camLook = new THREE.Vector3();
     this.preview = true;
+    this.extras = new Set();   // more things on the road (pacer.js): each gets frame(dt)
     this.clock = new THREE.Clock();
     this.onProgress = () => {};
     this.resize();
@@ -1309,6 +1310,7 @@ export class World {
         o.obj.userData.update(o.speed, o.cadence, dt, g, o.wkg);
         if (o.obj.userData.lod) o.obj.userData.lod(this.camera);
       }
+      for (const x of this.extras) x.frame(dt);
       let subj = null;
       if (this.raceOn) subj = this.frameRace(dt);
       const rp = subj ? subj.pos : this.rider.position, sid = subj ? subj.id : null;

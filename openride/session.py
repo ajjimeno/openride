@@ -19,6 +19,7 @@ from .workout import Workout
 
 if TYPE_CHECKING:
     from .ghost import Ghost
+    from .pacer import PacerGroup
 
 log = logging.getLogger("openride.session")
 
@@ -83,6 +84,8 @@ class RideSession:
         self.race_event_id: Optional[str] = None
         self.finish_at: Optional[float] = None
         self.race: Optional[dict] = None
+        # pacers (pacer.py): computer riders holding a target beside you, None when off
+        self.pacers: Optional["PacerGroup"] = None
         self._task: Optional[asyncio.Task] = None
         self._last_sample = 0.0
         self._last_ele = route.at(0).ele
@@ -205,11 +208,16 @@ class RideSession:
         cw = 0.5 * self.bike.air_density(0) * self.bike.cda * q ** 3
         return max(s.min_trainer_grade, min(s.max_trainer_grade, g)), self.bike.crr * q, min(2.55, cw)
 
-    def surface(self) -> str:
-        d, turn = self.distance, self.route.data.get("turnaround_m")
+    def surface(self, d: Optional[float] = None) -> str:
+        d = self.distance if d is None else d
+        turn = self.route.data.get("turnaround_m")
         if turn and d > turn:          # out and back: the same road, ridden in reverse
             d = 2 * turn - d
         return osm.surface_at(self.scenery, d)
+
+    def crr_factor(self, d: float) -> float:
+        """Rolling resistance at `d` relative to smooth tarmac (pacers ride the same road)."""
+        return SURFACE_CRR.get(self.surface(d), 1.0) if self.scenery else 1.0
 
     def trainer_grade(self, grade: float) -> float:
         return self.trainer_params(grade)[0]
@@ -228,6 +236,9 @@ class RideSession:
         self.distance += self.speed * dt
         self.elapsed += dt
         self.workout_t += dt
+        if self.pacers is not None:
+            self.pacers.tick(dt, self.distance, self.speed, self.elapsed, self.crr_factor,
+                             self.workout_target()[0] if self.workout is not None else None)
         if self.speed > 0.3 or power > 0:
             self.moving += dt
         self.energy_j += power * dt
@@ -315,6 +326,7 @@ class RideSession:
             "climb": self.segment_tracker.state(self.elapsed, self.distance),
             "draft": round(self.draft * 100),
             "surface": self.surface(),
+            "pacers": self.pacers.state(self.elapsed, self.distance) if self.pacers else None,
         }
 
     def summary(self) -> dict:
@@ -341,7 +353,13 @@ class RideSession:
             "workout_id": self.workout.id if self.workout else None,
             "workout_scale": self.workout_scale if self.workout else None,
             **({"race": self.race} if self.race else {}),
+            **({"pacers": self.pacers.summary(self.elapsed, self.distance, self._at_finish())}
+               if self.pacers and self.pacers.pacers else {}),
         }
+
+    def _at_finish(self) -> bool:
+        end = self.finish_at or (None if self.route.loop else self.route.length)
+        return end is not None and self.distance >= end - 0.5
 
     def intervals(self) -> list[dict]:
         """Per-segment results for a workout ride (target vs actual)."""
