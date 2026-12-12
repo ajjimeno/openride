@@ -180,7 +180,7 @@ EVENTS = {
     "2fa_on": "Two-step login turned on", "2fa_off": "Two-step login turned off", "2fa_failed": "Wrong login code",
     "recovery_used": "Logged in with a recovery code", "recovery_new": "New recovery codes made",
     "provider_linked": "Sign-in connected", "provider_unlinked": "Sign-in disconnected",
-    "reauth": "Confirmed it was you",
+    "reauth": "Confirmed it was you", "app_connected": "App connected", "app_revoked": "App disconnected",
 }
 
 
@@ -211,7 +211,7 @@ def _password_field(user, errors: dict) -> str:
 
 
 def security(csrf: str, user, sessions, current_session: int, events, identities, providers, codes_left: int,
-             note: str = "", errors: dict | None = None) -> str:
+             note: str = "", errors: dict | None = None, apps=()) -> str:
     e = errors or {}
     linked = {i["provider"]: i for i in identities}
     has_password = bool(user["password_hash"])
@@ -251,6 +251,13 @@ so a stolen password is not enough.</p>
         + ("" if x["id"] == current_session else
            _post("/account/sessions/end", csrf, "Log this device out", f'<input type="hidden" name="id" value="{x["id"]}">'))
         + "</li>" for x in sessions)
+    connected = "".join(
+        f'<li><b>{esc(a["label"] or a["app"])}</b><br>'
+        f'<span class="dim">Connected {when(a["created_at"])}; '
+        f'{"last used " + when(a["last_used_at"]) if a["last_used_at"] else "not used yet"}; '
+        f'until {when(a["expires_at"])}</span>'
+        + _post("/account/apps/revoke", csrf, "Revoke", f'<input type="hidden" name="id" value="{int(a["id"])}">')
+        + "</li>" for a in apps)
     log = "".join(
         f'<li>{esc(EVENTS.get(x["kind"], x["kind"]))}{" (" + esc(x["detail"]) + ")" if x["detail"] else ""}<br>'
         f'<span class="dim">{when(x["at"])} · {esc(browser(x["user_agent"]))}{" · " + esc(x["ip"]) if x["ip"] else ""}</span></li>'
@@ -266,9 +273,28 @@ so a stolen password is not enough.</p>
 <h2>Devices</h2>
 <ul class="list">{devices}</ul>
 {_post("/logout/everywhere", csrf, "Log out on every device")}
+<h2>Apps</h2>
+<p class="dim">openride on your computers, signed in to race as you. Logging out on every device does not
+disconnect apps. Changing or resetting your password does.</p>
+<ul class="list">{connected or '<li class="dim">None connected.</li>'}</ul>
 <h2>Recent activity</h2>
 <ul class="list">{log or '<li class="dim">Nothing yet.</li>'}</ul>
 <p class="foot"><a href="/account">Back to your account</a></p>""")
+
+
+def connect_app(csrf: str, user, redirect_uri: str, state: str, port) -> str:
+    hidden = (f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
+              f'<input type="hidden" name="redirect_uri" value="{esc(redirect_uri)}">'
+              f'<input type="hidden" name="state" value="{esc(state)}">')
+    return layout("Connect openride", f"""<h1>Connect openride</h1>
+<p>Allow openride on this computer (port {int(port)}) to use your account, <b>{esc(user["display_name"])}</b>?</p>
+<p>It will see your display name and account id, not your email. It can enter races as you
+until you revoke it on your <a href="/account/security">security page</a>, for 180 days at most.</p>
+<p class="dim">Only approve this if you just pressed Sign in in openride yourself.</p>
+<form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="allow">
+<button>Approve</button></form>
+<form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="deny">
+<button class="quiet">Cancel</button></form>""")
 
 
 def totp_setup(csrf: str, secret_grouped: str, uri: str, errors: dict | None = None) -> str:

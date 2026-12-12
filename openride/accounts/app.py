@@ -26,6 +26,13 @@ What it takes care of:
   its owner can read, and a login from a browser the account hasn't seen is reported by email.
 - Signing in through Google or Microsoft never attaches itself to an existing account by
   matching email addresses: only the account's owner, logged in, connects a provider.
+- openride on the rider's own computer can act for them (``/connect/openride``): the rider
+  approves it on a page here, the browser carries a one-time code back to openride on a
+  loopback address only, and openride exchanges it for an app token (a bearer secret kept
+  here as a hash, for at most 180 days). ``/api/me`` tells the app who it acts for (never
+  the email address) and ``/api/introspect`` lets a race server holding the shared
+  introspection key check a token without it counting as a use. Logging out everywhere
+  leaves apps connected; changing or resetting the password disconnects them.
 """
 from __future__ import annotations
 
@@ -42,14 +49,14 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 from aiohttp import web
 
 from .. import config as core_config
 from . import pages, passwords, providers as provider_mod, totp
 from .providers import ProviderError
-from .db import SESSION_TTL_S, Store
+from .db import APP_TOKEN_TTL_S, SESSION_TTL_S, Store
 from .mail import SmtpMailer
 
 log = logging.getLogger("openride.accounts")
@@ -69,6 +76,17 @@ LOGIN_FAILS_PER_ACCOUNT = (5, 900.0)     # wrong passwords for one account in 15
 LOGIN_FAILS_PER_IP = (20, 900.0)         # wrong passwords from one network address in 15 minutes
 CODE_FAILS_PER_ACCOUNT = (5, 900.0)      # wrong login codes for one account in 15 minutes
 PROVIDER_TRIPS_PER_IP = (30, 3600.0)     # sign-ins through Google or Microsoft from one network address an hour
+APP_TOKENS_PER_IP = (20, 900.0)          # code-for-token exchanges from one network address in 15 minutes
+API_PER_IP = (120, 60.0)                 # /api/me calls from one network address a minute (in memory)
+API_FAILS_PER_IP = (20, 900.0)           # unknown app tokens from one network address in 15 minutes
+INTROSPECT_PER_IP = (600, 60.0)          # token checks from one race server a minute (in memory)
+INTROSPECT_KEY_FAILS = (10, 900.0)       # wrong introspection keys from one network address in 15 minutes
+INTROSPECT_HEADER = "X-Openride-Introspect-Key"
+NEXT_COOKIE = "openride_next"            # where to go back to after logging in (only /connect/openride)
+APP_CALLBACK_PATH = "/api/account/callback"   # the path openride listens on for the way back
+_LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
+_STATE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+_BEARER = re.compile(r"^Bearer ([A-Za-z0-9_-]{20,128})$")
 REAUTH_FRESH_S = 300                     # how long a fresh sign-in at the provider counts as proof it is the owner
 PURGE_EVERY_S = 600.0
 _EMAIL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
@@ -100,6 +118,7 @@ class Config:
     google_client_secret: str = field(default="", repr=False)
     microsoft_client_id: str = ""
     microsoft_client_secret: str = field(default="", repr=False)
+    introspect_key: str = field(default="", repr=False)    # shared with race servers; "" = /api/introspect is off
 
     @classmethod
     def from_env(cls, env=os.environ, **over) -> "Config":
@@ -125,6 +144,7 @@ class Config:
         c.google_client_secret = env.get("OPENRIDE_GOOGLE_CLIENT_SECRET", c.google_client_secret).strip()
         c.microsoft_client_id = env.get("OPENRIDE_MICROSOFT_CLIENT_ID", c.microsoft_client_id).strip()
         c.microsoft_client_secret = env.get("OPENRIDE_MICROSOFT_CLIENT_SECRET", c.microsoft_client_secret).strip()
+        c.introspect_key = env.get("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", c.introspect_key).strip()
         return c
 
     def check(self, public: bool = False) -> None:
@@ -224,6 +244,30 @@ def clean_email(raw: str) -> Optional[str]:
     return e if len(e) <= 254 and _EMAIL.match(e) else None
 
 
+def app_redirect(raw: str) -> Optional[str]:
+    """The address openride asked to come back to, if it is one we send codes to: plain http
+    on this computer's loopback (127.0.0.1, localhost or [::1]), any port, exactly
+    APP_CALLBACK_PATH, nothing else. Anything else could carry the code off the machine."""
+    if not isinstance(raw, str) or len(raw) > 200 or not raw.isascii():
+        return None
+    try:
+        u = urlsplit(raw)
+        port = u.port
+    except ValueError:
+        return None
+    if u.scheme != "http" or u.query or u.fragment or "@" in u.netloc or u.path != APP_CALLBACK_PATH:
+        return None
+    host = u.netloc.rsplit(":", 1)[0] if port is not None else None
+    if host not in _LOOPBACK or not port or not 1 <= port <= 65535 or u.netloc != f"{host}:{port}":
+        return None
+    return raw
+
+
+def app_id(user) -> str:
+    """The account's id as apps and race servers know it."""
+    return f"acct-{user['id']}"
+
+
 def clean_name(raw: str) -> str:
     s = "".join(ch for ch in unicodedata.normalize("NFKC", raw or "") if unicodedata.category(ch)[0] != "C")
     return " ".join(s.split())
@@ -244,6 +288,7 @@ class Accounts:
         self._hashing: Optional[asyncio.Semaphore] = None      # made on the server's own event loop
         self._dummy = ""                  # a hash no password matches: see _password_ok
         self._tasks: set[asyncio.Task] = set()
+        self.api_limiter = RateLimiter()  # the busy API limits: in memory, not a database write per call
 
     # ------------------------------------------------------------- helpers --
     def _ip(self, request) -> str:
@@ -403,13 +448,31 @@ class Accounts:
             self._later(self._send(user["email"], *pages.new_login(
                 user["display_name"], pages.browser(agent), pages.when(self.store.now()), ip, self.cfg.base_url)))
         log.info("login: user %s (%s)", user["id"], how)
-        resp = web.HTTPSeeOther("/account")
+        resp = web.HTTPSeeOther(self._next(request) or "/account")
+        resp.del_cookie(NEXT_COOKIE, path="/")
         self._log_in(resp, session)
         self._cookie(resp, DEVICE_COOKIE, device, DEVICE_TTL_S)
         for name in (MFA_COOKIE, MFA_COOKIE + "_how", OAUTH_COOKIE):
             resp.del_cookie(name, path="/")
         resp.set_cookie(self._csrf_cookie, "", max_age=0, httponly=True, samesite="Strict", secure=self.cfg.secure, path="/")
         raise resp
+
+    @staticmethod
+    def _connect_params(redirect_uri: str, state: str) -> Optional[tuple[str, str]]:
+        r = app_redirect(redirect_uri)
+        return (r, state) if r and _STATE.match(state or "") else None
+
+    def _next(self, request) -> Optional[str]:
+        """The page to go back to after logging in: only ever a valid /connect/openride."""
+        raw = request.cookies.get(NEXT_COOKIE, "")
+        if not raw or len(raw) > 600:
+            return None
+        u = urlsplit(raw)
+        if u.scheme or u.netloc or u.path != "/connect/openride" or u.fragment:
+            return None
+        q = dict(parse_qsl(u.query))
+        ok = self._connect_params(q.get("redirect_uri", ""), q.get("state", ""))
+        return "/connect/openride?" + urlencode({"redirect_uri": ok[0], "state": ok[1]}) if ok else None
 
     def _expired_form(self, request, text: str = "Go back, reload the page and try again.") -> web.Response:
         return self._page(request, pages.message("That form has expired", text), 403)
@@ -630,16 +693,18 @@ class Accounts:
     # ------------------------------------------------------------ security --
     NOTES = {"codes": "Your recovery codes are saved.", "off": "Two-step login is off.",
              "ended": "That device has been logged out.", "connected": "Connected.", "disconnected": "Disconnected.",
-             "confirmed": "Thank you. For the next five minutes you can make one change below."}
+             "confirmed": "Thank you. For the next five minutes you can make one change below.",
+             "app_off": "That app has been disconnected."}
 
     async def _security_page(self, request, user, errors: Optional[dict] = None, status: int = 200) -> web.Response:
         s = self.store
-        sessions, events, identities, left = await asyncio.gather(
+        sessions, events, identities, left, apps = await asyncio.gather(
             asyncio.to_thread(s.sessions, user["id"]), asyncio.to_thread(s.events, user["id"]),
-            asyncio.to_thread(s.identities, user["id"]), asyncio.to_thread(s.recovery_codes_left, user["id"]))
+            asyncio.to_thread(s.identities, user["id"]), asyncio.to_thread(s.recovery_codes_left, user["id"]),
+            asyncio.to_thread(s.app_tokens, user["id"]))
         note = next((text for key, text in self.NOTES.items() if key in request.query), "")
         return self._page(request, pages.security(self._csrf(request)[0], user, sessions, user["session_id"], events, identities,
-                                                  list(self.providers.values()), left, note, errors), status)
+                                                  list(self.providers.values()), left, note, errors, apps), status)
 
     async def security(self, request):
         return await self._security_page(request, self._member(request))
@@ -987,6 +1052,141 @@ class Accounts:
         self._log_out(resp)                           # this browser's login ended with all the others
         return resp
 
+    # ------------------------------------------------------ apps (openride) --
+    def _connect_csp(self, resp: web.Response) -> web.Response:
+        # the approval form's answer redirects to openride on this computer: browsers check
+        # that redirect against form-action, so this page alone also allows the loopback
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
+            "form-action 'self' http://127.0.0.1:* http://localhost:* http://[::1]:*; frame-ancestors 'none'; base-uri 'none'")
+        return resp
+
+    async def connect_form(self, request):
+        """openride on the rider's computer asks to act for them: show what it gets, and ask."""
+        ok = self._connect_params(request.query.get("redirect_uri", ""), request.query.get("state", ""))
+        if not ok:
+            return self._page(request, pages.message("That link is not right",
+                                                     "Start again from Settings in openride (Sign in)."), 400)
+        if not request[USER]:
+            resp = web.HTTPSeeOther("/login")
+            self._cookie(resp, NEXT_COOKIE, "/connect/openride?" + urlencode({"redirect_uri": ok[0], "state": ok[1]}), 600)
+            raise resp
+        user = self._member(request)
+        port = urlsplit(ok[0]).port
+        return self._connect_csp(self._page(request, pages.connect_app(self._csrf(request)[0], user, ok[0], ok[1], port)))
+
+    async def connect(self, request):
+        form = await request.post()
+        user = self._member(request)
+        if not self._csrf_ok(request, form):
+            return self._expired_form(request, "Start again from Settings in openride (Sign in).")
+        ok = self._connect_params(str(form.get("redirect_uri", "")), str(form.get("state", "")))
+        if not ok:
+            return self._page(request, pages.message("That link is not right",
+                                                     "Start again from Settings in openride (Sign in)."), 400)
+        redirect, state = ok
+        if form.get("decision") != "allow":
+            raise web.HTTPSeeOther(redirect + "?" + urlencode({"error": "access_denied", "state": state}))
+        label = f"openride ({pages.browser(request.headers.get('User-Agent', ''))})"
+        code = await asyncio.to_thread(self.store.create_app_code, user["id"], redirect, label)
+        await self._event(request, user["id"], "app_connected", label)
+        log.info("app connected: user %s", user["id"])
+        raise web.HTTPSeeOther(redirect + "?" + urlencode({"code": code, "state": state}))
+
+    @staticmethod
+    def _json_error(status: int, text: str) -> web.Response:
+        return web.json_response({"error": text}, status=status)
+
+    async def _json_body(self, request) -> dict:
+        try:
+            d = await request.json()
+        except Exception:
+            return {}
+        return d if isinstance(d, dict) else {}
+
+    async def api_token(self, request):
+        """openride trades the one-time code for its app token (no cookies: server to server)."""
+        if not await self._allow("app-token-ip:" + self._ip(request), *APP_TOKENS_PER_IP):
+            return self._json_error(429, "too many attempts: wait and try again")
+        d = await self._json_body(request)
+        code, redirect = str(d.get("code") or ""), str(d.get("redirect_uri") or "")
+        row = None
+        if 20 <= len(code) <= 128 and app_redirect(redirect):
+            row = await asyncio.to_thread(self.store.take_app_code_row, code, redirect)
+        user = await asyncio.to_thread(self.store.user, row["user_id"]) if row else None
+        if not user or not user["email_verified_at"]:
+            return self._json_error(400, "that code is unknown, used or expired: sign in again")
+        token = await asyncio.to_thread(self.store.create_app_token, user["id"], "openride", row["label"])
+        return web.json_response({"token": token, "id": app_id(user), "name": user["display_name"],
+                                  "expires_at": int(self.store.now()) + APP_TOKEN_TTL_S})
+
+    async def _bearer_user(self, request, touch: bool):
+        """The user behind the request's app token, or an error response. Unknown tokens are
+        counted per address and slowed down."""
+        ip = self._ip(request)
+        if not self.api_limiter.allow("api:" + ip, *API_PER_IP):
+            return None, self._json_error(429, "too many requests: slow down")
+        if await asyncio.to_thread(self.limiter.blocked, "api-fail:" + ip, *API_FAILS_PER_IP):
+            return None, self._json_error(429, "too many bad tokens from this address: wait 15 minutes")
+        m = _BEARER.match(request.headers.get("Authorization", ""))
+        user = await asyncio.to_thread(self.store.app_token_user, m.group(1), touch) if m else None
+        if not user:
+            await asyncio.to_thread(self.limiter.hit, "api-fail:" + ip)
+            return None, self._json_error(401, "sign in again: this app token is not valid")
+        return user, None
+
+    async def api_me(self, request):
+        """Who the app acts for. Never the email address."""
+        user, bad = await self._bearer_user(request, touch=True)
+        if bad:
+            return bad
+        return web.json_response({"id": app_id(user), "name": user["display_name"],
+                                  "email_verified": bool(user["email_verified_at"]), "created": user["created_at"]})
+
+    async def api_revoke(self, request):
+        """The app signs out: its token ends. Unknown tokens get the same answer."""
+        m = _BEARER.match(request.headers.get("Authorization", ""))
+        if not self.api_limiter.allow("api:" + self._ip(request), *API_PER_IP):
+            return self._json_error(429, "too many requests: slow down")
+        if m:
+            user = await asyncio.to_thread(self.store.app_token_user, m.group(1), False)
+            if user and await asyncio.to_thread(self.store.revoke_app_token, m.group(1)):
+                await self._event(request, user["id"], "app_revoked", "signed out in the app")
+        return web.Response(status=204)
+
+    async def api_introspect(self, request):
+        """A race server asks whether a rider's app token is good. Needs the shared key; a
+        check is not a use (nothing the rider sees changes)."""
+        key = self.cfg.introspect_key
+        if not key:
+            return self._json_error(404, "not found")
+        ip = self._ip(request)
+        if await asyncio.to_thread(self.limiter.blocked, "introspect-fail:" + ip, *INTROSPECT_KEY_FAILS):
+            return self._json_error(429, "too many wrong keys: wait 15 minutes")
+        if not _same(request.headers.get(INTROSPECT_HEADER, ""), key):
+            await asyncio.to_thread(self.limiter.hit, "introspect-fail:" + ip)
+            return self._json_error(403, "wrong introspection key")
+        if not self.api_limiter.allow("introspect:" + ip, *INTROSPECT_PER_IP):
+            return self._json_error(429, "too many requests: slow down")
+        token = str((await self._json_body(request)).get("token") or "")
+        user = await asyncio.to_thread(self.store.app_token_user, token, False) if 20 <= len(token) <= 128 else None
+        if not user:
+            return web.json_response({"active": False})
+        return web.json_response({"active": True, "id": app_id(user), "name": user["display_name"],
+                                  "verified": bool(user["email_verified_at"])})
+
+    async def apps_revoke(self, request):
+        form = await request.post()
+        user = self._member(request)
+        if not self._csrf_ok(request, form):
+            return self._expired_form(request)
+        raw = str(form.get("id", ""))
+        ended = (raw.isascii() and raw.isdigit() and len(raw) <= 15
+                 and await asyncio.to_thread(self.store.revoke_app_token_id, user["id"], int(raw)))
+        if ended:
+            await self._event(request, user["id"], "app_revoked")
+        raise web.HTTPSeeOther("/account/security?app_off" if ended else "/account/security")
+
     async def terms(self, request):
         return self._page(request, pages.legal("Terms"))
 
@@ -1017,8 +1217,9 @@ class Accounts:
             else:
                 resp = e
         h = resp.headers
-        h["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; "
-                                        "frame-ancestors 'none'; base-uri 'none'")
+        if "Content-Security-Policy" not in h:      # a page may widen it (only the openride approval does)
+            h["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; "
+                                            "frame-ancestors 'none'; base-uri 'none'")
         h["X-Content-Type-Options"] = "nosniff"
         h["X-Frame-Options"] = "DENY"
         h["Referrer-Policy"] = "no-referrer"          # the confirm page's address holds the link's token
@@ -1076,6 +1277,13 @@ class Accounts:
         r.add_get("/forgot/sent", self.forgot_sent)
         r.add_get("/reset", self.reset_form)
         r.add_post("/reset", self.reset)
+        r.add_get("/connect/openride", self.connect_form)
+        r.add_post("/connect/openride", self.connect)
+        r.add_post("/account/apps/revoke", self.apps_revoke)
+        r.add_post("/api/connect/token", self.api_token)
+        r.add_get("/api/me", self.api_me)
+        r.add_post("/api/token/revoke", self.api_revoke)
+        r.add_post("/api/introspect", self.api_introspect)
         r.add_get("/terms", self.terms)
         r.add_get("/privacy", self.privacy)
         r.add_get("/static/accounts.css", self.stylesheet)

@@ -362,6 +362,7 @@ Settings come from the environment:
 | `OPENRIDE_ACCOUNTS_BREACH_CHECK` | `0` turns off the breached-password check |
 | `OPENRIDE_GOOGLE_CLIENT_ID`, `OPENRIDE_GOOGLE_CLIENT_SECRET` | offer *Log in with Google* |
 | `OPENRIDE_MICROSOFT_CLIENT_ID`, `OPENRIDE_MICROSOFT_CLIENT_SECRET` | offer *Log in with Microsoft* (personal accounts: Outlook.com, Hotmail, Live) |
+| `OPENRIDE_ACCOUNTS_INTROSPECT_KEY` | a long random secret shared with race servers (`openride race-server --auth accounts`); unset, `/api/introspect` is off |
 
 How passwords are handled (following NIST SP 800-63B-4 and the OWASP cheat sheets): at least 15
 characters and up to 128, with no rules about capitals or symbols; passwords that are easy to
@@ -389,6 +390,25 @@ the password and a code. There is no other way back in if the app and the codes 
 that happened to the account: logins, wrong passwords, password and two-step changes. A login
 from a browser the account hasn't seen before is reported by email. The log keeps the network
 address and browser of each event for 180 days.
+
+**Connecting openride.** In openride, *Settings → Sign in* (with `accounts_url` set) opens
+`/connect/openride` in the browser. The rider logs in if needed and approves openride on this
+computer; the browser goes back to openride with a one-time code (valid two minutes, once),
+only ever to `http://127.0.0.1:PORT/api/account/callback` (or `localhost`, `[::1]`), and
+openride trades the code for an *app token* that it keeps in `~/.openride`, never in the page.
+An app token lasts 180 days and is listed on the security page under *Apps*, with when it was
+last used and a *Revoke* button. Logging out on every device does not disconnect apps;
+changing or resetting the password does. Signing out in openride revokes its token. What apps
+and race servers can call:
+
+| Call | What |
+| --- | --- |
+| `POST /api/connect/token` `{code, redirect_uri}` | openride exchanges the code: `{token, id, name, expires_at}` |
+| `GET /api/me`, `Authorization: Bearer TOKEN` | `{id: "acct-N", name, email_verified, created}`; never the email address; 401 for a revoked or expired token |
+| `POST /api/token/revoke`, `Authorization: Bearer TOKEN` | the token ends (204) |
+| `POST /api/introspect` `{token}`, `X-Openride-Introspect-Key: KEY` | for race servers: `{active: true, id, name, verified}` or `{active: false}`; not counted as a use |
+
+They are rate-limited per network address, and unknown tokens or wrong keys are slowed down.
 
 **Google and Microsoft.** Register an application with the provider (Google Cloud console →
 *OAuth client ID*, type *Web application*; Microsoft Entra → *App registrations*, account type
