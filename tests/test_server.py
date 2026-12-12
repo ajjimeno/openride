@@ -607,3 +607,22 @@ def test_route_scenery_endpoint_and_gravel(env, monkeypatch):
         finally:
             await c.close()
     run(go())
+
+
+def test_imagery_switches_to_bing_only_with_a_cesium_token(env):
+    async def go():
+        c = await client()
+        try:
+            t = await (await c.get("/api/tiles")).json()
+            assert t["imagery"]["kind"] == "imagery" and "Esri" in t["imagery"]["attribution"]
+            await c.put("/api/settings", json={"imagery_provider": "bing"})
+            assert (await (await c.get("/api/tiles")).json())["imagery"]["kind"] == "imagery"   # no token yet
+            await c.put("/api/settings", json={"cesium_ion_token": "tok"})
+            t = await (await c.get("/api/tiles")).json()
+            assert t["imagery"]["kind"] == "bing" and "Cesium ion" in t["imagery"]["attribution"]
+            assert t["elevation"]["kind"] == "elevation"
+            assert json.loads((env / "settings.json").read_text())["cesium_ion_token"] == "tok"
+            assert (await c.get("/tiles/nope/1/0/0")).status == 404
+        finally:
+            await c.close()
+    run(go())

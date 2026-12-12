@@ -8,8 +8,11 @@ ridden once works offline afterwards.
 from __future__ import annotations
 
 import io
+import json
+import logging
 import math
 import threading
+import time
 import urllib.request
 from pathlib import Path
 from typing import Optional
@@ -20,12 +23,92 @@ from .geo import decode_terrarium, lonlat_to_tile_frac
 
 USER_AGENT = "openride/0.1 (+https://github.com/; open-source indoor cycling)"
 DEM_ZOOM = 14
+log = logging.getLogger(__name__)
+
+CESIUM_ION_API = "https://api.cesium.com"
+# Bing Maps Aerial through Cesium ion (asset 2). Bing's terms don't allow keeping tiles
+# for good, so cached ones are fetched again after a month.
+BING_SOURCE = {
+    "ext": "jpg",
+    "max_zoom": 19,
+    "max_age_days": 30,
+    "attribution": "Imagery: © Microsoft Bing, via Cesium ion (non-commercial use)",
+}
+
+
+def quadkey(z: int, x: int, y: int) -> str:
+    """Bing's tile address: one base-4 digit per zoom level."""
+    return "".join(str(((x >> i) & 1) | (((y >> i) & 1) << 1)) for i in range(z - 1, -1, -1))
+
+
+class CesiumBing:
+    """Tile URLs for Bing Maps Aerial, through a Cesium ion access token.
+
+    Cesium ion hands out a Bing session key for asset 2; Bing's metadata call then gives
+    the tile URL template. Both are kept for a few hours and fetched again after that,
+    or when the token changes.
+    """
+
+    TTL = 6 * 3600
+    RETRY = 60
+
+    def __init__(self, token_fn):
+        self.token_fn = token_fn
+        self._tpl: Optional[str] = None
+        self._subs: list[str] = []
+        self._token = None
+        self._at = 0.0
+        self._failed_at = -1e9
+        self._lock = threading.Lock()
+
+    def _get_json(self, url: str, headers: Optional[dict] = None) -> dict:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.load(r)
+
+    def _template(self) -> Optional[str]:
+        token = (self.token_fn() or "").strip()
+        if not token:
+            return None
+        with self._lock:
+            now = time.time()
+            if self._tpl and token == self._token and now - self._at < self.TTL:
+                return self._tpl
+            if token == self._token and now - self._failed_at < self.RETRY:
+                return self._tpl
+            try:
+                ep = self._get_json(f"{CESIUM_ION_API}/v1/assets/2/endpoint",
+                                    {"Authorization": f"Bearer {token}"})
+                o = ep["options"]
+                meta = self._get_json(f"{o['url']}/REST/v1/Imagery/Metadata/{o.get('mapStyle', 'Aerial')}"
+                                      f"?key={o['key']}&uriScheme=https")
+                res = meta["resourceSets"][0]["resources"][0]
+                self._tpl, self._subs = res["imageUrl"], res.get("imageUrlSubdomains") or ["t0"]
+                self._at = now
+            except Exception as e:   # bad token, offline...: keep any old template, retry later
+                log.warning("Cesium ion / Bing imagery unavailable: %s", type(e).__name__)
+                self._failed_at = now
+                if token != self._token:
+                    self._tpl = None
+            self._token = token
+            return self._tpl
+
+    def url(self, z: int, x: int, y: int) -> Optional[str]:
+        tpl = self._template()
+        if not tpl:
+            return None
+        sub = self._subs[(x + y) % len(self._subs)]
+        # n=z: an empty answer instead of Bing's "no imagery" picture where there is none
+        return tpl.replace("{subdomain}", sub).replace("{quadkey}", quadkey(z, x, y)) + ("&" if "?" in tpl else "?") + "n=z"
 
 
 class TileCache:
-    def __init__(self, cache_root: Path, sources: dict):
+    def __init__(self, cache_root: Path, sources: dict, extra: Optional[dict] = None):
+        """sources: the {z}/{x}/{y} URL sources from settings. extra: sources built in code,
+        with a "url_fn"(z, x, y) instead of a "url"."""
         self.root = cache_root / "tiles"
         self.sources = sources
+        self.extra = extra or {}
         self._locks: dict[str, threading.Lock] = {}
         self._glock = threading.Lock()
 
@@ -33,32 +116,51 @@ class TileCache:
         with self._glock:
             return self._locks.setdefault(key, threading.Lock())
 
+    def source(self, kind: str) -> Optional[dict]:
+        return self.extra.get(kind) or self.sources.get(kind)
+
     def path(self, kind: str, z: int, x: int, y: int) -> Path:
-        ext = self.sources[kind].get("ext", "png")
+        ext = self.source(kind).get("ext", "png")
         return self.root / kind / str(z) / str(x) / f"{y}.{ext}"
 
     def get(self, kind: str, z: int, x: int, y: int) -> Optional[bytes]:
         """Blocking fetch (call from a worker thread). Returns None if unavailable."""
-        if kind not in self.sources:
+        src = self.source(kind)
+        if src is None:
             raise KeyError(kind)
-        src = self.sources[kind]
         if z < 0 or z > int(src.get("max_zoom", 18)):
             return None
         n = 2 ** z
         if not (0 <= x < n and 0 <= y < n):
             return None
         p = self.path(kind, z, x, y)
-        if p.exists():
-            return p.read_bytes()
-        with self._lock(str(p)):
-            if p.exists():
+        max_age = float(src.get("max_age_days", 0)) * 86400
+
+        def cached() -> Optional[bytes]:
+            if p.exists() and not (max_age and time.time() - p.stat().st_mtime > max_age):
                 return p.read_bytes()
-            url = src["url"].format(z=z, x=x, y=y)
+            return None
+
+        data = cached()
+        if data is not None:
+            return data
+        with self._lock(str(p)):
+            data = cached()
+            if data is not None:
+                return data
+            url = src["url_fn"](z, x, y) if "url_fn" in src else src["url"].format(z=z, x=x, y=y)
+            stale = p.read_bytes() if p.exists() else None   # better than nothing when offline
+            if not url:
+                return stale
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             try:
                 with urllib.request.urlopen(req, timeout=20) as r:
                     data = r.read()
+                    if r.headers.get("X-VE-Tile-Info") == "no-tile":
+                        data = b""
             except Exception:
+                return stale
+            if not data:
                 return None
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_suffix(".part")

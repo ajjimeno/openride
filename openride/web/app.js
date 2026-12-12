@@ -1,4 +1,4 @@
-import { World, groupKit } from './world.js';
+import { World, groupKit, setImageryKind } from './world.js';
 import { StreetView } from './street.js';
 import { RideSound } from './sound.js';
 
@@ -390,6 +390,8 @@ const FIELDS = [
   ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1],
   ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1],
   ['elevation_source', 'Route elevation', 'select', ['auto', 'gpx', 'dem']],
+  ['imagery_provider', 'Aerial imagery on the terrain', 'select', ['esri', 'bing']],
+  ['cesium_ion_token', 'Cesium ion access token (for Bing imagery)', 'text'],
   ['street_provider', 'Street-level photos', 'select', ['off', 'mapillary', 'google']],
   ['mapillary_token', 'Mapillary client token', 'text'],
   ['google_maps_key', 'Google Maps API key (Street View)', 'text'],
@@ -413,6 +415,9 @@ async function loadSettings() {
     `<p class="hint full">Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−): 24 gears with the same ratios as Zwift's virtual shifting
      (0.75 to 5.49). Leave the chain in one real gear and enter it under "Real gear for virtual shifting"; gear 12 then feels like 36×15.
      "Route elevation" applies to newly imported routes: auto uses the file's elevation if present, otherwise terrain data.</p>
+    <p class="hint full">Aerial imagery: <b>esri</b> needs nothing. <b>bing</b> needs a free Cesium ion access token
+     (ion.cesium.com → Access Tokens; non-commercial use) and is often sharper, but some places were photographed
+     in low sun with long shadows. Changing it reloads the page.</p>
     <p class="hint full">Street-level photos follow you along the route next to the 3D view. Mapillary is open and free
      (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills
      Street View loads beyond its free monthly quota. Coverage on remote roads varies.</p>
@@ -434,13 +439,15 @@ $('#settings-form').onsubmit = async (e) => {
   for (const [k, , type] of FIELDS) if (type === 'check') data[k] = e.target.elements[k].checked;
   const q = $('#quality').value;
   if (q !== quality) { localStorage.setItem('openride.quality', q); }
+  const before = [app.settings.imagery_provider, app.settings.cesium_ion_token];
   localStorage.setItem('openride.kit1', $('#kit1').value); localStorage.setItem('openride.kit2', $('#kit2').value);
   applyKit();
   app.settings = await (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
   app.ftp = app.settings.ftp_w;
   street.configure(app.settings);
   toast('Saved');
-  if (q !== quality) setTimeout(() => location.reload(), 400);
+  const imageryChanged = before[0] !== app.settings.imagery_provider || before[1] !== app.settings.cesium_ion_token;
+  if (q !== quality || imageryChanged) setTimeout(() => location.reload(), 400);
 };
 
 // ----------------------------------------------------------- activities --
@@ -936,11 +943,12 @@ $('#g-leave').onclick = async () => { app.group = await (await fetch('/api/group
   }
 }
 world.onProgress = (n) => $('#loading').classList.toggle('hidden', n === 0);
-fetch('/api/tiles').then(r => r.json()).then(t => {
+const tileInfo = fetch('/api/tiles').then(r => r.json()).then(t => {
+  setImageryKind(t.imagery?.kind);
   $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');
-});
+}).catch(() => {});
 window.openride = { world, app, sound };  // handy for debugging from the console
 connectWs();
-await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup()]);
+await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();
 if (app.routes.length) selectRoute(app.routes[0].id);
