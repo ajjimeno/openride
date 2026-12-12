@@ -82,7 +82,7 @@ class FakeHub:
     def get_event(self, eid):
         return {"event": self._ev(eid).to_dict(self.clock()), "phase": self.phase.get(eid), "server_now": self.clock()}
 
-    def create_event(self, body, route=None, key=""):
+    def create_event(self, body, route=None, key="", trusted=False, **_):
         if self.create_key and key != self.create_key:
             raise RaceError(403, "this server needs its create key")
         if route:
@@ -93,7 +93,7 @@ class FakeHub:
         self.events[ev.id] = ev
         return {"event": ev.to_dict(self.clock()), "admin_token": tok}
 
-    def update_event(self, eid, body, admin_token):
+    def update_event(self, eid, body, admin_token, trusted=False):
         ev = self._ev(eid)
         if not ev.check_admin(admin_token):
             raise RaceError(403, "not your event")

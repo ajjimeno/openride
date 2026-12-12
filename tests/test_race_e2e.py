@@ -13,7 +13,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 import openride.server as server
 from openride.race.client import LocalRaceClient, RaceController, RemoteRaceClient
-from openride.race.hub import RaceHub
+from openride.race.hub import RaceError, RaceHub
 from openride.race.profiles import JsonProfileStore, RiderProfile
 from openride.route import RouteStore
 
@@ -42,7 +42,7 @@ ME = RiderProfile(id="u-me", name="Ann", weight_kg=70, ftp_w=245, country="AU") 
 
 
 def controller(tmp_path, client):
-    (tmp_path / "routes").mkdir(exist_ok=True)
+    (tmp_path / "routes").mkdir(parents=True, exist_ok=True)
     return RaceController(client, tmp_path / "race_tokens.json", lambda: ME, routes=RouteStore(tmp_path / "routes"))
 
 
@@ -138,12 +138,36 @@ def test_remote_race_server_with_the_real_engine(tmp_path):
             assert any(r["distance"] > 0 for r in rows if r["id"].startswith("bot-"))
             assert ctl.feed.status == "connected" and abs(ctl.feed.offset) < 1.0
             v = ctl.view(3.0)
-            assert v["phase"] == "racing" and len(v["riders"]) == 21 and v["me"] == "u-me"
+            me = ctl.rider_id()             # the race server's id for us, not the profile's
+            assert me.startswith("rk-") and v["phase"] == "racing" and len(v["riders"]) == 21 and v["me"] == me
             live = await ctl.live(ev["id"])
             assert live["phase"] == "racing" and len(live["riders"]) == 21
+            await ctl.say("nice_pull")                             # a preset message, back to everyone
+            for _ in range(50):
+                if ctl.view(3.0)["messages"]:
+                    break
+                await asyncio.sleep(0.05)
+            msg = ctl.view(3.0)["messages"][0]
+            assert msg["rider_id"] == me and msg["text"] == "Nice pull!" and msg["name"] == "Ann"
+            with pytest.raises(RaceError):
+                await ctl.say("free text")
+            # a private ride: unlisted, joined by its invite code by another openride
+            priv = await ctl.create_event({"name": "Ride with friends", "route_id": "e2e0abcd01", "start_in_s": 600,
+                                           "visibility": "private"})
+            code = priv["invite_code"]
+            assert priv["event"]["id"] not in [e["id"] for e in (await ctl.list_events())["events"]]
+            friend = controller(tmp_path / "friend", RemoteRaceClient(str(srv.make_url("")).rstrip("/")))
+            found = await friend.find_invite(code.lower())
+            assert found["event"]["id"] == priv["event"]["id"]
+            with pytest.raises(RaceError) as e:
+                await friend.signup(priv["event"]["id"])
+            assert e.value.status == 403
+            await friend.signup(priv["event"]["id"], invite=code)
+            assert friend.rider_id() not in ("", me)
+            await friend.close()
             await ctl.leave()                                      # racing: withdraws (DNF)
             for _ in range(20):
-                row = next(r for r in hub.live(ev["id"])["riders"] if r["id"] == "u-me")
+                row = next(r for r in hub.live(ev["id"])["riders"] if r["id"] == me)
                 if row["state"] == "dnf":
                     break
                 await asyncio.sleep(0.1)
