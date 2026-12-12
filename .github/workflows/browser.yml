@@ -1,0 +1,26 @@
+name: browser smoke test
+
+# Manual only (Actions tab -> browser smoke test -> Run workflow). GitHub runners render 3D in
+# software on 2 CPUs: slow and sometimes too slow, so it no longer runs on every push.
+# Run it locally (python scripts/smoke_browser.py) for a quick, reliable result.
+on:
+  workflow_dispatch:
+
+jobs:
+  browser:
+    name: browser smoke test (headless Chrome)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - run: python scripts/smoke_browser.py --shots shots --quality low --max-fps 5 --window 800,450
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: screenshots
+          path: shots/
+          if-no-files-found: ignore

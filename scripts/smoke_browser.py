@@ -3,7 +3,7 @@
   python scripts/smoke_browser.py [--chrome PATH] [--shots DIR] [--quality low|medium|high]
 
 CI runners have 2 CPUs and software GL, so CI uses --quality low --max-fps 5 --window 800,450
-(see .github/workflows/test.yml).
+(see .github/workflows/browser.yml, run by hand from the Actions tab).
 
 It starts `openride serve --sim` with a throw-away data folder, uploads every
 sample GPX and workout through the HTTP API, then in Chrome:

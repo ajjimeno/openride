@@ -459,8 +459,9 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - `scripts/smoke_browser.py`: loads the real page in headless Chrome, builds the 3D world for
   every route, rides, ends the ride, and fails on any JavaScript error. Run it from pytest with
   `OPENRIDE_BROWSER_TEST=1`.
-- GitHub Actions runs the tests on Windows, macOS and Linux (Python 3.9 and 3.12), plus the
-  browser smoke test.
+- GitHub Actions runs the tests on Windows, macOS and Linux (Python 3.9 and 3.12) on every push.
+  The browser smoke test is manual there (Actions → *browser smoke test* → *Run workflow*):
+  GitHub's runners draw 3D without a GPU and are slow, so run it locally instead.
 
 Real Bluetooth hardware can't be tested in CI. After changing `openride/ble/`, check with a
 real trainer: `openride scan`, then a short ride.
