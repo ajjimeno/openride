@@ -393,10 +393,30 @@ rider can sign up with a name, an email address and a password, confirm the addr
 a link sent by email, log in and out (on one device or all of them), change the password,
 and reset a forgotten one by email. They can also sign in with Google or Microsoft, turn on
 two-step login with an authenticator app, and see their devices and recent activity on a
-security page. The rider profile, subscriptions and ride upload are not built yet. It is not
-needed to ride.
+security page. Online accounts are optional. Subscriptions, ride uploads and synchronisation
+with the local cycling app are still planned.
 
-It runs on a server, like the relay, and needs one extra package:
+**Rider profile.** After login, choose *Edit rider profile* to change your display name,
+age, weight, height, functional threshold power (FTP), maximum heart rate, country, region,
+preferred units and avatar. Only the display name is required. Clear an optional measurement
+to remove it. Age is entered in years and does not update automatically. Enter weight in kg
+and height in cm. The overview shows weight in your preferred units and calculates W/kg
+when both FTP and weight are present. These settings apply only to the online account.
+
+**Account settings.** Confirm your password before changing your email, downloading your
+account data or deleting your account. With provider-only login, confirm your identity on
+the Security page first, then return to the action within five minutes. Each confirmation
+allows one action.
+
+- To change email, open the newest link in the same logged-in browser within one hour and
+  confirm. The old address receives a notice. Other sessions and outstanding reset links end.
+- *Download account data* saves a private JSON file with your profile, connected identities,
+  devices, sessions and retained security activity. Times are Unix seconds.
+- *Delete account* requires typing `DELETE`. It permanently removes the online account and
+  associated records from the live database. Local rides and settings remain on your computer.
+  Hashed rate-limit counters expire separately.
+
+It runs on a server, like the relay, and uses the server extra:
 
 ```bash
 .venv/bin/pip install ".[server]"
@@ -418,6 +438,7 @@ Settings come from the environment:
 | `OPENRIDE_SMTP_USER`, `OPENRIDE_SMTP_PASSWORD` | its login |
 | `OPENRIDE_SMTP_TLS` | `starttls`, `ssl` or `none` (default: chosen from the port; `none` only works for a local server) |
 | `OPENRIDE_MAIL_FROM` | the sender, e.g. `openride <no-reply@example.org>` |
+| `OPENRIDE_TOTP_KEY` | 64 hexadecimal characters (32 random bytes) for authenticator encryption. See below. |
 | `OPENRIDE_ACCOUNTS_DB` | the database file (default: `~/.openride/accounts/accounts.db`) |
 | `OPENRIDE_ACCOUNTS_BREACH_CHECK` | `0` turns off the breached-password check |
 | `OPENRIDE_GOOGLE_CLIENT_ID`, `OPENRIDE_GOOGLE_CLIENT_SECRET` | offer *Log in with Google* |
@@ -430,7 +451,7 @@ guess or that appear in a known data breach are refused; every form has a *Show 
 box, and pasting and password managers work. Passwords are stored only as Argon2id hashes,
 upgraded at the next login if the settings are raised, and are Unicode-normalised (NFC) first
 so an accented letter is the same however it was typed. Wrong passwords are slowed down (5
-for one account or 20 from one network address in 15 minutes; the counts are kept in the
+for one account from one network address or 20 total from that address in 15 minutes; the counts are kept in the
 database, so a restart doesn't reset them), and a wrong password and an unknown address get
 the same answer. A login lasts a
 month at most and ends after two weeks without a visit; changing or resetting the password
@@ -440,8 +461,21 @@ password's SHA-1, never the password. The same check runs after each login, so a
 leaks later has to be changed at the next visit. The *Terms* and *Privacy policy* pages are
 placeholders: whoever runs the service has to write them before opening sign-up to the public.
 
+**Email confirmation.** Open the confirmation link in the same browser profile that
+requested it. Each link needs a matching one-hour cookie. A later request invalidates
+the previous link. Existing pending links from before this update require a new sign-up.
+
+**Authenticator keys.** Install the updated server extra before upgrading. The first startup
+encrypts existing authenticator secrets with AES-256-GCM. For hosting, set `OPENRIDE_TOTP_KEY`
+before that startup (generate it with `python -c "import secrets; print(secrets.token_hex(32))"`).
+Otherwise the service creates a private key file beside the database with `.key` appended.
+Back up the key separately and retain it across restarts. Losing the key prevents startup
+with encrypted records. Protect older backups and SQLite journals that may contain plaintext.
+To move a local installation to a secret manager, use the existing key file's contents.
+
 **Two-step login.** On the security page a rider can add an authenticator app (any TOTP app:
-enter the setup key by hand; there is no QR code yet). Logging in then also takes the app's
+enter the setup key by hand; there is no QR code yet). Finish in the same session within
+five minutes of starting setup or authenticate again to restart. Logging in then also takes the app's
 six-digit code, however they log in, including after a password reset and through Google or
 Microsoft. Ten single-use recovery codes are shown once for a lost phone. Turning it off takes
 the password and a code. There is no other way back in if the app and the codes are both lost.
@@ -479,6 +513,9 @@ the rider's name and email address and never sees their Google or Microsoft pass
 provider is never joined to an existing account by matching email addresses: the account's
 owner connects it from the security page. Google's verified addresses are accepted as
 confirmed; an account created through Microsoft still confirms its address by email.
+Enable the optional `auth_time` ID-token claim in the Microsoft registration for fresh sign-in.
+The server checks RS256 signatures using public keys fetched from the provider at sign-in.
+If keys are unavailable, provider sign-in must be retried.
 
 ### A tablet as the screen (Amazon Fire, iPad, Android)
 

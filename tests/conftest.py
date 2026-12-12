@@ -20,3 +20,28 @@ def offline_breach_check(monkeypatch):
     def refuse(prefix):
         raise OSError("offline in tests")
     monkeypatch.setattr(passwords, "_pwned_range", refuse)
+
+
+@pytest.fixture(scope="session")
+def signing_key():
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.fixture
+def provider_keys(signing_key, monkeypatch):
+    import base64
+    from openride.accounts.providers import Provider
+
+    def encode(number):
+        raw = number.to_bytes((number.bit_length() + 7) // 8, "big")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    numbers = signing_key.public_key().public_numbers()
+    keys = [{"kid": "test", "kty": "RSA", "e": encode(numbers.e), "n": encode(numbers.n)}]
+
+    async def local_keys(self):
+        return keys
+
+    monkeypatch.setattr(Provider, "_fetch_keys", local_keys)
+    return keys

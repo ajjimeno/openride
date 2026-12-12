@@ -64,7 +64,7 @@ class SmtpMailer:
                     smtp.login(self.user, self.password)
                 smtp.send_message(msg)
         except (OSError, smtplib.SMTPException) as e:
-            raise MailError(f"could not send mail through {self.host}:{self.port}: {e}") from None
+            raise MailError(f"could not send mail through {self.host}:{self.port} ({type(e).__name__})") from None
 
 
 class Outbox:
