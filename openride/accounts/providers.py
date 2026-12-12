@@ -6,9 +6,8 @@ never sees their Google or Microsoft password.
 
 What is checked: the ``state`` that came back is the one this browser was given; the code is
 bound to a secret only this service holds (PKCE); and the ID token was issued by the
-provider, for this application, just now, for this very request (``nonce``). The token's
-signature is not checked separately: it is read straight from the provider's token endpoint
-over TLS, which OpenID Connect Core (3.1.3.7) accepts in place of signature validation.
+provider, for this application, just now, for this very request (``nonce``). The RS256 signature is checked
+against the provider's public signing keys before accepting any claims.
 
 A provider's word about an email address is only taken when it says it has verified it.
 Google does. Microsoft's ``email`` claim is not a verified address, so an account created
@@ -46,15 +45,33 @@ def pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
-def _payload(id_token: str) -> dict:
+def _decode(part):
+    return base64.b64decode(part + "=" * (-len(part) % 4), altchars=b"-_", validate=True)
+
+
+def _payload(id_token, keys):
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
     try:
-        part = id_token.split(".")[1]
-        data = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-    except (IndexError, ValueError, AttributeError):
-        raise ProviderError("the sign-in answer could not be read") from None
-    if not isinstance(data, dict):
-        raise ProviderError("the sign-in answer could not be read")
-    return data
+        header, payload, signature = id_token.split(".")
+        meta = json.loads(_decode(header))
+        if not isinstance(meta, dict) or meta.get("alg") != "RS256" or not isinstance(meta.get("kid"), str):
+            raise ValueError
+        key = next(k for k in keys if isinstance(k, dict) and k.get("kid") == meta["kid"]
+                   and k.get("kty") == "RSA" and k.get("use", "sig") == "sig" and k.get("alg", "RS256") == "RS256")
+        public = rsa.RSAPublicNumbers(int.from_bytes(_decode(key["e"]), "big"),
+                                      int.from_bytes(_decode(key["n"]), "big")).public_key()
+        if public.key_size < 2048:
+            raise ValueError
+        public.verify(_decode(signature), f"{header}.{payload}".encode("ascii"), padding.PKCS1v15(), hashes.SHA256())
+        data = json.loads(_decode(payload))
+        if not isinstance(data, dict):
+            raise ValueError
+        return data
+    except (InvalidSignature, StopIteration, KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        raise ProviderError("the sign-in answer could not be read or verified") from None
 
 
 @dataclass
@@ -65,6 +82,7 @@ class Provider:
     client_secret: str = field(repr=False)
     authorize_url: str = ""
     token_url: str = ""
+    jwks_url: str = ""
     issuers: tuple = ()
     trust_email: bool = False     # whether its "this address is verified" can be relied on
     scope: str = "openid email profile"
@@ -95,9 +113,22 @@ class Provider:
         except (aiohttp.ClientError, ValueError, asyncio.TimeoutError, TimeoutError) as e:
             raise ProviderError(f"{self.name} could not be reached") from e
 
-    def identity(self, id_token: str, nonce: str, now: float) -> Identity:
+    async def _fetch_keys(self):
+        import aiohttp
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout_s)) as http:
+                async with http.get(self.jwks_url, allow_redirects=False) as response:
+                    if response.status == 200:
+                        body = await response.json(content_type=None)
+                        if isinstance(body, dict) and isinstance(body.get("keys"), list):
+                            return body["keys"]
+        except (aiohttp.ClientError, ValueError, asyncio.TimeoutError, TimeoutError):
+            pass
+        raise ProviderError(f"{self.name} signing keys are unavailable. Try again later.")
+
+    def identity(self, id_token: str, nonce: str, now: float, keys: list) -> Identity:
         """Who an ID token is about, once it is shown to be meant for this request."""
-        c = _payload(id_token)
+        c = _payload(id_token, keys)
         aud = c.get("aud")
         if c.get("iss") not in self.issuers:
             raise ProviderError(f"that answer did not come from {self.name}")
@@ -123,7 +154,7 @@ class Provider:
         tokens = await self._fetch_tokens(code, verifier, redirect_uri)
         if not isinstance(tokens.get("id_token"), str):
             raise ProviderError(f"{self.name} did not say who you are")
-        return self.identity(tokens["id_token"], nonce, now)
+        return self.identity(tokens["id_token"], nonce, now, await self._fetch_keys())
 
 
 # Personal Microsoft accounts (Outlook.com, Hotmail, Live) all belong to this one tenant.
@@ -133,6 +164,7 @@ _MICROSOFT_CONSUMERS = "9188040d-6c67-4c5b-b112-36a304b66dad"
 def google(client_id: str, client_secret: str) -> Provider:
     return Provider("google", "Google", client_id, client_secret,
                     authorize_url="https://accounts.google.com/o/oauth2/v2/auth",
+                    jwks_url="https://www.googleapis.com/oauth2/v3/certs",
                     token_url="https://oauth2.googleapis.com/token",
                     issuers=("https://accounts.google.com", "accounts.google.com"), trust_email=True)
 
@@ -140,6 +172,7 @@ def google(client_id: str, client_secret: str) -> Provider:
 def microsoft(client_id: str, client_secret: str) -> Provider:
     return Provider("microsoft", "Microsoft", client_id, client_secret,
                     authorize_url="https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",
+                    jwks_url="https://login.microsoftonline.com/consumers/discovery/v2.0/keys",
                     token_url="https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
                     issuers=(f"https://login.microsoftonline.com/{_MICROSOFT_CONSUMERS}/v2.0",), trust_email=False)
 

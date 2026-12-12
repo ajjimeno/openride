@@ -145,6 +145,7 @@ def token_hash(token: str) -> str:
 
 class Store:
     def __init__(self, path: Path | str, now: Callable[[], float] = time.time):
+        self.path = path
         self.now = now
         self._lock = threading.Lock()
         memory = str(path) == ":memory:"
@@ -411,6 +412,22 @@ class Store:
                                    (user_id,)).rowcount == 1
 
     # ------------------------------------------------------ two-step login --
+    def protect_totp(self, vault):
+        """Upgrade legacy base32 secrets and check the configured key before serving."""
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                rows = self.db.execute("SELECT id, totp_secret FROM users WHERE totp_secret IS NOT NULL").fetchall()
+                for uid, value in rows:
+                    if ":" in value:
+                        vault.open(uid, value)
+                    else:
+                        self.db.execute("UPDATE users SET totp_secret = ? WHERE id = ?", (vault.seal(uid, value), uid))
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
     def start_totp(self, user_id: int, secret: str) -> None:
         """Keep a new authenticator secret until its first code proves the app has it."""
         with self._lock:
@@ -424,17 +441,22 @@ class Store:
             return self.db.execute("UPDATE users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?",
                                    (step, user_id, step)).rowcount == 1
 
-    def enable_totp(self, user_id: int, code_hashes: list[str]) -> None:
+    def enable_totp(self, user_id: int, secret: str, code_hashes: list[str]) -> bool:
         """Turn two-step login on, with a fresh set of recovery codes (given as hashes)."""
         with self._lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
-                self.db.execute("UPDATE users SET totp_enabled_at = ? WHERE id = ? AND totp_secret IS NOT NULL",
-                                (int(self.now()), user_id))
+                changed = self.db.execute("UPDATE users SET totp_enabled_at = ? WHERE id = ? "
+                                          "AND totp_secret = ? AND totp_enabled_at IS NULL",
+                                          (int(self.now()), user_id, secret))
+                if not changed.rowcount:
+                    self.db.execute("ROLLBACK")
+                    return False
                 self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user_id,))
                 self.db.executemany("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)",
                                     [(user_id, h) for h in code_hashes])
                 self.db.execute("COMMIT")
+                return True
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise

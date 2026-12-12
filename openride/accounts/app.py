@@ -88,6 +88,7 @@ class ConfigError(RuntimeError):
 class Config:
     base_url: str = "http://127.0.0.1:8767"     # how riders reach the service: goes into emailed links
     db_path: str = ""
+    totp_key: str = field(default="", repr=False)
     behind_proxy: bool = False
     breach_check: bool = True
     smtp_host: str = "127.0.0.1"
@@ -110,6 +111,7 @@ class Config:
         The defaults suit a test on one computer with a local inbox."""
         c = cls(**over)
         c.base_url = env.get("OPENRIDE_ACCOUNTS_URL", c.base_url)
+        c.totp_key = env.get("OPENRIDE_TOTP_KEY", c.totp_key)
         c.db_path = env.get("OPENRIDE_ACCOUNTS_DB", c.db_path)
         c.breach_check = env.get("OPENRIDE_ACCOUNTS_BREACH_CHECK", "1").strip().lower() not in ("0", "no", "off", "false")
         c.smtp_host = env.get("OPENRIDE_SMTP_HOST", c.smtp_host)
@@ -234,6 +236,17 @@ class Accounts:
                  breached: Optional[Callable[[str], bool]] = None, limiter=None):
         self.cfg = cfg
         self.store = store or Store(cfg.db_path or core_config.home() / "accounts" / "accounts.db")
+        try:
+            from cryptography.exceptions import InvalidTag
+            from .vault import Vault
+        except ImportError:
+            raise ConfigError("install the accounts dependencies with pip install '.[server]'") from None
+        try:
+            self.vault = Vault(self.store.path, cfg.totp_key)
+            self.store.protect_totp(self.vault)
+        except (OSError, ValueError, InvalidTag):
+            self.store.close()
+            raise ConfigError("Cannot open authenticator secrets. Check OPENRIDE_TOTP_KEY or the database key file.") from None
         self.mailer = mailer or SmtpMailer(cfg.smtp_host, cfg.smtp_port, cfg.mail_from, cfg.smtp_user,
                                            cfg.smtp_password, cfg.smtp_tls)
         self.hasher = hasher or passwords.Hasher()
@@ -359,7 +372,8 @@ class Accounts:
             return False, "blocked"
         code = code.strip()
         kind = "app"
-        step = totp.verify(user["totp_secret"] or "", code, self.store.now(), user["totp_last_step"]) if user["totp_secret"] else None
+        secret = self.vault.open(user["id"], user["totp_secret"]) if user["totp_secret"] else None
+        step = totp.verify(secret, code, self.store.now(), user["totp_last_step"]) if secret else None
         ok = step is not None and await asyncio.to_thread(self.store.use_totp_step, user["id"], step)
         if not ok and user["totp_enabled_at"] and len(totp.clean_recovery(code)) == 12:
             kind = "recovery"
@@ -457,7 +471,7 @@ class Accounts:
         try:
             await asyncio.to_thread(self.mailer.send, to, subject, text)
         except Exception as e:           # the rider sees the same page either way; the operator sees this
-            log.error("mail not sent: %s", e)
+            log.error("mail not sent: %s", type(e).__name__)
 
     # ------------------------------------------------------------ handlers --
     async def home(self, request):
@@ -499,6 +513,7 @@ class Accounts:
             values = {"name": name, "email": str(form.get("email", ""))[:254].strip()}
             return self._page(request, pages.signup(str(form.get("csrf", "")), values, errors, self.providers.values()), 400)
 
+        token = None
         if await self._allow("mail:" + email, *MAILS_PER_ADDRESS):
             # hashed whether or not the address is new, so the answer takes as long either way
             hashed = await self._hash(password)
@@ -506,19 +521,37 @@ class Accounts:
             if token:
                 created = await asyncio.to_thread(self.store.user_by_email, email)
                 await self._event(request, created["id"], "signup")
-                subject, text = pages.verify_email(name, f"{self.cfg.base_url}/verify?token={quote(token)}")
+                subject, text = pages.verify_email(name, f"{self.cfg.base_url}/verify?token={quote(token[:22])}")
             else:
                 subject, text = pages.already_registered(self.cfg.base_url)
             self._later(self._send(email, subject, text))
             log.info("sign-up: %s", outcome)           # never the address
-        raise web.HTTPSeeOther("/signup/sent")
+        raise self._signup_sent(token)
+
+    def _verification_cookie(self, part):
+        return ("__Host-" if self.cfg.secure else "") + "openride_verify_" + hashlib.sha256(part.encode()).hexdigest()[:32]
+
+    def _signup_sent(self, token=None):
+        # Split the random token between email and browser. Send an indistinguishable
+        # cookie even for existing addresses and suppressed mail.
+        token = token or secrets.token_urlsafe(32)
+        response = web.HTTPSeeOther("/signup/sent")
+        self._cookie(response, self._verification_cookie(token[:22]), token[22:], 3600)
+        return response
+
+    def _verification_token(self, request, part):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{22}", part):
+            return ""
+        rest = request.cookies.get(self._verification_cookie(part), "")
+        return part + rest if re.fullmatch(r"[A-Za-z0-9_-]{21}", rest) else ""
 
     async def signup_sent(self, request):
         return self._page(request, pages.sent())
 
     async def verify_form(self, request):
         token = request.query.get("token", "")
-        if not (0 < len(token) <= 128) or not await asyncio.to_thread(self.store.token_is_live, token):
+        full = self._verification_token(request, token)
+        if not full or not await asyncio.to_thread(self.store.token_is_live, full):
             return self._page(request, pages.bad_link(), 400)
         csrf, new = self._csrf(request)
         return self._page(request, pages.confirm(csrf, token), new_csrf=new)
@@ -528,7 +561,8 @@ class Accounts:
         if not self._csrf_ok(request, form):
             return self._expired_form(request, "Open the link in your email again.")
         token = str(form.get("token", ""))
-        user = await asyncio.to_thread(self.store.verify_email, token) if 0 < len(token) <= 128 else None
+        full = self._verification_token(request, token)
+        user = await asyncio.to_thread(self.store.verify_email, full) if full else None
         if not user:
             return self._page(request, pages.bad_link(), 400)
         await self._event(request, user["id"], "email_confirmed")
@@ -542,13 +576,17 @@ class Accounts:
         token, new = self._csrf(request)
         return self._page(request, pages.login(token, providers=self.providers.values()), new_csrf=new)
 
+    def _login_key(self, request, email):
+        return f"login:{self._ip(request)}:{email or '?'}"
+
     async def login(self, request):
         form = await request.post()
         if not self._csrf_ok(request, form):
             return self._expired_form(request)
         shown, password = str(form.get("email", ""))[:254].strip(), str(form.get("password", ""))
         email = clean_email(shown)
-        by_ip, by_account = "login-ip:" + self._ip(request), "login:" + (email or "?")
+        by_ip = "login-ip:" + self._ip(request)
+        by_account = self._login_key(request, email)
 
         def again(text: str, status: int) -> web.Response:
             return self._page(request, pages.login(str(form.get("csrf", "")), shown, {"form": text},
@@ -656,6 +694,12 @@ class Accounts:
             await self._event(request, user["id"], "session_ended")
         raise web.HTTPSeeOther("/account/security?ended" if ended else "/account/security")
 
+    @staticmethod
+    def _setup_proof(request, secret, issued):
+        # Only the form returned after reauthentication carries this proof.
+        data = f"totp-setup:{issued}:{secret}".encode()
+        return str(issued) + "." + hmac.digest(request[SESSION].encode(), data, "sha256").hex()
+
     async def totp_start(self, request):
         form = await request.post()
         user = self._member(request)
@@ -667,24 +711,34 @@ class Accounts:
         if wrong:
             return await self._security_page(request, user, {"form": wrong}, 400)
         secret = totp.new_secret()
-        await asyncio.to_thread(self.store.start_totp, user["id"], secret)
-        return self._page(request, pages.totp_setup(str(form.get("csrf", "")), totp.grouped(secret), totp.uri(secret, user["email"])))
+        sealed = self.vault.seal(user["id"], secret)
+        await asyncio.to_thread(self.store.start_totp, user["id"], sealed)
+        return self._page(request, pages.totp_setup(str(form.get("csrf", "")), totp.grouped(secret), totp.uri(secret, user["email"]),
+                                                   self._setup_proof(request, sealed, int(self.store.now()))))
 
     async def totp_confirm(self, request):
         form = await request.post()
         user = self._member(request)
         if not self._csrf_ok(request, form):
             return self._expired_form(request)
-        if user["totp_enabled_at"] or not user["totp_secret"]:
+        proof = str(form.get("setup", ""))
+        stamp = proof.partition(".")[0]
+        if (user["totp_enabled_at"] or not user["totp_secret"]
+                or not re.fullmatch("[0-9]{1,12}", stamp)
+                or not 0 <= self.store.now() - int(stamp) < 300
+                or not _same(proof, self._setup_proof(request, user["totp_secret"], stamp))):
             raise web.HTTPSeeOther("/account/security")
         ok, kind = await self._second_step_ok(request, user, str(form.get("code", "")))
         if not ok:
             text = ("Too many attempts. Wait 15 minutes and try again." if kind == "blocked"
                     else "That code is not right. Check the key in your app, and that your phone's clock is correct.")
-            return self._page(request, pages.totp_setup(str(form.get("csrf", "")), totp.grouped(user["totp_secret"]),
-                                                        totp.uri(user["totp_secret"], user["email"]), {"code": text}), 400)
+            secret = self.vault.open(user["id"], user["totp_secret"])
+            return self._page(request, pages.totp_setup(str(form.get("csrf", "")), totp.grouped(secret),
+                                                        totp.uri(secret, user["email"]), proof, {"code": text}), 400)
         codes = totp.new_recovery_codes()
-        await asyncio.to_thread(self.store.enable_totp, user["id"], [totp.recovery_hash(user["id"], c) for c in codes])
+        hashes = [totp.recovery_hash(user["id"], c) for c in codes]
+        if not await asyncio.to_thread(self.store.enable_totp, user["id"], user["totp_secret"], hashes):
+            raise web.HTTPSeeOther("/account/security")
         await self._event(request, user["id"], "2fa_on")
         self._later(self._send(user["email"], *pages.two_step_changed(user["display_name"], True, self.cfg.base_url)))
         return self._page(request, pages.recovery_codes(codes, first=True))
@@ -869,11 +923,12 @@ class Accounts:
 
         user = await asyncio.to_thread(self.store.identity_user, p.key, who.subject)
         if user and not user["email_verified_at"]:   # still waiting for our own confirmation link
+            token = None
             if await self._allow("mail:" + user["email"], *MAILS_PER_ADDRESS):
                 token = await asyncio.to_thread(self.store.resend_verification, user["id"])
                 self._later(self._send(user["email"], *pages.verify_email(
-                    user["display_name"], f"{self.cfg.base_url}/verify?token={quote(token)}")))
-            raise web.HTTPSeeOther("/signup/sent")
+                    user["display_name"], f"{self.cfg.base_url}/verify?token={quote(token[:22])}")))
+            raise self._signup_sent(token)
         if not user:
             outcome, user, token = await asyncio.to_thread(
                 self.store.provider_sign_up, email, name, p.key, who.subject, who.email_verified, TERMS_VERSION)
@@ -884,12 +939,12 @@ class Accounts:
                                   f"password, then connect {p.name} from your security page.", 409)
                 if await self._allow("mail:" + email, *MAILS_PER_ADDRESS):      # unproven address: say nothing here
                     self._later(self._send(email, *pages.already_registered(self.cfg.base_url)))
-                raise web.HTTPSeeOther("/signup/sent")
+                raise self._signup_sent(token)
             await self._event(request, user["id"], "signup", p.name)
             if outcome == "confirm":
                 if await self._allow("mail:" + email, *MAILS_PER_ADDRESS):
-                    self._later(self._send(email, *pages.verify_email(name, f"{self.cfg.base_url}/verify?token={quote(token)}")))
-                raise web.HTTPSeeOther("/signup/sent")
+                    self._later(self._send(email, *pages.verify_email(name, f"{self.cfg.base_url}/verify?token={quote(token[:22])}")))
+                raise self._signup_sent(token)
         await self._continue_login(request, user, p.key)
 
     # ----------------------------------------------------------- passwords --
@@ -979,7 +1034,7 @@ class Accounts:
         user = await asyncio.to_thread(self.store.reset_password, token, await self._hash(str(form.get("password", ""))))
         if not user:
             return self._page(request, pages.bad_link("reset"), 400)
-        await self._clear("login:" + user["email"])
+        await self._clear(self._login_key(request, user["email"]))
         await self._event(request, user["id"], "password_reset")
         self._later(self._send(user["email"], *pages.password_changed(user["display_name"], self.cfg.base_url)))
         log.info("password reset: user %s", user["id"])

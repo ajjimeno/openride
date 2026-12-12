@@ -1034,7 +1034,8 @@ async def turn_on_two_step(e, c=None, password=GOOD):
     r = await e.post("/account/2fa/start", c=c, form_at="/account/security", current=password)
     assert r.status == 200
     secret = re.search(r'<code class="key">([A-Z2-7 ]+)</code>', await r.text()).group(1).replace(" ", "")
-    r = await e.post("/account/2fa/confirm", c=c, form_at="/account/security", code=app_code(e, secret))
+    proof = re.search(r'name="setup" value="([^"]+)"', await r.text()).group(1)
+    r = await e.post("/account/2fa/confirm", setup=proof, c=c, form_at="/account/security", code=app_code(e, secret))
     html = await r.text()
     assert r.status == 200 and "Two-step login is on" in html
     e.clock.t += 30                                        # a code works once: the next login needs the next one
@@ -1052,13 +1053,14 @@ def test_two_step_login(tmp_path):
         html = await r.text()
         secret = re.search(r'<code class="key">([A-Z2-7 ]+)</code>', html).group(1).replace(" ", "")
         assert "otpauth://totp/openride:rider%40example.com" in html and e.user()["totp_enabled_at"] is None
-        r = await e.post("/account/2fa/confirm", form_at="/account/security", code="000000")
+        proof = re.search(r'name="setup" value="([^"]+)"', html).group(1)
+        r = await e.post("/account/2fa/confirm", form_at="/account/security", setup=proof, code="000000")
         assert r.status == 400 and "not right" in await r.text() and secret.replace(" ", "")[:4] in await r.text()
         assert (await e.login(c=await e.browser())).headers["Location"] == "/account"       # not on until confirmed
         e.outbox.sent.clear()
 
         used = app_code(e, secret)
-        r = await e.post("/account/2fa/confirm", form_at="/account/security", code=used)
+        r = await e.post("/account/2fa/confirm", form_at="/account/security", setup=proof, code=used)
         html = await r.text()
         codes = re.search(r'<pre class="codes">([^<]+)</pre>', html).group(1).split()
         assert r.status == 200 and len(codes) == 10 and "shown only now" in html
@@ -1335,38 +1337,55 @@ BOTH = dict(GOOGLE, microsoft_client_id="ms-app-id", microsoft_client_secret="ms
 MS_ISSUER = "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0"
 
 
+@pytest.fixture(autouse=True)
+def offline_signatures(monkeypatch, signing_key, provider_keys):
+    monkeypatch.setattr(sys.modules[__name__], "_signer", signing_key, raising=False)
+
+
 def id_token(**claims):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+
     def part(d):
         return base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
-    return f'{part({"alg": "RS256"})}.{part(claims)}.signature-not-checked'
+    data = f'{part({"alg": "RS256", "kid": "test"})}.{part(claims)}'
+    signature = _signer.sign(data.encode(), padding.PKCS1v15(), hashes.SHA256())
+    return data + "." + base64.urlsafe_b64encode(signature).rstrip(b"=").decode()
 
 
-def test_id_tokens_are_only_believed_for_this_request():
+def test_id_tokens_are_only_believed_for_this_request(provider_keys):
     g = providers.google("google-app-id", "s3cret-value")
     now = 1_800_000_000
     good = dict(iss="https://accounts.google.com", aud="google-app-id", exp=now + 600, nonce="n-1", sub="g-123",
                 email="Rider@Example.com", email_verified=True, name="Ada Rider")
-    who = g.identity(id_token(**good), "n-1", now)
+    token = id_token(**good)
+    with pytest.raises(providers.ProviderError):
+        g.identity(token, "n-1", now, [])
+    header, payload, signature = token.split(".")
+    changed = id_token(**{**good, "sub": "other"}).split(".")[1]
+    with pytest.raises(providers.ProviderError):
+        g.identity(f"{header}.{changed}.{signature}", "n-1", now, provider_keys)
+    who = g.identity(id_token(**good), "n-1", now, provider_keys)
     assert (who.subject, who.email, who.name, who.email_verified) == ("g-123", "Rider@Example.com", "Ada Rider", True)
-    assert g.identity(id_token(**{**good, "aud": ["google-app-id", "x"], "azp": "google-app-id"}), "n-1", now).subject == "g-123"
+    assert g.identity(id_token(**{**good, "aud": ["google-app-id", "x"], "azp": "google-app-id"}), "n-1", now, provider_keys).subject == "g-123"
     for change, why in (({"iss": "https://evil.example"}, "did not come from"), ({"aud": "another-app"}, "another application"),
                         ({"aud": ["google-app-id", "x"]}, "another application"), ({"exp": now - 120}, "expired"),
                         ({"exp": "soon"}, "expired"), ({"nonce": "n-2"}, "does not belong"), ({"nonce": None}, "does not belong"),
                         ({"sub": ""}, "who you are"), ({"sub": 5}, "who you are"), ({"email": None}, "email address"),
                         ({"email_verified": False}, "not confirmed"), ({"email_verified": "true"}, "not confirmed")):
         with pytest.raises(providers.ProviderError, match=why):
-            g.identity(id_token(**{**good, **change}), "n-1", now)
+            g.identity(id_token(**{**good, **change}), "n-1", now, provider_keys)
     with pytest.raises(providers.ProviderError):
-        g.identity(id_token(**good), "", now)              # no nonce remembered: nothing can match it
+        g.identity(id_token(**good), "", now, provider_keys)              # no nonce remembered: nothing can match it
     for junk in ("", "abc", "a.b.c", "a.%s.c" % base64.urlsafe_b64encode(b"[1]").decode()):
         with pytest.raises(providers.ProviderError, match="could not be read"):
-            g.identity(junk, "n-1", now)
+            g.identity(junk, "n-1", now, provider_keys)
 
     m = providers.microsoft("ms-app-id", "s")
-    who = m.identity(id_token(**{**good, "iss": MS_ISSUER, "aud": "ms-app-id", "email_verified": True}), "n-1", now)
+    who = m.identity(id_token(**{**good, "iss": MS_ISSUER, "aud": "ms-app-id", "email_verified": True}), "n-1", now, provider_keys)
     assert who.email_verified is False                     # Microsoft's word about an address is never taken
     with pytest.raises(providers.ProviderError):           # a work or school tenant is not the consumer service
-        m.identity(id_token(**{**good, "iss": "https://login.microsoftonline.com/some-company-tenant/v2.0", "aud": "ms-app-id"}), "n-1", now)
+        m.identity(id_token(**{**good, "iss": "https://login.microsoftonline.com/some-company-tenant/v2.0", "aud": "ms-app-id"}), "n-1", now, provider_keys)
 
     verifier, challenge = providers.pkce()
     assert challenge == base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -1743,7 +1762,7 @@ def test_a_right_password_takes_back_its_count(tmp_path):
         for _ in range(30):                                # many good logins from one address are not failures
             assert (await e.login(c=await e.browser())).headers["Location"] == "/account"
         assert e.acc.store.attempts("login-ip:127.0.0.1", 900) == 0
-        assert e.acc.store.attempts("login:rider@example.com", 900) == 0
+        assert e.acc.store.attempts("login:127.0.0.1:rider@example.com", 900) == 0
     run(test, tmp_path)
 
 
@@ -1872,3 +1891,82 @@ def test_https_binds_the_form_cookie_to_the_host(tmp_path):
         r = await e.c.post("/signup", data=form, headers={"Cookie": f"__Host-openride_csrf={token}"})
         assert r.status == 400                             # past the token: only the form itself is wrong
     run(test, tmp_path, base_url="https://accounts.example.org", behind_proxy=True)
+
+
+def test_confirmation_needs_the_initiating_browser(tmp_path):
+    async def test(e):
+        await e.sign_up()
+        original = e.link()
+        owner = e.c
+        e.c = await e.browser()
+        await e.sign_up(password="another-riders-password")
+        replacement = e.link()
+        e.c = owner
+        assert (await e.confirm(original)).status == 400
+        assert (await e.confirm(replacement)).status == 400
+        r = await e.post("/verify", form_at="/signup", token=replacement.split("=")[1])
+        assert r.status == 400 and not e.user()["email_verified_at"]
+        await e.sign_up()
+        assert (await e.confirm(e.link())).status == 200
+        assert (await e.login(password="another-riders-password")).status == 401
+    run(test, tmp_path)
+
+
+def test_login_throttle_is_local_to_source(tmp_path, monkeypatch):
+    async def test(e):
+        await e.register()
+        for _ in range(5):
+            assert (await e.login(password="wrong")).status == 401
+        assert (await e.login()).status == 429
+        monkeypatch.setattr(e.acc, "_ip", lambda request: "192.0.2.2")
+        assert (await e.login()).status == 303
+    run(test, tmp_path)
+
+
+def test_abandoned_setup_requires_a_new_proof(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        b = await e.browser()
+        await e.login(c=b)
+        r = await e.post("/account/2fa/start", form_at="/account/security", current=GOOD)
+        html = await r.text()
+        secret = re.search(r'<code class="key">([A-Z2-7 ]+)</code>', html).group(1).replace(" ", "")
+        proof = re.search(r'name="setup" value="([^"]+)"', html).group(1)
+        assert secret not in e.user()["totp_secret"]
+        for browser, setup, delay in [(e.c, "", 0), (b, proof, 0), (e.c, proof, 301)]:
+            e.clock.t += delay
+            r = await e.post("/account/2fa/confirm", c=browser, form_at="/account/security",
+                             setup=setup, code=app_code(e, secret))
+            assert r.status == 303 and secret not in await r.text()
+            assert e.user()["totp_enabled_at"] is None
+    run(test, tmp_path)
+
+
+def test_legacy_authenticators_are_encrypted_on_startup(tmp_path):
+    cfg = Config(db_path=str(tmp_path / "old.db"))
+    store = Store(cfg.db_path)
+    store.sign_up("ada@example.com", "Ada", "hash", "t")
+    uid = store.user_by_email("ada@example.com")["id"]
+    secret = totp.new_secret()
+    store.start_totp(uid, secret)
+    store.close()
+    for _ in range(2):
+        acc = Accounts(cfg, hasher=passwords.Hasher(**FAST))
+        value = acc.store.user(uid)["totp_secret"]
+        assert value.startswith("v1:") and secret not in value
+        assert acc.vault.open(uid, value) == secret
+        acc.store.close()
+    cfg.totp_key = "01" * 32
+    with pytest.raises(ConfigError):
+        Accounts(cfg)
+
+
+def test_refused_recipient_is_private(tmp_path, caplog):
+    async def test(e):
+        def refused(to, subject, text):
+            raise mail.smtplib.SMTPRecipientsRefused({to: (550, b"refused")})
+        e.acc.mailer.send = refused
+        await e.sign_up()
+        assert "mail not sent" in caplog.text and "rider@example.com" not in caplog.text
+    run(test, tmp_path)

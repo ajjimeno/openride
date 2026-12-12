@@ -71,7 +71,7 @@ def signup(csrf: str, values: dict | None = None, errors: dict | None = None, pr
 def sent() -> str:
     return layout("Check your inbox", """<h1>Check your inbox</h1>
 <p>If that address can be used for a new account, we have sent it a link to confirm it.
-The link works for one hour.</p>
+Open the link within one hour in the browser where you signed up.</p>
 <p class="dim">Nothing there? Look in the spam folder, or <a href="/signup">sign up again</a> to get a new link.</p>""")
 
 
@@ -93,7 +93,7 @@ def bad_link(kind: str = "confirm") -> str:
     if kind == "reset":
         text = 'Reset links work once, for 30 minutes. <a href="/forgot">Ask for a new one</a>.'
     else:
-        text = ('Confirmation links work once, for one hour. <a href="/signup">Sign up again</a> with the same '
+        text = ('Confirmation links work once, for one hour, in the browser used to sign up. <a href="/signup">Sign up again</a> with the same '
                 'email address to get a new one.')
     return layout("This link no longer works", f"<h1>This link no longer works</h1>\n<p>{text}</p>")
 
@@ -271,7 +271,7 @@ so a stolen password is not enough.</p>
 <p class="foot"><a href="/account">Back to your account</a></p>""")
 
 
-def totp_setup(csrf: str, secret_grouped: str, uri: str, errors: dict | None = None) -> str:
+def totp_setup(csrf: str, secret_grouped: str, uri: str, proof: str, errors: dict | None = None) -> str:
     e = errors or {}
     return layout("Set up two-step login", f"""<h1>Set up two-step login</h1>
 <p>1. In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Aegis…),
@@ -279,9 +279,10 @@ add an account and choose to enter a setup key by hand. On this device you can a
 <a href="{esc(uri)}">open the app directly</a>.</p>
 <p>Account: <b>openride</b><br>Key: <code class="key">{esc(secret_grouped)}</code><br>
 <span class="dim">Time-based, 6 digits.</span></p>
-<p>2. Type the six digits the app now shows.</p>
+<p>2. Type the six digits the app now shows. Finish within five minutes or restart setup.</p>
 {_notice(e)}
 <form method="post" action="/account/2fa/confirm" novalidate>
+<input type="hidden" name="setup" value="{esc(proof)}">
 <input type="hidden" name="csrf" value="{esc(csrf)}">
 {_field("code", "Code", "text", "", e, "", 'autocomplete="one-time-code" inputmode="numeric" maxlength="7" autofocus')}
 <button>Turn two-step login on</button>
@@ -366,7 +367,7 @@ Confirm your email address to finish creating your openride account:
 
 {link}
 
-The link works once, for one hour.
+Open this one-hour link in the browser where you signed up. It works once.
 
 If you didn't sign up for openride, ignore this email: without the link, no account is created.
 """
