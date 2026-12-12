@@ -23,6 +23,7 @@ from .ble.devices import DeviceManager, scan
 from . import ghost as ghosts
 from . import group as groups
 from . import osm
+from . import pacer as pacers
 from .race.client import RaceController, RaceError, make_client, result_block
 from .race.events import EVENT_ID, STATUSES
 from .race.hub import RaceHub
@@ -167,7 +168,10 @@ class App:
                         self.race_tick(snap)
                     else:
                         snap["group"] = self.riding_with(snap)
-                        self.session.draft_target = groups.draft_saving([r["gap_m"] for r in snap["group"] if r["state"] == "riding"])
+                        gaps = [r["gap_m"] for r in snap["group"] if r["state"] == "riding"]
+                        if self.session.pacers is not None:      # pacers with drafting on shelter you too
+                            gaps += self.session.pacers.draft_gaps(self.session.distance)
+                        self.session.draft_target = groups.draft_saving(gaps)
                     await self.broadcast({"type": "state", **snap})
                 else:
                     await self.broadcast({"type": "live", **self.devices.readings()})
@@ -726,6 +730,81 @@ class App:
         if s.state != "finished":
             s.race = ctl.summary_block()
 
+    # ------------------------------------------------------------- pacers --
+    def pacer_resolver(self, s: RideSession) -> pacers.Resolver:
+        """What pacers refer to: rider profiles, your earlier rides on this route, workouts."""
+        acts = config.activities_dir()
+
+        def profile(pid):
+            store = self.profile_store()
+            try:
+                return store.get(pid) if store is not None and PROFILE_ID.match(pid) else None
+            except Exception:
+                log.exception("profile store get failed")
+                return None
+
+        def activity(ref):
+            if ref == "best":
+                oab = bool(s.route.data.get("out_and_back"))
+                c = ghosts.candidates(acts, s.route.id, oab, s.route.length)
+                ref = c[0]["id"] if c else ""
+            return ghosts.load(acts, ref) if re.fullmatch(r"[0-9]{8}-[0-9]{6}", ref) else None
+
+        def workout(wid):
+            try:
+                return Workout(self.workouts.get(wid))
+            except (KeyError, ValueError, OSError, WorkoutError):
+                return None
+        return pacers.Resolver(profile=profile, activity=activity, workout=workout, session_workout=s.workout)
+
+    def add_pacers(self, s: RideSession, specs: list) -> list:
+        """Put pacers on the road beside you; returns the reasons any could not ride."""
+        errors = []
+        if not specs:
+            return errors
+        if s.pacers is None:
+            s.pacers = pacers.PacerGroup(s.route, s.finish_at or (None if s.route.loop else s.route.length))
+        res = self.pacer_resolver(s)
+        for i, spec in enumerate(specs):
+            try:
+                s.pacers.add(pacers.make_pacer(spec, route=s.route, settings=self.settings, end_d=s.pacers.end_d,
+                                               start_d=s.distance, start_el=s.elapsed, crr_at=s.crr_factor,
+                                               resolver=res, seed=len(s.pacers.pacers) + i))
+            except pacers.PacerError as e:
+                errors.append(str(e))
+        return errors
+
+    def pacer_command(self, s: RideSession, c: dict) -> Optional[dict]:
+        """During a ride: add one, remove one, or change one's target by ±5%."""
+        act, pid = c.get("op"), str(c.get("id") or "")
+        try:
+            if act == "add":
+                n = len(s.pacers.pacers) if s.pacers else 0
+                spec = pacers.clean_spec(c.get("spec"), n)
+                spec.id = f"p{secrets.token_hex(3)}"
+                errors = self.add_pacers(s, [spec])
+                if errors:
+                    raise pacers.PacerError(errors[0])
+            elif act == "remove" and s.pacers:
+                s.pacers.remove(pid)
+            elif act == "adjust" and s.pacers:
+                d = float(c.get("delta", 0))
+                s.pacers.adjust(pid, max(-0.25, min(0.25, d)))
+        except (pacers.PacerError, TypeError, ValueError) as e:
+            return {"type": "error", "message": str(e)}
+        return None
+
+    async def pacer_options(self, request):
+        """Rider profiles a pacer can be (from the ProfileStore)."""
+        store = self.profile_store()
+        try:
+            ps = store.list(limit=200) if store is not None else []
+        except Exception:
+            log.exception("profile store list failed")
+            ps = []
+        return web.json_response({"max": pacers.MAX_PACERS, "profiles": [
+            {"id": p.id, "name": p.name, "wkg": p.wkg, "ftp_w": p.ftp_w, "kit": p.kit, "is_bot": p.is_bot} for p in ps]})
+
     async def list_ghosts(self, request):
         """Earlier rides on a route that can be raced as a ghost, best first."""
         rid = request.query.get("route_id", "")
@@ -830,11 +909,13 @@ class App:
             gid = str(c.get("ghost_id") or "")
             if re.fullmatch(r"[0-9]{8}-[0-9]{6}", gid):
                 ghost = ghosts.load(config.activities_dir(), gid)
+            specs = pacers.clean_specs(c.get("pacers"))       # bad settings: an error, no ride
             self.session = RideSession(route, self.settings, self.devices, config.activities_dir(),
                                        mode="sim" if workout else c.get("mode", "sim"), workout=workout,
                                        ghost=ghost)
+            errors = self.add_pacers(self.session, specs)
             return {"type": "session", "route_id": route.id, "out_and_back": bool(route.data.get("out_and_back")),
-                    "ghost": ghost.label if ghost else None}
+                    "ghost": ghost.label if ghost else None, "pacer_errors": errors}
         if op == "resume" and s:
             start = self.race_ctl.my_start_local() if s.race_event_id and self.race_ctl else None
             if not (s.race_event_id and s.state == "ready" and (start is None or time.time() < start)):
@@ -879,6 +960,8 @@ class App:
             self.settings.save()
         elif op == "button":   # same as pressing a controller button (testing, on-screen remote)
             await self.press(str(c.get("button", "")))   # broadcast to every page, this one included
+        elif op == "pacer" and s and not s.race_event_id:
+            return self.pacer_command(s, c)
         elif op == "race_follow":
             if self.race_ctl is not None:
                 rid = c.get("id")
@@ -1049,6 +1132,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_put("/api/settings", core.put_settings)
     r.add_get("/api/activities", core.list_activities)
     r.add_get("/api/ghosts", core.list_ghosts)
+    r.add_get("/api/pacers", core.pacer_options)
     r.add_post("/api/activities/{id}/upload", core.upload_activity)
     r.add_get("/api/strava", core.strava_status)
     r.add_get("/api/strava/connect", core.strava_connect)
