@@ -121,6 +121,32 @@ MIGRATIONS = [
     ALTER TABLE oauth_states ADD COLUMN purpose TEXT NOT NULL DEFAULT '';
     ALTER TABLE sessions ADD COLUMN reauth_at INTEGER;
     """,
+    # 6: apps acting for the rider (openride on their computer). An app token is a long-lived
+    #    bearer secret kept as a hash; app_codes are the one-time codes the browser carries back
+    #    to the app, exchanged once for a token.
+    """
+    CREATE TABLE app_tokens (
+        id           INTEGER PRIMARY KEY,
+        user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash   TEXT NOT NULL UNIQUE,
+        app          TEXT NOT NULL,
+        label        TEXT NOT NULL DEFAULT '',
+        scope        TEXT NOT NULL DEFAULT 'profile',
+        created_at   INTEGER NOT NULL,
+        last_used_at INTEGER,
+        expires_at   INTEGER NOT NULL,
+        revoked_at   INTEGER
+    );
+    CREATE INDEX app_tokens_user ON app_tokens(user_id);
+    CREATE TABLE app_codes (
+        code_hash    TEXT PRIMARY KEY,
+        user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        redirect_uri TEXT NOT NULL,
+        label        TEXT NOT NULL DEFAULT '',
+        expires_at   INTEGER NOT NULL,
+        used         INTEGER NOT NULL DEFAULT 0
+    );
+    """,
 ]
 
 VERIFY_TTL_S = 3600            # an emailed confirmation link works for an hour
@@ -133,6 +159,10 @@ MFA_TTL_S = 300                # time to type the second step after the password
 OAUTH_TTL_S = 600              # time to come back from Google or Microsoft
 EVENTS_KEEP_S = 180 * 86400    # how long the security log goes back
 UNVERIFIED_TTL_S = 86400       # a sign-up that is never confirmed is forgotten after a day
+APP_TOKEN_TTL_S = 180 * 86400  # an app (openride on a computer) stays connected half a year at most
+APP_CODE_TTL_S = 120           # the code carried back to the app is exchanged within two minutes
+APP_TOUCH_S = 300              # how often an app's use is written down
+APP_KEEP_S = 30 * 86400        # ended app tokens are forgotten a month later
 
 
 class SchemaError(RuntimeError):
@@ -354,6 +384,7 @@ class Store:
                 self.db.execute("UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = 0 "
                                 "WHERE id = ?", (password_hash, now, user_id))
                 self.db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+                self._revoke_apps(user_id, now)
                 # and a login waiting for its second step, begun with the old password, can't finish
                 self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose IN ('reset', 'mfa')", (user_id,))
                 self.db.execute("INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at, user_agent, ip) "
@@ -395,6 +426,7 @@ class Store:
                 self.db.execute("UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = 0 "
                                 "WHERE id = ?", (password_hash, now, uid))
                 self.db.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
+                self._revoke_apps(uid, now)
                 self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'mfa'", (uid,))
                 user = self.db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
                 self.db.execute("COMMIT")
@@ -643,4 +675,76 @@ class Store:
             self.db.execute("DELETE FROM attempts WHERE at < ?", (now - ATTEMPTS_KEEP_S,))
             self.db.execute("DELETE FROM events WHERE at < ?", (now - EVENTS_KEEP_S,))
             self.db.execute("DELETE FROM oauth_states WHERE expires_at < ?", (now,))
+            self.db.execute("DELETE FROM app_tokens WHERE expires_at < ? OR revoked_at < ?", (now - APP_KEEP_S, now - APP_KEEP_S))
+            self.db.execute("DELETE FROM app_codes WHERE expires_at < ? OR used = 1", (now,))
         return n
+
+    # ---------------------------------------------------------------- apps --
+    # openride on the rider's computer acts for them with an app token (docs: README, "Online
+    # accounts"). Logging out everywhere leaves apps connected; a new password disconnects them.
+    def _revoke_apps(self, user_id: int, now: int) -> None:
+        """Inside the caller's transaction: end every app token and pending code of the user."""
+        self.db.execute("UPDATE app_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", (now, user_id))
+        self.db.execute("DELETE FROM app_codes WHERE user_id = ?", (user_id,))
+
+    def create_app_code(self, user_id: int, redirect_uri: str, label: str = "") -> str:
+        """A one-time code for the app at ``redirect_uri`` to exchange for a token."""
+        code = secrets.token_urlsafe(32)
+        with self._lock:
+            self.db.execute("INSERT INTO app_codes (code_hash, user_id, redirect_uri, label, expires_at) VALUES (?, ?, ?, ?, ?)",
+                            (token_hash(code), user_id, redirect_uri, label[:120], int(self.now()) + APP_CODE_TTL_S))
+        return code
+
+    def take_app_code(self, code: str, redirect_uri: str) -> Optional[int]:
+        """Use up a code: the user id when it is live and was made for this redirect_uri.
+        A code presented with the wrong redirect_uri is used up all the same."""
+        row = self.take_app_code_row(code, redirect_uri)
+        return row["user_id"] if row else None
+
+    def take_app_code_row(self, code: str, redirect_uri: str) -> Optional[sqlite3.Row]:
+        now, h = int(self.now()), token_hash(code)
+        with self._lock:
+            row = self.db.execute("SELECT * FROM app_codes WHERE code_hash = ? AND used = 0 AND expires_at > ?", (h, now)).fetchone()
+            if row is None:
+                return None
+            if self.db.execute("UPDATE app_codes SET used = 1 WHERE code_hash = ? AND used = 0", (h,)).rowcount != 1:
+                return None
+        return row if row["redirect_uri"] == redirect_uri else None
+
+    def create_app_token(self, user_id: int, app: str, label: str = "") -> str:
+        now, token = int(self.now()), secrets.token_urlsafe(32)
+        with self._lock:
+            self.db.execute("INSERT INTO app_tokens (user_id, token_hash, app, label, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+                            (user_id, token_hash(token), app[:40], label[:120], now, now + APP_TOKEN_TTL_S))
+        return token
+
+    def app_token_user(self, token: str, touch: bool = True) -> Optional[sqlite3.Row]:
+        """The user an app token acts for (with the token's id, scope, expires_at), or None when
+        it is unknown, revoked or expired. ``touch`` records the use (at most every few minutes)."""
+        now, h = int(self.now()), token_hash(token)
+        with self._lock:
+            row = self.db.execute(
+                "SELECT u.*, a.id AS app_id, a.scope AS app_scope, a.expires_at AS app_expires_at, a.last_used_at AS app_used "
+                "FROM app_tokens a JOIN users u ON u.id = a.user_id "
+                "WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > ?", (h, now)).fetchone()
+            if row and touch and (row["app_used"] is None or now - row["app_used"] >= APP_TOUCH_S):
+                self.db.execute("UPDATE app_tokens SET last_used_at = ? WHERE token_hash = ?", (now, h))
+        return row
+
+    def revoke_app_token(self, token: str) -> bool:
+        with self._lock:
+            return self.db.execute("UPDATE app_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
+                                   (int(self.now()), token_hash(token))).rowcount == 1
+
+    def revoke_app_token_id(self, user_id: int, app_id: int) -> bool:
+        """End one of the account's apps (never anyone else's)."""
+        with self._lock:
+            return self.db.execute("UPDATE app_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+                                   (int(self.now()), app_id, user_id)).rowcount == 1
+
+    def app_tokens(self, user_id: int) -> list[sqlite3.Row]:
+        """The account's connected apps (live tokens), newest first."""
+        with self._lock:
+            return self.db.execute("SELECT id, app, label, scope, created_at, last_used_at, expires_at FROM app_tokens "
+                                   "WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC, id DESC",
+                                   (user_id, int(self.now()))).fetchall()

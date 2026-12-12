@@ -262,6 +262,19 @@ footer .ghost-pick select { max-width: 230px; }
 .ev-card h3 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; padding-right: 0; }
 .ev-card .fmt { font-size: .72rem; font-weight: 600; background: #2a9d8f; color: #fff; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
 .ev-card .fmt.tt { background: #8338ec; }
+.ev-card .fmt.priv { background: #555; }
+.ev-card .invite { font-family: ui-monospace, monospace; letter-spacing: .08em; user-select: all; }
+#race-panel .rp-msgs { margin: 4px 0; }
+#race-panel .rp-msg { font-size: .8rem; background: rgba(255,255,255,.1); border-radius: 6px; padding: 2px 6px; margin: 2px 0;
+  display: flex; gap: 6px; align-items: center; animation: rp-in .2s ease-out; }
+#race-panel .rp-msg b { white-space: nowrap; }
+#race-panel .rp-mute { margin-left: auto; padding: 0 6px; font-size: .7rem; background: transparent; border-color: rgba(255,255,255,.2); }
+#race-panel .rp-say { display: flex; gap: 3px; flex-wrap: wrap; margin: 4px 0; }
+#race-panel .rp-say button { padding: 1px 7px; font-size: .72rem; background: rgba(255,255,255,.06); }
+#race-panel .say { font-size: .7rem; background: #ffd166; color: #222; border-radius: 8px; padding: 0 6px; white-space: nowrap; }
+@keyframes rp-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.review { color: #ffb703; }
+table.res tr.review td { opacity: .8; }
 .ev-card .countdown { color: var(--fg); font-variant-numeric: tabular-nums; }
 .ev-card .signed { color: var(--ok); }
 .ev-card .cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

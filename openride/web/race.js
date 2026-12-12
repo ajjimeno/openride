@@ -83,6 +83,12 @@ export function lodPlan(riders, { me = null, follow = null, full = 24, max = 150
   return { full: fullSet, instanced: near.map(r => r.id).filter(id => !fullSet.has(id)), tags: tagSet };
 }
 
+// Why a result is under review (the race server's reasons), in words.
+const REVIEW_TEXT = { power_5s: 'power over 5 s', power_20min: 'power over 20 min', speed: 'speed', distance: 'distance jump' };
+export function reviewText(reasons) {
+  return 'Implausible ' + ((reasons || []).map(r => REVIEW_TEXT[r]).filter(Boolean).join(', ') || 'numbers');
+}
+
 // The create / edit form's values -> the event body the server validates (Event.create).
 // v: {name, description, route_id, route_name, out_and_back, format, start (epoch s or a
 // datetime-local string), laps, categories [{id, name, min_wkg, max_wkg, bots, start_offset_s,
@@ -266,7 +272,8 @@ export function initRace(ctx) {
       me.admin && (st === 'finished' || st === 'cancelled') ? btn('delete', 'Delete') : '',
     ].join('');
     return `<div class="card ev-card ${esc(st)}" data-id="${esc(ev.id)}">
-      <h3>${esc(ev.name)} <span class="fmt ${ev.format === 'tt' ? 'tt' : ''}">${ev.format === 'tt' ? 'Time trial' : 'Road race'}</span></h3>
+      <h3>${esc(ev.name)} <span class="fmt ${ev.format === 'tt' ? 'tt' : ''}">${ev.format === 'tt' ? 'Time trial' : 'Road race'}</span>${ev.visibility === 'private' ? ' <span class="fmt priv" title="Not on the calendar: riders join with the invite code">Private</span>' : ''}</h3>
+      ${me.invite ? `<div class="meta">Invite code: <b class="invite">${esc(me.invite)}</b> <small class="hint">share it with the riders you want</small></div>` : ''}
       <div class="meta">${esc(ev.route_name)} · ${fmtKm(ev.distance_m)}${ev.laps > 1 ? ` · ${ev.laps} laps` : ''}${ev.out_and_back ? ' · up and back' : ''}${ev.drafting ? '' : ' · no drafting'}</div>
       <div class="meta">${new Date(start).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
         · <b class="countdown" data-start="${start}">${st === 'cancelled' ? 'cancelled' : ''}</b>
@@ -282,9 +289,13 @@ export function initRace(ctx) {
     const el = $('#race-events'); if (!el) return;
     const i = S.info || {};
     const p = i.profile;
+    const acct = i.auth === 'accounts'
+      ? ` · sign-in: openride accounts${i.account && i.account.signed_in && i.account.url === i.accounts_url
+        ? ` (<b>${esc(i.account.name)}</b>)` : ' · <span class="bad">sign in under Settings to race here</span>'}` : '';
+    const org = i.me && i.me.organiser && !i.local ? ' · <b>organiser</b>' : '';
     $('#race-server').innerHTML = i.error && !i.status ? `<span class="bad">${esc(i.error)}</span>`
       : `Race server: <b>${i.local || !i.server ? 'this computer (you and bots)' : esc(i.server)}</b>${i.status && i.status !== 'ok' ? ` · ${esc(i.status)}` : ''}${i.error ? ` · <span class="bad">${esc(i.error)}</span>` : ''}
-        ${p ? ` · racing as <b>${esc(p.name)}</b> (${p.weight_kg ? (p.ftp_w / p.weight_kg).toFixed(2) : '--'} W/kg${p.category ? `, category ${esc(p.category)}` : ''})` : ''}`;
+        ${p ? ` · racing as <b>${esc(p.name)}</b> (${p.weight_kg ? (p.ftp_w / p.weight_kg).toFixed(2) : '--'} W/kg${p.category ? `, category ${esc(p.category)}` : ''})` : ''}${acct}${org}`;
     const b = bucketEvents(S.events);
     const group = (title, list, empty) => `<section class="area"><h2>${title} <span class="count">${list.length}</span></h2>
       ${list.length ? `<div class="cards ev-cards">${list.map(eventCard).join('')}</div>` : `<p class="hint">${empty}</p>`}</section>`;
@@ -333,7 +344,7 @@ export function initRace(ctx) {
   });
 
   // Sign up: the category choice is limited to the ones the server allows for this rider.
-  async function signup(id) {
+  async function signup(id, invite = null) {
     const d = await api('GET', `/api/race/events/${id}`);
     const ev = d.event, allowed = (d.me && d.me.allowed_categories) || ev.categories.map(c => c.id);
     const cats = ev.categories.filter(c => allowed.includes(c.id));
@@ -351,7 +362,7 @@ export function initRace(ctx) {
       $('#su-no').onclick = () => { m.classList.add('hidden'); resolve(); };
       $('#su-ok').onclick = async () => {
         try {
-          await api('POST', `/api/race/events/${id}/signup`, { category: $('#su-cat').value });
+          await api('POST', `/api/race/events/${id}/signup`, invite ? { category: $('#su-cat').value, invite } : { category: $('#su-cat').value });
           toast(`Signed up for ${ev.name}`);
           m.classList.add('hidden');
         } catch (e) { fail(e); }
@@ -359,6 +370,19 @@ export function initRace(ctx) {
       };
     });
   }
+
+  // A private ride: found by its invite code, then signed up for with it.
+  $('#race-invite-go').onclick = async () => {
+    const code = $('#race-invite').value.trim().replace(/[\s-]/g, '').toUpperCase();
+    if (!/^[A-Z0-9]{4,16}$/.test(code)) { toast('An invite code is 8 letters and digits'); return; }
+    try {
+      const d = await api('GET', `/api/race/invite/${encodeURIComponent(code)}`);
+      if (!d.me || !d.me.signed_up) await signup(d.event.id, code);
+      else toast(`You're already in ${d.event.name}`);
+      $('#race-invite').value = '';
+    } catch (e) { fail(e); }
+    loadEvents();
+  };
 
   // ----------------------------------------------------------- create / edit --
   const pad2 = (n) => String(n).padStart(2, '0');
@@ -388,6 +412,7 @@ export function initRace(ctx) {
         <label class="check road-only"><input type="checkbox" name="drafting" ${!ev || ev.drafting ? 'checked' : ''}> Drafting</label>
         <label class="tt-only">Start interval (s)<input type="number" name="tt_interval_s" min="5" max="300" value="${ev ? ev.tt_interval_s : 30}"></label>
         <label class="check"><input type="checkbox" name="enforce_categories" ${!ev || ev.enforce_categories ? 'checked' : ''}> Riders race their own category or harder</label>
+        <label class="check" title="Not on the calendar: riders join with an invite code (up to 20 riders and 50 bots on a race server)"><input type="checkbox" name="private" ${ev ? (ev.visibility === 'private' ? 'checked' : '') : (mayPublish() ? '' : 'checked')} ${ev || !mayPublish() ? 'disabled' : ''}> Private ride (invite only)</label>
         <label class="full">Description<input name="description" maxlength="500" value="${esc(ev ? ev.description : '')}"></label>
         <div class="full"><b>Categories</b>
           <table class="rc-cats"><tr><th>Id</th><th>Name</th><th>W/kg from</th><th>to</th><th>Bots</th><th>Start +s</th><th>Colour</th><th></th></tr>
@@ -420,6 +445,8 @@ export function initRace(ctx) {
     form.onsubmit = (e) => { e.preventDefault(); submitForm(form); };
     f.scrollIntoView({ behavior: 'smooth' });
   }
+  // only a race server's organisers (or the create key's holders) add to the public calendar
+  const mayPublish = () => { const i = S.info || {}; return !!(i.local || !i.server || (i.me && i.me.organiser) || (app.settings && app.settings.race_create_key)); };
   const catRow = (c) => `<tr class="cat"><td><input name="c_id" size="3" maxlength="8" value="${esc(c.id)}"></td>
     <td><input name="c_name" maxlength="40" value="${esc(c.name)}"></td>
     <td><input name="c_min" type="number" step="0.1" min="0" max="15" value="${c.min_wkg ?? 0}"></td>
@@ -448,9 +475,13 @@ export function initRace(ctx) {
         km: val(tr, 't_km'), kom_category: val(tr, 't_kc') })),
       created_by: app.group && app.group.name,
     });
+    if (!S.editing) body.visibility = form.private.checked ? 'private' : 'public';
     try {
       if (S.editing) { await api('PATCH', `/api/race/events/${S.editing}`, body); toast('Event saved'); }
-      else { await api('POST', '/api/race/events', body); toast(`Event created: ${body.name}`); }
+      else {
+        const made = await api('POST', '/api/race/events', body);
+        toast(made.invite_code ? `Private ride created: invite code ${made.invite_code}` : `Event created: ${body.name}`, made.invite_code ? 12000 : 3000);
+      }
       $('#race-create').classList.add('hidden'); $('#race-create').innerHTML = '';
       loadEvents();
     } catch (e) { fail(e); }
@@ -562,19 +593,46 @@ export function initRace(ctx) {
     const conn = v.status && v.status !== 'connected' ? `<div class="bad">${esc(v.status)}${v.error ? ': ' + esc(v.error) : ''}</div>` : '';
     const back = meId && follow && follow !== meId ? '<button class="rp-me">Back to me <kbd>Esc</kbd></button>' : '';
     const res = v.results ? '<button class="rp-res">Results</button>' : '';
-    $('#race-panel').innerHTML = `<div class="rp-head"><b>${esc(ev.name)}</b><span class="rp-clock">${clock}</span></div>${conn}
+    // preset messages (no free text): the latest per rider, muted riders left out
+    const said = {};
+    for (const m of (v.messages || [])) if (okId(m.rider_id) && !muted.has(m.rider_id)) said[m.rider_id] = m;
+    const msgs = Object.values(said).slice(-3).map(m => `<div class="rp-msg"><b>${esc(m.name)}</b> ${esc(m.text)}
+      <button class="rp-mute" data-mute="${esc(m.rider_id)}" title="Mute ${esc(m.name)}">mute</button></div>`).join('');
+    const canSay = meId && v.phase !== 'finished' && v.presets;
+    const presets = canSay ? `<div class="rp-say">${Object.entries(v.presets).map(([k, t]) =>
+      `<button data-say="${esc(k)}" ${Date.now() < S.sayAt ? 'disabled' : ''}>${esc(t)}</button>`).join('')}</div>` : '';
+    $('#race-panel').innerHTML = `<div class="rp-head"><b>${esc(ev.name)}</b><span class="rp-clock">${clock}</span></div>${conn}${msgs ? `<div class="rp-msgs">${msgs}</div>` : ''}${presets}
       <div class="rp-tabs"><button data-tab="overall" class="${S.tab === 'overall' ? 'on' : ''}">Overall</button>${cats.map(c =>
         `<button data-tab="${esc(c.id)}" class="${S.tab === c.id ? 'on' : ''}" style="--c:${safeColor(c.color)}">${esc(c.id)}</button>`).join('')}${back}${res}</div>
       <div class="rp-list"><table><tr><th>#</th><th></th><th>Rider</th><th class="t">Time</th>${road ? '<th class="t" title="Points">Pts</th><th class="t" title="Mountains">KOM</th>' : ''}</tr>
       ${rows.map(r => `<tr data-id="${esc(r.id)}" class="${r.id === meId ? 'me' : ''}${r.id === follow ? ' fol' : ''} ${esc(r.state)}">
         <td>${S.tab === 'overall' ? r.pos || '' : r.cat_pos || ''}</td><td><i style="background:${safeColor(r.color)}"></i></td>
-        <td class="n">${esc(r.name)}${r.is_bot ? '' : ' <small class="real" title="real rider">●</small>'}</td>
+        <td class="n">${esc(r.name)}${r.is_bot ? '' : ' <small class="real" title="real rider">●</small>'}${said[r.id] ? ` <span class="say">${esc(said[r.id].text)}</span>` : ''}</td>
         <td class="t">${gapCell(r)}</td>${road ? `<td class="t">${r.points || ''}</td><td class="t">${r.kom || ''}</td>` : ''}</tr>`).join('')}</table></div>`;
     // keep the followed rider in view in a long list
     const fol = $('#race-panel tr.fol');
     if (fol && S.scrolledTo !== follow) { S.scrolledTo = follow; fol.scrollIntoView({ block: 'nearest' }); }
   }
+  // muting is ours alone: kept in this browser
+  const muted = new Set((() => { try { return JSON.parse(localStorage.getItem('openride.muted') || '[]'); } catch { return []; } })());
+  S.sayAt = 0;
   $('#race-panel').addEventListener('click', (e) => {
+    const say = e.target.closest('[data-say]');
+    if (say) {
+      if (Date.now() < S.sayAt) return;
+      S.sayAt = Date.now() + 5000;               // the race server takes one message every 5 s
+      send({ cmd: 'race_say', preset: say.dataset.say });
+      if (S.view) renderPanel(S.view, followOf(S.view));
+      setTimeout(() => { if (S.view) renderPanel(S.view, followOf(S.view)); }, 5100);
+      return;
+    }
+    const mute = e.target.closest('[data-mute]');
+    if (mute) {
+      muted.add(mute.dataset.mute);
+      localStorage.setItem('openride.muted', JSON.stringify([...muted].slice(-500)));
+      if (S.view) renderPanel(S.view, followOf(S.view));
+      return;
+    }
     const t = e.target.closest('[data-tab]');
     if (t) { S.tab = t.dataset.tab; if (S.view) renderPanel(S.view, followOf(S.view)); return; }
     if (e.target.closest('.rp-me')) { setFollow(null); return; }
@@ -684,9 +742,11 @@ export function initRace(ctx) {
     const tabs = [['overall', 'Overall'], ...cats.map(c => [`cat:${c.id}`, c.name]),
       ...(road ? [['points', 'Points'], ['kom', 'Mountains']] : []), ...((res.timing_points || []).length ? [['tp', 'Timing points']] : [])];
     const colour = (cid) => safeColor((cats.find(c => c.id === cid) || {}).color);
+    const myId = (S.info && S.info.me && S.info.me.id) || (S.info && S.info.profile && S.info.profile.id);
+    const review = res.review || {};
     const table = (rows, catPos) => `<table class="iv res"><tr><th>#</th><th>Rider</th><th>Cat</th><th>Time</th><th>Gap</th><th>Avg W</th><th>W/kg</th>${road ? '<th>Pts</th><th>KOM</th>' : ''}</tr>
-      ${rows.map(r => `<tr class="${r.id === (S.info && S.info.profile && S.info.profile.id) ? 'me' : ''}"><td>${r.state === 'finished' ? int(catPos ? r.cat_pos : r.pos) : esc(String(r.state).toUpperCase())}</td>
-      <td>${esc(r.name)}${r.is_bot ? ' <small class="hint">bot</small>' : ''}</td><td><i class="dot" style="background:${colour(r.category)}"></i>${esc(r.category)}</td>
+      ${rows.map(r => `<tr class="${r.id === myId ? 'me' : ''}${r.under_review ? ' review' : ''}"><td>${r.state === 'finished' ? int(catPos ? r.cat_pos : r.pos) : esc(String(r.state).toUpperCase())}</td>
+      <td>${esc(r.name)}${r.is_bot ? ' <small class="hint">bot</small>' : ''}${r.under_review ? ` <small class="review" title="${esc(reviewText(review[r.id]))}">under review</small>` : ''}</td><td><i class="dot" style="background:${colour(r.category)}"></i>${esc(r.category)}</td>
       <td>${r.state === 'finished' ? fmtClock(r.time_s) : fmtKm(r.distance_m)}</td><td>${r.gap_s ? fmtGap(r.gap_s) : ''}</td>
       <td>${r.avg_power != null ? int(r.avg_power) : ''}</td><td>${r.avg_wkg != null ? (Number(r.avg_wkg) || 0).toFixed(1) : ''}</td>${road ? `<td>${int(r.points) || ''}</td><td>${int(r.kom) || ''}</td>` : ''}</tr>`).join('')}</table>`;
     const ranking = (key) => cats.map(c => {
@@ -704,7 +764,8 @@ export function initRace(ctx) {
     const render = () => {
       m.innerHTML = `<div class="box wide"><h2>${esc(res.name)}</h2>
         <div class="hint">${res.format === 'tt' ? 'Time trial' : 'Road race'} · ${esc(res.route_name)} · ${fmtKm(res.distance_m)}${int(res.laps) > 1 ? ` · ${int(res.laps)} laps` : ''}
-          · ${new Date(localTime(res.start_at)).toLocaleString()}${res.provisional ? ' · <b>provisional</b>' : ''}</div>
+          · ${new Date(localTime(res.start_at)).toLocaleString()}${res.provisional ? ' · <b>provisional</b>' : ''}
+          ${Object.keys(review).length ? ' · <span class="review">results marked "under review" had implausible numbers: the organiser will look at them</span>' : ''}</div>
         <div class="chips">${tabs.map(([k, l]) => `<button class="chip ${k === S.resTab ? 'on' : ''}" data-rt="${esc(k)}">${esc(l)}</button>`).join('')}</div>
         <div class="ivwrap res-wrap">${body(S.resTab)}</div>
         <div class="row"><button id="res-close">Close</button></div></div>`;

@@ -48,6 +48,7 @@ class ProfileStore(Protocol):
   `load_store` sets `readonly = True` for you).
 - `verify` (optional, race servers): `True` when ``credential`` proves the caller is the
   rider ``profile_id`` (a password check, a signed token from your profile service, ...).
+  Not needed with openride accounts (`acct-<n>` ids, below).
   A race server only lets a sign-up over the network use a stored profile when `verify`
   says so; without `verify`, stored riders can't sign up remotely (403) and must use the
   race server's own openride or another id. Never raise: return `False`.
@@ -135,10 +136,19 @@ environment variables or files under `home`: the spec has no room for secrets, o
 - **This rider** (the app): `store.get(settings.profile_id)`; if there is none, a profile
   is made from the app's settings (`profile_from_settings`). With a database, give the
   rider's database id as `profile_id` in settings.
-- **Race server sign-up**: the rider's openride sends its profile; if the server's store
-  has that id, the **stored** profile is used instead (the database is authoritative for
-  weight, FTP and category), once `verify` accepts the request's credential. Unknown ids
-  race with what they sent, bound to the credential they first signed up with.
+- **Race server sign-up**: the rider's openride sends its profile, but the race server
+  decides who the rider is (see "Access, limits and abuse" in [racing.md](racing.md)).
+  If the server's store has that rider id, the **stored** profile is used instead (the
+  database is authoritative for weight, FTP and category). Riders the store doesn't know
+  race with what they sent.
+- **Key your profiles by the race server's rider id.** With
+  `openride race-server --auth accounts`, a rider signed in to openride accounts is
+  `acct-<n>` (`<n>` the account's number, the `id` that the accounts service's
+  `/api/me` and `/api/introspect` return): a database that keys its profiles by that id
+  gets them used with no `verify` at all, because the accounts service already proved
+  who the rider is. On a `rider-key` server (the default) riders are `rk-<12 hex>`, made
+  by the server; there a stored profile needs its own id and a `verify` that checks the
+  credential the rider's openride sends.
 - **Bots**: at the start of a race, `list(is_bot=True)` gives roster bots, placed in each
   category by `category_for`; generated bots fill the rest.
 - The numbers are copied into the event entry at sign-up; later profile changes don't

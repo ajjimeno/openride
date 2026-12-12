@@ -72,6 +72,7 @@ function onMessage(m) {
     case 'finished': showSummary(m); break;
     case 'uploaded': toast(m.message, m.error ? 7000 : 3000); break;
     case 'error': toast(m.message); break;
+    case 'race_said': if (!m.ok) toast(m.message || 'Message not sent'); break;
   }
 }
 
@@ -422,6 +423,7 @@ const FIELDS = [
   ['auto_upload_strava', 'Upload every ride to Strava', 'check'],
   ['auto_upload_intervals', 'Upload every ride to intervals.icu', 'check'],
   ['scenery_from_osm', 'Buildings, guardrails, bridges and road widths (OpenStreetMap)', 'check'],
+  ['accounts_url', 'openride accounts address (empty: no online account)', 'url'],
 ];
 
 async function loadSettings() {
@@ -440,6 +442,7 @@ async function loadSettings() {
     : type === 'select'
     ? `<label>${label}<select name="${k}">${step.map(o => `<option ${app.settings[k] === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`
     : type === 'text' ? `<label>${label}<input name="${k}" type="password" autocomplete="off" value="${esc(app.settings[k])}"></label>`
+    : type === 'url' ? `<label>${label}<input name="${k}" type="url" autocomplete="off" placeholder="https://accounts.example.org" value="${esc(app.settings[k] || '')}"></label>`
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`).join('') +
     `<p class="hint full">Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−): 24 gears with the same ratios as Zwift's virtual shifting
      (0.75 to 5.49). Leave the chain in one real gear and enter it under "Real gear for virtual shifting"; gear 12 then feels like 36×15.
@@ -458,10 +461,15 @@ async function loadSettings() {
      <p class="hint full">Uploads: for Strava, create your own API application at strava.com/settings/api (any name and website;
      callback domain <code>localhost</code>), paste its client ID and secret above, save, then press Connect. For intervals.icu,
      copy the API key from intervals.icu → Settings → Developer. Rides are uploaded as TCX with power, cadence, HR and climbs.</p>
+     <div class="full uploads"><b>openride account</b> <span id="acct-state" class="hint">…</span> <span id="acct-btns"></span></div>
+     <p class="hint full">An openride account lets race servers that use openride accounts know it is you. Enter the accounts
+     address above, save, then press Sign in: your browser opens the accounts site to approve this openride. openride keeps
+     only an app token for it on this computer; Sign out revokes it.</p>
      <div class="full"><button class="primary" type="submit">Save</button></div>`;
   if (lookEditor) lookEditor.dispose();
   lookEditor = mountLookEditor($('#look-editor'), app.look, (l) => { app.look = l; applyLook(l); }, touchOnly ? null : mountRiderPreview);
   refreshStrava();
+  refreshAccount();
 }
 $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
@@ -528,6 +536,16 @@ async function refreshStrava() {
   b.innerHTML = st.connected ? '<button type="button" id="strava-off">Disconnect</button>'
     : st.configured ? '<a class="upload primary" href="/api/strava/connect">Connect Strava</a>' : '';
   if (st.connected) $('#strava-off').onclick = async () => { await fetch('/api/strava', { method: 'DELETE' }); refreshStrava(); };
+}
+
+// the openride accounts sign-in (the token itself never reaches the page)
+async function refreshAccount() {
+  const st = await (await fetch('/api/account')).json();
+  const s = $('#acct-state'), b = $('#acct-btns'); if (!s) return;
+  s.textContent = st.signed_in ? `Signed in as ${st.name || st.id}` : st.configured ? 'not signed in' : 'add the accounts address, then Save';
+  b.innerHTML = st.signed_in ? '<button type="button" id="acct-off">Sign out</button>'
+    : st.configured ? '<a class="upload primary" href="/api/account/connect">Sign in</a>' : '';
+  if (st.signed_in) $('#acct-off').onclick = async () => { await fetch('/api/account', { method: 'DELETE' }); refreshAccount(); };
 }
 
 const SERVICES = { strava: 'Strava', intervals: 'intervals.icu' };
@@ -1017,6 +1035,12 @@ $('#g-leave').onclick = async () => { app.group = await (await fetch('/api/group
   if (st) {
     toast({ connected: 'Strava connected', denied: 'Strava access was not granted', noscope: 'Strava: allow "upload activities" to connect',
       failed: 'Strava sign-in failed; check the client ID and secret' }[st] || st, 6000);
+    history.replaceState(null, '', '/');
+  }
+  const ac = new URLSearchParams(location.search).get('account');      // back from the accounts site
+  if (ac) {
+    toast({ connected: 'Signed in to your openride account', denied: 'Sign-in was cancelled',
+      failed: 'Signing in failed: check the accounts address and try again' }[ac] || ac, 6000);
     history.replaceState(null, '', '/');
   }
 }

@@ -15,9 +15,10 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * rides a route with a 200 W pacer: it is drawn in 3D with its name tag, the HUD shows the
     gap and it changes, +5% on the fly, and the summary has the time against it
   * competitions: creates a road race with ~30 bots on a sample route (in-process race
-    server), signs up from the Events tab, rides it from the waiting room through the gun,
-    checks the leaderboard and the competitors in 3D, follows a bot, abandons, then watches
-    the race as a spectator and leaves
+    server), joins a private ride with its invite code, signs up from the Events tab, rides
+    it from the waiting room through the gun, checks the leaderboard and the competitors in
+    3D, sends a preset message, follows a bot, abandons, then watches the race as a
+    spectator and leaves
 Any uncaught exception or console.error (other than missing map tiles) fails the run.
 Needs Google Chrome / Chromium. Map tiles need internet, but missing tiles don't fail it.
 """
@@ -384,10 +385,27 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
     assert ev[0] == 201, f"event not created: {ev}"
     eid = ev[1]["event"]["id"]
     await b.js("document.querySelector('[data-tab=events]').click();")
+    # a private ride: not on the calendar, joined with its invite code
+    priv = await b.js(f"""const r = await fetch('/api/race/events', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ name: 'Smoke private ride', route_id: '{rid}', start_in_s: 3600, bots_per_category: 1,
+        visibility: 'private' }}) }});
+      return [r.status, await r.json()];""")
+    assert priv[0] == 201 and priv[1].get("invite_code"), f"private ride not created: {priv}"
+    code, pid = priv[1]["invite_code"], priv[1]["event"]["id"]
+    await b.js(f"document.querySelector('#race-invite').value = '{code.lower()}'; document.querySelector('#race-invite-go').click();")
+    await b.until("document.querySelector('#su-ok') && document.querySelector('#su-cat').options.length"
+                  " && /Smoke private ride/.test(document.querySelector('#summary h2').textContent)", 20, "invite sign-up dialog")
+    await b.js("document.querySelector('#su-ok').click();")
+    pcard = f"#race-events .ev-card[data-id=\"{pid}\"]"
+    await b.until(f"document.querySelector('{pcard} .signed') && /Private/.test(document.querySelector('{pcard}').textContent)"
+                  f" && document.querySelector('{pcard} .invite').textContent === '{code}'", 20, "the private ride in the calendar")
+    print("  joined a private ride with its invite code", code)
     card = f"#race-events .ev-card[data-id=\"{eid}\"]"
     await b.until(f"document.querySelector('{card} button[data-act=signup]')", 20, "event card in the calendar")
     await b.js(f"document.querySelector('{card} button[data-act=signup]').click();")
-    await b.until("document.querySelector('#su-ok') && document.querySelector('#su-cat').options.length", 20, "sign-up dialog")
+    await b.until("document.querySelector('#su-ok') && document.querySelector('#su-cat').options.length"
+                  " && /Smoke race/.test(document.querySelector('#summary h2').textContent)"
+                  " && !document.querySelector('#summary').classList.contains('hidden')", 20, "sign-up dialog")
     await b.js("document.querySelector('#su-ok').click();")
     await b.until(f"document.querySelector('{card} button[data-act=ride]')", 20, "Ride button after signing up")
     if shots:
@@ -409,6 +427,12 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
       return [rs.length, rs.filter(o => o.model).length, w.raceInst.count, rs.filter(o => o.tag).length];""")
     assert drawn[0] >= 25 and drawn[1] >= 1 and drawn[1] + drawn[2] >= 25, f"competitors not drawn: {drawn}"
     print(f"  racing: {drawn[0]} competitors drawn ({drawn[1]} full models, {drawn[2]} instanced, {drawn[3]} name tags)")
+    # a preset message: back from the race server as a toast in the panel and a bubble on our row
+    await b.until("document.querySelector('#race-panel [data-say=nice_pull]')", 10, "preset message buttons")
+    await b.js("document.querySelector('#race-panel [data-say=nice_pull]').click();")
+    await b.until("[...document.querySelectorAll('#race-panel .rp-msg')].some(m => /Nice pull!/.test(m.textContent))"
+                  " && document.querySelector('#race-panel tr.me .say')", 10, "the preset message shown")
+    print("  sent a preset message: Nice pull!")
     # follow a bot from the leaderboard
     bot = await b.js("""const tr = [...document.querySelectorAll('#race-panel tr[data-id]')].find(t => !t.classList.contains('me'));
       tr.click(); return tr.dataset.id;""")

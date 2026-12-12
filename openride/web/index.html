@@ -162,6 +162,8 @@
       <button id="race-new" class="primary">Create event</button>
       <button id="race-refresh">Refresh</button>
       <button id="race-cfg-btn" title="Race bots on this computer, or races hosted on a central race server">Race server…</button>
+      <input id="race-invite" maxlength="16" size="10" placeholder="Invite code" autocomplete="off" title="Join a private ride with the code its organiser gave you">
+      <button id="race-invite-go">Join ride</button>
       <span id="race-server" class="hint"></span>
     </div>
     <form id="race-cfg" class="group-box form hidden">
@@ -169,7 +171,9 @@
       <label>Create key <input name="race_create_key" type="password" autocomplete="off" placeholder="only if the server has one"></label>
       <label>Preferred category <input name="race_category" maxlength="8" placeholder="empty: from your W/kg"></label>
       <p class="hint full">A race server (<code>openride race-server</code>) hosts events for many riders: enter its address,
-        like <code>races.example.org</code>. Leave it empty to race bots on this computer, with no network.</p>
+        like <code>races.example.org</code>. Leave it empty to race bots on this computer, with no network.
+        On a race server only its organisers add events to the calendar; anyone can create a private ride and share its invite code.
+        Servers that use openride accounts need you signed in (Settings).</p>
       <div class="full row"><button class="primary" type="submit">Save</button></div>
     </form>
     <div id="race-create" class="group-box hidden"></div>

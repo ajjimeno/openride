@@ -17,9 +17,15 @@ Choices where the contract left room (docs/racing.md):
   sign-ups and withdrawals that move time-trial slots), the welcome's ``start_offset_s``,
   the one sign-up answered (late entries), the category's offset in a road race. A time
   trial rider with none of these has no known start yet (my_start_local None).
-- Sign-ups to a remote race server carry a per-server rider credential (a random secret
-  kept with the tokens): the server binds our rider id to it, so nobody else can enter
-  races under our id.
+- Who we are on a remote race server (``GET /api/race/info`` says how it identifies
+  riders): a **rider-key** server gives us a rider id and key the first time (from the
+  sign-up's answer, or ``POST /api/riders`` before creating a private ride), kept per
+  server in ``race_tokens.json`` and sent as ``Authorization: Bearer``. An **accounts**
+  server takes our openride accounts app token (Settings -> Sign in), only when its
+  accounts address is the one in our settings; our rider id is then the account id. A
+  per-server credential from older versions is still sent, so ids bound to it keep working.
+- Preset messages (no free text): RaceFeed keeps the last few "say" messages; RaceView
+  shows those of the last SAY_SHOW_S seconds (muting is the browser's).
 - ``leave`` withdraws only when the race is on and we have not finished: leaving the
   waiting room keeps the entry.
 - The activity's ``race`` block: ``of`` is the number of competitors overall (``pos`` is
@@ -28,6 +34,7 @@ Choices where the contract left room (docs/racing.md):
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import math
@@ -43,6 +50,9 @@ import aiohttp
 from .. import group as groups
 from .events import FORMATS, KOM_CATEGORIES, MAX_CATEGORIES, MAX_TIMING_POINTS, ROUTE_ID, STATUSES, TP_KINDS
 from .hub import RaceError, RaceHub   # noqa: F401  (RaceError is part of this module's API)
+from .policy import PRESETS, REVIEW_TEXT
+
+REVIEW_REASONS = tuple(REVIEW_TEXT)
 from .profiles import CATEGORY_ID, COLOUR, PROFILE_ID, RiderProfile, category_for
 from .protocol import (ADMIN_HEADER, CREATE_HEADER, ENTRY_HEADER, EVENT_ID, MAX_RACE_S, PHASES, PROTO, RIDER_STATES, SEND_EVERY,
                        WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT, WS_REPLACED, clean_field, clean_field_entry, clean_tick,
@@ -58,6 +68,8 @@ MAX_WS_MSG = 8 * 1024 * 1024  # a tick of 1,000 riders is ~200 KB
 EXTRAPOLATE_MAX_S = 5.0       # move riders on from the last tick at most this long
 DRAFT_RANGE_M = 15.0
 MAX_RESULT_ROWS = 5000
+SAY_SHOW_S = 8.0              # a preset message stays on screen this long
+INVITE = re.compile(r"^[A-Za-z0-9-]{4,16}$")
 
 
 # ------------------------------------------------------------------ validation --
@@ -94,7 +106,7 @@ def _clean_result_row(d: Any) -> Optional[dict]:
             "time_s": _n(d.get("time_s"), 0, 1e6, 2, None), "gap_s": _n(d.get("gap_s"), 0, 1e6, 1, None),
             "distance_m": _n(d.get("distance_m"), 0, 5e6), "avg_power": _int(d.get("avg_power"), 3000),
             "avg_wkg": _n(d.get("avg_wkg"), 0, 40, 2), "points": _int(d.get("points"), 10000),
-            "kom": _int(d.get("kom"), 10000)}
+            "kom": _int(d.get("kom"), 10000), "under_review": bool(d.get("under_review"))}
 
 
 def _clean_ranking(v: Any, key: str) -> dict:
@@ -143,7 +155,10 @@ def clean_results(d: Any) -> Optional[dict]:
             "provisional": bool(d.get("provisional")), "categories": cats, "overall": rows(d.get("overall")),
             "by_category": {cid: rows(v) for cid, v in list(by_cat.items())[:MAX_CATEGORIES] if CATEGORY_ID.match(str(cid))},
             "points": _clean_ranking(d.get("points"), "points"), "kom": _clean_ranking(d.get("kom"), "kom"),
-            "timing_points": tps}
+            "timing_points": tps,
+            "review": {k: [r for r in _list(v)[:8] if r in REVIEW_REASONS]
+                       for k, v in list((d.get("review") if isinstance(d.get("review"), dict) else {}).items())[:MAX_RESULT_ROWS]
+                       if PROFILE_ID.match(str(k))}}
 
 
 def _clean_category(d: Any) -> Optional[dict]:
@@ -206,6 +221,7 @@ def clean_event(d: Any) -> Optional[dict]:
         "counts": {c["id"]: int(_n(counts.get(c["id"]), 0, 1e5, 0)) for c in cats},
         "status": d.get("status") if d.get("status") in STATUSES else "upcoming",
         "waiting_open": bool(d.get("waiting_open")), "signup_open": bool(d.get("signup_open")),
+        "visibility": "private" if d.get("visibility") == "private" else "public",
     }
     if "phase" in d:
         out["phase"] = d["phase"] if d.get("phase") in PHASES else None
@@ -261,6 +277,7 @@ class RaceFeed:
         self._on = on_message
         self._state: Optional[dict] = None
         self._sent_at = 0.0
+        self.said: list = []             # [(local time, rider id, preset)], the latest last
 
     def _handle(self, d: Any) -> None:
         """Every message from the hub (raw: cleaned here), then on to ``on_message``."""
@@ -295,6 +312,12 @@ class RaceFeed:
             self.cancelled = _txt(d.get("reason"), 120)
             self.status, self.error = "closed", "The event was cancelled" + (f": {self.cancelled}" if self.cancelled else "")
             msg = {"type": "cancelled", "reason": self.cancelled}
+        elif kind == "say":
+            rid, preset = str(d.get("rider_id") or ""), d.get("preset")
+            if not PROFILE_ID.match(rid) or preset not in PRESETS:
+                return
+            self.said = (self.said + [(time.time(), rid, preset)])[-20:]
+            msg = {"type": "say", "rider_id": rid, "preset": preset}
         elif kind == "error":
             self.error = _txt(d.get("message"), 200)
             msg = {"type": "error", "message": self.error}
@@ -316,6 +339,18 @@ class RaceFeed:
     def server_now(self) -> float:
         """time.time() + offset."""
         return time.time() + self.offset
+
+    async def say(self, preset: str) -> None:
+        """Send a preset message (policy.PRESETS) as our rider. RaceError 400 unknown,
+        403 spectators; the hub answers 429 / an "error" message when too soon."""
+        if preset not in PRESETS:
+            raise RaceError(400, "say: one of the preset messages")
+        if self.rider_id is None:
+            raise RaceError(403, "spectators can't send messages")
+        await self._say(preset)
+
+    async def _say(self, preset: str) -> None:
+        raise NotImplementedError
 
     async def close(self) -> None:
         self.status = "closed"
@@ -340,6 +375,9 @@ class LocalFeed(RaceFeed):
             except Exception:
                 log.exception("race: rider state not taken")
 
+    async def _say(self, preset: str) -> None:
+        self.hub.say(self.event_id, self.rider_id, preset)
+
     async def close(self) -> None:
         self.status = "closed"
         if self._unsubscribe is not None:
@@ -360,6 +398,7 @@ class RemoteFeed(RaceFeed):
         self.token = token
         self._samples: list[tuple[float, float]] = []    # (rtt, offset)
         self._task: Optional[asyncio.Task] = None
+        self._ws = None
 
     def start(self) -> None:
         self._task = asyncio.get_running_loop().create_task(self._run())
@@ -387,6 +426,7 @@ class RemoteFeed(RaceFeed):
                     async with http.ws_connect(self.url, heartbeat=30, max_msg_size=MAX_WS_MSG,
                                                timeout=aiohttp.ClientWSTimeout(ws_close=5)) as ws:
                         await ws.send_str(json.dumps(hello))
+                        self._ws = ws
                         tasks = [asyncio.get_running_loop().create_task(f(ws)) for f in (self._sender, self._pinger)]
                         try:
                             async for msg in ws:
@@ -401,6 +441,7 @@ class RemoteFeed(RaceFeed):
                                 else:
                                     self._handle(d)
                         finally:
+                            self._ws = None
                             for t in tasks:
                                 t.cancel()
                         code = ws.close_code
@@ -425,6 +466,12 @@ class RemoteFeed(RaceFeed):
             await asyncio.sleep(RECONNECT_S)
             if self.status != "closed":
                 self.status = "connecting"
+
+    async def _say(self, preset: str) -> None:
+        ws = self._ws
+        if ws is None or ws.closed:
+            raise RaceError(503, "not connected to the race server")
+        await ws.send_str(json.dumps({"type": "say", "preset": preset}))
 
     async def _sender(self, ws) -> None:
         if self.rider_id is None:
@@ -469,8 +516,17 @@ class RaceClient:
     async def update_event(self, eid: str, body: dict, admin_token: str) -> dict: raise NotImplementedError
     async def cancel_event(self, eid: str, admin_token: str) -> None: raise NotImplementedError
     async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None,
-                     credential: Optional[str] = None) -> dict: raise NotImplementedError
+                     credential: Optional[str] = None, invite: Optional[str] = None) -> dict:
+        raise NotImplementedError
     async def withdraw(self, eid: str, rider_id: str, entry_token: str) -> None: raise NotImplementedError
+    async def find_invite(self, code: str) -> dict: raise NotImplementedError
+    async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "") -> dict: raise NotImplementedError
+    async def register(self) -> dict:
+        """A rider id and key from a rider-key server: {"rider_id", "rider_key"}."""
+        raise NotImplementedError
+    async def whoami(self) -> Optional[dict]:
+        """{"id", "name", "organiser"} for our credential (None without one)."""
+        raise NotImplementedError
     async def live(self, eid: str) -> dict: raise NotImplementedError
     async def results(self, eid: str) -> dict: raise NotImplementedError
     async def fetch_route(self, rid: str) -> dict:
@@ -515,18 +571,31 @@ class LocalRaceClient(RaceClient):
         return _hub_call(self.hub.get_event, eid)
 
     async def create_event(self, body: dict, route: Optional[dict] = None) -> dict:
-        return _hub_call(self.hub.create_event, body, route, "")
+        # in-process: this computer's own rider organises (public events, private rides)
+        return _hub_call(self.hub.create_event, body, route, "", trusted=True)
 
     async def update_event(self, eid: str, body: dict, admin_token: str) -> dict:
-        return _hub_call(self.hub.update_event, eid, body, admin_token)
+        return _hub_call(self.hub.update_event, eid, body, admin_token, trusted=True)
 
     async def cancel_event(self, eid: str, admin_token: str) -> None:
         _hub_call(self.hub.cancel_event, eid, admin_token)
 
     async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None,
-                     credential: Optional[str] = None) -> dict:
+                     credential: Optional[str] = None, invite: Optional[str] = None) -> dict:
         # in-process: this computer's own rider, trusted like the profile store itself
         return _hub_call(self.hub.signup, eid, profile.to_dict(), category, trusted=True)
+
+    async def find_invite(self, code: str) -> dict:
+        return _hub_call(self.hub.find_invite, code)
+
+    async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "") -> dict:
+        return _hub_call(self.hub.ban_rider, eid, rider_id, admin_token, reason)
+
+    async def register(self) -> dict:
+        raise RaceError(404, "the in-process race server knows this rider already")
+
+    async def whoami(self) -> Optional[dict]:
+        return None
 
     async def withdraw(self, eid: str, rider_id: str, entry_token: str) -> None:
         _hub_call(self.hub.withdraw, eid, rider_id, entry_token)
@@ -553,10 +622,21 @@ class LocalRaceClient(RaceClient):
 
 class RemoteRaceClient(RaceClient):
     def __init__(self, url: str, create_key: str = ""):
-        """``url`` as typed in settings (group.host_url normalises it)."""
+        """``url`` as typed in settings (group.host_url normalises it). ``bearer`` (set by
+        the RaceController) gives the credential for requests that say who we are."""
         self.url = race_url(url)
         self.create_key = create_key
+        self.bearer: Callable[[], Any] = lambda: ""
         self._http: Optional[aiohttp.ClientSession] = None
+
+    async def _auth(self, headers: Optional[dict] = None) -> dict:
+        tok = self.bearer()
+        if inspect.isawaitable(tok):
+            tok = await tok
+        h = dict(headers or {})
+        if tok:
+            h["Authorization"] = f"Bearer {tok}"
+        return h
 
     async def _req(self, method: str, path: str, body: Any = None, headers: Optional[dict] = None,
                    timeout: float = 30) -> Any:
@@ -599,9 +679,12 @@ class RemoteRaceClient(RaceClient):
     async def info(self) -> dict:
         d = await self._req("GET", "/api/race/info", timeout=10)
         ev = d.get("events") if isinstance(d.get("events"), dict) else {}
+        acc = str(d.get("accounts_url") or "")
         return {"name": _txt(d.get("name"), 80), "proto": int(_n(d.get("proto"), 0, 1000, 0)),
                 "server_now": _n(d.get("server_now"), 0, 1e11, 3),
-                "events": {k: int(_n(ev.get(k), 0, 1e6, 0)) for k in ("upcoming", "live", "finished")}}
+                "events": {k: int(_n(ev.get(k), 0, 1e6, 0)) for k in ("upcoming", "live", "finished")},
+                "auth": "accounts" if d.get("auth") == "accounts" else "rider-key",
+                "accounts_url": acc.rstrip("/") if re.match(r"^https?://[^\s/]+$", acc.rstrip("/")) else ""}
 
     async def list_events(self, status: Optional[str] = None) -> dict:
         d = await self._req("GET", "/api/events" + (f"?status={status}" if status in STATUSES else ""))
@@ -614,10 +697,14 @@ class RemoteRaceClient(RaceClient):
                 "server_now": _n(d.get("server_now"), 0, 1e11, 3)}
 
     async def create_event(self, body: dict, route: Optional[dict] = None) -> dict:
-        headers = {CREATE_HEADER: self.create_key} if self.create_key else None
+        headers = await self._auth({CREATE_HEADER: self.create_key} if self.create_key else None)
         d = await self._req("POST", "/api/events", {**body, "route": route} if route else body, headers, timeout=120)
         tok = str(d.get("admin_token") or "")[:128]
-        return {"event": self._event(d.get("event")), "admin_token": tok}
+        out = {"event": self._event(d.get("event")), "admin_token": tok}
+        code = str(d.get("invite_code") or "")
+        if INVITE.match(code):
+            out["invite_code"] = code
+        return out
 
     async def update_event(self, eid: str, body: dict, admin_token: str) -> dict:
         d = await self._req("PATCH", f"/api/events/{self._eid(eid)}", body, {ADMIN_HEADER: admin_token})
@@ -627,18 +714,56 @@ class RemoteRaceClient(RaceClient):
         await self._req("DELETE", f"/api/events/{self._eid(eid)}", None, {ADMIN_HEADER: admin_token})
 
     async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None,
-                     credential: Optional[str] = None) -> dict:
-        d = await self._req("POST", f"/api/events/{self._eid(eid)}/entries",
-                            {"profile": profile.to_dict(), "category": category, "credential": credential})
+                     credential: Optional[str] = None, invite: Optional[str] = None) -> dict:
+        body = {"profile": profile.to_dict(), "category": category}
+        if credential:
+            body["credential"] = credential
+        if invite:
+            body["invite"] = invite
+        d = await self._req("POST", f"/api/events/{self._eid(eid)}/entries", body, await self._auth())
         entry = _clean_entrant(d.get("entry"))
         tok = str(d.get("entry_token") or "")
         if entry is None or not 8 <= len(tok) <= 128:
             raise RaceError(502, "the race server sent a broken entry")
         so = d.get("start_offset_s")
-        return {"entry": entry, "entry_token": tok,
-                "allowed_categories": [c for c in _list(d.get("allowed_categories"))[:MAX_CATEGORIES]
-                                       if isinstance(c, str) and CATEGORY_ID.match(c)],
-                "start_offset_s": None if so is None else _n(so, 0, MAX_RACE_S, 1, None)}
+        out = {"entry": entry, "entry_token": tok, "rider_id": entry["id"],
+               "allowed_categories": [c for c in _list(d.get("allowed_categories"))[:MAX_CATEGORIES]
+                                      if isinstance(c, str) and CATEGORY_ID.match(c)],
+               "start_offset_s": None if so is None else _n(so, 0, MAX_RACE_S, 1, None)}
+        key = str(d.get("rider_key") or "")
+        if PROFILE_ID.match(str(d.get("rider_id") or "")) and d.get("rider_id") == entry["id"] and 16 <= len(key) <= 256:
+            out["rider_key"] = key
+        return out
+
+    async def find_invite(self, code: str) -> dict:
+        code = str(code or "").strip()
+        if not INVITE.match(code):
+            raise RaceError(404, "an invite code is 8 letters and digits")
+        d = await self._req("GET", f"/api/invites/{code}")
+        return {"event": self._event(d.get("event")), "server_now": _n(d.get("server_now"), 0, 1e11, 3)}
+
+    async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "") -> dict:
+        if not PROFILE_ID.match(str(rider_id)):
+            raise RaceError(404, "no such rider")
+        d = await self._req("POST", f"/api/events/{self._eid(eid)}/bans", {"rider_id": rider_id, "reason": reason},
+                            {ADMIN_HEADER: admin_token})
+        return {"banned": [x for x in _list(d.get("banned"))[:1000] if isinstance(x, str) and PROFILE_ID.match(x)]}
+
+    async def register(self) -> dict:
+        d = await self._req("POST", "/api/riders", {})
+        rid, key = str(d.get("rider_id") or ""), str(d.get("rider_key") or "")
+        if not PROFILE_ID.match(rid) or not 16 <= len(key) <= 256:
+            raise RaceError(502, "the race server sent a broken rider")
+        return {"rider_id": rid, "rider_key": key}
+
+    async def whoami(self) -> Optional[dict]:
+        h = await self._auth()
+        if not h:
+            return None
+        d = await self._req("GET", "/api/race/me", None, h, timeout=10)
+        rid = str(d.get("id") or "")
+        return {"id": rid, "name": _txt(d.get("name"), 40), "organiser": bool(d.get("organiser"))} \
+            if PROFILE_ID.match(rid) else None
 
     async def withdraw(self, eid: str, rider_id: str, entry_token: str) -> None:
         if not PROFILE_ID.match(str(rider_id)):
@@ -688,11 +813,17 @@ class RaceController:
     an event's route is copied to when joining."""
 
     def __init__(self, client: RaceClient, tokens_path: Path, profile: Callable[[], RiderProfile],
-                 routes: Any = None):
+                 routes: Any = None, account: Callable[[], Optional[dict]] = lambda: None):
+        """``account``: this openride's accounts sign-in ({"url", "token", "id", "name"}) or
+        None; its token goes only to race servers that use that same accounts service."""
         self.client = client
         self.tokens_path = Path(tokens_path)
         self.profile = profile
         self.routes = routes
+        self.account = account
+        self._server: Optional[dict] = None    # the race server's info (how it identifies riders)
+        if isinstance(client, RemoteRaceClient):
+            client.bearer = self._bearer
         self.joined: Optional[dict] = None     # {"event_id", "role": "rider"|"spectator", "category"} or None
         self.follow: Optional[str] = None      # rider id the camera follows (None: us, or the leader when spectating)
         self.feed: Optional[RaceFeed] = None
@@ -734,30 +865,155 @@ class RaceController:
 
     def _me_info(self, ev: dict) -> dict:
         t = self.tokens(ev["id"])
-        return {"signed_up": bool(t.get("entry")), "category": t.get("category"), "admin": bool(t.get("admin"))}
+        out = {"signed_up": bool(t.get("entry")), "category": t.get("category"), "admin": bool(t.get("admin"))}
+        if t.get("admin") and t.get("invite"):
+            out["invite"] = t["invite"]          # ours to share: we created the ride
+        return out
+
+    # ---- who we are on this race server ----------------------------------------------
+    async def server(self) -> dict:
+        """The race server's info (cached): "auth" and "accounts_url" say how it knows riders."""
+        if self._server is None:
+            self._server = await self.client.info()
+        return self._server
+
+    def _identity(self) -> dict:
+        cur = self._tokens().get(f"{self.client.url}|@identity")
+        return cur if isinstance(cur, dict) and PROFILE_ID.match(str(cur.get("rider_id") or "")) \
+            and isinstance(cur.get("key"), str) else {}
+
+    def _keep_identity(self, rider_id: str, key: str) -> None:
+        all_ = self._tokens()
+        all_[f"{self.client.url}|@identity"] = {"rider_id": rider_id, "key": key}
+        self._write(all_)
+
+    def _account_for(self, info: dict) -> Optional[dict]:
+        """Our accounts sign-in, if it is with the accounts service this server uses."""
+        acc = self.account()
+        if not acc or not info.get("accounts_url"):
+            return None
+        return acc if str(acc.get("url") or "").rstrip("/") == info["accounts_url"] else None
+
+    async def _bearer(self) -> str:
+        if not self.client.url:
+            return ""
+        info = await self.server()
+        if info.get("auth") == "accounts":
+            acc = self._account_for(info)
+            return acc["token"] if acc else ""
+        return self._identity().get("key", "")
+
+    async def _need_account(self) -> None:
+        info = await self.server()
+        if info.get("auth") != "accounts" or self._account_for(info):
+            return
+        where = info.get("accounts_url") or "its accounts service"
+        if self.account():
+            raise RaceError(401, f"This race server signs riders in with {where}: set that accounts address "
+                                 "in Settings and sign in again")
+        raise RaceError(401, f"This race server uses openride accounts ({where}): sign in under Settings first")
+
+    async def ensure_identity(self) -> None:
+        """Before an action that needs to say who we are (creating a private ride): a
+        rider-key server makes us a rider once; an accounts server needs us signed in."""
+        if not self.client.url:
+            return
+        info = await self.server()
+        if info.get("auth") == "accounts":
+            await self._need_account()
+        elif not self._identity():
+            d = await self.client.register()
+            self._keep_identity(d["rider_id"], d["rider_key"])
+
+    def rider_id(self) -> str:
+        """Our rider id on this race server (the profile's id in-process; the server's
+        rider id or account id remotely; "" when it has not given us one yet)."""
+        if not self.client.url:
+            return self.profile().id
+        info = self._server or {}
+        if info.get("auth") == "accounts":
+            acc = self._account_for(info)
+            return str(acc.get("id") or "") if acc else ""
+        return self._identity().get("rider_id", "")
+
+    async def whoami(self) -> Optional[dict]:
+        """{"id", "name", "organiser"} on a remote server when we have a credential there."""
+        if not self.client.url:
+            return {"id": self.profile().id, "name": self.profile().name, "organiser": True}
+        try:
+            await self.server()
+            return await self.client.whoami()
+        except RaceError:
+            return None
 
     # ---- calendar --------------------------------------------------------------------
     async def info(self) -> dict:
         return await self.client.info()
 
     async def list_events(self, status: Optional[str] = None) -> dict:
+        """The public calendar, plus the private rides we created or entered (they are not
+        listed by the server: we know them from our tokens)."""
         d = await self.client.list_events(status)
-        return {"events": [{**e, "me": self._me_info(e)} for e in d.get("events", [])], "server_now": d.get("server_now")}
+        events = list(d.get("events", []))
+        known, prefix = {e["id"] for e in events}, f"{self.client.url or 'local'}|"
+        mine = [k[len(prefix):] for k, v in self._tokens().items() if k.startswith(prefix) and isinstance(v, dict)
+                and (v.get("entry") or v.get("admin")) and EVENT_ID.match(k[len(prefix):])]
+        for eid in [e for e in mine if e not in known][:20]:
+            try:
+                ev = (await self.client.get_event(eid))["event"]
+            except RaceError as e:
+                if e.status == 404:      # gone (deleted, or hidden): forget it
+                    self._keep(eid, entry=None, admin=None, invite=None, rider_id=None, category=None, start_offset_s=None)
+                    continue
+                raise
+            if status in (None, "") or ev["status"] == status:
+                events.append({k: v for k, v in ev.items() if k != "entrants"})
+        return {"events": [{**e, "me": self._me_info(e)} for e in events], "server_now": d.get("server_now")}
 
     async def get_event(self, eid: str) -> dict:
         d = await self.client.get_event(eid)
         ev = d["event"]
         me, profile = self._me_info(ev), self.profile()
-        mine = next((e for e in ev.get("entrants") or [] if e["id"] == profile.id), None)
+        if self.client.url:
+            await self.server()
+        rid = self.rider_id() or profile.id
+        mine = next((e for e in ev.get("entrants") or [] if e["id"] == rid), None)
         if mine:
             me.update(signed_up=True, category=mine["category"])
         me["allowed_categories"] = allowed_categories(ev, profile)
         return {**d, "me": me}
 
     async def create_event(self, body: dict, route: Optional[dict] = None) -> dict:
+        if self.client.url:      # who we are: organisers by id, and any private ride, need it
+            info = await self.server()
+            if body.get("visibility") == "private":
+                await self.ensure_identity()
+            elif info.get("auth") != "accounts":
+                try:                 # an organiser is known by their rider id
+                    await self.ensure_identity()
+                except RaceError as e:
+                    if e.status >= 500 or e.status == 429:
+                        raise
         d = await self.client.create_event(body, route)
-        self._keep(d["event"]["id"], admin=d["admin_token"])
-        return {"event": d["event"], "admin": True}
+        self._keep(d["event"]["id"], admin=d["admin_token"], invite=d.get("invite_code"))
+        out = {"event": d["event"], "admin": True}
+        if d.get("invite_code"):
+            out["invite_code"] = d["invite_code"]
+        return out
+
+    async def find_invite(self, code: str) -> dict:
+        d = await self.client.find_invite(code)
+        return {"event": d["event"], "me": self._me_info(d["event"]), "invite": str(code).strip().upper()}
+
+    async def ban(self, eid: str, rider_id: str, reason: str = "") -> dict:
+        """Remove a rider from our event and ban them from it (organisers only)."""
+        return await self.client.ban(eid, rider_id, self._admin(eid), reason)
+
+    async def say(self, preset: str) -> None:
+        """A preset message to the event we are riding (RaceError when not in one)."""
+        if self.feed is None or self.joined is None:
+            raise RaceError(409, "not in a race")
+        await self.feed.say(preset)
 
     def _admin(self, eid: str) -> str:
         tok = self.tokens(eid).get("admin")
@@ -771,24 +1027,27 @@ class RaceController:
     async def cancel_event(self, eid: str) -> None:
         await self.client.cancel_event(eid, self._admin(eid))
 
-    def credential(self) -> str:
-        """Our rider credential for this race server (made on first use, kept with the
-        tokens; one per server, so a server can't replay it to another)."""
-        key = f"{self.client.url or 'local'}|@credential"
-        cur = self._tokens().get(key)
-        if isinstance(cur, dict) and isinstance(cur.get("secret"), str) and len(cur["secret"]) >= 16:
-            return cur["secret"]
-        secret = secrets.token_urlsafe(24)
-        all_ = self._tokens()
-        all_[key] = {"secret": secret}
-        self._write(all_)
-        return secret
+    def _old_credential(self) -> Optional[str]:
+        """The per-server credential older versions sent (never made anew): a server that
+        bound our id to it still knows us by it."""
+        cur = self._tokens().get(f"{self.client.url or 'local'}|@credential")
+        return cur["secret"] if isinstance(cur, dict) and isinstance(cur.get("secret"), str) else None
 
-    async def signup(self, eid: str, category: Optional[str] = None) -> dict:
+    async def signup(self, eid: str, category: Optional[str] = None, invite: Optional[str] = None) -> dict:
         p = self.profile()
-        d = await self.client.signup(eid, p, category or None, self.credential() if self.client.url else None)
-        self._keep(eid, entry=d["entry_token"], rider_id=p.id, category=d["entry"]["category"],
-                   start_offset_s=d.get("start_offset_s"))
+        cred = None
+        if self.client.url:
+            info = await self.server()
+            if info.get("auth") == "accounts":
+                await self._need_account()
+            elif not self._identity():
+                cred = self._old_credential()
+        d = await self.client.signup(eid, p, category or None, cred, invite or None)
+        rid = d.get("rider_id") or d["entry"]["id"]
+        if d.get("rider_key"):               # a new rider on this server: keep our id and key
+            self._keep_identity(rid, d["rider_key"])
+        self._keep(eid, entry=d["entry_token"], rider_id=rid, category=d["entry"]["category"],
+                   start_offset_s=d.get("start_offset_s"), invite=invite or None)
         return {"entry": d["entry"], "allowed_categories": d.get("allowed_categories", [])}
 
     async def withdraw(self, eid: str) -> None:
@@ -797,7 +1056,7 @@ class RaceController:
             raise RaceError(404, "not signed up")
         if self.joined and self.joined["event_id"] == eid:
             await self.leave(withdraw=False)
-        await self.client.withdraw(eid, t.get("rider_id") or self.profile().id, t["entry"])
+        await self.client.withdraw(eid, t.get("rider_id") or self.rider_id() or self.profile().id, t["entry"])
         self._keep(eid, entry=None, rider_id=None, category=None, start_offset_s=None)
 
     async def live(self, eid: str) -> dict:
@@ -818,7 +1077,7 @@ class RaceController:
         await self._copy_route(ev["route_id"])
         if self.joined:
             await self.leave()
-        rider = (t.get("rider_id") or self.profile().id) if role == "rider" else None
+        rider = (t.get("rider_id") or self.rider_id() or self.profile().id) if role == "rider" else None
         self.feed = await self.client.connect(eid, self._on_message, rider, t.get("entry") if rider else None)
         self.event, self.me, self.follow = ev, rider, None
         self.joined = {"event_id": eid, "role": role, "category": t.get("category") if rider else None}
@@ -984,7 +1243,11 @@ class RaceController:
             t = tick["t"] + min(EXTRAPOLATE_MAX_S, now - feed.tick_at)
         else:
             t = now + feed.offset - ev["start_at"]
+        names = {r["id"]: r["name"] for r in riders}
+        messages = [{"rider_id": rid, "name": names.get(rid, "Rider"), "preset": pr, "text": PRESETS[pr],
+                     "age_s": round(now - at, 1)} for at, rid, pr in feed.said if now - at < SAY_SHOW_S]
         return {"event": {k: v for k, v in ev.items() if k != "entrants"}, "role": joined["role"],
+                "messages": messages, "presets": PRESETS,
                 "phase": "finished" if feed.results is not None else feed.phase,
                 "status": feed.status, "error": feed.error, "t": round(t, 1),
                 "server_now": round(now + feed.offset, 3), "countdown_s": round(start - now, 1),
