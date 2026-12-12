@@ -212,6 +212,54 @@ and start the relay with `.venv/bin/openride relay --host 127.0.0.1 --behind-pro
 to keep it running). Riders then enter just `relay.example.org`. Limits: 60 riders a room, 16
 connections from one address, 2,000 rooms.
 
+### Online accounts (in development)
+
+`openride accounts` is the start of a hosted service where riders keep a profile. So far a
+rider can sign up with a name, an email address and a password, confirm the address through
+a link sent by email, log in and out (on one device or all of them), change the password,
+and reset a forgotten one by email. The rider profile, subscriptions and ride upload are not
+built yet. It is not needed to ride.
+
+It runs on a server, like the relay, and needs one extra package:
+
+```bash
+.venv/bin/pip install ".[server]"
+.venv/bin/openride accounts          # http://127.0.0.1:8767, mail to a local test inbox
+```
+
+To try it on one computer, run a catch-all inbox such as [Mailpit](https://mailpit.axllent.org/)
+next to it (`mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025`): every email the service
+sends shows up at <http://127.0.0.1:8025> and nothing leaves the machine.
+
+On a server, put it behind an HTTPS proxy (as for the relay, port 8767) and start it with
+`openride accounts --behind-proxy`. It refuses to start that way without its public address.
+Settings come from the environment:
+
+| Variable | What |
+| --- | --- |
+| `OPENRIDE_ACCOUNTS_URL` | the public address, e.g. `https://accounts.example.org`; it goes into the emailed links |
+| `OPENRIDE_SMTP_HOST`, `OPENRIDE_SMTP_PORT` | your mail provider's SMTP server (default: `127.0.0.1:1025`) |
+| `OPENRIDE_SMTP_USER`, `OPENRIDE_SMTP_PASSWORD` | its login |
+| `OPENRIDE_SMTP_TLS` | `starttls`, `ssl` or `none` (default: chosen from the port; `none` only works for a local server) |
+| `OPENRIDE_MAIL_FROM` | the sender, e.g. `openride <no-reply@example.org>` |
+| `OPENRIDE_ACCOUNTS_DB` | the database file (default: `~/.openride/accounts/accounts.db`) |
+| `OPENRIDE_ACCOUNTS_BREACH_CHECK` | `0` turns off the breached-password check |
+
+How passwords are handled (following NIST SP 800-63B-4 and the OWASP cheat sheets): at least 15
+characters and up to 128, with no rules about capitals or symbols; passwords that are easy to
+guess or that appear in a known data breach are refused; every form has a *Show password*
+box, and pasting and password managers work. Passwords are stored only as Argon2id hashes,
+upgraded at the next login if the settings are raised, and are Unicode-normalised (NFC) first
+so an accented letter is the same however it was typed. Wrong passwords are slowed down (5
+for one account or 20 from one network address in 15 minutes; the counts are kept in the
+database, so a restart doesn't reset them), and a wrong password and an unknown address get
+the same answer. A login lasts a
+month at most and ends after two weeks without a visit; changing or resetting the password
+logs out every other device and sends the account a notice. The breach check asks
+[Have I Been Pwned](https://haveibeenpwned.com/Passwords) with the first five characters of the
+password's SHA-1, never the password. The *Terms* and *Privacy policy* pages are placeholders:
+whoever runs the service has to write them before opening sign-up to the public.
+
 ### A tablet as the screen (Amazon Fire, iPad, Android)
 
 Bluetooth stays on the computer (or a Raspberry Pi) that runs openride; the tablet just shows
@@ -378,6 +426,8 @@ openride activities               list saved rides   (activities rm ID... delete
 openride upload ID... [--to strava|intervals]
 openride relay [--port 8766] [--behind-proxy]
                                   run a relay for group rides over the internet (on a server)
+openride accounts [--port 8767] [--behind-proxy]
+                                  run the online accounts service (on a server; in development)
 ```
 
 ## Where things are stored
@@ -427,6 +477,8 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - `openride/ble/devices.py`: BLE connections with auto-reconnect, plus simulators.
 - `openride/physics.py`: power → speed (gravity, rolling resistance, aerodynamic drag with
   altitude, inertia).
+- `openride/accounts/`: the online accounts service (database and migrations, password rules,
+  mail, pages, web app).
 - `openride/places.py`: the country and region of a route's start, for the grouped route list.
 - `openride/route.py`: GPX/TCX parsing, 10 m resampling, DEM fill, median + Gaussian elevation
   smoothing, grade lookup.
@@ -448,6 +500,9 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 - `tests/test_controls.py`: Zwift controller messages, the handshake (fake BLE client),
   button actions, and presses reaching the ride over the WebSocket.
+- `tests/test_accounts.py`: the accounts service: migrations, password rules, sign-up with
+  email confirmation, logging in and out, sessions, and changing and resetting passwords, over
+  real HTTP (in-memory outbox, no network).
 - `tests/test_core.py`: protocol parsing, physics, routes, workouts, recording and TCX.
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
