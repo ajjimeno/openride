@@ -1,0 +1,452 @@
+# Competitions: the contract
+
+Races with many riders (computer bots, this rider, other riders over the internet), timed,
+with a live leaderboard. Formats: **individual time trial** and **road race**. Riders race
+in **categories**. Anyone can **create an event**; events are listed in an **event
+calendar**; riders sign up, wait in a **waiting room**, race, and get **results**. Everyone
+can **watch**: every competitor is drawn on the road.
+
+This file is the contract between the parts. Code to it exactly; when something here is
+ambiguous, pick the simplest reading, write it in your module docstring, and keep to your
+own files (see [File ownership](#file-ownership)).
+
+## Architecture
+
+```
+ rider's openride (server.py)                      race server (hub.RaceHub)
+ ┌──────────────────────────────┐   HTTP + ws     ┌──────────────────────────────┐
+ │ browser ⇄ /api/race/*, /ws   │ ──────────────▶ │ EventStore  (events/*.json)  │
+ │ RaceController (client.py)   │ ◀────────────── │ RouteStore  (routes/*.json)  │
+ │   RemoteRaceClient ──────────┼─ or ─┐          │ ProfileStore (profiles.py)   │
+ │   LocalRaceClient ── RaceHub ┼──────┘ in-proc. │ RaceEngine per live event    │
+ │ RideSession (the real rider) │                 │   bots.BotBrain, BikeModel   │
+ └──────────────────────────────┘                 └──────────────────────────────┘
+```
+
+- **The race server is authoritative.** A `RaceHub` owns the clock, the calendar,
+  sign-ups, the race state of every live event (one `RaceEngine` each), and the results.
+  Bots ride on the hub. Each real rider's own openride moves its rider (its trainer, its
+  physics) and sends its state to the hub 2x a second; the hub checks the claims are
+  plausible, ranks everyone, and sends the whole field back to every rider and spectator.
+- **Central**: `openride race-server` (new CLI, like `openride relay`) runs a RaceHub behind
+  HTTPS on a public host. openride connects to it when `race_server_url` is set.
+- **Local**: with `race_server_url` empty, openride creates a RaceHub **in-process** and
+  talks to it through `LocalRaceClient` (direct method calls, same message dicts, no
+  network): one rider races bots on one computer.
+- **Profiles** (name, weight, FTP, category, kit) are read only through a `ProfileStore`
+  (`profiles.py`): a JSON file now, a colleague's database later
+  (see [profiles-store.md](profiles-store.md)).
+
+Reused: `physics.BikeModel` (bots), `route.Route` / `route.out_and_back` (the road),
+`group.draft_saving` (drafting), `group.extrapolate` idea (between updates),
+`group.host_url` (normalising the server address), `group.clean_route` (routes from the
+network), `segments.find_climbs` (auto KOMs).
+
+## Modules (`openride/race/`)
+
+| module | status | what |
+|---|---|---|
+| `profiles.py` | **done** | `RiderProfile`, `ProfileStore` protocol, `JsonProfileStore`, `load_store(spec)`, `category_for`, `clean_profile`, `profile_from_settings` |
+| `events.py` | **done** | `Category`, `TimingPoint`, `Entrant`, `Event` (create/update validation, status, sign-up, to_dict/from_dict), `EventStore`, `default_categories`, `auto_timing_points`, tokens |
+| `protocol.py` | **done** | constants (rates, limits, headers, close codes) and `clean_*` validators for every network message |
+| `bots.py` | stub → ENGINE | `generate_bots`, `make_field`, `BotContext`, `BotBrain` |
+| `engine.py` | stub → ENGINE | `RaceEngine` (pure simulation, scoring, results) |
+| `hub.py` | stub → HUB | `RaceError`, `RaceHub` (methods + aiohttp app), `run_race_server` |
+| `client.py` | stub → CLIENT | `RaceClient`, `LocalRaceClient`, `RemoteRaceClient`, `RaceFeed`, `RaceController`, `make_client` |
+
+The stubs hold the exact signatures and docstrings; they are part of this contract. Read
+the done modules before starting: their shapes are used everywhere below.
+
+## File ownership
+
+Four builders work in parallel, each in their own worktree from the architect's commit.
+**Edit only your files.** Need something from another module? Code against the signature
+here; do not change it. Tests may use fakes for other builders' modules.
+
+| builder | owns | depends on (read only) |
+|---|---|---|
+| ENGINE | `openride/race/bots.py`, `openride/race/engine.py`, `tests/test_race_engine.py`, `tests/test_race_bots.py` | events, profiles, protocol, physics, route, group.draft_saving, segments |
+| HUB | `openride/race/hub.py`, `openride/cli.py` (only the new `race-server` subcommand), `tests/test_race_hub.py` | engine/bots (signatures; tests may fake the engine), events, profiles, protocol, route.RouteStore, group.clean_route |
+| CLIENT | `openride/race/client.py`, `openride/server.py`, `openride/session.py`, `openride/config.py`, `tests/test_race_client.py` | hub (signatures; LocalRaceClient wraps it), events, profiles, protocol, group |
+| UI | `openride/web/app.js`, `openride/web/world.js`, `openride/web/rider.js`, `openride/web/index.html`, `openride/web/style.css`, new `openride/web/race.js` | the browser API and RaceView below |
+
+Nobody edits `profiles.py`, `events.py`, `protocol.py`, this file, CI, or `run-windows.bat`.
+House rules: Python 3.9 compatible (`from __future__ import annotations`, no `match`, no
+runtime `X | Y`), aiohttp/Pillow/stdlib only, no npm/build step, concise commented code in
+the existing style, validate everything from the network. Commit messages end with
+`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never push or touch `main`.
+
+## Data shapes
+
+All times are **unix seconds (UTC, float)** unless named `*_s` (a duration in seconds).
+Distances are metres. **Race distance** of a rider = metres from their own start line
+along the race, laps included (= their `RideSession.distance`). One lap = the ridden route
+(after out-and-back); `event.distance_m = laps x route_distance_m`.
+
+### Event (EventPublic = `Event.to_dict(now)`)
+
+```json
+{"id": "3f9a0c11b2d4", "name": "Tuesday hill race", "description": "", "format": "road",
+ "route_id": "a1b2c3d4", "route_name": "Mt Hotham", "out_and_back": false,
+ "route_distance_m": 30500.0, "route_loop": false, "laps": 1, "distance_m": 30500.0,
+ "start_at": 1765562400.0,
+ "categories": [{"id": "A", "name": "A (4.0+ W/kg)", "min_wkg": 4.0, "max_wkg": null,
+                 "start_offset_s": 0, "bots": 5, "color": "#e63946"}, ...],
+ "timing_points": [{"id": "kom-1", "name": "KOM Climb 1", "kind": "kom", "distance_m": 12000.0,
+                    "laps": [], "kom_category": "Cat 2"}, ...],
+ "drafting": true, "bot_difficulty": 1.0, "tt_interval_s": 30, "max_riders": 200,
+ "enforce_categories": true, "created_at": 1765500000.0, "created_by": "Antonio",
+ "started_at": null, "finished_at": null, "cancelled": false, "cancel_reason": "",
+ "entrant_count": 3, "counts": {"A": 1, "B": 2, "C": 0, "D": 0},
+ "status": "upcoming", "waiting_open": false, "signup_open": true,
+ "entrants": [{"id": "u-42", "name": "Ann", "category": "B", "is_bot": false, "country": "AU",
+               "kit": ["#ff6a13", "#222222"], "wkg": 3.5, "joined_at": 1765501000.0}]}
+```
+
+EventSummary (lists) = the same without `entrants`, plus `"phase"` (hub phase or null).
+Weight, FTP and token hashes are never in public dicts.
+
+**Create / update body** (untrusted; `Event.create(body, now, route)` /
+`event.update(body, now, route)` validate it; errors are `EventError(msg, status)`):
+`name` (required, ≤80), `description` (≤500), `route_id` (required), `route_name`,
+`out_and_back`, `format` (`"tt"`/`"road"`, default road), `start_at` (unix s or ISO 8601;
+no zone = UTC) or `start_in_s`, `laps` (1-50, >1 only on loop routes), `categories`
+(list of Category dicts, or `"default"`), `bots_per_category` (0-100, sets every
+category's `bots`), `bot_difficulty` (`"easy"` 0.85 / `"normal"` 1.0 / `"hard"` 1.15 or
+0.5-1.5), `drafting` (forced false for tt), `tt_interval_s` (5-300), `max_riders`
+(1-500, bots included), `enforce_categories`, `timing_points` (list of TimingPoint dicts,
+or `"auto"`), `created_by`. Other keys are ignored. Limits: 8 categories, 200 bots, 50
+timing points, start ≤ 1 year ahead, not in the past. Updates only before the start (409
+after); a category with entrants can't be removed.
+
+**Status** (`event.status(now)`): `cancelled` if cancelled; `finished` if finished_at;
+`live` if started (or past start_at) and within MAX_RACE_S; `upcoming` before start_at.
+`waiting_open`: upcoming and within WAITING_ROOM_S (600 s) of the start.
+`signup_open`: upcoming, or live within LATE_JOIN_S (300 s) of start_at.
+
+### Categories
+
+Default A ≥ 4.0, B 3.2-4.0, C 2.5-3.2, D < 2.5 W/kg (FTP/weight), colours
+`#e63946 #2a9d8f #457b9d #ffb703`, 5 bots each. `min_wkg` inclusive, `max_wkg` exclusive.
+A rider's category = `profiles.category_for(profile, event.categories)`: the profile's fixed
+`category` if the event has it, else by W/kg, else the nearest. With `enforce_categories`
+a rider may enter their own category or a harder one (`event.allowed_categories`).
+Each category has its own start (`start_offset_s` after the gun), ranking, points and KOM.
+
+### Timing points
+
+`kind`: `sprint` (intermediate sprint points, road), `kom` (mountain points by
+`kom_category`, road), `split` (time only). `distance_m` is along one lap; `laps` = the laps
+it counts on (`[]` = every lap); `tp.crossings(lap_len, laps)` gives `[(lap, race_distance)]`.
+In a time trial every timing point is just a split (no points). `"auto"`: road = a KOM at
+each categorised climb top + a sprint half-way (routes ≥ 10 km); tt = splits at 1/3, 2/3.
+
+### FieldEntry (static, per competitor; `protocol.clean_field_entry`)
+
+```json
+{"id": "bot-b-3-1a2b", "name": "Marta Ruiz", "category": "B", "is_bot": true, "country": "ES",
+ "kit": ["#2a9d8f", "#ffffff"], "wkg": 3.6, "start_offset_s": 0.0}
+```
+
+### TickRow (live, per competitor; `protocol.clean_tick_row`)
+
+```json
+{"id": "bot-b-3-1a2b", "state": "racing", "distance": 10234.5, "speed_kmh": 38.2, "power": 245,
+ "wkg": 3.62, "lap": 1, "pos": 4, "cat_pos": 2, "time_s": 1043.25, "gap_s": 12.4,
+ "points": 8, "kom": 0, "draft": 27}
+```
+
+- `state`: `waiting` (before own start) | `racing` | `finished` | `dnf` | `dns`.
+- `time_s`: seconds since the rider's own start (live while racing, final when finished;
+  null while waiting / dns). `gap_s`: behind the category leader (see ranking); null if
+  unknown. `draft`: % drag saved now. `lap`: current lap (1-based, ≤ laps).
+- `pos`: overall position, `cat_pos`: in category (1-based, unique).
+
+### Live ranking (engine)
+
+Order classes: finished → racing → waiting → dnf → dns.
+- finished: by `time_s` (TT and road; road times count from the category start, so the
+  category ranking is finish order). Ties (same time to 0.01 s): earlier crossing (engine
+  order within the tick, then larger overshoot) first. Positions are always unique.
+- racing, **road**: by race distance, descending. **TT**: by `gap_s` ascending (null last,
+  then distance descending).
+- waiting: by start offset; dnf: by distance descending; dns: by name.
+- `gap_s`, **per category**: the engine keeps each rider's time-at-distance track every
+  TRACK_STEP_M (50 m). Finished riders: `time_s - winner time_s`. Racing riders: their
+  elapsed now minus the elapsed of the category's reference rider when that rider was at
+  this rider's distance (reference = road: the category leader; TT: whichever rider in the
+  category was fastest to that distance). Leader 0.0. Null when nobody ahead has a
+  track point there.
+- `pos` uses the same rules over everyone; `cat_pos` within the category.
+
+### Scoring (road race; per category)
+
+- **General classification**: finish order (above). This is `pos` / `cat_pos`.
+- **Points**: sprint lines `SPRINT_POINTS = [10, 8, 6, 5, 4, 3, 2, 1]` by crossing order in
+  the category; finish line `FINISH_POINTS = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]`.
+- **Mountains (KOM)**: by `kom_category`: HC `[20,15,12,10,8,6,4,2]`, Cat 1 `[10,8,6,4,2,1]`,
+  Cat 2 `[5,3,2,1]`, Cat 3 `[2,1]`, Cat 4 `[1]`.
+- Points ties: better finish position first. DNF/DNS keep points already scored but are
+  ranked after all finishers in GC. A line awards each place once (each rider scores once
+  per crossing).
+- **Time trial**: ranking by time only; points and kom stay 0.
+- **DNF**: withdrew, not heard for STALE_S (60 s) while racing, or still racing when the
+  race closes. **DNS**: real rider never heard from by start + LATE_JOIN_S.
+- **Closing**: when nobody is waiting/racing, or CLOSE_AFTER_S (1200 s) after the first
+  finisher, or MAX_RACE_S (6 h) after the gun.
+
+### Results (`engine.results()`, stored by the hub, `GET .../results`)
+
+```json
+{"event_id": "3f9a0c11b2d4", "name": "...", "format": "road", "route_id": "a1b2c3d4",
+ "route_name": "...", "distance_m": 30500.0, "laps": 1, "start_at": 1765562400.0,
+ "finished_at": 1765567000.0, "provisional": false,
+ "categories": [{"id": "A", "name": "A (4.0+ W/kg)", "color": "#e63946"}],
+ "overall": [ResultRow, ...],
+ "by_category": {"A": [ResultRow, ...]},
+ "points": {"A": [{"pos": 1, "id": "...", "name": "...", "points": 41}]},
+ "kom": {"A": [{"pos": 1, "id": "...", "name": "...", "kom": 10}]},
+ "timing_points": [{"id": "kom-1", "name": "KOM Climb 1", "kind": "kom", "lap": 1,
+                    "distance_m": 12000.0,
+                    "crossings": [{"id": "...", "category": "A", "time_s": 1500.2, "points": 5}]}]}
+```
+
+ResultRow: `{"pos", "cat_pos", "id", "name", "category", "is_bot", "country", "state",
+"time_s", "gap_s", "distance_m", "avg_power", "avg_wkg", "points", "kom"}`.
+`points`/`kom` maps are `{}` for a time trial. The engine sets `finished_at: null` and
+`provisional: true` while racing; the hub sets both when it stores them. `time_s` in
+crossings is since the rider's own start.
+
+## Engine (`engine.py`, `bots.py`)
+
+Pure Python: no I/O, wall clock, asyncio, or global random. `RaceEngine(event, route,
+entrants, seed)`; the hub passes `seed = int(event.id, 16)`, `route = Route(out_and_back(data)
+if event.out_and_back else data)`, entrants = real `Entrant`s + `bots.make_field(event,
+profiles.list(is_bot=True), seed)`.
+
+Per `tick(dt)` (see the docstring for the full order):
+1. Start riders whose start offset ≤ t (bots: racing at speed 0; real riders: racing
+   when first heard after their start).
+2. Gaps: sort racing riders by race distance; each rider's gaps to the riders ahead within
+   DRAFT_RANGE_M → `group.draft_saving(gaps)` when `event.drafting` (road; always 0 in a
+   TT). Gaps are differences of race distance (a rider a lap down does not draft the
+   leaders it is physically beside: accepted).
+3. Bots: `BotBrain.power(ctx, dt)`; `BikeModel(mass_kg=weight+bike, cda=0.32*(1-draft),
+   crr=0.004).step(v, power, route.at(distance mod lap).grade, dt, ele)`; move.
+4. Real riders: position = last reported distance + speed x (t - heard_t), capped at
+   STALE_S; at STALE_S → DNF.
+5. Timing lines, the 50 m time track, finishing (time interpolated within the tick), closing.
+
+Bots per category: `make_field` (roster bots first, then generated). Generated bot ids
+start with `bot-`; real riders' ids are profile ids.
+
+### Bot behaviour (`BotBrain`)
+
+Deterministic from the bot's `random.Random`. `ftp = profile.ftp_w x difficulty`.
+Power is smoothed (no jumps > 150 W/s except attacks/sprints), noise ±3%, ≥ 0.
+- **W' (anaerobic reserve)**: 15-25 kJ (random per bot); drains by (P - ftp) x dt above
+  ftp, refills at (ftp - P) x 0.5 x dt below; with W' < 10% the bot can't exceed 0.95 ftp.
+- **Time trial**: target = ftp x min(1.15, (expected_duration_h)^-0.07) where expected
+  duration = distance / steady_speed(ftp, avg grade); +6% on grades > 3%, -10% on
+  descents < -2%, freewheel (0 W) below -6%. Spend W' in the last 1 km.
+- **Road race**:
+  - In a group (gap ahead < 10 m): match the wheel ahead (power for speed_ahead at the
+    current draft), at most 1.05 ftp; minimum 0.5 ftp unless descending.
+  - Alone: 0.75-0.85 ftp (bot's own "engine" factor); bridges to a group ahead < 60 m by
+    going to 1.1 ftp for up to 30 s.
+  - Attacks: on climbs (climb_left_m > 500), each second with probability
+    `0.002 x aggression` (aggression grows with the bot's W/kg rank in its category; 0 in
+    the first 2 km), an attack = 1.25-1.5 ftp for 20-60 s if W' > 50%.
+  - Followers: if the rider ahead accelerates away (gap opening > 1 m/s) and W' > 30%, chase
+    at up to 1.2 ftp for 30 s.
+  - Sprints: from `to_sprint_m` < 250 m (intermediate: only bots with aggression above
+    median; KOM: climbers with W/kg above the category median) and in the last 300 m to
+    the finish (everyone with W' left): 1.6-2.2 ftp until the line or W' is empty.
+  - Descents: 0 W below -5% unless chasing; otherwise 0.5 ftp.
+
+The ENGINE builder tunes the numbers; tests should show: TT bots finish in W/kg order
+(within noise), road bots form groups and finish within seconds of each other on flats,
+climbs split the field, a deterministic seed reproduces results.
+
+## Hub (`hub.py`)
+
+Scheduler (`run_once`, every TICK_S): per active event (upcoming within the waiting room,
+or live):
+- waiting room opens → build bots (`make_field`), broadcast `field`; rebuild on sign-up
+  changes.
+- start_at reached → load the route from its RouteStore, create the engine, set
+  `event.started_at`, persist, broadcast `field` (with start offsets).
+- every TICK_S → `engine.tick(dt)`; every BROADCAST_S → broadcast `tick`.
+- engine done → results (`finished_at` = clock, `provisional` false) saved with
+  `EventStore.save_results`, `event.finished_at` persisted, broadcast `results`; the engine
+  is dropped 10 min later.
+- at start-up: events never started and more than LATE_START_S past start_at are cancelled
+  with `cancel_reason: "missed"`.
+- An event cancelled while live: broadcast `cancelled`, drop the engine, no results.
+
+Sign-up uses `profiles.clean_profile(body.profile)`; if the hub's ProfileStore has that id
+the stored profile wins (the database is authoritative). Real riders are what openride
+sends; bots come from the store (`is_bot`) or are generated. Data folder: `<data>/events`,
+`<data>/routes`. Rate limits: CREATES_PER_HOUR per address, SOCKETS_PER_ADDRESS,
+MAX_SUBSCRIBERS per event, ws `max_msg_size` 64 KB, HTTP body 16 MB (routes), state
+messages over 10/s from one socket dropped. `trust_proxy`: take the address from
+X-Forwarded-For (last), like `group.Relay`.
+
+### Race server HTTP API
+
+Errors are `{"error": "message"}` with the status. All bodies JSON.
+
+| method & path | body / headers | answer |
+|---|---|---|
+| `GET /` | | text: name, events, riders connected |
+| `GET /api/race/info` | | `info()`: `{"name", "proto", "server_now", "events": {"upcoming", "live", "finished"}}` |
+| `GET /api/events?status=upcoming\|live\|finished\|cancelled&limit=N` | | `{"events": [EventSummary], "server_now"}`; 400 bad status |
+| `POST /api/events` | `{...create body, "route": RouteData?}`, `X-Openride-Create-Key` if the server has one | 201 `{"event": EventPublic, "admin_token"}`; 400, 403, 409, 413, 429 |
+| `GET /api/events/{id}` | | `{"event": EventPublic, "phase", "server_now"}`; 404 |
+| `PATCH /api/events/{id}` | update body, `X-Openride-Admin: <admin_token>` | `{"event"}`; 400, 403, 404, 409 |
+| `DELETE /api/events/{id}` | `X-Openride-Admin` | 204 (cancel; delete if already finished/cancelled); 403, 404 |
+| `POST /api/events/{id}/entries` | `{"profile": RiderProfile dict, "category": "B" \| null}` | 201 `{"entry": EntrantPublic, "entry_token", "allowed_categories", "start_offset_s": n \| null}`; 400, 404, 409 |
+| `DELETE /api/events/{id}/entries/{rider_id}` | `X-Openride-Entry: <entry_token>` | 204; 403, 404 |
+| `GET /api/events/{id}/live` | | `live()`: `{"phase", "t", "server_now", "field", "riders"}` |
+| `GET /api/events/{id}/results` | | Results; 404 until finished |
+| `GET /api/routes/{rid}` | | route data (like the relay); 404 |
+| `GET /api/race/ws` | websocket | below |
+
+Event ids match `^[a-f0-9]{12}$`, route ids `^[a-f0-9]{6,32}$`, rider ids
+`profiles.PROFILE_ID`; anything else is 404. `phase` = `"waiting"` (waiting room open),
+`"racing"`, `"finished"`, or null (not active).
+
+### Websocket `/api/race/ws`
+
+JSON text messages. The client's first message must be `hello` within 10 s.
+
+client → hub:
+
+| type | fields | notes |
+|---|---|---|
+| `hello` | `event_id`, `role` (`rider`/`spectator`), `rider_id`, `token` (entry token, riders), `proto` | `protocol.clean_hello`. Bad: close 4400; unknown event 4404; bad token 4401 |
+| `state` | `rider`: `{state, distance, speed_kmh, power, cadence, hr, elapsed}` | riders only, every SEND_EVERY (0.5 s); `protocol.clean_rider_state` then `engine.update_real` |
+| `ping` | `c`: client time.time() | answered with `pong` |
+| `withdraw` | | rider abandons (DNF / entry removed before the start) |
+
+hub → client:
+
+| type | fields | when |
+|---|---|---|
+| `welcome` | `proto`, `event` (EventSummary), `phase`, `server_now`, `role`, `rider_id`, `start_offset_s` (rider; null until known) | after a good hello |
+| `field` | `riders`: [FieldEntry] | after welcome if the waiting room is open; whenever the field changes (sign-ups, the start) |
+| `tick` | `phase`, `t` (race clock, s since the gun; negative before), `server_now`, `riders`: [TickRow] sorted by pos | every BROADCAST_S (0.5 s) while waiting or racing |
+| `pong` | `c` (echo), `s` (server time.time()) | reply to ping |
+| `results` | `results`: Results | once, when the race closes (and after welcome if already finished) |
+| `cancelled` | `reason` | the event was cancelled |
+| `error` | `message` | before closing with a 44xx code |
+
+**Clock sync**: the client sends `ping` 3 times on connect and every 10 s; offset =
+`s - (c + rtt/2)` from the sample with the smallest rtt of the last 8. The countdown and
+the rider's start use `start_at + start_offset_s - offset` in local time. In-process:
+offset 0, no pings.
+
+**In-process (LocalRaceClient)**: `hub.subscribe(eid, send, rider_id, token)` delivers the
+same dicts to `send`; `RaceFeed.send_state` calls `hub.rider_state(eid, rider_id, state)`.
+
+## Client (`client.py`, `server.py`, `session.py`, `config.py`)
+
+New settings (config.Settings):
+
+```python
+race_server_url: str = ""     # the central race server (`openride race-server`); "" = in-process
+race_create_key: str = ""     # the server's create key, if it has one
+profile_store: str = "json"   # profiles.load_store spec: json | json:PATH | python:module:factory
+profile_id: str = ""          # this rider's profile id; generated ("local-" + 12 hex) and saved on first use
+race_category: str = ""       # preferred category when signing up ("" = from W/kg)
+```
+
+This rider's profile: `store.get(settings.profile_id)` or else
+`profile_from_settings(settings, settings.profile_id)`. In-process hub:
+`RaceHub(config.home() / "race", load_store(settings.profile_store))`, started with the app.
+Tokens: `<home>/race_tokens.json`.
+
+### Browser API (local openride)
+
+| method & path | body | answer |
+|---|---|---|
+| `GET /api/race` | | `{"server": url \| "", "local": bool, "status", "error", "profile": RiderProfile dict, "joined": {event_id, role, category} \| null}` |
+| `GET /api/race/events?status=` | | `{"events": [EventSummary + "me": {"signed_up", "category", "admin"}], "server_now"}` |
+| `POST /api/race/events` | create body (route data added from the local RouteStore) | `{"event", "admin": true}`; admin token kept locally |
+| `GET /api/race/events/{id}` | | `{"event", "phase", "server_now", "me": {"signed_up", "category", "admin", "allowed_categories"}}` |
+| `PATCH /api/race/events/{id}` / `DELETE` | update body | as the server (uses the kept admin token; 403 without) |
+| `POST /api/race/events/{id}/signup` | `{"category": optional}` | `{"entry", "allowed_categories"}` |
+| `DELETE /api/race/events/{id}/signup` | | `{}` |
+| `POST /api/race/events/{id}/join` | | `{"event", "route_id", "out_and_back", "start_at_local"}`; route copied locally; a RideSession made (state ready); `{"type": "session", ..., "race": true}` broadcast as for start_route |
+| `POST /api/race/events/{id}/spectate` | | same shape; no session |
+| `POST /api/race/leave` | | `{}` (rider still racing: withdraw) |
+| `GET /api/race/events/{id}/live` | | live() |
+| `GET /api/race/events/{id}/results` | | Results |
+
+Errors from the race server pass through as `{"error"}` with the same status (503 when
+the server can't be reached). Browser `/ws` command: `{"cmd": "race_follow", "id": rider_id | null}`.
+
+### Riding a race
+
+1. `join` → RideSession on the event's route at distance 0, state `ready` (waiting room).
+2. Ticker (4 Hz): when `time.time() >= controller.my_start_local()` and the session is
+   `ready` → `session.start()`. Before that the trainer is free-riding at the start line.
+3. Every tick: `controller.feed_session(snapshot)`; `session.draft_target =
+   group.draft_saving(controller.draft_gaps(session.distance))` (instead of the group
+   ride's); `snapshot["race"] = controller.view(session.distance)`.
+4. Finish: the session finishes at `event.distance_m` (session.py: a `finish_at` distance
+   for loops with laps; non-loops already finish at the route end). The activity summary
+   gets `"race": {"event_id", "event_name", "format", "category", "pos", "cat_pos", "of",
+   "time_s", "points", "kom", "server"}` (from the last tick; rewritten in the saved
+   activity when `results` arrive).
+5. `end` during a race withdraws (DNF). Pausing does not stop the race clock.
+6. Spectating: no session; the ticker broadcasts `{"type": "race", ...RaceView}` every
+   0.5 s instead.
+
+### RaceView (`snapshot["race"]`, or the `race` message when spectating)
+
+```json
+{"event": EventSummary, "role": "rider", "phase": "racing", "status": "connected", "error": "",
+ "t": 1043.2, "server_now": 1765563443.2, "countdown_s": -1043.2,
+ "me": "u-42", "follow": "u-42", "subject_distance": 10230.0,
+ "riders": [RaceRider, ...],
+ "results": null}
+```
+
+RaceRider = FieldEntry ∪ TickRow ∪ `{"color": category colour, "me": bool, "gap_m":
+distance - subject_distance}`, every competitor, sorted by `pos`. `countdown_s` = seconds to
+my start (rider) or the gun (spectator), negative after. `follow` = the rider the camera
+follows: `race_follow` id, else me, else (spectator) the overall leader. `results` is set
+once the race is finished. Before the field exists, `riders` is the entrants with state
+`waiting`.
+
+## UI (`web/`)
+
+- **Events tab** (menu): calendar in three groups, Upcoming / Live / Finished (from
+  `GET /api/race/events`); a card per event: name, format badge, route, distance, laps,
+  local start time and countdown, riders per category (category colours). Actions: Sign up
+  (category select limited to `allowed_categories`), Withdraw, Ride (signed up and
+  `waiting_open` or live), Watch, Results, Edit/Cancel (admin).
+- **Create event** form: name, route (local routes), out and back, format, start
+  (`datetime-local` → epoch), laps (loop routes), categories table (A-D defaults: W/kg
+  range, bots, start offset), bot difficulty (easy/normal/hard), drafting (road),
+  TT interval, timing points (`"auto"` default, or edit: kind, name, km).
+- **Waiting room**: on join/spectate before the gun: big countdown (`countdown_s`), the
+  field by category, my start time (TT).
+- **3D**: when `race` is present draw `race.riders` instead of `group` (`world.setRace`):
+  riders racing (and finished/waiting riders near the subject), within ±2 km of the
+  subject; positions by `gap_m`; kit = `kit` or `groupKit(id)`; name-tag stripe =
+  category colour. **Level of detail**: full rider model for the nearest 24, a simple
+  low-poly figure with `THREE.InstancedMesh` (one draw call) for the rest up to 150; name
+  tags for the nearest 12 plus me and the followed rider. ~100 riders must stay smooth.
+- **Leaderboard panel** (riding and spectating): Overall + one tab per category; rows:
+  pos, colour dot, name (escaped), gap (`gap_s` as +m:ss, or distance), road: points / KOM
+  columns; me highlighted. Click a row → `race_follow` → the camera follows that rider
+  ("back to me" button while riding).
+- **Spectator mode**: Watch opens the route with no session; the camera follows
+  `follow`; the HUD shows the followed rider's speed / power / W/kg from their row.
+- **Mini elevation profile**: the route profile with a dot per racing rider (category
+  colour, `distance mod lap`), me larger, timing points marked.
+- **Results page**: tabs Overall / categories / Points / KOM / timing points, from
+  `GET /api/race/events/{id}/results`.
+- Always escape names and event text (`esc()`).
