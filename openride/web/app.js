@@ -99,19 +99,33 @@ function drawProfile(canvas, pts, opts = {}) {
 function renderRoutes() {
   const el = $('#route-list');
   if (!app.routes.length) { el.innerHTML = '<p class="hint">No routes yet — import a GPX file to get started.</p>'; return; }
-  el.innerHTML = app.routes.map(r => `
+  // grouped by country (from the route's start), countries A to Z, unknown ones last
+  const groups = new Map();
+  for (const r of app.routes) {
+    const k = r.country || 'Other';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const names = [...groups.keys()].sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b));
+  const card = (r) => `
     <div class="card ${r.id === app.routeId ? 'selected' : ''}" data-id="${r.id}">
       <button class="del" title="Delete">✕</button>
       <h3>${esc(r.name)}</h3>
-      <div class="meta">${(r.distance_m / 1000).toFixed(1)} km · ${Math.round(r.ascent_m)} m ↑${r.loop ? ' · loop' : ''}</div>
+      <div class="meta">${r.region ? esc(r.region) + ' · ' : ''}${(r.distance_m / 1000).toFixed(1)} km · ${Math.round(r.ascent_m)} m ↑${r.loop ? ' · loop' : ''}</div>
       <canvas></canvas>
-    </div>`).join('');
-  $$('#route-list .card').forEach((c, i) => {
-    drawProfile(c.querySelector('canvas'), app.routes[i].preview);
+    </div>`;
+  el.innerHTML = names.map(k => `
+    <section class="area">
+      <h2>${esc(k)} <span class="count">${groups.get(k).length}</span></h2>
+      <div class="cards">${groups.get(k).map(card).join('')}</div>
+    </section>`).join('');
+  $$('#route-list .card').forEach((c) => {
+    const r = app.routes.find(x => x.id === c.dataset.id);
+    drawProfile(c.querySelector('canvas'), r.preview);
     c.onclick = () => selectRoute(c.dataset.id);
     c.querySelector('.del').onclick = async (e) => {
       e.stopPropagation();
-      if (!confirm(`Delete route "${app.routes[i].name}"?`)) return;
+      if (!confirm(`Delete route "${r.name}"?`)) return;
       await fetch(`/api/routes/${c.dataset.id}`, { method: 'DELETE' });
       if (app.routeId === c.dataset.id) app.routeId = null;
       loadRoutes(); updateSelection();
