@@ -96,6 +96,10 @@ function sampleDem(dem, u, v) {  // u,v in [0,1] across the tile
   return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
 }
 
+// Which server tile set the imagery comes from: "imagery" (settings.json URL) or "bing".
+let imageryKind = 'imagery';
+export function setImageryKind(kind) { imageryKind = kind || 'imagery'; }
+
 // Satellite image for tile (z,x,y) assembled from imagery tiles at zoom iz.
 async function loadImagery(z, x, y, iz, prio, alive) {
   const n = 2 ** (iz - z), size = Math.min(2048, 256 * n);
@@ -107,7 +111,7 @@ async function loadImagery(z, x, y, iz, prio, alive) {
   g.fillRect(0, 0, size, size);
   const jobs = [];
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    jobs.push(loadBitmap(`/tiles/imagery/${iz}/${x * n + i}/${y * n + j}`, prio, alive).then(b => {
+    jobs.push(loadBitmap(`/tiles/${imageryKind}/${iz}/${x * n + i}/${y * n + j}`, prio, alive).then(b => {
       if (b) g.drawImage(b, i * cell, j * cell, cell, cell);
     }));
   }

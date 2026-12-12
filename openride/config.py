@@ -115,6 +115,11 @@ class Settings:
     mapillary_token: str = ""
     google_maps_key: str = ""
 
+    # Aerial imagery on the terrain: "esri" (the tile_sources imagery URL) or "bing"
+    # (Bing Maps Aerial through a free Cesium ion token, non-commercial use)
+    imagery_provider: str = "esri"
+    cesium_ion_token: str = ""
+
     tile_sources: dict = field(default_factory=lambda: json.loads(json.dumps(DEFAULT_TILE_SOURCES)))
 
     @property

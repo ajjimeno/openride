@@ -28,7 +28,7 @@ from .route import Route, RouteError, RouteStore, build_route, out_and_back
 from . import upload as uploads
 from .segments import find_climbs
 from .session import RideSession
-from .tiles import DemSampler, TileCache
+from .tiles import BING_SOURCE, CesiumBing, DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
 
 log = logging.getLogger("openride.server")
@@ -44,7 +44,9 @@ class App:
         self.settings = config.Settings.load()
         self.routes = RouteStore(config.routes_dir())
         self.workouts = WorkoutStore(config.workouts_dir())
-        self.tiles = TileCache(config.cache_dir(), self.settings.tile_sources)
+        self.bing = CesiumBing(lambda: self.settings.cesium_ion_token)
+        self.tiles = TileCache(config.cache_dir(), self.settings.tile_sources,
+                               extra={"bing": {**BING_SOURCE, "url_fn": self.bing.url}})
         self.devices = DeviceManager()
         self.devices.on_change = self._devices_changed
         self.devices.on_button = self.on_button
@@ -468,19 +470,27 @@ class App:
 
     async def tile(self, request):
         kind = request.match_info["kind"]
-        if kind not in self.settings.tile_sources:
+        if self.tiles.source(kind) is None:
             raise web.HTTPNotFound()
         z, x, y = (int(request.match_info[k]) for k in ("z", "x", "y"))
         data = await asyncio.to_thread(self.tiles.get, kind, z, x, y)
         if data is None:
             raise web.HTTPNotFound()
-        ext = self.settings.tile_sources[kind].get("ext", "png")
+        ext = self.tiles.source(kind).get("ext", "png")
         ctype = "image/png" if ext == "png" else "image/jpeg"
         return web.Response(body=data, content_type=ctype, headers={"Cache-Control": "max-age=604800"})
 
+    def imagery_kind(self) -> str:
+        """Which tile set the 3D view drapes over the terrain: "bing" (through Cesium ion) or "imagery"."""
+        s = self.settings
+        return "bing" if s.imagery_provider == "bing" and s.cesium_ion_token.strip() else "imagery"
+
     async def tile_info(self, request):
-        return web.json_response({k: {"max_zoom": v.get("max_zoom"), "attribution": v.get("attribution", "")}
-                                  for k, v in self.settings.tile_sources.items()})
+        out = {k: {"max_zoom": v.get("max_zoom"), "attribution": v.get("attribution", ""), "kind": k}
+               for k, v in self.settings.tile_sources.items()}
+        if self.imagery_kind() == "bing":
+            out["imagery"] = {"max_zoom": BING_SOURCE["max_zoom"], "attribution": BING_SOURCE["attribution"], "kind": "bing"}
+        return web.json_response(out)
 
     # ---------------------------------------------------------- websocket --
     async def ws(self, request):

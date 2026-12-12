@@ -401,6 +401,10 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
   by default. Esri's terms allow it for personal, non-commercial use with attribution. To use a
   different provider (e.g. your own MapTiler key or EOX Sentinel-2 cloudless), edit
   `tile_sources.imagery.url` in `settings.json`; any `{z}/{x}/{y}` XYZ source works.
+- Bing aerial imagery (optional): Rider tab → *Aerial imagery on the terrain* → `bing`, with a
+  free [Cesium ion](https://ion.cesium.com) access token (Community plan, non-commercial use).
+  Often sharper than Esri, though some areas were photographed in low sun with long shadows.
+  Bing tiles are cached for 30 days, then fetched again.
 - Buildings, road widths, bridges, guardrails and road surfaces: © OpenStreetMap contributors
   (ODbL), downloaded once per route from a public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
   server and cached. Turn it off under Rider (*Buildings, guardrails, bridges and road widths*).
