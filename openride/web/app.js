@@ -67,8 +67,11 @@ function onMessage(m) {
 $$('nav button').forEach(b => b.onclick = () => {
   $$('nav button').forEach(x => x.classList.toggle('active', x === b));
   $$('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + b.dataset.tab));
+  // the Ride bar (route, workout, Ride) belongs to the tabs where a ride is set up
+  $('#menu > footer').classList.toggle('hidden', !RIDE_TABS.has(b.dataset.tab));
   if (b.dataset.tab === 'activities') loadActivities();
 });
+const RIDE_TABS = new Set(['routes', 'workouts', 'group']);
 
 // --------------------------------------------------------------- routes --
 async function loadRoutes() {

@@ -213,6 +213,12 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await asyncio.sleep(3)
         if shots:
             await b.shot(shots / "smoke-menu.png")
+        # the Ride bar shows only on the tabs where a ride is set up
+        bar = "return !document.querySelector('#menu > footer').classList.contains('hidden');"
+        for tab, want in (("devices", False), ("activities", False), ("routes", True)):
+            await b.js(f"document.querySelector('[data-tab={tab}]').click();")
+            assert await b.js(bar) is want, f"Ride bar on the {tab} tab: expected {want}"
+        print("  Ride bar only on the ride setup tabs")
         # ride with a workout
         await b.js("""
           document.querySelector('[data-tab=workouts]').click();
