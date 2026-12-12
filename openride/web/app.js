@@ -2,6 +2,7 @@ import { World, groupKit, setImageryKind } from './world.js';
 import { StreetView } from './street.js';
 import { RideSound } from './sound.js';
 import { initRace } from './race.js';
+import { initPacers } from './pacer.js';
 import { mountLookEditor, kitLook, normalizeLook } from './look.js';
 import { mountRiderPreview } from './rider.js';
 
@@ -57,10 +58,12 @@ function onMessage(m) {
       if (app.riding) {
         world.setState(m);
         if (m.race && race.active) race.onView(m.race, m); else world.setGroup(m.group);
+        pacers.onState(m);
         updateHud(m);
       }
       break;
     case 'race': if (app.spectating) race.onView(m); break;   // watching a race: no session
+    case 'session': if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000); break;
     case 'group': app.group = m; renderGroup(); break;
     case 'live': renderLive(m); break;
     case 'devices': app.devices = m.devices; renderDevices(); break;
@@ -649,7 +652,8 @@ async function startRide() {
   if (!app.route || app.route.id !== app.routeId) await selectRoute(app.routeId);
   const back = outBackBox.checked && !app.route.loop;
   const ghostId = $('.ghost-pick').classList.contains('hidden') ? '' : ghostSel.value;
-  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null });
+  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null,
+         pacers: pacers.forStart() });
   world.setGhost(!!ghostId);
   $('#m-ghost-box').classList.toggle('hidden', !ghostId);
   enterHud(back ? outAndBack(app.route) : app.route, { workout: app.workouts.find(w => w.id === app.workoutId) || null });
@@ -671,6 +675,7 @@ function enterHud(rideRoute, { workout = null, spectator = false, racing = false
   $('#workout-panel').classList.toggle('hidden', !app.wk);
   $('#street').classList.toggle('hidden', !street.enabled || spectator);
   if (racing) { world.setGhost(false); $('#m-ghost-box').classList.add('hidden'); }
+  pacers.enter(racing || spectator);
   world.setPreview(false);
   world.dist = 0; world.targetDist = 0;
   setTimeout(drawHudProfile, 50);
@@ -685,6 +690,7 @@ function leaveHud() {
   sound.update(0, 0, false);
   loadActivities();
   app.rideRoute = null; world.setTurnaround(null); world.setGhost(false); world.setGroup([]); world.setRace(null);
+  pacers.leave();
   $('#group-panel').classList.add('hidden');
   world.setPreview(true);
   updateSelection();   // this ride is now a ghost you can race
@@ -814,7 +820,7 @@ function updateHud(s) {
   street.update(s.lat, s.lon, s.heading);
   const now = performance.now();
   if (app.racing) race.afterHud(s);    // the race draws the profile and map, with every rider
-  else if (now - lastProfileDraw > 1000) { lastProfileDraw = now; drawHudProfile(s.distance); drawMinimap(s); }
+  else if (now - lastProfileDraw > 1000) { lastProfileDraw = now; drawHudProfile(s.distance); drawMinimap(s, pacers.dots()); }
   const w = s.workout;
   if (w && app.wk) {
     $('#wk-label').textContent = w.done ? 'Workout complete 🎉' : (w.label || (w.kind === 'free' ? 'Free ride' : 'Steady'));
@@ -899,6 +905,7 @@ function showSummary(m) {
   $('#summary').classList.remove('hidden');
   $('#summary').innerHTML = `<div class="box wide"><h2>${s.race ? 'Race complete' : 'Ride complete'}</h2><div>${esc(s.route_name)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
     ${race.summaryBlock(s)}
+    ${pacers.summaryBlock(s)}
     ${statsGrid(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
@@ -1018,10 +1025,11 @@ const tileInfo = fetch('/api/tiles').then(r => r.json()).then(t => {
   setImageryKind(t.imagery?.kind);
   $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');
 }).catch(() => {});
+const pacers = initPacers({ world, send, toast, app });
 const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, loadRoutes, selectRoute,
   outAndBack, fmtTime });
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, race, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, race, pacers, mockRace: (o) => race.mockRace(o) };
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();

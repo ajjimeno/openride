@@ -334,3 +334,36 @@ def test_pacers_over_websocket(tmp_path, monkeypatch):
         finally:
             await c.close()
     asyncio.run(go())
+
+
+# ------------------------------------------------------------------ the UI --
+WEB = ROOT / "openride" / "web"
+
+
+def test_pacer_ui_elements_exist():
+    html = (WEB / "index.html").read_text()
+    js = (WEB / "pacer.js").read_text()
+    import re
+    for el in set(re.findall(r"\$\('#([\w-]+)'\)", js)):
+        assert f'id="{el}"' in html, el
+    assert "/static/pacer.css" in html and "world.extras" in js
+    assert "this.extras" in (WEB / "world.js").read_text()
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_pacer_js_parses_and_formats_gaps(tmp_path):
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    src = (WEB / "pacer.js").read_text()
+    # no three.js / rider.js in node: stub the imports, keep the pure helper
+    src = src.replace("import * as THREE from 'three';", "const THREE = {};").replace(
+        "import { makeRider } from './rider.js';", "const makeRider = null;")
+    (tmp_path / "p.mjs").write_text(src)
+    (tmp_path / "t.mjs").write_text(
+        "import { gapText } from './p.mjs';\n"
+        "console.log(JSON.stringify([gapText({gap_m: 85, gap_s: 12.4}), gapText({gap_m: -40.2, gap_s: -6}),"
+        " gapText({gap_m: 400, gap_s: 75}), gapText({gap_m: 3, gap_s: null}), gapText({gap_m: -1500, gap_s: -200})]));\n")
+    r = subprocess.run([node, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == ["+12 s", "−40 m", "+1:15", "+3 m", "−1.5 km"]
