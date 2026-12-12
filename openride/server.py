@@ -22,6 +22,7 @@ from . import config
 from .ble.devices import DeviceManager, scan
 from . import ghost as ghosts
 from . import group as groups
+from . import osm
 from .controls import UI_ACTIONS, ButtonMapper
 from .route import Route, RouteError, RouteStore, build_route, out_and_back
 from . import upload as uploads
@@ -60,6 +61,7 @@ class App:
         self.addresses: list[str] = []
         self.port = 8765
         self._ticks = 0
+        self._scenery_locks: dict[str, asyncio.Lock] = {}
 
     # ------------------------------------------------------------ helpers --
     def _devices_changed(self) -> None:
@@ -110,7 +112,7 @@ class App:
         if self.link is not None:
             others = [r for r in self.link.current() if r["id"] != self.rider_id]
             return [groups.clean(self.me())] + others
-        return self.hub.riders() if self.lan else []
+        return [r if r["id"] == self.rider_id else groups.extrapolate(r) for r in self.hub.riders()] if self.lan else []
 
     def group_info(self) -> dict:
         link = self.link
@@ -143,6 +145,7 @@ class App:
                 if self.session is not None:
                     snap = self.session.snapshot()
                     snap["group"] = self.riding_with(snap)
+                    self.session.draft_target = groups.draft_saving([r["gap_m"] for r in snap["group"] if r["state"] == "riding"])
                     await self.broadcast({"type": "state", **snap})
                 else:
                     await self.broadcast({"type": "live", **self.devices.readings()})
@@ -184,6 +187,20 @@ class App:
         except KeyError:
             raise web.HTTPNotFound()
         return web.json_response({**data, "climbs": find_climbs(data["points"])})
+
+    async def route_scenery(self, request):
+        """Buildings, guardrails, bridges and road widths along a route (OpenStreetMap)."""
+        rid = request.match_info["id"]
+        try:
+            route = self.routes.get(rid)
+        except KeyError:
+            raise web.HTTPNotFound()
+        if not self.settings.scenery_from_osm:
+            return web.json_response({})
+        lock = self._scenery_locks.setdefault(rid, asyncio.Lock())
+        async with lock:      # one download per route, however many pages ask
+            data = await asyncio.to_thread(osm.fetch, route, config.cache_dir(), DemSampler(self.tiles))
+        return web.json_response(data or {})
 
     async def delete_route(self, request):
         try:
@@ -645,6 +662,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/routes", core.upload_route)
     r.add_get("/api/routes/{id}", core.get_route)
     r.add_delete("/api/routes/{id}", core.delete_route)
+    r.add_get("/api/routes/{id}/scenery", core.route_scenery)
     r.add_get("/api/workouts", core.list_workouts)
     r.add_post("/api/workouts", core.upload_workout)
     r.add_post("/api/workouts/import-zwift", core.import_zwift_workouts)

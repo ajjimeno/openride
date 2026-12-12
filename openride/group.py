@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import time
 from typing import Callable, Optional
@@ -54,7 +55,25 @@ def clean(r: dict) -> Optional[dict]:
         "power": int(num("power", 0, 3000, 0)),
         "wkg": num("wkg", 0, 40, 2),
         "elapsed": num("elapsed", 0, 1e6, 0),
+        "age": num("age", 0, 30, 2),    # seconds since the host heard from this rider
     }
+
+
+def draft_saving(gaps: list[float]) -> float:
+    """Fraction of air drag saved by riding behind others, from the gaps (m) to the riders
+    ahead. About 30% on a wheel, a fifth at 3 m, nearly nothing past 15 m (wind-tunnel and
+    track measurements); a second rider ahead adds a little more, as in a paceline."""
+    s = sorted(0.31 * math.exp(-(g - 0.5) / 4.5) for g in gaps if 0.2 < g < 15.0)
+    if not s:
+        return 0.0
+    return min(0.45, s[-1] + (0.15 * s[-2] if len(s) > 1 else 0.0))
+
+
+def extrapolate(r: dict, extra: float = 0.0) -> dict:
+    """Where a rider is now, from where they were `age + extra` seconds ago."""
+    if r.get("state") != "riding":
+        return r
+    return {**r, "distance": round(r["distance"] + r["speed_kmh"] / 3.6 * (r.get("age", 0) + extra), 1)}
 
 
 class GroupHub:
@@ -78,7 +97,7 @@ class GroupHub:
         now = time.monotonic()
         for rid in [k for k, (t, _) in self._riders.items() if now - t > STALE_S]:
             del self._riders[rid]
-        return [r for _, r in self._riders.values()]
+        return [{**r, "age": round(now - t, 2)} for t, r in self._riders.values()]
 
     async def serve(self, ws) -> None:
         """One joined openride, on the host's /api/group/ws socket."""
@@ -148,7 +167,9 @@ class GroupLink:
         self._task = None
 
     def current(self) -> list[dict]:
-        return self.riders if time.monotonic() - self._heard < STALE_S else []
+        """The riders as the host last told us, moved on to where they should be by now."""
+        since = time.monotonic() - self._heard
+        return [extrapolate(r, since) for r in self.riders] if since < STALE_S else []
 
     async def _run(self) -> None:
         while True:

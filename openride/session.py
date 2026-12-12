@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 from xml.sax.saxutils import escape
 
-from . import segments
+from . import config, osm, segments
 from .ble.devices import DeviceManager
 from .config import Settings
 from .physics import BikeModel
@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("openride.session")
 
 TICK_S = 0.25
+# rolling resistance relative to smooth tarmac
+SURFACE_CRR = {"paved": 1.0, "gravel": 2.6, "cobbles": 2.0}
 # Virtual gears: 24 ratios (chainring/cog), the same table as Zwift's virtual shifting
 # (Mixed Terrain range). A gear scales the force the trainer resists with by its ratio
 # relative to the real gear on the bike, like shifting a real drivetrain.
@@ -58,6 +60,13 @@ class RideSession:
         self.state = "ready"   # ready | riding | paused | finished
         self.distance = 0.0
         self.speed = 0.0
+        # group ride drafting: fraction of air drag saved behind other riders (eased toward the target)
+        self.base_cda = self.bike.cda
+        self.base_crr = self.bike.crr
+        # gravel and cobbles roll slower (surface from OpenStreetMap, when downloaded)
+        self.scenery = osm.load(config.cache_dir(), route.id) if route.id else None
+        self.draft = 0.0
+        self.draft_target = 0.0
         self.elapsed = 0.0
         self.moving = 0.0
         self.energy_j = 0.0
@@ -191,12 +200,22 @@ class RideSession:
         cw = 0.5 * self.bike.air_density(0) * self.bike.cda * q ** 3
         return max(s.min_trainer_grade, min(s.max_trainer_grade, g)), self.bike.crr * q, min(2.55, cw)
 
+    def surface(self) -> str:
+        d, turn = self.distance, self.route.data.get("turnaround_m")
+        if turn and d > turn:          # out and back: the same road, ridden in reverse
+            d = 2 * turn - d
+        return osm.surface_at(self.scenery, d)
+
     def trainer_grade(self, grade: float) -> float:
         return self.trainer_params(grade)[0]
 
     def tick(self, dt: float) -> None:
         if self.state != "riding":
             return
+        # the shelter builds and fades over about a second, not in steps
+        self.draft += (self.draft_target - self.draft) * min(1.0, dt * 1.5)
+        self.bike.cda = self.base_cda * (1.0 - self.draft)
+        self.bike.crr = self.base_crr * SURFACE_CRR.get(self.surface(), 1.0)
         r = self.devices.readings()
         pos = self.route.at(self.distance)
         power = r["power"]
@@ -258,9 +277,10 @@ class RideSession:
             return
         g, crr, cw = self.trainer_params(self.route.at(self.distance).grade)
         g = round(g, 1)
-        key = (g, self.gear)
+        key = (g, self.gear, round(cw, 2))
         if self._sent_grade is None or self._sent_grade[1] != self.gear \
-                or (abs(g - self._sent_grade[0]) >= 0.2 and now - self._sent_at > 0.7) or now - self._sent_at > 5.0:
+                or ((abs(g - self._sent_grade[0]) >= 0.2 or abs(cw - self._sent_grade[2]) >= 0.02) and now - self._sent_at > 0.7) \
+                or now - self._sent_at > 5.0:
             await tr.set_grade(g, crr, cw)
             self._sent_grade, self._sent_at, self._sent_erg = key, now, None
 
@@ -285,6 +305,8 @@ class RideSession:
             "workout": self.workout_target()[1] or None,
             "ghost": self.ghost.state(self.elapsed, self.distance) if self.ghost else None,
             "climb": self.segment_tracker.state(self.elapsed, self.distance),
+            "draft": round(self.draft * 100),
+            "surface": self.surface(),
         }
 
     def summary(self) -> dict:

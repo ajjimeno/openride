@@ -17,7 +17,7 @@ const TWO_R = 2 * 6371000;   // for the Earth-curvature drop, d^2 / 2R (about 50
 export const QUALITY = {
   // budget tablets (Amazon Fire, entry Android): coarser terrain and imagery, few trees,
   // no antialiasing, 30 fps
-  tablet: { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0, pixelRatio: 0.85,
+  tablet: { maxBuildings: 2500, nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0, pixelRatio: 0.85,
             maxTrees: 500, clouds: false, nearSegs: 64, nearImgZ: 15, antialias: false, maxFps: 30 },
   low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, clouds: false },
   medium: { nearRadius: 2, farRadius: 2, horizonRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500, clouds: true },
@@ -192,6 +192,9 @@ class RouteGeo {
     }
     this.length = this.d[this.n - 1];
     this.loop = !!route.loop;
+    // road half-width and "on a bridge" at each point; OpenStreetMap scenery refines them
+    this.half = new Float32Array(this.n).fill(ROAD_HALF);
+    this.bridge = new Uint8Array(this.n);
     // spatial hash for "nearest road" queries
     this.cell = 40;
     this.grid = new Map();
@@ -202,6 +205,26 @@ class RouteGeo {
     }
   }
   key(x, z) { return Math.floor(x / this.cell) + ',' + Math.floor(z / this.cell); }
+  applyScenery(sc) {
+    const inRange = (list, d) => (list || []).find(r => d >= r[0] && d <= r[1]);
+    for (let i = 0; i < this.n; i++) {
+      const w = inRange(sc.width, this.d[i]);
+      // a little narrower than the mapped width: that includes the gutters and painted edges
+      this.half[i] = w ? Math.max(1.6, Math.min(4.6, w[2] / 2 - 0.15)) : ROAD_HALF;
+      this.bridge[i] = inRange(sc.bridges, this.d[i]) ? 1 : 0;
+    }
+    // ease width changes over ~60 m so the road never steps
+    const h = Float32Array.from(this.half);
+    for (let i = 0; i < this.n; i++) {
+      let s = 0, c = 0;
+      for (let k = Math.max(0, i - 3); k <= Math.min(this.n - 1, i + 3); k++) { s += h[k]; c++; }
+      this.half[i] = s / c;
+    }
+  }
+  halfAt(dist) {
+    if (this.turn != null && dist > this.turn) dist = 2 * this.turn - dist;
+    return this.half[Math.min(this.n - 1, this.index(Math.max(0, dist)))];
+  }
   index(dist) {
     let lo = 0, hi = this.n - 1;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (this.d[m] <= dist) lo = m; else hi = m; }
@@ -232,7 +255,7 @@ class RouteGeo {
         t = Math.max(0, Math.min(1, t));
         const px = ax + dx * t, pz = az + dz * t;
         const d = Math.hypot(x - px, z - pz);
-        if (d < bestD) { bestD = d; best = { dist: d, y: this.y[i] + (this.y[i + 1] - this.y[i]) * t }; }
+        if (d < bestD) { bestD = d; best = { dist: d, y: this.y[i] + (this.y[i + 1] - this.y[i]) * t, half: this.half[i], bridge: this.bridge[i] && this.bridge[i + 1] }; }
       }
     }
     return best;
@@ -271,10 +294,12 @@ function terrainGeometry(b, dem, segs, road, skirt) {
     let Y = sampleDem(dem, u, v);
     if (road) {  // carve the road bed so the ribbon is never buried
       const r = road.nearest(X, Z, 32);
-      if (r) {
+      if (r && r.bridge) {   // a bridge: only cut what would poke through the deck; the valley stays open
+        if (r.dist < r.half + 3) Y = Math.min(Y, r.y - 2.5);
+      } else if (r) {
         const bed = r.y - 0.4;
-        if (r.dist < ROAD_HALF + 4) Y = bed;
-        else { let t = (r.dist - ROAD_HALF - 4) / 24; t = t * t * (3 - 2 * t); Y = bed + (Y - bed) * t; }
+        if (r.dist < r.half + 4) Y = bed;
+        else { let t = (r.dist - r.half - 4) / 24; t = t * t * (3 - 2 * t); Y = bed + (Y - bed) * t; }
       }
     }
     const k = j * n + i;
@@ -426,7 +451,7 @@ function roadTexture() {
   return t;
 }
 
-function ribbon(geo, half, lift, vScale) {
+function ribbon(geo, extra, lift, vScale) {   // half-width at each point = geo.half + extra
   const n = geo.n;
   const pos = new Float32Array(n * 2 * 3), uv = new Float32Array(n * 2 * 2), idx = [];
   for (let i = 0; i < n; i++) {
@@ -434,7 +459,7 @@ function ribbon(geo, half, lift, vScale) {
     let dx = geo.x[b] - geo.x[a], dz = geo.z[b] - geo.z[a];
     const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
     const nx = -dz, nz = dx;  // left normal
-    const y = geo.y[i] + lift;
+    const y = geo.y[i] + lift, half = geo.half[i] + extra;
     pos.set([geo.x[i] + nx * half, y, geo.z[i] + nz * half, geo.x[i] - nx * half, y, geo.z[i] - nz * half], i * 6);
     const v = geo.d[i] / vScale;
     uv.set([0, v, 1, v], i * 4);
@@ -468,6 +493,52 @@ function makeArch(text, color) {
 }
 
 // --------------------------------------------------------------------------
+
+// Where the sun is at mid-morning (local solar time) on today's date at latitude `lat`: low in
+// winter, high in summer, and on the equator's side of the sky (north in Australia, south in
+// Europe). Returned in world axes (x east, y up, z south).
+export function sunDirection(lat, date = new Date(), solarHour = 10.5) {
+  const rad = Math.PI / 180;
+  const day = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 86400000);
+  const decl = 23.44 * rad * Math.sin(2 * Math.PI * (284 + day) / 365);
+  const phi = lat * rad, H = (solarHour - 12) * 15 * rad;
+  const el = Math.asin(Math.sin(phi) * Math.sin(decl) + Math.cos(phi) * Math.cos(decl) * Math.cos(H));
+  const az = Math.atan2(-Math.sin(H), Math.tan(decl) * Math.cos(phi) - Math.sin(phi) * Math.cos(H));   // from north, clockwise
+  const e = Math.max(14 * rad, Math.min(65 * rad, el));      // keep some light and some shadow, whatever the season
+  return new THREE.Vector3(Math.sin(az) * Math.cos(e), Math.sin(e), -Math.cos(az) * Math.cos(e));
+}
+
+// Building colours by region: whitewash and terracotta around the Mediterranean, brick and
+// Colorbond steel in Australia, timber and shingles elsewhere.
+function buildingPalette(lat, lon) {
+  if (lat > 34 && lat < 45 && lon > -10 && lon < 30)
+    return { walls: ['#efe9dd', '#e8dcc4', '#f4f1ea', '#dccbaa', '#e6d3b3', '#f1e4cf'], roofs: ['#a9553a', '#b8643f', '#9a4a32', '#b06a4a'] };
+  if (lat > -45 && lat < -10 && lon > 112 && lon < 155)
+    return { walls: ['#c9b79c', '#a35d43', '#d8d2c4', '#b4a48c', '#e3ddd0', '#8f6d55'], roofs: ['#5b6770', '#3b4a52', '#7a8b80', '#8d3b2c', '#c2c5c4', '#4f5d55'] };
+  return { walls: ['#d7cfc1', '#b8a48a', '#8c7a63', '#e0dbd0', '#a8a39a', '#c4b8a5'], roofs: ['#4a4a4a', '#5c4a3d', '#3d4248', '#6b6b6b', '#704c3b'] };
+}
+function safeColour(c) { return /^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{3,20})$/i.test(c) ? c : null; }
+
+// A gabled roof over a 4-corner footprint: the ridge runs along the long side. Returns
+// triangles [a, b, c, isRoof]; the two gable ends are wall.
+function gableRoof(ring, top) {
+  const [p0, p1, p2, p3] = ring;
+  const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  // roughly rectangular only: opposite sides similar
+  if (Math.abs(len(p0, p1) - len(p2, p3)) > 0.25 * len(p0, p1) || Math.abs(len(p1, p2) - len(p3, p0)) > 0.25 * len(p1, p2)) return null;
+  // rotate so that p0-p1 is a short side (a gable end)
+  let r = ring;
+  if (len(p0, p1) > len(p1, p2)) r = [p1, p2, p3, p0];
+  const [a, b, c, d] = r;
+  const short = len(a, b), rise = Math.min(4, Math.max(1, short * 0.32));
+  const m1 = [(a[0] + b[0]) / 2, top + rise, (a[1] + b[1]) / 2], m2 = [(c[0] + d[0]) / 2, top + rise, (c[1] + d[1]) / 2];
+  const A = [a[0], top, a[1]], B = [b[0], top, b[1]], C = [c[0], top, c[1]], D = [d[0], top, d[1]];
+  return [
+    [A, B, m1, false], [C, D, m2, false],          // gable triangles
+    [B, C, m2, true], [B, m2, m1, true],           // roof slope on the b-c side
+    [D, A, m1, true], [D, m1, m2, true],           // and on the d-a side
+  ];
+}
 
 // Group ride riders: a kit colour pair from the rider's id, and a name tag over their head.
 function hashId(id) { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
@@ -587,6 +658,24 @@ export class World {
     this.ghostDist = 0; this.ghostTarget = 0; this.ghostSpeed = 0; this.ghostSeen = null; this.ghostDir = null;
   }
 
+  // OpenStreetMap scenery for the current route arrived: rebuild the road at its real width,
+  // add guardrails, bridges and buildings, and re-carve the terrain near the road.
+  setScenery(sc) {
+    if (!this.geo || !sc || !sc.version) return;
+    this.scenery = sc;
+    this.geo.applyScenery(sc);
+    for (const o of [this.road, this.shoulder, ...(this.furniture || [])]) if (o) this.scene.remove(o);
+    this.road.geometry.dispose(); this.shoulder.geometry.dispose();
+    this.road.geometry = ribbon(this.geo, 0, 0.12, 12);
+    this.shoulder.geometry = ribbon(this.geo, 0.9, 0.02, 12);
+    this.scene.add(this.shoulder, this.road);
+    this.furniture = this.makeFurniture();
+    for (const f of this.furniture) this.scene.add(f);
+    for (const t of this.near.values()) this.disposeTile(t);
+    this.near.clear();
+    this.updateTiles(true);
+  }
+
   // Group ride: the other riders on this road, as the server last saw them.
   setGroup(list) {
     if (!this.others) this.others = new Map();
@@ -634,13 +723,17 @@ export class World {
     this.routeId = route.id;
     const [lat0, lon0] = route.points[0];
     this.origin = new Origin(lon0, lat0);
+    this.originLat = lat0; this.originLon = lon0;
+    this.sun.copy(sunDirection(lat0));
+    this.sky.material.uniforms.sunPosition.value.copy(this.sun);
+    this.scenery = null;
     // the road follows the elevation used for riding; terrain is carved to match
     this.geo = new RouteGeo(route, this.origin);
     this.lastDir = null;
     const rt = roadTexture();
-    this.road = new THREE.Mesh(ribbon(this.geo, ROAD_HALF, 0.12, 12),
+    this.road = new THREE.Mesh(ribbon(this.geo, 0, 0.12, 12),
       new THREE.MeshStandardMaterial({ map: rt, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-    this.shoulder = new THREE.Mesh(ribbon(this.geo, ROAD_HALF + 0.9, 0.02, 12),
+    this.shoulder = new THREE.Mesh(ribbon(this.geo, 0.9, 0.02, 12),
       new THREE.MeshStandardMaterial({ color: 0x8a8070, map: this.detail, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
     this.road.receiveShadow = this.shoulder.receiveShadow = true;
     this.scene.add(this.shoulder, this.road);
@@ -660,12 +753,16 @@ export class World {
   makeFurniture() {
     const geo = this.geo, posts = [], poles = [];
     const tmp = new THREE.Vector3(), q = new THREE.Vector3();
+    const sc = this.scenery || {};
+    const railed = (d, sgn) => (sc.rails || []).some(r => r[2] === sgn && d >= r[0] - 5 && d <= r[1] + 5);
     for (let d = 20; d < geo.length - 5; d += 45) {
       const p = geo.at(d), a = geo.at(d + 3, q).clone(); geo.at(d - 3, tmp);
       const dir = a.sub(tmp).setY(0).normalize();
-      const side = new THREE.Vector3(dir.z, 0, -dir.x);
-      for (const sgn of [-1, 1]) posts.push([p.clone().addScaledVector(side, sgn * (ROAD_HALF + 1.9)), Math.atan2(dir.x, dir.z)]);
-      if (p.y > 1250) poles.push([p.clone().addScaledVector(side, (Math.floor(d / 45) % 2 ? 1 : -1) * (ROAD_HALF + 2.6)), 0]);
+      const side = new THREE.Vector3(dir.z, 0, -dir.x);      // left of the direction of travel
+      const half = geo.halfAt(d), i = geo.index(d);
+      if (geo.bridge[i]) continue;
+      for (const sgn of [-1, 1]) if (!railed(d, sgn)) posts.push([p.clone().addScaledVector(side, sgn * (half + 1.9)), Math.atan2(dir.x, dir.z)]);
+      if (p.y > 1250) poles.push([p.clone().addScaledVector(side, (Math.floor(d / 45) % 2 ? 1 : -1) * (half + 2.6)), 0]);
     }
     const out = [];
     const mk = (list, geom, mats) => {
@@ -684,7 +781,163 @@ export class World {
     mk(poles, poleG, new THREE.MeshLambertMaterial({ color: 0x1a1a1a }));
     const tipG = new THREE.CylinderGeometry(0.055, 0.055, 0.5, 6); tipG.translate(0, 3.35, 0);
     mk(poles, tipG, new THREE.MeshLambertMaterial({ color: 0xf5c400 }));
+    if (this.scenery) out.push(...this.makeRails(), ...this.makeBridges(), ...this.makeBuildings());
     return out;
+  }
+
+  // A point `off` metres left (negative: right) of the road centre at distance d, and the direction of travel.
+  roadside(d, off, out = new THREE.Vector3()) {
+    const a = this.geo.at(d + 2), b = this.geo.at(d - 2), p = this.geo.at(d, out);
+    const dx = a.x - b.x, dz = a.z - b.z, L = Math.hypot(dx, dz) || 1;
+    p.x += dz / L * off; p.z += -dx / L * off;
+    return p;
+  }
+
+  // Steel W-beam guardrails on posts, where OpenStreetMap maps them or a mountainside drops away.
+  makeRails() {
+    const pos = [], posts = [];
+    for (const [d0, d1, side] of this.scenery.rails || []) {
+      const a = Math.max(0, d0), b = Math.min(this.geo.length, d1);
+      let prev = null;
+      for (let d = a; d <= b + 0.01; d += 2) {
+        const off = side * (this.geo.halfAt(d) + 0.75);
+        const p = this.roadside(Math.min(d, b), off);
+        if (prev) {     // a vertical band 0.55-0.85 m above the road, both faces
+          const q = [prev.x, prev.y + 0.55, prev.z, p.x, p.y + 0.55, p.z, p.x, p.y + 0.85, p.z, prev.x, prev.y + 0.85, prev.z];
+          pos.push(...q.slice(0, 9), ...q.slice(0, 3), ...q.slice(6, 12));
+          pos.push(...q.slice(0, 3), ...q.slice(6, 9), ...q.slice(3, 6), ...q.slice(0, 3), ...q.slice(9, 12), ...q.slice(6, 9));
+        }
+        if (Math.round(d) % 4 === 0) posts.push(p.clone());
+        prev = p;
+      }
+    }
+    if (!pos.length) return [];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.6, roughness: 0.45, side: THREE.DoubleSide });
+    const band = new THREE.Mesh(g, steel);
+    band.castShadow = true;
+    const pg = new THREE.BoxGeometry(0.1, 0.8, 0.1); pg.translate(0, 0.3, 0);
+    const im = new THREE.InstancedMesh(pg, new THREE.MeshLambertMaterial({ color: 0x8a9097 }), posts.length);
+    const m = new THREE.Matrix4();
+    posts.forEach((p, i) => im.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z)));
+    return [band, im];
+  }
+
+  // Bridges: concrete parapets, a deck under the road, and piers down into the valley.
+  makeBridges() {
+    const out = [], concrete = new THREE.MeshLambertMaterial({ color: 0xb4b0a6 });
+    for (const [d0, d1] of this.scenery.bridges || []) {
+      const wall = [], deck = [], piers = [];
+      for (let d = d0; d < d1; d += 2) {
+        const e = Math.min(d + 2, d1);
+        for (const side of [-1, 1]) {
+          const h0 = this.geo.halfAt(d) + 0.45, h1 = this.geo.halfAt(e) + 0.45;
+          const a = this.roadside(d, side * h0), b = this.roadside(e, side * h1);
+          // parapet: a 0.3 m thick, 0.9 m high wall (top and both faces)
+          for (const t of [-0.15, 0.15]) {
+            const a2 = this.roadside(d, side * (h0 + t)), b2 = this.roadside(e, side * (h1 + t));
+            wall.push(a2.x, a2.y, a2.z, b2.x, b2.y, b2.z, b2.x, b2.y + 0.9, b2.z, a2.x, a2.y, a2.z, b2.x, b2.y + 0.9, b2.z, a2.x, a2.y + 0.9, a2.z);
+          }
+          const ai = this.roadside(d, side * (h0 - 0.15)), ao = this.roadside(d, side * (h0 + 0.15));
+          const bi = this.roadside(e, side * (h1 - 0.15)), bo = this.roadside(e, side * (h1 + 0.15));
+          wall.push(ai.x, ai.y + 0.9, ai.z, bi.x, bi.y + 0.9, bi.z, bo.x, bo.y + 0.9, bo.z, ai.x, ai.y + 0.9, ai.z, bo.x, bo.y + 0.9, bo.z, ao.x, ao.y + 0.9, ao.z);
+          // deck edge, 1.4 m deep
+          deck.push(ao.x, ao.y - 1.4, ao.z, bo.x, bo.y - 1.4, bo.z, bo.x, bo.y, bo.z, ao.x, ao.y - 1.4, ao.z, bo.x, bo.y, bo.z, ao.x, ao.y, ao.z);
+        }
+        // deck underside
+        const l0 = this.roadside(d, this.geo.halfAt(d) + 0.6), r0 = this.roadside(d, -this.geo.halfAt(d) - 0.6);
+        const l1 = this.roadside(e, this.geo.halfAt(e) + 0.6), r1 = this.roadside(e, -this.geo.halfAt(e) - 0.6);
+        deck.push(l0.x, l0.y - 1.4, l0.z, r0.x, r0.y - 1.4, r0.z, r1.x, r1.y - 1.4, r1.z, l0.x, l0.y - 1.4, l0.z, r1.x, r1.y - 1.4, r1.z, l1.x, l1.y - 1.4, l1.z);
+      }
+      // piers every ~30 m (not at the abutments); they run deep and the ground hides the rest
+      const span = d1 - d0, nPier = Math.floor(span / 30);
+      for (let k = 1; k <= nPier; k++) piers.push(this.geo.at(d0 + span * k / (nPier + 1)));
+      for (const list of [wall, deck]) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(list, 3));
+        g.computeVertexNormals();
+        const m = new THREE.Mesh(g, concrete.clone()); m.material.side = THREE.DoubleSide; m.castShadow = true;
+        out.push(m);
+      }
+      if (piers.length) {
+        const pg = new THREE.BoxGeometry(2.2, 60, 1.6); pg.translate(0, -31.4, 0);
+        const im = new THREE.InstancedMesh(pg, concrete, piers.length);
+        const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+        piers.forEach((p, i) => {
+          const d = d0 + span * (i + 1) / (nPier + 1), a = this.geo.at(d + 2), b = this.geo.at(d - 2);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(a.x - b.x, a.z - b.z) + Math.PI / 2);
+          im.setMatrixAt(i, m.compose(p, q, one));
+        });
+        out.push(im);
+      }
+    }
+    return out;
+  }
+
+  // Buildings from OpenStreetMap footprints: walls to the mapped (or typical) height, pitched
+  // roofs on houses, regional colours. All merged into one mesh: one draw call however many.
+  makeBuildings() {
+    const list = this.scenery.buildings || [];
+    if (!list.length) return [];
+    const cap = this.q.maxBuildings || 12000;
+    const [lat0, lon0] = [this.originLat, this.originLon];
+    const pal = buildingPalette(lat0, lon0);
+    const pos = [], col = [];
+    const c = new THREE.Color(), cr = new THREE.Color();
+    const tri = (a, b, d, colour) => { pos.push(...a, ...b, ...d); for (let k = 0; k < 3; k++) col.push(colour.r, colour.g, colour.b); };
+    let n = 0;
+    for (const b of list) {
+      if (n >= cap) break;
+      let ring = b.p.map(([la, lo]) => this.origin.toLocal(lo, la));
+      // counter-clockwise seen from above (x east, z south): positive area in x/-z
+      let area = 0;
+      for (let i = 0; i < ring.length; i++) { const [x1, z1] = ring[i], [x2, z2] = ring[(i + 1) % ring.length]; area += x1 * -z2 - x2 * -z1; }
+      if (Math.abs(area) < 8) continue;
+      if (area < 0) ring = ring.reverse();
+      // the ground: the terrain height (server), lowered where the road bed was cut; skip ones on the road
+      let base = b.g ?? null, onRoad = false;
+      for (const [x, z] of ring) {
+        const r = this.geo.nearest(x, z, 32);
+        if (!r) continue;
+        if (r.dist < r.half + 1.2) { onRoad = true; break; }
+        if (!r.bridge) {
+          const bed = r.y - 0.4;
+          let y = bed;
+          if (r.dist >= r.half + 4) { let t = (r.dist - r.half - 4) / 24; t = t * t * (3 - 2 * t); y = bed + ((b.g ?? bed) - bed) * t; }
+          base = base == null ? y : Math.min(base, y);
+        }
+      }
+      if (onRoad || base == null) continue;
+      n++;
+      const h = hashId(b.p[0][0] + ',' + b.p[0][1]);
+      c.set(b.wc && safeColour(b.wc) || pal.walls[h % pal.walls.length]);
+      cr.set(b.rc && safeColour(b.rc) || pal.roofs[(h >> 4) % pal.roofs.length]);
+      const y0 = base - 3, top = base + b.h;     // walls start below ground: no gaps on slopes
+      for (let i = 0; i < ring.length; i++) {
+        const [x1, z1] = ring[i], [x2, z2] = ring[(i + 1) % ring.length];
+        tri([x1, y0, z1], [x2, y0, z2], [x2, top, z2], c);
+        tri([x1, y0, z1], [x2, top, z2], [x1, top, z1], c);
+      }
+      const gable = b.r === 'pitched' && ring.length === 4 ? gableRoof(ring, top) : null;
+      if (gable) {
+        for (const [a, bb, d, isRoof] of gable) tri(a, bb, d, isRoof ? cr : c);
+      } else {
+        const pts = ring.map(([x, z]) => new THREE.Vector2(x, -z));
+        const faces = THREE.ShapeUtils.triangulateShape(pts, []);
+        const flat = b.r === 'pitched' ? cr : cr.clone().lerp(c, 0.5);
+        for (const [i, j, k] of faces) tri([ring[i][0], top, ring[i][1]], [ring[j][0], top, ring[j][1]], [ring[k][0], top, ring[k][1]], flat);
+      }
+    }
+    if (!pos.length) return [];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    return [mesh];
   }
 
   placeArch(text, color, d) {

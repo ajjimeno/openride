@@ -19,13 +19,21 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 - **Realistic 3D world** built from the route: terrain mesh from the
   [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), draped with satellite imagery,
   the road carved into the hillside, trees placed where the imagery shows forest, sun shadows,
-  roadside guide posts and alpine snow poles. Distant ranges 60–80 km away fade into the
+  roadside guide posts and alpine snow poles. From OpenStreetMap: the **buildings** along the
+  route (mapped heights, pitched roofs on houses, regional colours), the road at its **real
+  width**, **bridges** with parapets and piers over open valleys, and **guardrails** where they
+  are mapped or wherever the mountainside drops away. The sun sits where it would at mid-morning
+  on that day at that latitude. Distant ranges 60–80 km away fade into the
   horizon haze, following the Earth's curvature, under a drifting cloud deck. A modelled road
   cyclist pedals at your real cadence, with feet that stay on the pedals, in jersey colours you
   choose. Four camera views, and three graphics quality levels.
 - **Ride back down**: tick *Ride back down* to turn a climb into an out-and-back ride. You
   turn at the top and descend the same road; the gradient, the trainer and the 3D view all
   follow.
+- **Ride sounds**: wind that grows with speed, tyre hum, the freewheel buzzing when you coast,
+  a click on every gear change. All synthesised in the browser; `M` or the Sound button mutes.
+- **Road surface**: gravel and cobbles (from OpenStreetMap) roll slower, on screen and on the
+  trainer.
 - **Street-level photos** (optional): Mapillary or Google Street View pictures that follow your
   position beside the 3D view, or full screen.
 - **Race your ghost**: pick an earlier ride on the same route (your best time is preselected)
@@ -161,7 +169,9 @@ own computer, with their own trainer.
    the host and selects it; press **Ride**.
 
 On the road you see the others (each in their own kit, name over their head), and a list of the
-riders around you with the gap in metres and their W/kg. Only positions and those numbers are
+riders around you with the gap in metres and their W/kg. **Drafting** works as outside: tuck in
+behind someone and you save air drag, about 30% on their wheel, a fifth at 3 m, next to nothing
+past 15 m. Your speed goes up and the trainer gets lighter; the HUD shows how sheltered you are. Only positions and those numbers are
 shared. The group code opens nothing else on the host: not its settings, rides or Strava
 connection (that needs the PIN, which is for your own tablet).
 
@@ -215,6 +225,7 @@ change the virtual rider's effort.
 | `C` | camera: chase / first person / side / drone |
 | `V` / `F` | street-level photos on/off / full screen |
 | `L` | swap road side (keep left/right) |
+| `M` | sound on/off |
 
 When you end the ride you get a summary with an interval table, and the ride is saved under
 **Activities** with charts and a TCX download. Rides are also checkpointed every minute, so
@@ -351,6 +362,9 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
   by default. Esri's terms allow it for personal, non-commercial use with attribution. To use a
   different provider (e.g. your own MapTiler key or EOX Sentinel-2 cloudless), edit
   `tile_sources.imagery.url` in `settings.json`; any `{z}/{x}/{y}` XYZ source works.
+- Buildings, road widths, bridges, guardrails and road surfaces: © OpenStreetMap contributors
+  (ODbL), downloaded once per route from a public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
+  server and cached. Turn it off under Rider (*Buildings, guardrails, bridges and road widths*).
 - The sample routes' road geometry comes from OpenStreetMap (© OpenStreetMap contributors, ODbL).
 
 ## How it works

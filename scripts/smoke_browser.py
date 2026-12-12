@@ -180,6 +180,9 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
     failed = False
     try:
         wait_http(base + "/")
+        # no OpenStreetMap downloads from CI: they are slow and the public servers are shared
+        urllib.request.urlopen(urllib.request.Request(base + "/api/settings", data=json.dumps({"scenery_from_osm": False}).encode(),
+                                                      method="PUT", headers={"Content-Type": "application/json"}))
         samples = sorted((ROOT / "samples").glob("*.gpx"))
         for g in samples:
             r = upload(base, "routes", g)
@@ -220,6 +223,10 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
         await b.until("window.openride.app.last.state === 'riding'", 30, "ride to start")
         await b.until("window.openride.app.last.distance > 5 && window.openride.world.dist > 1", 40, "rider to move")
+        # ride sounds: the audio graph exists and follows the speed (browsers may keep it suspended without a real click)
+        snd = await b.js("const s = window.openride.sound; return [!!s.ctx, s.ctx ? s.ctx.state : null, s.ctx ? s.windGain.gain.value : 0];")
+        assert snd[0], f"no audio graph: {snd}"
+        print(f"  ride sound: {snd[1]}")
         hud = await b.js("return [document.querySelector('#m-power').textContent, document.querySelector('#wk-target').textContent];")
         assert hud[0] != "0" and "W" in hud[1], f"HUD not updating: {hud}"
         await b.until("!document.querySelector('#climb-panel').classList.contains('hidden') && /to the top|starts in/.test(document.querySelector('#climb-panel').textContent)",

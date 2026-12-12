@@ -102,6 +102,7 @@ class Settings:
     # Network mode (`openride serve --lan`): devices other than this computer need this PIN
     network_pin: str = ""
     network_secret: str = ""
+    scenery_from_osm: bool = True     # buildings, guardrails, bridges, road widths from OpenStreetMap
     # group rides: your name on the road, the code others need to join you, the last host you joined
     rider_name: str = ""
     group_code: str = ""

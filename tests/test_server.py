@@ -62,7 +62,7 @@ def test_static_assets_served(env):
     async def go():
         c = await client()
         try:
-            for url in ["/", "/static/app.js", "/static/world.js", "/static/rider.js", "/static/street.js",
+            for url in ["/", "/static/app.js", "/static/world.js", "/static/rider.js", "/static/street.js", "/static/sound.js",
                         "/static/style.css", "/static/vendor/three.module.min.js", "/static/vendor/Sky.js",
                         "/favicon.ico", "/api/tiles", "/api/settings"]:
                 r = await c.get(url)
@@ -468,3 +468,47 @@ def test_group_rider_state_is_sanitised():
     assert r["state"] == "menu" and r["route_id"] is None
     assert host_url("192.168.1.5") == "http://192.168.1.5:8765"
     assert host_url("http://pi.local:9000/") == "http://pi.local:9000"
+
+
+def test_route_scenery_endpoint_and_gravel(env, monkeypatch):
+    """Scenery is downloaded once, cached, and gravel on the route slows the ride down."""
+    from openride import osm
+    calls = []
+
+    def fake_overpass(q, urls=None):
+        calls.append(q)
+        return {"elements": []}
+    monkeypatch.setattr(osm, "overpass", fake_overpass)
+    monkeypatch.setattr(osm, "_failed", {})
+
+    async def go():
+        c = await client()
+        try:
+            rid = (await (await upload(c, "/api/routes", SAMPLES[0])).json())["id"]
+            a = await (await c.get(f"/api/routes/{rid}/scenery")).json()
+            b = await (await c.get(f"/api/routes/{rid}/scenery")).json()
+            assert a["version"] == osm.VERSION and a == b and len(calls) == 1
+            assert (await c.get("/api/routes/ffffff/scenery")).status == 404
+
+            # mark the whole route as gravel in the cache: a new ride rolls slower
+            from openride import config
+            p = osm.cache_path(config.cache_dir(), rid)
+            data = json.loads(p.read_text())
+            data["surface"] = [[0, 1e6, "gravel"]]
+            p.write_text(json.dumps(data))
+            core = c.server.app[server.CORE]
+            ws = await c.ws_connect("/ws")
+            await ws.send_json({"cmd": "start_route", "route_id": rid})
+            for _ in range(100):
+                if core.session:
+                    break
+                await asyncio.sleep(0.02)
+            s = core.session
+            assert s.surface() == "gravel" and s.snapshot()["surface"] == "gravel"
+            s.state = "riding"
+            s.tick(0.1)
+            assert s.bike.crr > s.base_crr * 2
+            await ws.close()
+        finally:
+            await c.close()
+    run(go())

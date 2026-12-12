@@ -298,3 +298,30 @@ def test_older_saved_workouts_get_derived_fields(tmp_path):
     p.write_text(json.dumps(old))
     mine = [x for x in store.list() if x["id"] == w["id"]][0]
     assert mine["tss"] > 0 and mine["category"] == ""
+
+
+def test_drafting_saves_air_and_lightens_the_trainer(tmp_path):
+    from openride.group import draft_saving, extrapolate
+    assert draft_saving([]) == 0 and draft_saving([20]) == 0 and draft_saving([-3]) == 0
+    on_wheel, three, ten = draft_saving([1]), draft_saving([3]), draft_saving([10])
+    assert 0.25 < on_wheel < 0.33 and 0.15 < three < 0.25 and ten < 0.05
+    assert draft_saving([1, 2.5]) > on_wheel                  # a paceline shelters a little more
+    assert draft_saving([0.5] * 6) <= 0.45
+
+    s = Settings()
+    def ride(draft):
+        sess = RideSession(Route(build_route(GPX)), s, DeviceManager(), tmp_path)
+        sess.state, sess.speed = "riding", 10.0
+        sess.draft_target = draft
+        sess.devices.readings = lambda: {"power": 250, "cadence": 90, "hr": 0}
+        for _ in range(300):
+            sess.tick(0.1)
+        return sess
+    alone, sheltered = ride(0.0), ride(0.3)
+    assert sheltered.distance > alone.distance * 1.03           # same watts, faster in the draft
+    assert sheltered.trainer_params(0)[2] < alone.trainer_params(0)[2] * 0.75
+    assert sheltered.snapshot()["draft"] == 30
+
+    r = {"state": "riding", "distance": 100.0, "speed_kmh": 36.0, "age": 0.5}
+    assert extrapolate(r, 0.5)["distance"] == pytest.approx(110)
+    assert extrapolate({**r, "state": "paused"}, 5)["distance"] == 100

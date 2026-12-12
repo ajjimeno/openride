@@ -1,0 +1,98 @@
+"""OpenStreetMap scenery: matched to the route by distance and side, without the network."""
+import json
+
+from openride import osm
+
+LAT0, LON0 = -37.0, 146.0
+M_LAT = 111_320.0
+KX = M_LAT * 0.7986355100472928      # cos(37°)
+
+
+def north(m, east=0.0):
+    return LAT0 + m / M_LAT, LON0 + east / KX
+
+
+def route():
+    pts = []
+    for i in range(101):                      # 1 km straight north, a point every 10 m
+        lat, lon = north(i * 10)
+        pts.append([lat, lon, 500 + i, i * 10.0])
+    return {"id": "abc123", "name": "Test", "points": pts}
+
+
+def way(nodes, **tags):
+    return {"type": "way", "tags": tags, "geometry": [{"lat": a, "lon": b} for a, b in nodes]}
+
+
+def raw():
+    road = lambda a, b, **t: way([north(a), north(b)], highway="secondary", **t)
+    house = [north(500, 30), north(500, 40), north(508, 40), north(508, 30), north(500, 30)]
+    return {"elements": [
+        road(-5, 400, width="5"),
+        road(400, 460, width="5", bridge="yes"),
+        road(460, 700, width="5"),
+        road(700, 1005, surface="gravel", lanes="1"),
+        way(house, building="house"),
+        way([north(300, 30), north(305, 40), north(300, 30), north(305, 30)], building="no"),
+        way([north(100, -4.5), north(250, -4.5)], barrier="guard_rail"),   # west = left going north
+        way([north(0, 3), north(1000, 3)], highway="footway"),
+    ]}
+
+
+def flat_dem(lats, lons):
+    return [500.0 for _ in lats]
+
+
+def test_road_widths_bridges_and_surface():
+    s = osm.build(route(), raw(), None)
+    assert s["version"] == osm.VERSION
+    assert s["bridges"] and abs(s["bridges"][0][0] - 400) <= 10 and abs(s["bridges"][0][1] - 460) <= 10
+    widths = {w for _, _, w in s["width"]}
+    assert 5.0 in widths and 3.5 in widths                     # mapped width; one lane -> narrow
+    assert s["surface"] and s["surface"][0][2] == "gravel" and abs(s["surface"][0][0] - 700) <= 10
+    assert osm.surface_at(s, 900) == "gravel" and osm.surface_at(s, 100) == "paved"
+
+
+def test_buildings_and_rails():
+    s = osm.build(route(), raw(), flat_dem)
+    assert len(s["buildings"]) == 1
+    b = s["buildings"][0]
+    assert b["k"] == "house" and b["r"] == "pitched" and b["g"] == 500.0 and len(b["p"]) == 4
+    left = [r for r in s["rails"] if r[2] == 1]
+    assert left and abs(left[0][0] - 100) <= 10 and abs(left[0][1] - 250) <= 10
+
+
+def test_steep_side_gets_a_rail():
+    # the ground falls away 8 m within 10 m on the east (right) side of the road
+    def dem(lats, lons):
+        return [500.0 - (8 if lon > LON0 + 5 / KX else 0) + (lat - LAT0) * M_LAT / 10 for lat, lon in zip(lats, lons)]
+    s = osm.build(route(), {"elements": []}, dem)
+    right = [r for r in s["rails"] if r[2] == -1]
+    assert right and right[0][1] - right[0][0] > 500
+
+
+def test_heights_from_tags():
+    assert osm.building_height({"building": "apartments", "building:levels": "5"}) == (15.6, "flat")
+    assert osm.building_height({"building": "shed"})[0] == 2.8
+    assert osm.building_height({"building": "house", "height": "10 m", "roof:shape": "gabled"}) == (7.8, "pitched")
+    assert osm.road_width({"highway": "tertiary", "width": "4.5"}) == 4.5
+    assert round(osm.road_width({"highway": "primary", "lanes": "2"}), 2) == 6.6
+
+
+def test_fetch_caches_and_backs_off(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(osm, "overpass", lambda q, urls=None: calls.append(q) or raw())
+    monkeypatch.setattr(osm, "_failed", {})
+    r = route()
+    a = osm.fetch(r, tmp_path, flat_dem)
+    b = osm.fetch(r, tmp_path, flat_dem)
+    assert a == b and len(calls) == 1 and "around:" in calls[0]
+    assert json.loads(osm.cache_path(tmp_path, "abc123").read_text())["version"] == osm.VERSION
+
+    def down(q, urls=None):
+        calls.append(q)
+        raise OSError("busy")
+    monkeypatch.setattr(osm, "overpass", down)
+    r2 = {**r, "id": "def456"}
+    assert osm.fetch(r2, tmp_path) is None and osm.fetch(r2, tmp_path) is None
+    assert len(calls) == 2                       # the failure is not retried right away

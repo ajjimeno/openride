@@ -117,6 +117,8 @@ a { color: var(--accent); }
 #group-panel .gr .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #group-panel .gr .g { min-width: 4.5em; text-align: right; color: var(--fg); }
 #group-panel .gr .w { min-width: 4.2em; text-align: right; color: var(--dim); }
+#btn-sound.off { opacity: .5; text-decoration: line-through; }
+#group-panel .draft { color: #8fd8ff; font-weight: 600; font-size: .82rem; padding: 2px 2px 5px; }
 #group-panel .gr.me { background: rgba(255,106,19,.18); border-radius: 6px; font-weight: 600; }
 #group-panel .gr .ahead { color: #5ad17a; } #group-panel .gr .behind { color: #ff7a6b; }
 .group-box { background: rgba(255,255,255,.04); border-radius: 12px; padding: 10px 14px; margin: 10px 0; }

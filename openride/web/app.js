@@ -1,5 +1,6 @@
 import { World, groupKit } from './world.js';
 import { StreetView } from './street.js';
+import { RideSound } from './sound.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -17,6 +18,7 @@ const applyKit = () => world.rider.userData.setKit(localStorage.getItem('openrid
   localStorage.getItem('openride.kit2') || '#1d3557');
 applyKit();
 const street = new StreetView($('#street'));
+const sound = new RideSound();
 const app = {
   routes: [], workouts: [], settings: {}, devices: [],
   routeId: null, workoutId: null, route: null, riding: false, last: null, ftp: 200,
@@ -126,6 +128,14 @@ async function selectRoute(id) {
   updateSelection();   // now with the route's climbs
   world.setRoute(r);
   world.setPreview(true);
+  // buildings, guardrails, bridges, road widths: cached after the first download (which can take a while)
+  fetch(`/api/routes/${id}/scenery`).then(x => x.ok ? x.json() : null).then(sc => {
+    if (sc && sc.version && world.routeId === id) {
+      world.setScenery(sc);
+      const at = $('#attrib');
+      if (!at.textContent.includes('OpenStreetMap')) at.textContent += ' · Buildings and roads © OpenStreetMap contributors';
+    }
+  }).catch(() => {});
 }
 
 // Out and back: the route, then the same road reversed (same as route.out_and_back on the server).
@@ -373,6 +383,7 @@ const FIELDS = [
   ['intervals_api_key', 'intervals.icu API key', 'text'],
   ['auto_upload_strava', 'Upload every ride to Strava', 'check'],
   ['auto_upload_intervals', 'Upload every ride to intervals.icu', 'check'],
+  ['scenery_from_osm', 'Buildings, guardrails, bridges and road widths (OpenStreetMap)', 'check'],
 ];
 
 async function loadSettings() {
@@ -596,6 +607,8 @@ async function startRide() {
   send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null });
   world.setGhost(!!ghostId);
   $('#m-ghost-box').classList.toggle('hidden', !ghostId);
+  sound.start(); sound.lastGear = null;   // the Ride click is the gesture browsers want before audio
+  $('#btn-sound').classList.toggle('off', !sound.enabled);
   app.riding = true; app.endSent = false; app.rideOpenedAt = performance.now();
   app.last = null;   // the previous ride's final state must not drive this one
   app.wk = app.workouts.find(w => w.id === app.workoutId) || null;
@@ -681,6 +694,8 @@ function updateHud(s) {
   $('#gear').title = `Virtual gear ${s.gear} of ${s.gears}: ratio ${s.gear_ratio.toFixed(2)}, ${s.gear_factor >= 1 ? `${Math.round((s.gear_factor - 1) * 100)}% harder` : `${Math.round((1 - s.gear_factor) * 100)}% easier`} than your real gear`;
   updateClimbPanel(s.climb);
   updateGroupPanel(s);
+  sound.update(s.speed_kmh / 3.6, s.cadence, s.state === 'riding');
+  sound.shift(s.gear);
   if (s.ghost) {
     const g = s.ghost, el = $('#m-ghost');
     if (g.gap_s == null) { el.textContent = 'done'; el.className = 'ahead'; $('#m-ghost-sub').textContent = 'ghost beaten · ride on'; }
@@ -720,6 +735,7 @@ function updateHud(s) {
 }
 
 function togglePause() {
+  sound.start();
   const st = app.last?.state;
   if (st === 'riding') send({ cmd: 'pause' }); else { app.autoStarted = true; send({ cmd: 'resume' }); }
 }
@@ -738,6 +754,12 @@ function toggleStreet() {
   $('#street').classList.toggle('hidden');
 }
 $('#btn-street').onclick = toggleStreet;
+function toggleSound() {
+  const on = sound.toggle();
+  $('#btn-sound').classList.toggle('off', !on);
+  toast(on ? 'Sound on' : 'Sound off', 1200);
+}
+$('#btn-sound').onclick = toggleSound;
 function toggleErg() {
   const s = app.last; if (!s) return;
   const ergOn = s.workout ? s.workout.erg : s.mode === 'erg';
@@ -767,11 +789,14 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'l') world.lane = -world.lane;
   else if (k === 'v') toggleStreet();
   else if (k === 'f') $('#street').classList.toggle('big');
+  else if (k === 'm') toggleSound();
+  sound.start();   // any key counts as the user gesture audio needs
 });
 
 function showSummary(m) {
   const s = m.summary || {};
   app.riding = false; app.autoStarted = false;
+  sound.update(0, 0, false);
   $('#hud').classList.add('hidden');
   $('#summary').classList.remove('hidden');
   $('#summary').innerHTML = `<div class="box wide"><h2>Ride complete</h2><div>${esc(s.route_name)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
@@ -808,7 +833,8 @@ function updateGroupPanel(s) {
   rows.sort((a, b) => b.gap_m - a.gap_m);
   // the riders nearest you, at most seven rows
   const i = rows.findIndex(r => r.me), from = Math.max(0, Math.min(i - 3, rows.length - 7));
-  el.innerHTML = rows.slice(from, from + 7).map(r => `<div class="gr${r.me ? ' me' : ''}">
+  const draft = s.draft >= 3 ? `<div class="draft" title="Air drag saved by riding behind others">Sheltered: −${s.draft}% air drag</div>` : '';
+  el.innerHTML = draft + rows.slice(from, from + 7).map(r => `<div class="gr${r.me ? ' me' : ''}">
     ${r.me ? `<i style="background:${myKit()}"></i>` : kitDot(r.id)}
     <span class="n">${esc(r.name)}</span>
     <span class="g ${r.gap_m > 0 ? 'ahead' : r.gap_m < 0 ? 'behind' : ''}">${r.me ? '' : fmtGapM(r.gap_m)}</span>
@@ -886,7 +912,7 @@ world.onProgress = (n) => $('#loading').classList.toggle('hidden', n === 0);
 fetch('/api/tiles').then(r => r.json()).then(t => {
   $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');
 });
-window.openride = { world, app };  // handy for debugging from the console
+window.openride = { world, app, sound };  // handy for debugging from the console
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup()]);
 updateSelection();
