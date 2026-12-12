@@ -2,16 +2,19 @@
 confirmation through the real HTTP API. Mail goes to an in-memory outbox, the clock is
 a variable, and nothing touches the network."""
 import asyncio
+import base64
 import hashlib
+import json
 import re
 import sqlite3
 import sys
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from openride import cli
-from openride.accounts import db, mail, passwords
+from openride.accounts import db, mail, passwords, providers, totp
 from openride.accounts.app import Accounts, Config, ConfigError, RateLimiter, clean_email, clean_name
 from openride.accounts.db import Store
 
@@ -755,6 +758,7 @@ def test_change_password(tmp_path):
         await e.login()
         b = await e.browser()
         await e.login(c=b)
+        e.outbox.sent.clear()                              # the "new login" notice for the second browser
         before = e.cookie(e.c)
 
         async def change(**over):
@@ -998,3 +1002,661 @@ def test_the_in_memory_limiter_still_works_as_a_stand_in(tmp_path):
             assert [(await e.login(password="wrong-guess-again")).status for i in range(6)] == [401] * 5 + [429]
             assert e.count("attempts") == 0                # nothing was written down
     asyncio.run(go())
+
+
+# =========================================================== two-step login --
+def test_authenticator_codes_follow_the_standard():
+    secret = base64.b32encode(b"12345678901234567890").decode()       # RFC 6238, appendix B
+    assert [totp.code_at(secret, t // 30) for t in (59, 1111111109, 1234567890, 2000000000)] == ["287082", "081804", "005924", "279037"]
+    now = 1111111109
+    assert totp.verify(secret, "081804", now) == now // 30
+    assert totp.verify(secret, " 081 804 ", now) == now // 30          # typed with spaces
+    assert totp.verify(secret, "081804", now + 30) == now // 30 and totp.verify(secret, "081804", now - 30) == now // 30
+    assert totp.verify(secret, "081804", now + 61) is None             # two steps late
+    assert totp.verify(secret, "081804", now, last_step=now // 30) is None      # already used
+    for junk in ("", "08180", "0818045", "abcdef", "０８１８０４", "081804\n1"):
+        assert totp.verify(secret, junk, now) is None
+    fresh = totp.new_secret()
+    assert len(fresh) == 32 and fresh != totp.new_secret() and base64.b32decode(fresh)
+    assert totp.uri(fresh, "rider+x@example.com").startswith("otpauth://totp/openride:rider%2Bx%40example.com?secret=" + fresh)
+    codes = totp.new_recovery_codes()
+    assert len(set(codes)) == 10 and all(re.fullmatch(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", c) for c in codes)
+    assert totp.recovery_hash(1, codes[0]) == totp.recovery_hash(1, codes[0].upper().replace("-", " "))
+    assert totp.recovery_hash(1, codes[0]) != totp.recovery_hash(2, codes[0]) and codes[0] not in totp.recovery_hash(1, codes[0])
+
+
+def app_code(e, secret):
+    return totp.code_at(secret, int(e.clock.t // 30))
+
+
+async def turn_on_two_step(e, c=None, password=GOOD):
+    """Set up two-step login the way a rider does. Returns the app's secret and the recovery codes."""
+    r = await e.post("/account/2fa/start", c=c, form_at="/account/security", current=password)
+    assert r.status == 200
+    secret = re.search(r'<code class="key">([A-Z2-7 ]+)</code>', await r.text()).group(1).replace(" ", "")
+    r = await e.post("/account/2fa/confirm", c=c, form_at="/account/security", code=app_code(e, secret))
+    html = await r.text()
+    assert r.status == 200 and "Two-step login is on" in html
+    e.clock.t += 30                                        # a code works once: the next login needs the next one
+    return secret, re.search(r'<pre class="codes">([^<]+)</pre>', html).group(1).split()
+
+
+def test_two_step_login(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        assert "Off." in await (await e.c.get("/account/security")).text()
+        r = await e.post("/account/2fa/start", form_at="/account/security", current="not-the-right-password")
+        assert r.status == 400 and "not your password" in await r.text() and e.user()["totp_secret"] is None
+        r = await e.post("/account/2fa/start", form_at="/account/security", current=GOOD)
+        html = await r.text()
+        secret = re.search(r'<code class="key">([A-Z2-7 ]+)</code>', html).group(1).replace(" ", "")
+        assert "otpauth://totp/openride:rider%40example.com" in html and e.user()["totp_enabled_at"] is None
+        r = await e.post("/account/2fa/confirm", form_at="/account/security", code="000000")
+        assert r.status == 400 and "not right" in await r.text() and secret.replace(" ", "")[:4] in await r.text()
+        assert (await e.login(c=await e.browser())).headers["Location"] == "/account"       # not on until confirmed
+        e.outbox.sent.clear()
+
+        used = app_code(e, secret)
+        r = await e.post("/account/2fa/confirm", form_at="/account/security", code=used)
+        html = await r.text()
+        codes = re.search(r'<pre class="codes">([^<]+)</pre>', html).group(1).split()
+        assert r.status == 200 and len(codes) == 10 and "shown only now" in html
+        u = e.user()
+        assert u["totp_enabled_at"] == int(e.clock.t) and e.acc.store.recovery_codes_left(u["id"]) == 10
+        stored = " ".join(row[0] for row in e.acc.store.db.execute("SELECT code_hash FROM recovery_codes"))
+        assert not any(c in stored for c in codes)         # recovery codes are kept as hashes
+        m, = e.outbox.sent
+        assert "turned on" in m["subject"] and secret not in m["text"]
+        page = await (await e.c.get("/account/security")).text()
+        assert "Recovery codes left: <b>10</b>" in page and secret not in page and codes[0] not in page
+
+        # now logging in takes both steps
+        b = await e.browser()
+        r = await e.login(c=b)
+        assert r.status == 303 and r.headers["Location"] == "/login/code" and not await e.logged_in(b)
+        assert e.cookie(b) is None and e.cookie(b, "openride_step2")
+        form = await (await b.get("/login/code")).text()
+        assert 'autocomplete="one-time-code"' in form
+        r = await e.post("/login/code", c=b, code="123456")
+        assert r.status == 401 and "not right" in await r.text() and not await e.logged_in(b)
+        r = await e.post("/login/code", c=b, code=used)    # the code from setup, seen over a shoulder: used up
+        assert r.status == 401
+        e.clock.t += 30
+        r = await e.post("/login/code", c=b, code=app_code(e, secret))
+        assert r.status == 303 and r.headers["Location"] == "/account" and await e.logged_in(b)
+        assert e.cookie(b, "openride_step2") is None
+        assert "Logged in (password + code)" in await (await b.get("/account/security")).text()
+    run(test, tmp_path)
+
+
+def test_the_second_step_cannot_be_skipped(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        secret, codes = await turn_on_two_step(e)
+        await e.post("/logout", form_at="/account")
+        b = await e.browser()
+        assert (await b.get("/login/code", allow_redirects=False)).headers["Location"] == "/login"     # no password yet
+        r = await b.post("/login/code", data={"csrf": await e.csrf("/login", b), "code": app_code(e, secret)}, allow_redirects=False)
+        assert r.headers["Location"] == "/login" and not await e.logged_in(b)
+
+        await e.login(c=b)                                 # the password alone opens nothing
+        for url in ("/account", "/account/security", "/account/password"):
+            assert (await b.get(url, allow_redirects=False)).headers["Location"] == "/login"
+        e.clock.t += 301                                   # and the second step has to come within five minutes
+        r = await e.post("/login/code", c=b, form_at="/login", code=app_code(e, secret))
+        assert r.headers["Location"] == "/login" and not await e.logged_in(b)
+
+        # resetting the password by email is not a way round it either
+        await e.post("/forgot", email="rider@example.com", c=b)
+        link = e.reset_link()
+        fields = dict(re.findall(r'name="(csrf|token)" value="([^"]+)"', await (await b.get(link)).text()))
+        assert (await b.post("/reset", data={**fields, "password": NEW, "password2": NEW})).status == 200
+        assert not await e.logged_in(b) and e.user()["totp_enabled_at"]
+        r = await e.login(password=NEW, c=b)
+        assert r.headers["Location"] == "/login/code" and not await e.logged_in(b)
+        e.clock.t += 30
+        assert (await e.post("/login/code", c=b, code=app_code(e, secret))).headers["Location"] == "/account"
+    run(test, tmp_path)
+
+
+def test_recovery_codes_work_once(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        secret, codes = await turn_on_two_step(e)
+        e.outbox.sent.clear()
+        b = await e.browser()
+        await e.login(c=b)
+        r = await e.post("/login/code", c=b, code=codes[3].upper().replace("-", " "))      # however it is typed
+        assert r.headers["Location"] == "/account" and await e.logged_in(b)
+        note = next(m for m in e.outbox.sent if "recovery code" in m["subject"])
+        assert "9 left" in note["text"] and codes[3] not in note["text"]
+        assert "Recovery codes left: <b>9</b>" in await (await b.get("/account/security")).text()
+
+        c = await e.browser()
+        await e.login(c=c)
+        assert (await e.post("/login/code", c=c, code=codes[3])).status == 401             # spent
+        assert (await e.post("/login/code", c=c, code="aaaa-bbbb-cccc")).status == 401
+        assert (await e.post("/login/code", c=c, code=codes[4])).headers["Location"] == "/account"
+
+        # a new set, which takes a code from the app, replaces the old one
+        r = await e.post("/account/2fa/codes", form_at="/account/security", code="000000")
+        assert r.status == 400
+        r = await e.post("/account/2fa/codes", form_at="/account/security", code=app_code(e, secret))
+        fresh = re.search(r'<pre class="codes">([^<]+)</pre>', await r.text()).group(1).split()
+        assert len(fresh) == 10 and not set(fresh) & set(codes) and e.acc.store.recovery_codes_left(e.user()["id"]) == 10
+        d = await e.browser()
+        await e.login(c=d)
+        assert (await e.post("/login/code", c=d, code=codes[5])).status == 401
+        assert (await e.post("/login/code", c=d, code=fresh[0])).headers["Location"] == "/account"
+    run(test, tmp_path)
+
+
+def test_guessing_login_codes_is_slowed_down(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        secret, codes = await turn_on_two_step(e)
+        b = await e.browser()
+        await e.login(c=b)
+        statuses = [(await e.post("/login/code", c=b, code=f"{i:06d}")).status for i in range(6)]
+        assert statuses == [401] * 5 + [429]
+        r = await e.post("/login/code", c=b, code=app_code(e, secret))
+        assert r.status == 429 and not await e.logged_in(b)                # even the right code waits
+        assert (await e.post("/login/code", c=b, code=codes[0])).status == 429
+        assert e.acc.store.recovery_codes_left(e.user()["id"]) == 10       # and no recovery code was spent
+        e.clock.t += 901
+        await e.login(c=b)
+        assert (await e.post("/login/code", c=b, code=app_code(e, secret))).headers["Location"] == "/account"
+        assert "Wrong login code" in await (await b.get("/account/security")).text()
+    run(test, tmp_path)
+
+
+def test_turning_two_step_off_takes_the_password_and_a_code(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        secret, codes = await turn_on_two_step(e)
+        e.outbox.sent.clear()
+
+        async def off(**form):
+            return await e.post("/account/2fa/disable", form_at="/account/security", **form)
+        for form in ({"current": GOOD}, {"code": app_code(e, secret)}, {"current": "wrong-password-here", "code": app_code(e, secret)},
+                     {"current": GOOD, "code": "000000"}, {}):
+            r = await off(**form)
+            assert r.status == 400 and e.user()["totp_enabled_at"], form
+        e.clock.t += 30
+        r = await off(current=GOOD, code=app_code(e, secret))
+        assert r.status == 303 and r.headers["Location"] == "/account/security?off"
+        u = e.user()
+        assert u["totp_enabled_at"] is None and u["totp_secret"] is None and e.count("recovery_codes") == 0
+        m, = e.outbox.sent
+        assert "turned off" in m["subject"]
+        assert (await e.login(c=await e.browser())).headers["Location"] == "/account"
+        for url in ("/account/2fa/start", "/account/2fa/confirm", "/account/2fa/codes", "/account/2fa/disable"):
+            assert (await e.c.post(url, data={"current": GOOD}, allow_redirects=False)).status == 403       # no form token
+            anon = await e.browser()
+            assert (await anon.post(url, data={}, allow_redirects=False)).headers["Location"] == "/login"
+    run(test, tmp_path)
+
+
+# ============================================ a password that leaks later --
+def test_a_password_found_in_a_breach_after_sign_up_must_be_changed(tmp_path):
+    async def test(e):
+        await e.register()
+        assert (await e.login()).headers["Location"] == "/account" and await e.logged_in()
+        await e.post("/logout", form_at="/account")
+        assert not e.outbox.sent and not e.user()["must_change_password"]
+
+        e.breached = True                                  # the password turns up in someone else's breach
+        assert (await e.login()).headers["Location"] == "/account"         # the login itself is not held up
+        assert e.user()["must_change_password"] == 1
+        m, = e.outbox.sent
+        assert m["subject"] == "Change your openride password" and GOOD not in m["text"]
+        for url in ("/account", "/account/security"):
+            assert (await e.c.get(url, allow_redirects=False)).headers["Location"] == "/account/password"
+        r = await e.post("/account/2fa/start", form_at="/account/password", current=GOOD)
+        assert r.headers["Location"] == "/account/password" and e.user()["totp_secret"] is None
+        assert "appeared in a data breach" in await (await e.c.get("/account/password")).text()
+        r = await e.post("/account/password", current=GOOD, password=NEW, password2=NEW)
+        assert r.status == 400 and "data breach" in await r.text()         # and the new one is checked too
+
+        e.breached = False
+        r = await e.post("/account/password", current=GOOD, password=NEW, password2=NEW)
+        assert r.headers["Location"] == "/account?changed" and not e.user()["must_change_password"]
+        assert (await e.c.get("/account")).status == 200
+        log = await (await e.c.get("/account/security")).text()
+        assert "Password found in a data breach" in log and "Password changed" in log
+    run(test, tmp_path)
+
+
+def test_a_breached_password_is_reported_once_and_logging_out_still_works(tmp_path):
+    async def test(e):
+        await e.register()
+        e.breached = True
+        await e.login()
+        await e.login(c=await e.browser())
+        assert [m["subject"] for m in e.outbox.sent].count("Change your openride password") == 1
+        r = await e.post("/logout", form_at="/account/password")
+        assert r.headers["Location"] == "/login" and not await e.logged_in()
+        e.breached = False                                 # a reset by email clears it as well
+        await e.post("/forgot", email="rider@example.com")
+        fields = dict(re.findall(r'name="(csrf|token)" value="([^"]+)"', await (await e.c.get(e.reset_link())).text()))
+        await e.c.post("/reset", data={**fields, "password": NEW, "password2": NEW})
+        assert not e.user()["must_change_password"]
+    run(test, tmp_path)
+
+
+# ============================================= security log and devices --
+def test_security_log_devices_and_new_login_notice(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login(password="not-the-right-password")
+        await e.login()
+        assert not e.outbox.sent                           # the account's first browser is not news
+        page = await (await e.c.get("/account/security")).text()
+        for line in ("Account created", "Email address confirmed", "Wrong password", "Logged in (password)", "(this device)"):
+            assert line in page
+        assert page.index("Logged in (password)") < page.index("Wrong password") < page.index("Account created")       # newest first
+
+        phone = await e.browser()
+        phone.session.headers["User-Agent"] = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1"
+        e.clock.t += 3600
+        await e.login(c=phone)
+        m, = e.outbox.sent
+        assert m["subject"] == "New login to your openride account" and "Safari on iPhone" in m["text"] and "/account/security" in m["text"]
+        e.outbox.sent.clear()
+        await e.post("/logout", c=phone, form_at="/account")
+        await e.login(c=phone)
+        assert not e.outbox.sent                           # the same browser again: no second notice
+
+        page = await (await e.c.get("/account/security")).text()
+        assert page.count("<li><b>") == 2 and "Safari on iPhone" in page and "First login from this browser" in page
+        assert page.count("(this device)") == 1 and page.count("Log this device out") == 1
+        other = int(re.search(r'name="id" value="(\d+)"', page).group(1))
+        r = await e.post("/account/sessions/end", form_at="/account/security", id=str(other))
+        assert r.headers["Location"] == "/account/security?ended" and not await e.logged_in(phone) and await e.logged_in()
+        assert "A device was logged out" in await (await e.c.get("/account/security")).text()
+    run(test, tmp_path)
+
+
+def test_one_rider_cannot_see_or_end_another_riders_logins(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.register("other@example.com", name="Bo Other")
+        await e.login()
+        b = await e.browser()
+        b.session.headers["User-Agent"] = '<script>alert(1)</script> Firefox/130.0'
+        await e.login("other@example.com", c=b)
+        mine = e.acc.store.sessions(e.user()["id"])[0]["id"]
+        for bad in (str(mine), "0", "-1", "abc", "", "9" * 30):
+            r = await e.post("/account/sessions/end", c=b, form_at="/account/security", id=bad)
+            assert r.headers["Location"] == "/account/security"
+        assert await e.logged_in() and e.sessions() == 2
+        theirs = await (await b.get("/account/security")).text()
+        assert "rider@example.com" not in theirs and "Ada Rider" not in theirs and "<script>alert" not in theirs
+        assert "Firefox" in theirs
+        assert (await (await e.browser()).get("/account/security", allow_redirects=False)).headers["Location"] == "/login"
+    run(test, tmp_path)
+
+
+def test_the_security_log_is_kept_for_half_a_year(tmp_path):
+    s = Store(tmp_path / "x.db", now=(clock := Clock()))
+    uid = s.db.execute("INSERT INTO users (email, display_name, password_hash, created_at, email_verified_at, terms_version, "
+                       "terms_accepted_at) VALUES ('a@example.com', 'A', 'h', 1, 1, 't', 1)").lastrowid
+    s.log_event(uid, "login", "203.0.113.9", "Firefox/130.0", "password")
+    clock.t += db.EVENTS_KEEP_S - 10
+    s.log_event(uid, "logout")
+    s.purge()
+    assert [x["kind"] for x in s.events(uid)] == ["logout", "login"]
+    clock.t += 20
+    s.purge()
+    assert [x["kind"] for x in s.events(uid)] == ["logout"]
+    assert s.seen_device(uid, "device-a") == (True, True) and s.seen_device(uid, "device-a") == (False, False)
+    assert s.seen_device(uid, "device-b") == (True, False)
+    s.db.execute("DELETE FROM users")                      # deleting an account takes its log and devices with it
+    assert s.db.execute("SELECT (SELECT COUNT(*) FROM events) + (SELECT COUNT(*) FROM devices)").fetchone()[0] == 0
+
+
+def test_browser_names_are_readable():
+    from openride.accounts.pages import browser
+    assert browser("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36") == "Chrome on macOS"
+    assert browser("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36 Edg/131.0") == "Edge on Windows"
+    assert browser("Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0") == "Firefox on Linux"
+    assert browser("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15") == "Safari on macOS"
+    assert browser("") == "Unknown browser" and browser("curl/8.7.1") == "curl"
+
+
+# ====================================== signing in with Google or Microsoft --
+GOOGLE = dict(google_client_id="google-app-id", google_client_secret="google-app-secret")
+BOTH = dict(GOOGLE, microsoft_client_id="ms-app-id", microsoft_client_secret="ms-app-secret")
+MS_ISSUER = "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0"
+
+
+def id_token(**claims):
+    def part(d):
+        return base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
+    return f'{part({"alg": "RS256"})}.{part(claims)}.signature-not-checked'
+
+
+def test_id_tokens_are_only_believed_for_this_request():
+    g = providers.google("google-app-id", "s3cret-value")
+    now = 1_800_000_000
+    good = dict(iss="https://accounts.google.com", aud="google-app-id", exp=now + 600, nonce="n-1", sub="g-123",
+                email="Rider@Example.com", email_verified=True, name="Ada Rider")
+    who = g.identity(id_token(**good), "n-1", now)
+    assert (who.subject, who.email, who.name, who.email_verified) == ("g-123", "Rider@Example.com", "Ada Rider", True)
+    assert g.identity(id_token(**{**good, "aud": ["google-app-id", "x"], "azp": "google-app-id"}), "n-1", now).subject == "g-123"
+    for change, why in (({"iss": "https://evil.example"}, "did not come from"), ({"aud": "another-app"}, "another application"),
+                        ({"aud": ["google-app-id", "x"]}, "another application"), ({"exp": now - 120}, "expired"),
+                        ({"exp": "soon"}, "expired"), ({"nonce": "n-2"}, "does not belong"), ({"nonce": None}, "does not belong"),
+                        ({"sub": ""}, "who you are"), ({"sub": 5}, "who you are"), ({"email": None}, "email address"),
+                        ({"email_verified": False}, "not confirmed"), ({"email_verified": "true"}, "not confirmed")):
+        with pytest.raises(providers.ProviderError, match=why):
+            g.identity(id_token(**{**good, **change}), "n-1", now)
+    with pytest.raises(providers.ProviderError):
+        g.identity(id_token(**good), "", now)              # no nonce remembered: nothing can match it
+    for junk in ("", "abc", "a.b.c", "a.%s.c" % base64.urlsafe_b64encode(b"[1]").decode()):
+        with pytest.raises(providers.ProviderError, match="could not be read"):
+            g.identity(junk, "n-1", now)
+
+    m = providers.microsoft("ms-app-id", "s")
+    who = m.identity(id_token(**{**good, "iss": MS_ISSUER, "aud": "ms-app-id", "email_verified": True}), "n-1", now)
+    assert who.email_verified is False                     # Microsoft's word about an address is never taken
+    with pytest.raises(providers.ProviderError):           # a work or school tenant is not the consumer service
+        m.identity(id_token(**{**good, "iss": "https://login.microsoftonline.com/some-company-tenant/v2.0", "aud": "ms-app-id"}), "n-1", now)
+
+    verifier, challenge = providers.pkce()
+    assert challenge == base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    q = parse_qs(urlsplit(g.authorize("https://a.example/cb", "st", "no", challenge)).query)
+    assert q["code_challenge_method"] == ["S256"] and q["response_type"] == ["code"] and "openid" in q["scope"][0]
+    assert q["client_id"] == ["google-app-id"] and "s3cret-value" not in g.authorize("https://a.example/cb", "st", "no", challenge)
+    assert "s3cret-value" not in repr(g)
+    assert list(providers.configured("id", "", "ms", "secret")) == ["microsoft"]            # half set up counts as not set up
+    assert providers.configured() == {}
+
+
+async def provider_sign_in(e, c, key="google", **claims):
+    """Go to the provider and come back, as a browser would. Returns the response to the way back."""
+    p = e.acc.providers[key]
+    r = await c.get(f"/login/{key}", allow_redirects=False)
+    return await come_back(e, c, key, r.headers["Location"], **claims)
+
+
+async def come_back(e, c, key, provider_url, code="one-time-code", state=None, **claims):
+    p = e.acc.providers[key]
+    q = {k: v[0] for k, v in parse_qs(urlsplit(provider_url).query).items()}
+    assert provider_url.startswith(p.authorize_url) and q["redirect_uri"] == f"http://127.0.0.1:8767/login/{key}/callback"
+    seen = {}
+
+    async def tokens(code, verifier, redirect_uri):        # stands in for the provider's token endpoint
+        seen.update(code=code, redirect_uri=redirect_uri)
+        assert base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode() == q["code_challenge"]
+        base = dict(iss=p.issuers[0], aud=p.client_id, exp=e.clock.t + 600, nonce=q["nonce"], email_verified=True)
+        return {"id_token": id_token(**{**base, **claims})}
+    p._fetch_tokens = tokens
+    r = await c.get(f"/login/{key}/callback", params={"code": code, "state": state or q["state"]}, allow_redirects=False)
+    await e.acc.idle()
+    e.last_exchange = seen
+    return r
+
+
+def test_sign_in_buttons_appear_only_when_set_up(tmp_path):
+    async def plain(e):
+        for url in ("/login", "/signup"):
+            assert "with Google" not in await (await e.c.get(url)).text()
+        assert (await e.c.get("/login/google")).status == 404 and (await e.c.get("/login/google/callback")).status == 404
+
+    async def google_only(e):
+        login, signup = await (await e.c.get("/login")).text(), await (await e.c.get("/signup")).text()
+        assert 'href="/login/google">Log in with Google' in login and 'href="/login/google">Sign up with Google' in signup
+        assert "Microsoft" not in login and "agree to the" in login
+        assert (await e.c.get("/login/microsoft")).status == 404 and (await e.c.get("/login/nothing")).status == 404
+        r = await e.c.get("/login/google", allow_redirects=False)
+        cookie = next(v for v in r.headers.getall("Set-Cookie") if v.startswith("openride_signin="))
+        assert r.status == 303 and "HttpOnly" in cookie and "SameSite=Lax" in cookie and "google-app-secret" not in r.headers["Location"]
+    run(plain, tmp_path / "a")
+    run(google_only, tmp_path / "b", **GOOGLE)
+
+
+def test_sign_up_and_log_in_with_google(tmp_path):
+    async def test(e):
+        r = await provider_sign_in(e, e.c, sub="g-ada", email="Ada.Rider@Gmail.com", name="Ada Rider")
+        assert r.status == 303 and r.headers["Location"] == "/account" and await e.logged_in()
+        assert e.last_exchange == {"code": "one-time-code", "redirect_uri": "http://127.0.0.1:8767/login/google/callback"}
+        u = e.user("ada.rider@gmail.com")
+        assert u["display_name"] == "Ada Rider" and u["email_verified_at"] and u["password_hash"] == "" and u["terms_version"]
+        assert not e.outbox.sent and e.cookie(e.c, "openride_signin") is None
+        page = await (await e.c.get("/account/security")).text()
+        assert "Logged in (google)" in page and "Account created (Google)" in page and "Google: connected (ada.rider@gmail.com)" in page
+        assert "You have no password" in await (await e.c.get("/account/password")).text()
+
+        b = await e.browser()                              # next time, anywhere: the same account, by Google's id for her
+        r = await provider_sign_in(e, b, sub="g-ada", email="new.address@gmail.com", name="Ada R.")
+        assert r.headers["Location"] == "/account" and e.count() == 1 and e.count("identities") == 1
+        assert "ada.rider@gmail.com" in await (await b.get("/account")).text()
+        assert (await e.login("ada.rider@gmail.com", GOOD, c=await e.browser())).status == 401      # no password to guess
+
+        # a password can be added through the reset link, and then both ways work
+        await e.post("/forgot", email="ada.rider@gmail.com", c=b)
+        fields = dict(re.findall(r'name="(csrf|token)" value="([^"]+)"', await (await b.get(e.reset_link())).text()))
+        assert (await b.post("/reset", data={**fields, "password": GOOD, "password2": GOOD})).status == 200
+        assert (await e.login("ada.rider@gmail.com", GOOD, c=await e.browser())).headers["Location"] == "/account"
+        assert (await provider_sign_in(e, await e.browser(), sub="g-ada", email="ada.rider@gmail.com")).headers["Location"] == "/account"
+    run(test, tmp_path, **GOOGLE)
+
+
+def test_a_provider_is_never_attached_by_matching_addresses(tmp_path):
+    async def test(e):
+        await e.register()                                 # Ada's account, with a password
+        b = await e.browser()                              # someone arrives from Google with her address
+        r = await provider_sign_in(e, b, sub="g-someone", email="rider@example.com", name="Someone")
+        html = await r.text()
+        assert r.status == 409 and "already exists" in html and "connect Google from your security page" in html
+        assert not await e.logged_in(b) and e.count("identities") == 0 and e.count() == 1
+        assert e.acc.hasher.verify(e.user()["password_hash"], GOOD)
+
+        # from Microsoft, whose word about an address isn't taken, not even that much is said
+        r = await provider_sign_in(e, b, "microsoft", sub="ms-someone", email="rider@example.com", name="Someone")
+        assert r.headers["Location"] == "/signup/sent" and not await e.logged_in(b) and e.count("identities") == 0
+        m, = e.outbox.sent
+        assert m["to"] == "rider@example.com" and "already" in m["subject"]
+    run(test, tmp_path, **BOTH)
+
+
+def test_connect_and_disconnect_a_provider_from_the_account(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        r = await e.post("/account/connect/google", form_at="/account/security", current="not-the-right-password")
+        assert r.status == 400 and "not your password" in await r.text()
+        assert (await e.c.post("/account/connect/google", data={"current": GOOD})).status == 403        # no other site can start it
+        r = await e.post("/account/connect/google", form_at="/account/security", current=GOOD)
+        url = re.search(r'<a class="provider" href="([^"]+)">Continue to Google', await r.text()).group(1).replace("&amp;", "&")
+        r = await come_back(e, e.c, "google", url, sub="g-ada", email="ada@gmail.com")
+        assert r.headers["Location"] == "/account/security?connected"
+        m, = e.outbox.sent
+        assert m["subject"] == "Google was connected to your openride account"
+        assert "Google: connected (ada@gmail.com)" in await (await e.c.get("/account/security")).text()
+
+        b = await e.browser()                              # now Google logs her in to that account
+        assert (await provider_sign_in(e, b, sub="g-ada", email="ada@gmail.com")).headers["Location"] == "/account"
+        assert "rider@example.com" in await (await b.get("/account")).text() and e.count() == 1
+
+        await e.register("other@example.com", name="Bo Other")       # the same Google account can't be on two riders
+        c = await e.browser()
+        await e.login("other@example.com", c=c)
+        r = await e.post("/account/connect/google", c=c, form_at="/account/security", current=GOOD)
+        url = re.search(r'href="(https://accounts[^"]+)"', await r.text()).group(1).replace("&amp;", "&")
+        r = await come_back(e, c, "google", url, sub="g-ada", email="ada@gmail.com")
+        assert r.status == 400 and "already connected" in await r.text() and e.count("identities") == 1
+
+        e.outbox.sent.clear()
+        r = await e.post("/account/disconnect/google", form_at="/account/security", current="wrong-password-here")
+        assert r.status == 400 and e.count("identities") == 1
+        r = await e.post("/account/disconnect/google", form_at="/account/security", current=GOOD)
+        assert r.headers["Location"] == "/account/security?disconnected" and e.count("identities") == 0
+        assert e.outbox.sent[0]["subject"] == "Google was disconnected from your openride account"
+        r = await provider_sign_in(e, await e.browser(), sub="g-ada", email="ada@gmail.com")
+        assert r.headers["Location"] == "/account" and e.user("ada@gmail.com")       # no longer Ada's: a new, separate account
+        assert e.user("ada@gmail.com")["id"] != e.user()["id"]
+    run(test, tmp_path, **GOOGLE)
+
+
+def test_the_only_way_in_cannot_be_disconnected(tmp_path):
+    async def test(e):
+        await provider_sign_in(e, e.c, sub="g-ada", email="ada@gmail.com", name="Ada")
+        r = await e.post("/account/disconnect/google", form_at="/account/security")
+        assert r.status == 400 and "only way you log in" in await r.text() and e.count("identities") == 1
+    run(test, tmp_path, **GOOGLE)
+
+
+def test_a_connection_started_by_one_rider_cannot_be_finished_by_another(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.register("other@example.com", name="Bo Other")
+        await e.login()
+        r = await e.post("/account/connect/google", form_at="/account/security", current=GOOD)
+        url = re.search(r'href="(https://accounts[^"]+)"', await r.text()).group(1).replace("&amp;", "&")
+        state = parse_qs(urlsplit(url).query)["state"][0]
+        b = await e.browser()                              # another rider's browser, handed the link
+        await e.login("other@example.com", c=b)
+        r = await come_back(e, b, "google", url, sub="g-x", email="x@gmail.com")
+        assert r.status == 400 and e.count("identities") == 0                # it never started in that browser
+        b.session.cookie_jar.update_cookies({"openride_signin": state}, b.make_url("/"))
+        r = await come_back(e, b, "google", url, sub="g-x", email="x@gmail.com")
+        assert r.status == 400 and e.count("identities") == 0                # and a trip is good for one try
+    run(test, tmp_path, **GOOGLE)
+
+
+def test_microsoft_accounts_confirm_their_address_by_email(tmp_path):
+    async def test(e):
+        r = await provider_sign_in(e, e.c, "microsoft", sub="ms-bo", email="bo@outlook.com", name="Bo Rider")
+        assert r.headers["Location"] == "/signup/sent" and not await e.logged_in()
+        u = e.user("bo@outlook.com")
+        assert u["email_verified_at"] is None and u["password_hash"] == "" and len(e.outbox.sent) == 1
+        r = await provider_sign_in(e, e.c, "microsoft", sub="ms-bo", email="bo@outlook.com")     # impatient: a fresh link, still no login
+        assert r.headers["Location"] == "/signup/sent" and not await e.logged_in() and len(e.outbox.sent) == 2
+        assert (await e.c.get(e.link(0))).status == 400 and (await e.confirm(e.link())).status == 200
+        r = await provider_sign_in(e, e.c, "microsoft", sub="ms-bo", email="bo@outlook.com")
+        assert r.headers["Location"] == "/account" and await e.logged_in() and e.count() == 1
+    run(test, tmp_path, **BOTH)
+
+
+def test_claiming_someone_elses_address_through_a_provider_gains_nothing(tmp_path):
+    async def test(e):
+        mallory = await e.browser()                        # Mallory's Microsoft account says it is Ada's address
+        await provider_sign_in(e, mallory, "microsoft", sub="ms-mallory", email="rider@example.com", name="Mallory")
+        assert e.count("identities") == 1 and e.user()["email_verified_at"] is None
+        await e.sign_up()                                  # Ada signs up herself: hers replaces it
+        assert e.count("identities") == 0 and e.user()["display_name"] == "Ada Rider"
+        assert (await e.confirm(e.link())).status == 200
+        e.outbox.sent.clear()
+        r = await provider_sign_in(e, mallory, "microsoft", sub="ms-mallory", email="rider@example.com", name="Mallory")
+        assert r.headers["Location"] == "/signup/sent" and not await e.logged_in(mallory) and e.count("identities") == 0
+        assert e.acc.hasher.verify(e.user()["password_hash"], GOOD)
+
+        # and the other way round: an unconfirmed password sign-up doesn't block the address's real owner
+        await e.sign_up("victim@gmail.com", password="mallorys-own-password", name="Mallory")
+        r = await provider_sign_in(e, e.c, sub="g-victim", email="victim@gmail.com", name="Vic Tim")
+        u = e.user("victim@gmail.com")
+        assert r.headers["Location"] == "/account" and u["display_name"] == "Vic Tim" and u["password_hash"] == ""
+        assert (await e.login("victim@gmail.com", "mallorys-own-password", c=await e.browser())).status == 401
+    run(test, tmp_path, **BOTH)
+
+
+def test_the_way_back_from_a_provider_is_checked(tmp_path):
+    async def test(e):
+        async def start(c, key="google"):
+            return (await c.get(f"/login/{key}", allow_redirects=False)).headers["Location"]
+
+        url = await start(e.c)
+        state = parse_qs(urlsplit(url).query)["state"][0]
+        stranger = await e.browser()                       # the address pasted into another browser
+        assert (await come_back(e, stranger, "google", url, sub="g-1", email="a@gmail.com")).status == 400
+        assert (await come_back(e, e.c, "google", url, state="x" * 43, sub="g-1", email="a@gmail.com")).status == 400
+        assert (await e.c.get("/login/google/callback", params={"code": "c"})).status == 400
+        assert (await come_back(e, e.c, "google", url, sub="g-1", email="a@gmail.com")).status == 400     # a failed try ends the trip
+
+        url = await start(e.c)                             # said no at Google's consent screen
+        state = parse_qs(urlsplit(url).query)["state"][0]
+        r = await e.c.get("/login/google/callback", params={"error": "access_denied", "state": state})
+        assert r.status == 400 and "did not complete" in await r.text()
+
+        url = await start(e.c)                             # a Google trip finished at Microsoft's door
+        state = parse_qs(urlsplit(url).query)["state"][0]
+        assert (await e.c.get("/login/microsoft/callback", params={"code": "c", "state": state})).status == 400
+
+        url = await start(e.c)                             # too slow
+        e.clock.t += db.OAUTH_TTL_S + 1
+        assert (await come_back(e, e.c, "google", url, sub="g-1", email="a@gmail.com")).status == 400
+
+        for claims, says in ((dict(sub="g-1", email="a@gmail.com", email_verified=False), "not confirmed"),
+                             (dict(sub="g-1", email="a@gmail.com", aud="another-app"), "another application"),
+                             (dict(sub="g-1", email="a@gmail.com", nonce="replayed"), "does not belong"),
+                             (dict(sub="g-1", email="not an address"), "usable email")):
+            r = await come_back(e, e.c, "google", await start(e.c), **claims)
+            assert r.status == 400 and says in await r.text(), claims
+
+        url = await start(e.c)                             # Google is down
+        state = parse_qs(urlsplit(url).query)["state"][0]
+
+        async def down(code, verifier, redirect_uri):
+            raise providers.ProviderError("Google could not be reached")
+        e.acc.providers["google"]._fetch_tokens = down
+        r = await e.c.get("/login/google/callback", params={"code": "c", "state": state})
+        assert r.status == 400 and "could not be reached" in await r.text()
+        assert e.count() == 0 and e.count("identities") == 0
+        e.clock.t += db.OAUTH_TTL_S + 1                    # abandoned trips are forgotten
+        e.acc.store.purge()
+        assert e.count("oauth_states") == 0
+    run(test, tmp_path, **BOTH)
+
+
+def test_two_step_login_applies_to_provider_sign_in_too(tmp_path):
+    async def test(e):
+        await provider_sign_in(e, e.c, sub="g-ada", email="ada@gmail.com", name="Ada")
+        secret, codes = await turn_on_two_step(e, password=None)           # no password to ask for
+        b = await e.browser()
+        r = await provider_sign_in(e, b, sub="g-ada", email="ada@gmail.com")
+        assert r.headers["Location"] == "/login/code" and not await e.logged_in(b)
+        assert (await e.post("/login/code", c=b, code=app_code(e, secret))).headers["Location"] == "/account"
+        assert "Logged in (google + code)" in await (await b.get("/account/security")).text()
+    run(test, tmp_path, **GOOGLE)
+
+
+def test_provider_settings_come_from_the_environment_and_stay_out_of_logs():
+    cfg = Config.from_env({"OPENRIDE_GOOGLE_CLIENT_ID": " id ", "OPENRIDE_GOOGLE_CLIENT_SECRET": "g-secret-value",
+                           "OPENRIDE_MICROSOFT_CLIENT_ID": "ms", "OPENRIDE_MICROSOFT_CLIENT_SECRET": "ms-secret-value"})
+    assert cfg.google_client_id == "id" and "g-secret-value" not in repr(cfg) and "ms-secret-value" not in repr(cfg)
+
+
+def test_older_accounts_keep_working_after_the_security_upgrade(tmp_path):
+    """A database from before two-step login: its riders, sessions and passwords carry over."""
+    path = tmp_path / "v3.db"
+    raw = sqlite3.connect(path)
+    for n in range(3):
+        raw.executescript(db.MIGRATIONS[n])
+    hashed = passwords.Hasher(**FAST).hash(GOOD)
+    raw.execute("INSERT INTO users (email, display_name, password_hash, created_at, email_verified_at, terms_version, "
+                "terms_accepted_at) VALUES ('rider@example.com', 'Ada Rider', ?, 5, 6, 't', 5)", (hashed,))
+    raw.execute("INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at) VALUES (1, ?, ?, ?, ?)",
+                (hashlib.sha256(b"old-session-token-0123456789").hexdigest(), 1_800_000_000, 1_800_000_000, 1_900_000_000))
+    raw.execute("PRAGMA user_version = 3")
+    raw.commit()
+    raw.close()
+
+    env = Env(tmp_path)
+    env.cfg.db_path = str(path)
+
+    async def test():
+        async with env as e:
+            assert e.acc.store.version() == len(db.MIGRATIONS)
+            u = e.user()
+            assert u["totp_enabled_at"] is None and u["must_change_password"] == 0
+            r = await e.c.get("/account/security", headers={"Cookie": "openride_session=old-session-token-0123456789"})
+            assert r.status == 200 and "(this device)" in await r.text()
+            assert (await e.login()).headers["Location"] == "/account"
+    asyncio.run(test())

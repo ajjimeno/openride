@@ -217,8 +217,10 @@ connections from one address, 2,000 rooms.
 `openride accounts` is the start of a hosted service where riders keep a profile. So far a
 rider can sign up with a name, an email address and a password, confirm the address through
 a link sent by email, log in and out (on one device or all of them), change the password,
-and reset a forgotten one by email. The rider profile, subscriptions and ride upload are not
-built yet. It is not needed to ride.
+and reset a forgotten one by email. They can also sign in with Google or Microsoft, turn on
+two-step login with an authenticator app, and see their devices and recent activity on a
+security page. The rider profile, subscriptions and ride upload are not built yet. It is not
+needed to ride.
 
 It runs on a server, like the relay, and needs one extra package:
 
@@ -244,6 +246,8 @@ Settings come from the environment:
 | `OPENRIDE_MAIL_FROM` | the sender, e.g. `openride <no-reply@example.org>` |
 | `OPENRIDE_ACCOUNTS_DB` | the database file (default: `~/.openride/accounts/accounts.db`) |
 | `OPENRIDE_ACCOUNTS_BREACH_CHECK` | `0` turns off the breached-password check |
+| `OPENRIDE_GOOGLE_CLIENT_ID`, `OPENRIDE_GOOGLE_CLIENT_SECRET` | offer *Log in with Google* |
+| `OPENRIDE_MICROSOFT_CLIENT_ID`, `OPENRIDE_MICROSOFT_CLIENT_SECRET` | offer *Log in with Microsoft* (personal accounts: Outlook.com, Hotmail, Live) |
 
 How passwords are handled (following NIST SP 800-63B-4 and the OWASP cheat sheets): at least 15
 characters and up to 128, with no rules about capitals or symbols; passwords that are easy to
@@ -257,8 +261,30 @@ the same answer. A login lasts a
 month at most and ends after two weeks without a visit; changing or resetting the password
 logs out every other device and sends the account a notice. The breach check asks
 [Have I Been Pwned](https://haveibeenpwned.com/Passwords) with the first five characters of the
-password's SHA-1, never the password. The *Terms* and *Privacy policy* pages are placeholders:
-whoever runs the service has to write them before opening sign-up to the public.
+password's SHA-1, never the password. The same check runs after each login, so a password that
+leaks later has to be changed at the next visit. The *Terms* and *Privacy policy* pages are
+placeholders: whoever runs the service has to write them before opening sign-up to the public.
+
+**Two-step login.** On the security page a rider can add an authenticator app (any TOTP app:
+enter the setup key by hand; there is no QR code yet). Logging in then also takes the app's
+six-digit code, however they log in, including after a password reset and through Google or
+Microsoft. Ten single-use recovery codes are shown once for a lost phone. Turning it off takes
+the password and a code. There is no other way back in if the app and the codes are both lost.
+
+**Security page.** Devices that are logged in (each can be logged out), and the last 25 things
+that happened to the account: logins, wrong passwords, password and two-step changes. A login
+from a browser the account hasn't seen before is reported by email. The log keeps the network
+address and browser of each event for 180 days.
+
+**Google and Microsoft.** Register an application with the provider (Google Cloud console →
+*OAuth client ID*, type *Web application*; Microsoft Entra → *App registrations*, account type
+*Personal Microsoft accounts*), give it the redirect address
+`https://accounts.example.org/login/google/callback` (or `/login/microsoft/callback`), and set
+the client ID and secret above. The buttons appear once both are set. openride asks only for
+the rider's name and email address and never sees their Google or Microsoft password. A
+provider is never joined to an existing account by matching email addresses: the account's
+owner connects it from the security page. Google's verified addresses are accepted as
+confirmed; an account created through Microsoft still confirms its address by email.
 
 ### A tablet as the screen (Amazon Fire, iPad, Android)
 
@@ -478,7 +504,7 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - `openride/physics.py`: power → speed (gravity, rolling resistance, aerodynamic drag with
   altitude, inertia).
 - `openride/accounts/`: the online accounts service (database and migrations, password rules,
-  mail, pages, web app).
+  two-step login, Google/Microsoft sign-in, mail, pages, web app).
 - `openride/places.py`: the country and region of a route's start, for the grouped route list.
 - `openride/route.py`: GPX/TCX parsing, 10 m resampling, DEM fill, median + Gaussian elevation
   smoothing, grade lookup.
@@ -501,8 +527,9 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - `tests/test_controls.py`: Zwift controller messages, the handshake (fake BLE client),
   button actions, and presses reaching the ride over the WebSocket.
 - `tests/test_accounts.py`: the accounts service: migrations, password rules, sign-up with
-  email confirmation, logging in and out, sessions, and changing and resetting passwords, over
-  real HTTP (in-memory outbox, no network).
+  email confirmation, logging in and out, sessions, changing and resetting passwords, two-step
+  login, the security log, and Google/Microsoft sign-in (with a stand-in for the provider),
+  over real HTTP (in-memory outbox, no network).
 - `tests/test_core.py`: protocol parsing, physics, routes, workouts, recording and TCX.
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with

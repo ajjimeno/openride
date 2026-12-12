@@ -65,6 +65,55 @@ MIGRATIONS = [
     );
     CREATE INDEX attempts_key ON attempts(key_hash, at);
     """,
+    # 4: two-step login, the security log, known devices, and signing in through a provider.
+    #    A user whose password_hash is '' has no password (they sign in through a provider).
+    """
+    ALTER TABLE users ADD COLUMN totp_secret TEXT;
+    ALTER TABLE users ADD COLUMN totp_enabled_at INTEGER;
+    ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT '';
+    CREATE TABLE recovery_codes (
+        id        INTEGER PRIMARY KEY,
+        user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        code_hash TEXT NOT NULL UNIQUE,
+        used_at   INTEGER
+    );
+    CREATE TABLE events (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        at         INTEGER NOT NULL,
+        kind       TEXT NOT NULL,
+        ip         TEXT NOT NULL DEFAULT '',
+        user_agent TEXT NOT NULL DEFAULT '',
+        detail     TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX events_user ON events(user_id, at);
+    CREATE TABLE devices (
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        device_hash TEXT NOT NULL,
+        first_seen  INTEGER NOT NULL,
+        PRIMARY KEY (user_id, device_hash)
+    );
+    CREATE TABLE identities (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        provider   TEXT NOT NULL,
+        subject    TEXT NOT NULL,                    -- the provider's permanent id for the person
+        email      TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        UNIQUE (provider, subject)
+    );
+    CREATE INDEX identities_user ON identities(user_id);
+    CREATE TABLE oauth_states (
+        state_hash TEXT PRIMARY KEY,
+        provider   TEXT NOT NULL,
+        nonce      TEXT NOT NULL,
+        verifier   TEXT NOT NULL,
+        user_id    INTEGER REFERENCES users(id) ON DELETE CASCADE,   -- set when connecting to an account
+        expires_at INTEGER NOT NULL
+    );
+    """,
 ]
 
 VERIFY_TTL_S = 3600            # an emailed confirmation link works for an hour
@@ -73,6 +122,9 @@ SESSION_TTL_S = 30 * 86400     # a login lasts a month at most...
 SESSION_IDLE_S = 14 * 86400    # ...and ends after two weeks without a visit
 SESSION_TOUCH_S = 300          # how often a visit is written down
 ATTEMPTS_KEEP_S = 3600         # the longest window any limit looks back over
+MFA_TTL_S = 300                # time to type the second step after the password
+OAUTH_TTL_S = 600              # time to come back from Google or Microsoft
+EVENTS_KEEP_S = 180 * 86400    # how long the security log goes back
 UNVERIFIED_TTL_S = 86400       # a sign-up that is never confirmed is forgotten after a day
 
 
@@ -156,7 +208,7 @@ class Store:
                     self.db.execute("UPDATE users SET display_name = ?, password_hash = ?, created_at = ?, "
                                     "terms_version = ?, terms_accepted_at = ? WHERE id = ?",
                                     (display_name, password_hash, now, terms_version, now, uid))
-                    self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'verify'", (uid,))
+                    self._forget_unconfirmed(uid)
                 else:
                     outcome = "new"
                     uid = self.db.execute(
@@ -168,6 +220,14 @@ class Store:
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
+
+    def _forget_unconfirmed(self, uid: int) -> None:
+        """Drop everything an earlier, never-confirmed sign-up left on an account that is
+        being claimed again: its links, and any provider or second step it had attached."""
+        self.db.execute("DELETE FROM email_tokens WHERE user_id = ?", (uid,))
+        for table in ("identities", "sessions", "recovery_codes", "devices"):
+            self.db.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
+        self.db.execute("UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = 0 WHERE id = ?", (uid,))
 
     def _new_token(self, uid: int, purpose: str, ttl: int, now: int) -> str:
         """A fresh emailed-link token (inside the caller's transaction). Only its hash is kept."""
@@ -209,20 +269,43 @@ class Store:
                 raise
 
     # ------------------------------------------------------------ sessions --
-    def create_session(self, user_id: int, user_agent: str = "") -> str:
+    def create_session(self, user_id: int, user_agent: str = "", ip: str = "") -> str:
         """Log a browser in. Returns the token for its cookie; only the hash is kept."""
         now, token = int(self.now()), secrets.token_urlsafe(32)
         with self._lock:
-            self.db.execute("INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at, user_agent) "
-                            "VALUES (?, ?, ?, ?, ?, ?)", (user_id, token_hash(token), now, now, now + SESSION_TTL_S, user_agent[:200]))
+            self.db.execute("INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at, user_agent, ip) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (user_id, token_hash(token), now, now, now + SESSION_TTL_S, user_agent[:200], ip[:64]))
         return token
+
+    def sessions(self, user_id: int) -> list[sqlite3.Row]:
+        """The account's live logins, newest first."""
+        now = int(self.now())
+        with self._lock:
+            return self.db.execute("SELECT id, token_hash, created_at, last_seen_at, user_agent, ip FROM sessions "
+                                   "WHERE user_id = ? AND expires_at > ? AND last_seen_at > ? ORDER BY created_at DESC, id DESC",
+                                   (user_id, now, now - SESSION_IDLE_S)).fetchall()
+
+    def delete_session_id(self, user_id: int, session_id: int) -> bool:
+        """End one of the account's logins (never anyone else's)."""
+        with self._lock:
+            return self.db.execute("DELETE FROM sessions WHERE id = ? AND user_id = ?", (session_id, user_id)).rowcount == 1
+
+    def seen_device(self, user_id: int, device: str) -> tuple[bool, bool]:
+        """Remember that this browser has logged in to the account. Returns ``(new, first)``:
+        whether the account had not seen it before, and whether it is the account's first ever."""
+        with self._lock:
+            had = self.db.execute("SELECT COUNT(*) FROM devices WHERE user_id = ?", (user_id,)).fetchone()[0]
+            new = self.db.execute("INSERT OR IGNORE INTO devices (user_id, device_hash, first_seen) VALUES (?, ?, ?)",
+                                  (user_id, token_hash(device), int(self.now()))).rowcount == 1
+        return new, had == 0
 
     def session_user(self, token: str) -> Optional[sqlite3.Row]:
         """The user a session cookie belongs to, or None if the login has ended."""
         now, h = int(self.now()), token_hash(token)
         with self._lock:
             row = self.db.execute(
-                "SELECT u.*, s.last_seen_at AS session_seen FROM sessions s JOIN users u ON u.id = s.user_id "
+                "SELECT u.*, s.last_seen_at AS session_seen, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id "
                 "WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ?", (h, now, now - SESSION_IDLE_S)).fetchone()
             if row and now - row["session_seen"] >= SESSION_TOUCH_S:
                 self.db.execute("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", (now, h))
@@ -243,19 +326,20 @@ class Store:
         with self._lock:
             self.db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
 
-    def change_password(self, user_id: int, password_hash: str, user_agent: str = "") -> str:
+    def change_password(self, user_id: int, password_hash: str, user_agent: str = "", ip: str = "") -> str:
         """Set a new password. Every login of the account ends, reset links stop working, and
         the browser that made the change gets a new session: its token is returned."""
         now, token = int(self.now()), secrets.token_urlsafe(32)
         with self._lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
-                self.db.execute("UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?",
-                                (password_hash, now, user_id))
+                self.db.execute("UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = 0 "
+                                "WHERE id = ?", (password_hash, now, user_id))
                 self.db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
                 self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'reset'", (user_id,))
-                self.db.execute("INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at, user_agent) "
-                                "VALUES (?, ?, ?, ?, ?, ?)", (user_id, token_hash(token), now, now, now + SESSION_TTL_S, user_agent[:200]))
+                self.db.execute("INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at, user_agent, ip) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                (user_id, token_hash(token), now, now, now + SESSION_TTL_S, user_agent[:200], ip[:64]))
                 self.db.execute("COMMIT")
             except BaseException:
                 self.db.execute("ROLLBACK")
@@ -289,7 +373,8 @@ class Store:
                     self.db.execute("COMMIT")
                     return None
                 uid = self.db.execute("SELECT user_id FROM email_tokens WHERE token_hash = ?", (h,)).fetchone()[0]
-                self.db.execute("UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?", (password_hash, now, uid))
+                self.db.execute("UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = 0 "
+                                "WHERE id = ?", (password_hash, now, uid))
                 self.db.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
                 user = self.db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
                 self.db.execute("COMMIT")
@@ -297,6 +382,200 @@ class Store:
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
+
+    def flag_breached(self, user_id: int) -> bool:
+        """The account's password turned up in a breach: it has to be changed at the next
+        visit. Returns False if that was already known."""
+        with self._lock:
+            return self.db.execute("UPDATE users SET must_change_password = 1 WHERE id = ? AND must_change_password = 0",
+                                   (user_id,)).rowcount == 1
+
+    # ------------------------------------------------------ two-step login --
+    def start_totp(self, user_id: int, secret: str) -> None:
+        """Keep a new authenticator secret until its first code proves the app has it."""
+        with self._lock:
+            self.db.execute("UPDATE users SET totp_secret = ?, totp_last_step = 0 WHERE id = ? AND totp_enabled_at IS NULL",
+                            (secret, user_id))
+
+    def use_totp_step(self, user_id: int, step: int) -> bool:
+        """Mark a code's time step as used. False if that step, or a later one, already was:
+        a code seen over someone's shoulder can't be used again."""
+        with self._lock:
+            return self.db.execute("UPDATE users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?",
+                                   (step, user_id, step)).rowcount == 1
+
+    def enable_totp(self, user_id: int, code_hashes: list[str]) -> None:
+        """Turn two-step login on, with a fresh set of recovery codes (given as hashes)."""
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.db.execute("UPDATE users SET totp_enabled_at = ? WHERE id = ? AND totp_secret IS NOT NULL",
+                                (int(self.now()), user_id))
+                self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user_id,))
+                self.db.executemany("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)",
+                                    [(user_id, h) for h in code_hashes])
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    def replace_recovery_codes(self, user_id: int, code_hashes: list[str]) -> None:
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user_id,))
+                self.db.executemany("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)",
+                                    [(user_id, h) for h in code_hashes])
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    def disable_totp(self, user_id: int) -> None:
+        with self._lock:
+            self.db.execute("UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = 0 WHERE id = ?", (user_id,))
+            self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user_id,))
+
+    def use_recovery_code(self, user_id: int, code_hash: str) -> bool:
+        """Spend a recovery code. Each works once."""
+        with self._lock:
+            return self.db.execute("UPDATE recovery_codes SET used_at = ? WHERE user_id = ? AND code_hash = ? AND used_at IS NULL",
+                                   (int(self.now()), user_id, code_hash)).rowcount == 1
+
+    def recovery_codes_left(self, user_id: int) -> int:
+        with self._lock:
+            return self.db.execute("SELECT COUNT(*) FROM recovery_codes WHERE user_id = ? AND used_at IS NULL",
+                                   (user_id,)).fetchone()[0]
+
+    def start_mfa(self, user_id: int) -> str:
+        """The password was right; this token stands for "now the second step" for a few minutes."""
+        now = int(self.now())
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                token = self._new_token(user_id, "mfa", MFA_TTL_S, now)
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+        return token
+
+    def end_token(self, token: str) -> None:
+        with self._lock:
+            self.db.execute("DELETE FROM email_tokens WHERE token_hash = ?", (token_hash(token),))
+
+    # -------------------------------------------------------- security log --
+    def log_event(self, user_id: int, kind: str, ip: str = "", user_agent: str = "", detail: str = "") -> None:
+        with self._lock:
+            self.db.execute("INSERT INTO events (user_id, at, kind, ip, user_agent, detail) VALUES (?, ?, ?, ?, ?, ?)",
+                            (user_id, int(self.now()), kind, ip[:64], user_agent[:200], detail[:200]))
+
+    def events(self, user_id: int, limit: int = 25) -> list[sqlite3.Row]:
+        with self._lock:
+            return self.db.execute("SELECT at, kind, ip, user_agent, detail FROM events WHERE user_id = ? "
+                                   "ORDER BY at DESC, id DESC LIMIT ?", (user_id, limit)).fetchall()
+
+    # ----------------------------------------------- signing in elsewhere --
+    def save_oauth_state(self, state: str, provider: str, nonce: str, verifier: str, user_id: Optional[int] = None) -> None:
+        with self._lock:
+            self.db.execute("INSERT INTO oauth_states (state_hash, provider, nonce, verifier, user_id, expires_at) "
+                            "VALUES (?, ?, ?, ?, ?, ?)",
+                            (token_hash(state), provider, nonce, verifier, user_id, int(self.now()) + OAUTH_TTL_S))
+
+    def take_oauth_state(self, state: str) -> Optional[sqlite3.Row]:
+        """What was remembered when the rider was sent to the provider. It can be taken once."""
+        h = token_hash(state)
+        with self._lock:
+            row = self.db.execute("SELECT * FROM oauth_states WHERE state_hash = ?", (h,)).fetchone()
+            self.db.execute("DELETE FROM oauth_states WHERE state_hash = ?", (h,))
+        return row if row and row["expires_at"] > int(self.now()) else None
+
+    def identity_user(self, provider: str, subject: str) -> Optional[sqlite3.Row]:
+        with self._lock:
+            return self.db.execute("SELECT u.* FROM identities i JOIN users u ON u.id = i.user_id "
+                                   "WHERE i.provider = ? AND i.subject = ?", (provider, subject)).fetchone()
+
+    def identities(self, user_id: int) -> list[sqlite3.Row]:
+        with self._lock:
+            return self.db.execute("SELECT provider, email, created_at FROM identities WHERE user_id = ? ORDER BY provider",
+                                   (user_id,)).fetchall()
+
+    def link_identity(self, user_id: int, provider: str, subject: str, email: str = "") -> bool:
+        """Connect a provider account. False if it is already connected to someone else, or
+        the user already has one from that provider."""
+        with self._lock:
+            if self.db.execute("SELECT 1 FROM identities WHERE (provider = ? AND subject = ?) OR (provider = ? AND user_id = ?)",
+                               (provider, subject, provider, user_id)).fetchone():
+                return False
+            self.db.execute("INSERT INTO identities (user_id, provider, subject, email, created_at) VALUES (?, ?, ?, ?, ?)",
+                            (user_id, provider, subject, email[:254], int(self.now())))
+            return True
+
+    def unlink_identity(self, user_id: int, provider: str) -> bool:
+        with self._lock:
+            return self.db.execute("DELETE FROM identities WHERE user_id = ? AND provider = ?", (user_id, provider)).rowcount > 0
+
+    def provider_sign_up(self, email: str, display_name: str, provider: str, subject: str, verified: bool,
+                         terms_version: str) -> tuple[str, Optional[sqlite3.Row], Optional[str]]:
+        """A first sign-in through a provider. Returns ``(outcome, user, token)``:
+
+        - ``("exists", None, None)``: a confirmed account already has the address. It is not
+          touched, and the provider is not connected to it: its owner does that, logged in.
+        - ``("ready", user, None)``: the provider vouches for the address, so the account is
+          confirmed and can be logged in to straight away.
+        - ``("confirm", user, token)``: the address still has to be confirmed by our own link.
+
+        An earlier sign-up for the address that was never confirmed is replaced, as in ``sign_up``.
+        """
+        now = int(self.now())
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self.db.execute("SELECT id, email_verified_at FROM users WHERE email = ?", (email,)).fetchone()
+                if row and row["email_verified_at"]:
+                    self.db.execute("COMMIT")
+                    return "exists", None, None
+                if row:
+                    uid = row["id"]
+                    self._forget_unconfirmed(uid)
+                    self.db.execute("UPDATE users SET display_name = ?, password_hash = '', created_at = ?, terms_version = ?, "
+                                    "terms_accepted_at = ?, must_change_password = 0 WHERE id = ?",
+                                    (display_name, now, terms_version, now, uid))
+                else:
+                    uid = self.db.execute(
+                        "INSERT INTO users (email, display_name, password_hash, created_at, terms_version, terms_accepted_at) "
+                        "VALUES (?, ?, '', ?, ?, ?)", (email, display_name, now, terms_version, now)).lastrowid
+                self.db.execute("INSERT INTO identities (user_id, provider, subject, email, created_at) VALUES (?, ?, ?, ?, ?)",
+                                (uid, provider, subject, email, now))
+                token = None
+                if verified:
+                    self.db.execute("UPDATE users SET email_verified_at = ? WHERE id = ?", (now, uid))
+                else:
+                    token = self._new_token(uid, "verify", VERIFY_TTL_S, now)
+                user = self.db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+                self.db.execute("COMMIT")
+                return ("ready" if verified else "confirm"), user, token
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    def resend_verification(self, user_id: int) -> str:
+        """A fresh confirmation link for an account that has not confirmed its address."""
+        now = int(self.now())
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'verify'", (user_id,))
+                token = self._new_token(user_id, "verify", VERIFY_TTL_S, now)
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+        return token
+
+    def user(self, user_id: int) -> Optional[sqlite3.Row]:
+        with self._lock:
+            return self.db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
 
     # ------------------------------------------------------------ attempts --
     # What the limits count: wrong passwords, sign-ups, emails sent. See app.Limiter.
@@ -335,4 +614,6 @@ class Store:
             self.db.execute("DELETE FROM email_tokens WHERE expires_at < ? OR used_at IS NOT NULL", (now,))
             self.db.execute("DELETE FROM sessions WHERE expires_at < ? OR last_seen_at < ?", (now, now - SESSION_IDLE_S))
             self.db.execute("DELETE FROM attempts WHERE at < ?", (now - ATTEMPTS_KEEP_S,))
+            self.db.execute("DELETE FROM events WHERE at < ?", (now - EVENTS_KEEP_S,))
+            self.db.execute("DELETE FROM oauth_states WHERE expires_at < ?", (now,))
         return n

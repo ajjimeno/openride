@@ -3,6 +3,7 @@ through ``esc``. The one script (static/accounts.js) adds the "Show password" bo
 page works without it."""
 from __future__ import annotations
 
+import time
 from html import escape as esc
 
 from .passwords import MAX_LENGTH, MIN_LENGTH
@@ -31,7 +32,17 @@ def _field(name: str, label: str, kind: str, value: str, errors: dict, hint: str
     return html
 
 
-def signup(csrf: str, values: dict | None = None, errors: dict | None = None) -> str:
+def _providers(providers, verb: str) -> str:
+    """Links to sign in through Google or Microsoft, when the service has them set up."""
+    if not providers:
+        return ""
+    links = "".join(f'<a class="provider" href="/login/{esc(p.key)}">{verb} with {esc(p.name)}</a>' for p in providers)
+    return (f'<div class="providers"><p class="or">or</p>{links}'
+            '<p class="hint">Continuing with one of these creates your openride account if you don\'t have one, '
+            'and means you agree to the <a href="/terms">terms</a> and the <a href="/privacy">privacy policy</a>.</p></div>')
+
+
+def signup(csrf: str, values: dict | None = None, errors: dict | None = None, providers=()) -> str:
     v, e = values or {}, errors or {}
     return layout("Create your account", f"""<h1>Create your account</h1>
 <p class="dim">Your rider profile, your rides and your results, wherever you ride.</p>
@@ -53,6 +64,7 @@ def signup(csrf: str, values: dict | None = None, errors: dict | None = None) ->
 {f'<p class="error">{esc(e["terms"])}</p>' if e.get("terms") else ''}
 <button>Create account</button>
 </form>
+{_providers(providers, "Sign up")}
 <p class="foot">Already have an account? <a href="/login">Log in</a></p>""")
 
 
@@ -97,7 +109,7 @@ def _notice(errors: dict) -> str:
     return f'<p class="notice" role="alert">{esc(errors["form"])}</p>' if errors.get("form") else ""
 
 
-def login(csrf: str, email: str = "", errors: dict | None = None) -> str:
+def login(csrf: str, email: str = "", errors: dict | None = None, providers=()) -> str:
     e = errors or {}
     return layout("Log in", f"""<h1>Log in</h1>
 {_notice(e)}
@@ -107,31 +119,183 @@ def login(csrf: str, email: str = "", errors: dict | None = None) -> str:
 {_field("password", "Password", "password", "", e, "", f'autocomplete="current-password" maxlength="{MAX_LENGTH}"')}
 <button>Log in</button>
 </form>
+{_providers(providers, "Log in")}
 <p class="foot"><a href="/forgot">Forgot your password?</a> · <a href="/signup">Create an account</a></p>""")
+
+
+def login_code(csrf: str, errors: dict | None = None) -> str:
+    e = errors or {}
+    return layout("Enter your code", f"""<h1>Enter your code</h1>
+<p class="dim">Open your authenticator app and type the six digits it shows for openride.</p>
+{_notice(e)}
+<form method="post" action="/login/code" novalidate>
+<input type="hidden" name="csrf" value="{esc(csrf)}">
+{_field("code", "Code", "text", "", e, "Lost your phone? Type one of your recovery codes instead.",
+        'autocomplete="one-time-code" inputmode="text" maxlength="20" spellcheck="false" autofocus')}
+<button>Log in</button>
+</form>
+<p class="foot"><a href="/login">Start again</a></p>""")
 
 
 def account(csrf: str, user, note: str = "") -> str:
     return layout("Your account", f"""<h1>{esc(user["display_name"])}</h1>
 <p class="dim">{esc(user["email"])}</p>
 {f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}
-<p><a href="/account/password">Change password</a></p>
+<p><a href="/account/security">Security: password, two-step login, devices</a></p>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="{esc(csrf)}">
 <button class="quiet">Log out</button></form>
 <form method="post" action="/logout/everywhere"><input type="hidden" name="csrf" value="{esc(csrf)}">
 <button class="quiet">Log out on every device</button></form>""")
 
 
-def change_password(csrf: str, errors: dict | None = None) -> str:
+def change_password(csrf: str, errors: dict | None = None, forced: bool = False) -> str:
     e = errors or {}
+    why = ('<p class="notice" role="alert">Your password has appeared in a data breach somewhere else, so anyone could '
+           'try it here. Choose a new one to carry on.</p>') if forced else ""
     return layout("Change password", f"""<h1>Change password</h1>
-{_notice(e)}
+{why}{_notice(e)}
 <form method="post" action="/account/password" novalidate>
 <input type="hidden" name="csrf" value="{esc(csrf)}">
 {_field("current", "Current password", "password", "", e, "", f'autocomplete="current-password" maxlength="{MAX_LENGTH}"')}
 {_new_password_fields(e)}
 <button>Change password</button>
 </form>
+<p class="foot"><a href="/account/security">Back to security</a></p>""")
+
+
+def no_password(providers: str) -> str:
+    return layout("Password", f"""<h1>You have no password</h1>
+<p>You log in with {esc(providers)}. To add a password as well, <a href="/forgot">ask for a reset link</a>
+for your account's email address and choose one.</p>
+<p class="foot"><a href="/account/security">Back to security</a></p>""")
+
+
+# ---------------------------------------------------------------- security --
+EVENTS = {
+    "signup": "Account created", "email_confirmed": "Email address confirmed", "login": "Logged in",
+    "login_failed": "Wrong password", "new_device": "First login from this browser", "logout": "Logged out",
+    "logout_all": "Logged out on every device", "session_ended": "A device was logged out",
+    "password_changed": "Password changed", "reset_requested": "Password reset link requested",
+    "password_reset": "Password reset by email", "breached_password": "Password found in a data breach",
+    "2fa_on": "Two-step login turned on", "2fa_off": "Two-step login turned off", "2fa_failed": "Wrong login code",
+    "recovery_used": "Logged in with a recovery code", "recovery_new": "New recovery codes made",
+    "provider_linked": "Sign-in connected", "provider_unlinked": "Sign-in disconnected",
+}
+
+
+def when(ts) -> str:
+    return time.strftime("%d %b %Y, %H:%M UTC", time.gmtime(ts))
+
+
+def browser(user_agent: str) -> str:
+    """A browser's own description of itself, shortened to something a person recognises."""
+    ua = user_agent or ""
+    name = next((label for mark, label in (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"),
+                                           ("Safari/", "Safari"), ("curl/", "curl")) if mark in ua), "")
+    system = next((label for mark, label in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"),
+                                             ("Mac OS X", "macOS"), ("Linux", "Linux")) if mark in ua), "")
+    return " on ".join(x for x in (name, system) if x) or "Unknown browser"
+
+
+def _post(action: str, csrf: str, label: str, fields: str = "", quiet: bool = True) -> str:
+    return (f'<form method="post" action="{action}"><input type="hidden" name="csrf" value="{esc(csrf)}">{fields}'
+            f'<button{" class=quiet" if quiet else ""}>{esc(label)}</button></form>')
+
+
+def _password_field(user, errors: dict) -> str:
+    """Asked again before anything that changes how the account is protected."""
+    if not user["password_hash"]:
+        return ""
+    return _field("current", "Your password", "password", "", errors, "", f'autocomplete="current-password" maxlength="{MAX_LENGTH}"')
+
+
+def security(csrf: str, user, sessions, current_session: int, events, identities, providers, codes_left: int,
+             note: str = "", errors: dict | None = None) -> str:
+    e = errors or {}
+    linked = {i["provider"]: i for i in identities}
+    has_password = bool(user["password_hash"])
+    if user["totp_enabled_at"]:
+        code = _field("code", "A code from your app, or a recovery code", "text", "", e, "",
+                      'autocomplete="one-time-code" maxlength="20" spellcheck="false"')
+        two_step = f"""<p>On since {when(user["totp_enabled_at"])}. Recovery codes left: <b>{codes_left}</b>.</p>
+<form method="post" action="/account/2fa/codes"><input type="hidden" name="csrf" value="{esc(csrf)}">
+{code}<button class="quiet">Make new recovery codes</button></form>
+<form method="post" action="/account/2fa/disable"><input type="hidden" name="csrf" value="{esc(csrf)}">
+{_password_field(user, e)}{code.replace('id="code"', 'id="code-off"').replace('for="code"', 'for="code-off"')}
+<button class="quiet">Turn two-step login off</button></form>"""
+    else:
+        two_step = f"""<p class="dim">Off. With it on, logging in also takes a six-digit code from an authenticator app on your phone,
+so a stolen password is not enough.</p>
+<form method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{esc(csrf)}">
+{_password_field(user, e)}<button class="quiet">Set up two-step login</button></form>"""
+    connect = ""
+    for p in providers:
+        if p.key in linked:
+            connect += (f'<p>{esc(p.name)}: connected ({esc(linked[p.key]["email"])})</p>'
+                        + _post(f"/account/disconnect/{esc(p.key)}", csrf, f"Disconnect {p.name}", _password_field(user, {})))
+        else:
+            connect += _post(f"/account/connect/{esc(p.key)}", csrf, f"Connect {p.name}", _password_field(user, {}))
+    for key, i in linked.items():                       # connected earlier, the provider no longer set up
+        if key not in {p.key for p in providers}:
+            connect += f'<p class="dim">{esc(key.title())}: connected ({esc(i["email"])})</p>'
+    devices = "".join(
+        f'<li><b>{esc(browser(x["user_agent"]))}</b>{" (this device)" if x["id"] == current_session else ""}<br>'
+        f'<span class="dim">Logged in {when(x["created_at"])}{" from " + esc(x["ip"]) if x["ip"] else ""}; '
+        f'last seen {when(x["last_seen_at"])}</span>'
+        + ("" if x["id"] == current_session else
+           _post("/account/sessions/end", csrf, "Log this device out", f'<input type="hidden" name="id" value="{x["id"]}">'))
+        + "</li>" for x in sessions)
+    log = "".join(
+        f'<li>{esc(EVENTS.get(x["kind"], x["kind"]))}{" (" + esc(x["detail"]) + ")" if x["detail"] else ""}<br>'
+        f'<span class="dim">{when(x["at"])} · {esc(browser(x["user_agent"]))}{" · " + esc(x["ip"]) if x["ip"] else ""}</span></li>'
+        for x in events)
+    return layout("Security", f"""<h1>Security</h1>
+{f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}{_notice(e)}
+<h2>Password</h2>
+<p>{'<a href="/account/password">Change password</a>' if has_password else 'None: you log in through a connected account. <a href="/account/password">Add one</a>'}</p>
+<h2>Two-step login</h2>
+{two_step}
+{f"<h2>Connected accounts</h2>{connect}" if connect else ""}
+<h2>Devices</h2>
+<ul class="list">{devices}</ul>
+{_post("/logout/everywhere", csrf, "Log out on every device")}
+<h2>Recent activity</h2>
+<ul class="list">{log or '<li class="dim">Nothing yet.</li>'}</ul>
 <p class="foot"><a href="/account">Back to your account</a></p>""")
+
+
+def totp_setup(csrf: str, secret_grouped: str, uri: str, errors: dict | None = None) -> str:
+    e = errors or {}
+    return layout("Set up two-step login", f"""<h1>Set up two-step login</h1>
+<p>1. In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Aegis…),
+add an account and choose to enter a setup key by hand. On this device you can also
+<a href="{esc(uri)}">open the app directly</a>.</p>
+<p>Account: <b>openride</b><br>Key: <code class="key">{esc(secret_grouped)}</code><br>
+<span class="dim">Time-based, 6 digits.</span></p>
+<p>2. Type the six digits the app now shows.</p>
+{_notice(e)}
+<form method="post" action="/account/2fa/confirm" novalidate>
+<input type="hidden" name="csrf" value="{esc(csrf)}">
+{_field("code", "Code", "text", "", e, "", 'autocomplete="one-time-code" inputmode="numeric" maxlength="7" autofocus')}
+<button>Turn two-step login on</button>
+</form>
+<p class="foot"><a href="/account/security">Cancel</a></p>""")
+
+
+def recovery_codes(codes: list, first: bool) -> str:
+    return layout("Recovery codes", f"""<h1>{'Two-step login is on' if first else 'New recovery codes'}</h1>
+<p>Keep these recovery codes somewhere safe, away from your phone: a password manager, or on paper.
+Each one logs you in once if you can't use your authenticator app.
+<b>They are shown only now.</b>{'' if first else ' Your earlier codes no longer work.'}</p>
+<pre class="codes">{esc(chr(10).join(codes))}</pre>
+<p><a href="/account/security">I have saved them</a></p>""")
+
+
+def provider_go(name: str, url: str) -> str:
+    return layout(f"Connect {name}", f"""<h1>Connect {esc(name)}</h1>
+<p>You will be asked to log in to {esc(name)}. Afterwards you can log in to openride with it.</p>
+<p><a class="provider" href="{esc(url)}">Continue to {esc(name)}</a></p>
+<p class="foot"><a href="/account/security">Cancel</a></p>""")
 
 
 def forgot(csrf: str, email: str = "", errors: dict | None = None) -> str:
@@ -231,4 +395,69 @@ If this was you, there is nothing to do. If it wasn't, take the account back by
 choosing a new password now:
 
 {base}/forgot
+"""
+
+
+def new_login(name: str, what: str, at: str, ip: str, base: str) -> tuple[str, str]:
+    return "New login to your openride account", f"""Hi {name},
+
+Your openride account was just logged in to from a browser it hasn't seen before:
+
+  {what}
+  {at}{chr(10) + "  from " + ip if ip else ""}
+
+If this was you, there is nothing to do. If it wasn't, change your password now and
+log out every device:
+
+{base}/account/security
+{base}/forgot
+"""
+
+
+def two_step_changed(name: str, on: bool, base: str) -> tuple[str, str]:
+    state = "on" if on else "off"
+    return f"Two-step login was turned {state}", f"""Hi {name},
+
+Two-step login was just turned {state} for your openride account.
+
+If this wasn't you, change your password and check your account's security page:
+
+{base}/account/security
+{base}/forgot
+"""
+
+
+def recovery_code_used(name: str, left: int, base: str) -> tuple[str, str]:
+    return "A recovery code was used to log in", f"""Hi {name},
+
+One of your recovery codes was just used to log in to your openride account.
+You have {left} left. You can make a new set on your security page:
+
+{base}/account/security
+
+If this wasn't you, change your password now: {base}/forgot
+"""
+
+
+def provider_changed(name: str, provider: str, connected: bool, base: str) -> tuple[str, str]:
+    did = "connected to" if connected else "disconnected from"
+    return f"{provider} was {did} your openride account", f"""Hi {name},
+
+{provider} sign-in was just {did} your openride account.
+
+If this wasn't you, change your password and check your security page:
+
+{base}/account/security
+{base}/forgot
+"""
+
+
+def breached_password(name: str, base: str) -> tuple[str, str]:
+    return "Change your openride password", f"""Hi {name},
+
+The password of your openride account has appeared in a data breach somewhere else.
+openride itself was not breached, but anyone who has that list can now try the
+password here, so you will be asked to choose a new one the next time you visit:
+
+{base}/account/password
 """
