@@ -16,6 +16,7 @@ through Microsoft still confirms its address through openride's own emailed link
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -35,6 +36,7 @@ class Identity:
     email: str
     name: str
     email_verified: bool
+    auth_time: Optional[float] = None     # when the person last signed in at the provider, if it says
 
 
 def pkce() -> tuple[str, str]:
@@ -66,25 +68,31 @@ class Provider:
     issuers: tuple = ()
     trust_email: bool = False     # whether its "this address is verified" can be relied on
     scope: str = "openid email profile"
+    timeout_s: float = 15.0       # for the server-to-server exchange of the code
 
-    def authorize(self, redirect_uri: str, state: str, nonce: str, challenge: str) -> str:
-        return self.authorize_url + "?" + urlencode({
-            "client_id": self.client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": self.scope,
-            "state": state, "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256",
-            "prompt": "select_account"})
+    def authorize(self, redirect_uri: str, state: str, nonce: str, challenge: str, fresh: bool = False) -> str:
+        """Where to send the rider. ``fresh`` asks the provider to have them sign in again
+        rather than reuse a login it remembers, and to say when that was (``auth_time``)."""
+        q = {"client_id": self.client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": self.scope,
+             "state": state, "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256",
+             "prompt": "select_account"}
+        if fresh:
+            q.update(prompt="login", max_age="0")
+        return self.authorize_url + "?" + urlencode(q)
 
     async def _fetch_tokens(self, code: str, verifier: str, redirect_uri: str) -> dict:
         import aiohttp
         form = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri,
                 "client_id": self.client_id, "client_secret": self.client_secret, "code_verifier": verifier}
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as http:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout_s)) as http:
                 async with http.post(self.token_url, data=form) as r:
                     body = await r.json(content_type=None)
                     if r.status != 200 or not isinstance(body, dict):
                         raise ProviderError(f"{self.name} did not accept the sign-in")
                     return body
-        except (aiohttp.ClientError, ValueError, TimeoutError) as e:
+        # asyncio.TimeoutError is what aiohttp raises; before Python 3.11 it is not the builtin TimeoutError
+        except (aiohttp.ClientError, ValueError, asyncio.TimeoutError, TimeoutError) as e:
             raise ProviderError(f"{self.name} could not be reached") from e
 
     def identity(self, id_token: str, nonce: str, now: float) -> Identity:
@@ -107,7 +115,9 @@ class Provider:
         verified = self.trust_email and c.get("email_verified") is True
         if self.trust_email and not verified:
             raise ProviderError(f"{self.name} has not confirmed that email address yet")
-        return Identity(subject, email, c.get("name") if isinstance(c.get("name"), str) else "", verified)
+        at = c.get("auth_time")
+        at = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None
+        return Identity(subject, email, c.get("name") if isinstance(c.get("name"), str) else "", verified, at)
 
     async def identify(self, code: str, verifier: str, redirect_uri: str, nonce: str, now: float) -> Identity:
         tokens = await self._fetch_tokens(code, verifier, redirect_uri)

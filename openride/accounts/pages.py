@@ -180,6 +180,7 @@ EVENTS = {
     "2fa_on": "Two-step login turned on", "2fa_off": "Two-step login turned off", "2fa_failed": "Wrong login code",
     "recovery_used": "Logged in with a recovery code", "recovery_new": "New recovery codes made",
     "provider_linked": "Sign-in connected", "provider_unlinked": "Sign-in disconnected",
+    "reauth": "Confirmed it was you",
 }
 
 
@@ -238,6 +239,11 @@ so a stolen password is not enough.</p>
     for key, i in linked.items():                       # connected earlier, the provider no longer set up
         if key not in {p.key for p in providers}:
             connect += f'<p class="dim">{esc(key.title())}: connected ({esc(i["email"])})</p>'
+    reauth = ""
+    if not has_password:                                # nothing to type: a fresh sign-in at the provider instead
+        reauth = ('<p class="dim">Before changing two-step login or connected accounts, confirm it is you:</p>'
+                  + "".join(_post(f"/account/confirm/{esc(p.key)}", csrf, f"Confirm with {p.name}")
+                            for p in providers if p.key in linked))
     devices = "".join(
         f'<li><b>{esc(browser(x["user_agent"]))}</b>{" (this device)" if x["id"] == current_session else ""}<br>'
         f'<span class="dim">Logged in {when(x["created_at"])}{" from " + esc(x["ip"]) if x["ip"] else ""}; '
@@ -253,6 +259,7 @@ so a stolen password is not enough.</p>
 {f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}{_notice(e)}
 <h2>Password</h2>
 <p>{'<a href="/account/password">Change password</a>' if has_password else 'None: you log in through a connected account. <a href="/account/password">Add one</a>'}</p>
+{reauth}
 <h2>Two-step login</h2>
 {two_step}
 {f"<h2>Connected accounts</h2>{connect}" if connect else ""}
@@ -291,7 +298,13 @@ Each one logs you in once if you can't use your authenticator app.
 <p><a href="/account/security">I have saved them</a></p>""")
 
 
-def provider_go(name: str, url: str) -> str:
+def provider_go(name: str, url: str, again: bool = False) -> str:
+    if again:
+        return layout("Confirm it is you", f"""<h1>Confirm it is you</h1>
+<p>{esc(name)} will ask you to sign in again. Then, for five minutes, you can make one change to how your
+openride account is protected.</p>
+<p><a class="provider" href="{esc(url)}">Continue to {esc(name)}</a></p>
+<p class="foot"><a href="/account/security">Cancel</a></p>""")
     return layout(f"Connect {name}", f"""<h1>Connect {esc(name)}</h1>
 <p>You will be asked to log in to {esc(name)}. Afterwards you can log in to openride with it.</p>
 <p><a class="provider" href="{esc(url)}">Continue to {esc(name)}</a></p>

@@ -36,6 +36,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -54,7 +55,7 @@ from .mail import SmtpMailer
 log = logging.getLogger("openride.accounts")
 
 STATIC = Path(__file__).parent / "static"
-CSRF_COOKIE = "openride_csrf"
+CSRF_COOKIE = "openride_csrf"                # "__Host-openride_csrf" over https
 SESSION_COOKIE = "openride_session"      # "__Host-openride_session" over https
 MFA_COOKIE = "openride_step2"            # between the password and the second step
 DEVICE_COOKIE = "openride_device"        # tells a browser the account has seen from a new one
@@ -68,6 +69,7 @@ LOGIN_FAILS_PER_ACCOUNT = (5, 900.0)     # wrong passwords for one account in 15
 LOGIN_FAILS_PER_IP = (20, 900.0)         # wrong passwords from one network address in 15 minutes
 CODE_FAILS_PER_ACCOUNT = (5, 900.0)      # wrong login codes for one account in 15 minutes
 PROVIDER_TRIPS_PER_IP = (30, 3600.0)     # sign-ins through Google or Microsoft from one network address an hour
+REAUTH_FRESH_S = 300                     # how long a fresh sign-in at the provider counts as proof it is the owner
 PURGE_EVERY_S = 600.0
 _EMAIL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
 _CSRF = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
@@ -158,6 +160,10 @@ class Limiter:
     def hit(self, key: str) -> None:
         self.store.add_attempt(key)
 
+    def release(self, key: str) -> None:
+        """Take back one attempt counted by ``allow`` (it turned out not to be a failure)."""
+        self.store.drop_attempt(key)
+
     def clear(self, key: str) -> None:
         self.store.clear_attempts(key)
 
@@ -168,13 +174,15 @@ class RateLimiter:
     def __init__(self, now: Callable[[], float] = time.monotonic):
         self.now = now
         self.hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()       # called from worker threads: check and count in one step
 
     def allow(self, key: str, limit: int, window: float) -> bool:
         """Count one more, unless the limit is reached."""
-        ok = not self.blocked(key, limit, window)
-        if ok:
-            self.hit(key)
-        return ok
+        with self._lock:
+            ok = not self.blocked(key, limit, window)
+            if ok:
+                self.hit(key)
+            return ok
 
     def blocked(self, key: str, limit: int, window: float) -> bool:
         t = self.now()
@@ -192,8 +200,22 @@ class RateLimiter:
             for k in sorted(self.hits, key=lambda k: self.hits[k][-1])[:10_000]:
                 del self.hits[k]
 
+    def release(self, key: str) -> None:
+        with self._lock:
+            got = self.hits.get(key)
+            if got:
+                got.pop()
+                if not got:
+                    del self.hits[key]
+
     def clear(self, key: str) -> None:
         self.hits.pop(key, None)
+
+
+def _same(a: str, b: str) -> bool:
+    """Compare secrets in constant time. As bytes: ``hmac.compare_digest`` refuses str that
+    isn't ASCII, and a form or cookie can hold anything."""
+    return hmac.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
 
 
 def clean_email(raw: str) -> Optional[str]:
@@ -234,18 +256,15 @@ class Accounts:
     def _page(self, request, html: str, status: int = 200, new_csrf: str = "") -> web.Response:
         resp = web.Response(text=html, content_type="text/html", status=status)
         if new_csrf:
-            resp.set_cookie(CSRF_COOKIE, new_csrf, httponly=True, samesite="Strict", secure=self.cfg.secure, path="/")
+            resp.set_cookie(self._csrf_cookie, new_csrf, httponly=True, samesite="Strict", secure=self.cfg.secure, path="/")
         return resp
 
     # the limiter reads and writes the database: off the event loop, like the rest of the store
     async def _allow(self, key: str, limit: int, window: float) -> bool:
         return await asyncio.to_thread(self.limiter.allow, key, limit, window)
 
-    async def _blocked(self, key: str, limit: int, window: float) -> bool:
-        return await asyncio.to_thread(self.limiter.blocked, key, limit, window)
-
-    async def _hit(self, key: str) -> None:
-        await asyncio.to_thread(self.limiter.hit, key)
+    async def _release(self, key: str) -> None:
+        await asyncio.to_thread(self.limiter.release, key)
 
     async def _clear(self, key: str) -> None:
         await asyncio.to_thread(self.limiter.clear, key)
@@ -260,7 +279,7 @@ class Accounts:
         that it is a random value that must come back both in the form and in a cookie."""
         if request.get(SESSION):
             return self._session_csrf(request[SESSION]), ""
-        have = request.cookies.get(CSRF_COOKIE, "")
+        have = request.cookies.get(self._csrf_cookie, "")
         if _CSRF.match(have):
             return have, ""
         new = secrets.token_urlsafe(24)
@@ -269,14 +288,19 @@ class Accounts:
     def _csrf_ok(self, request, form) -> bool:
         sent = str(form.get("csrf", ""))
         if request.get(SESSION):
-            return hmac.compare_digest(self._session_csrf(request[SESSION]), sent)
-        cookie = request.cookies.get(CSRF_COOKIE, "")
-        return bool(_CSRF.match(cookie)) and hmac.compare_digest(cookie, sent)
+            return _same(self._session_csrf(request[SESSION]), sent)
+        cookie = request.cookies.get(self._csrf_cookie, "")
+        return bool(_CSRF.match(cookie)) and _same(cookie, sent)
 
     @property
     def _session_cookie(self) -> str:
         # the __Host- prefix makes browsers refuse the cookie unless it is Secure and bound to this host
         return "__Host-" + SESSION_COOKIE if self.cfg.secure else SESSION_COOKIE
+
+    @property
+    def _csrf_cookie(self) -> str:
+        # the same for the form token before logging in: a sibling subdomain can't plant one
+        return "__Host-" + CSRF_COOKIE if self.cfg.secure else CSRF_COOKIE
 
     def _log_in(self, resp, token: str) -> None:
         resp.set_cookie(self._session_cookie, token, max_age=SESSION_TTL_S, httponly=True, samesite="Lax",
@@ -311,14 +335,18 @@ class Accounts:
     async def _confirm_password(self, request, user, form) -> Optional[str]:
         """Changes to how an account is protected need its password again, not just a
         logged-in browser. Returns what to tell the rider, or None when it is right.
-        An account with no password (provider sign-in only) has nothing to ask for."""
+        An account with no password (provider sign-in only) instead needs a fresh sign-in
+        at a provider connected to it, made from this login in the last few minutes; that
+        proof is used up by the change it allows."""
         if not user["password_hash"]:
-            return None
+            if await asyncio.to_thread(self.store.take_reauth, user["session_id"], self.store.now() - REAUTH_FRESH_S):
+                return None
+            return "First confirm it is you: sign in again with a connected account below, then try once more."
         key = f"password:{user['id']}"
-        if await self._blocked(key, *LOGIN_FAILS_PER_ACCOUNT):
+        # the try is counted before the slow check, so a burst sent at once can't all slip under the limit
+        if not await self._allow(key, *LOGIN_FAILS_PER_ACCOUNT):
             return "Too many attempts. Wait 15 minutes and try again."
         if not await self._password_ok(user["password_hash"], str(form.get("current", ""))):
-            await self._hit(key)
             return "That is not your password."
         await self._clear(key)
         return None
@@ -327,7 +355,7 @@ class Accounts:
         """Check a login code: six digits from the app, or a recovery code. Returns whether it
         was right and which kind it was. Wrong ones are counted and slowed down."""
         key = f"code:{user['id']}"
-        if await self._blocked(key, *CODE_FAILS_PER_ACCOUNT):
+        if not await self._allow(key, *CODE_FAILS_PER_ACCOUNT):        # counted first: see _confirm_password
             return False, "blocked"
         code = code.strip()
         kind = "app"
@@ -337,7 +365,6 @@ class Accounts:
             kind = "recovery"
             ok = await asyncio.to_thread(self.store.use_recovery_code, user["id"], totp.recovery_hash(user["id"], code))
         if not ok:
-            await self._hit(key)
             await self._event(request, user["id"], "2fa_failed")
             return False, kind
         await self._clear(key)
@@ -379,8 +406,9 @@ class Accounts:
         resp = web.HTTPSeeOther("/account")
         self._log_in(resp, session)
         self._cookie(resp, DEVICE_COOKIE, device, DEVICE_TTL_S)
-        for name in (CSRF_COOKIE, MFA_COOKIE, MFA_COOKIE + "_how", OAUTH_COOKIE):
+        for name in (MFA_COOKIE, MFA_COOKIE + "_how", OAUTH_COOKIE):
             resp.del_cookie(name, path="/")
+        resp.set_cookie(self._csrf_cookie, "", max_age=0, httponly=True, samesite="Strict", secure=self.cfg.secure, path="/")
         raise resp
 
     def _expired_form(self, request, text: str = "Go back, reload the page and try again.") -> web.Response:
@@ -526,18 +554,23 @@ class Accounts:
             return self._page(request, pages.login(str(form.get("csrf", "")), shown, {"form": text},
                                                     self.providers.values()), status)
 
-        # the limits don't depend on whether the account exists, so they give nothing away
-        if await self._blocked(by_ip, *LOGIN_FAILS_PER_IP) or await self._blocked(by_account, *LOGIN_FAILS_PER_ACCOUNT):
+        # The limits don't depend on whether the account exists, so they give nothing away. Each
+        # try is counted before the password is checked (and taken back if it was right), so a
+        # burst of guesses sent at once can't all get past the limit while the first are hashed.
+        if not await self._allow(by_ip, *LOGIN_FAILS_PER_IP):
+            return again("Too many attempts. Wait 15 minutes and try again.", 429)
+        if not await self._allow(by_account, *LOGIN_FAILS_PER_ACCOUNT):
+            await self._release(by_ip)
             return again("Too many attempts. Wait 15 minutes and try again.", 429)
         user = await asyncio.to_thread(self.store.user_by_email, email) if email else None
         if not await self._password_ok(user["password_hash"] if user else None, password):
-            await self._hit(by_ip)
-            await self._hit(by_account)
             if user and user["email_verified_at"]:        # its owner can see the attempts; nobody else learns a thing
                 await self._event(request, user["id"], "login_failed")
             return again("Wrong email or password.", 401)
+        await self._release(by_ip)                        # the right password is not a failure
         if not user["email_verified_at"]:
             # only whoever chose the password gets this far, so it tells nobody else anything
+            await self._release(by_account)
             return again("Confirm your email address first: sign up again with the same address to get a new link.", 403)
         await self._clear(by_account)
         if self.hasher.needs_rehash(user["password_hash"]):      # the hashing settings were raised since
@@ -596,7 +629,8 @@ class Accounts:
 
     # ------------------------------------------------------------ security --
     NOTES = {"codes": "Your recovery codes are saved.", "off": "Two-step login is off.",
-             "ended": "That device has been logged out.", "connected": "Connected.", "disconnected": "Disconnected."}
+             "ended": "That device has been logged out.", "connected": "Connected.", "disconnected": "Disconnected.",
+             "confirmed": "Thank you. For the next five minutes you can make one change below."}
 
     async def _security_page(self, request, user, errors: Optional[dict] = None, status: int = 200) -> web.Response:
         s = self.store
@@ -701,13 +735,14 @@ class Accounts:
     def _callback_url(self, p) -> str:
         return f"{self.cfg.base_url}/login/{p.key}/callback"      # from our settings, never from the request
 
-    async def _provider_trip(self, p, user_id: Optional[int] = None) -> tuple[str, str]:
+    async def _provider_trip(self, p, user_id: Optional[int] = None, purpose: str = "") -> tuple[str, str]:
         """Remember a trip to the provider. Returns the address to send the rider to, and the
-        value for the cookie that ties the way back to this browser."""
+        value for the cookie that ties the way back to this browser. A ``reauth`` trip asks
+        the provider for a fresh login, not one it remembers."""
         state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         verifier, challenge = provider_mod.pkce()
-        await asyncio.to_thread(self.store.save_oauth_state, state, p.key, nonce, verifier, user_id)
-        return p.authorize(self._callback_url(p), state, nonce, challenge), state
+        await asyncio.to_thread(self.store.save_oauth_state, state, p.key, nonce, verifier, user_id, purpose)
+        return p.authorize(self._callback_url(p), state, nonce, challenge, fresh=purpose == "reauth"), state
 
     async def provider_start(self, request):
         p = self._provider(request)
@@ -735,6 +770,41 @@ class Accounts:
         resp = self._page(request, pages.provider_go(p.name, url))
         self._cookie(resp, OAUTH_COOKIE, state, 600)
         return resp
+
+    async def provider_reauth(self, request):
+        """Logged in, with no password: prove it is still the account's owner by signing in
+        again, from scratch, at a provider already connected to it. Without this, anyone at
+        a borrowed logged-in browser could turn on two-step login or swap the providers."""
+        p = self._provider(request)
+        form = await request.post()
+        user = self._member(request)
+        if not self._csrf_ok(request, form):
+            return self._expired_form(request)
+        if not any(i["provider"] == p.key for i in await asyncio.to_thread(self.store.identities, user["id"])):
+            return await self._security_page(request, user, {"form": f"{p.name} is not connected to your account."}, 400)
+        url, state = await self._provider_trip(p, user["id"], "reauth")
+        resp = self._page(request, pages.provider_go(p.name, url, again=True))
+        self._cookie(resp, OAUTH_COOKIE, state, 600)
+        return resp
+
+    async def _reauth_back(self, request, p, trip, who, failed) -> web.Response:
+        """The way back from a reauth trip: the same person, freshly signed in, in the same login."""
+        user = request[USER]
+        if not user or user["id"] != trip["user_id"]:
+            return failed("Log in to openride first, then confirm from your security page.")
+        owner = await asyncio.to_thread(self.store.identity_user, p.key, who.subject)
+        if not owner or owner["id"] != user["id"]:
+            return failed(f"That is not the {p.name} account connected to your openride account. Nothing has changed.")
+        now = self.store.now()
+        # the provider must say when the person last typed their credentials there: a remembered
+        # login from days ago proves nothing about who is at this browser now
+        if who.auth_time is None or not (now - REAUTH_FRESH_S <= who.auth_time <= now + 60):
+            return failed(f"{p.name} did not confirm a fresh sign-in. Try again, and sign in when {p.name} asks.")
+        await asyncio.to_thread(self.store.mark_reauth, user["session_id"])
+        await self._event(request, user["id"], "reauth", p.name)
+        resp = web.HTTPSeeOther("/account/security?confirmed")
+        resp.del_cookie(OAUTH_COOKIE, path="/")
+        raise resp
 
     async def provider_disconnect(self, request):
         p = self._provider(request)
@@ -765,7 +835,7 @@ class Accounts:
         state, cookie = request.query.get("state", ""), request.cookies.get(OAUTH_COOKIE, "")
         # the trip must have started in this browser, be the one we remember, and be used once
         trip = None
-        if state and 20 <= len(state) <= 128 and hmac.compare_digest(state, cookie):
+        if state and 20 <= len(state) <= 128 and _same(state, cookie):
             trip = await asyncio.to_thread(self.store.take_oauth_state, state)
         if not trip or trip["provider"] != p.key:
             return failed("That sign-in was not started here, or took too long. Go back and try again.")
@@ -782,6 +852,8 @@ class Accounts:
         if len(name) < 2:
             name = email.split("@")[0][:40].ljust(2, "_")
 
+        if trip["purpose"] == "reauth":             # proving it is still the owner (no password to ask for)
+            return await self._reauth_back(request, p, trip, who, failed)
         if trip["user_id"]:                          # connecting to the account that asked for it
             user = request[USER]
             if not user or user["id"] != trip["user_id"]:
@@ -838,15 +910,15 @@ class Accounts:
             raise web.HTTPSeeOther("/account/password")
         csrf, key, forced = str(form.get("csrf", "")), f"password:{user['id']}", bool(user["must_change_password"])
         current, new, new2 = (str(form.get(k, "")) for k in ("current", "password", "password2"))
-        if await self._blocked(key, *LOGIN_FAILS_PER_ACCOUNT):
+        if not await self._allow(key, *LOGIN_FAILS_PER_ACCOUNT):           # counted first: see _confirm_password
             return self._page(request, pages.change_password(csrf, {"form": "Too many attempts. Wait 15 minutes and try again."}, forced), 429)
         if not await self._password_ok(user["password_hash"], current):     # a borrowed, logged-in browser isn't enough
-            await self._hit(key)
             return self._page(request, pages.change_password(csrf, {"current": "That is not your current password."}, forced), 400)
         errors = await self._new_password_errors(new, new2, user["email"], user["display_name"])
         if not errors and new == current:
             errors["password"] = "Choose a password different from the current one."
         if errors:
+            await self._release(key)                  # the password was right: only the new one was refused
             return self._page(request, pages.change_password(csrf, errors, forced), 400)
         ip, agent = self._where(request)
         session = await asyncio.to_thread(self.store.change_password, user["id"], await self._hash(new), agent, ip)
@@ -993,6 +1065,7 @@ class Accounts:
         r.add_post("/account/2fa/disable", self.totp_disable)
         r.add_post("/account/connect/{provider:[a-z]+}", self.provider_connect)
         r.add_post("/account/disconnect/{provider:[a-z]+}", self.provider_disconnect)
+        r.add_post("/account/confirm/{provider:[a-z]+}", self.provider_reauth)
         r.add_post("/logout", self.logout)
         r.add_post("/logout/everywhere", self.logout)
         r.add_get("/account", self.account)

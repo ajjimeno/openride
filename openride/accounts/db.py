@@ -114,6 +114,13 @@ MIGRATIONS = [
         expires_at INTEGER NOT NULL
     );
     """,
+    # 5: an account with no password proves it is still its owner by signing in again at its
+    #    provider. oauth_states.purpose is 'reauth' for such a trip; sessions.reauth_at is when
+    #    that login last did so (used up by the change it allows).
+    """
+    ALTER TABLE oauth_states ADD COLUMN purpose TEXT NOT NULL DEFAULT '';
+    ALTER TABLE sessions ADD COLUMN reauth_at INTEGER;
+    """,
 ]
 
 VERIFY_TTL_S = 3600            # an emailed confirmation link works for an hour
@@ -315,6 +322,17 @@ class Store:
         with self._lock:
             self.db.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash(token),))
 
+    def mark_reauth(self, session_id: int) -> None:
+        """This login has just signed in again at the account's provider."""
+        with self._lock:
+            self.db.execute("UPDATE sessions SET reauth_at = ? WHERE id = ?", (int(self.now()), session_id))
+
+    def take_reauth(self, session_id: int, since: float) -> bool:
+        """Use up this login's fresh sign-in at the provider, if it made one after ``since``."""
+        with self._lock:
+            return self.db.execute("UPDATE sessions SET reauth_at = NULL WHERE id = ? AND reauth_at >= ?",
+                                   (session_id, int(since))).rowcount == 1
+
     def delete_sessions(self, user_id: int) -> int:
         """Log the user out everywhere."""
         with self._lock:
@@ -336,7 +354,8 @@ class Store:
                 self.db.execute("UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = 0 "
                                 "WHERE id = ?", (password_hash, now, user_id))
                 self.db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
-                self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'reset'", (user_id,))
+                # and a login waiting for its second step, begun with the old password, can't finish
+                self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose IN ('reset', 'mfa')", (user_id,))
                 self.db.execute("INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at, user_agent, ip) "
                                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                                 (user_id, token_hash(token), now, now, now + SESSION_TTL_S, user_agent[:200], ip[:64]))
@@ -376,6 +395,7 @@ class Store:
                 self.db.execute("UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = 0 "
                                 "WHERE id = ?", (password_hash, now, uid))
                 self.db.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
+                self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'mfa'", (uid,))
                 user = self.db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
                 self.db.execute("COMMIT")
                 return user
@@ -476,11 +496,12 @@ class Store:
                                    "ORDER BY at DESC, id DESC LIMIT ?", (user_id, limit)).fetchall()
 
     # ----------------------------------------------- signing in elsewhere --
-    def save_oauth_state(self, state: str, provider: str, nonce: str, verifier: str, user_id: Optional[int] = None) -> None:
+    def save_oauth_state(self, state: str, provider: str, nonce: str, verifier: str, user_id: Optional[int] = None,
+                         purpose: str = "") -> None:
         with self._lock:
-            self.db.execute("INSERT INTO oauth_states (state_hash, provider, nonce, verifier, user_id, expires_at) "
-                            "VALUES (?, ?, ?, ?, ?, ?)",
-                            (token_hash(state), provider, nonce, verifier, user_id, int(self.now()) + OAUTH_TTL_S))
+            self.db.execute("INSERT INTO oauth_states (state_hash, provider, nonce, verifier, user_id, expires_at, purpose) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (token_hash(state), provider, nonce, verifier, user_id, int(self.now()) + OAUTH_TTL_S, purpose))
 
     def take_oauth_state(self, state: str) -> Optional[sqlite3.Row]:
         """What was remembered when the rider was sent to the provider. It can be taken once."""
@@ -600,6 +621,12 @@ class Store:
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
+
+    def drop_attempt(self, key: str) -> None:
+        """Take back the newest attempt counted for the key."""
+        with self._lock:
+            self.db.execute("DELETE FROM attempts WHERE rowid = (SELECT rowid FROM attempts WHERE key_hash = ? "
+                            "ORDER BY at DESC, rowid DESC LIMIT 1)", (token_hash(key),))
 
     def clear_attempts(self, key: str) -> None:
         with self._lock:

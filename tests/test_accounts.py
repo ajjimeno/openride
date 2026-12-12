@@ -481,7 +481,7 @@ def test_the_proxy_header_counts_only_behind_a_proxy(tmp_path):
     async def attempts(e):
         form = {"csrf": await e.csrf(), "name": "Ada", "email": "x", "password": "p", "password2": "p"}
         # the cookie by hand: behind the proxy it is Secure, and this test client speaks plain http
-        headers = {"Cookie": f"openride_csrf={form['csrf']}"}
+        headers = {"Cookie": f"__Host-openride_csrf={form['csrf']}"}
         return [(await e.c.post("/signup", data=form, headers={**headers, "X-Forwarded-For": f"203.0.113.{i}"})).status
                 for i in range(12)]
 
@@ -736,7 +736,7 @@ def test_https_logins_use_a_host_bound_secure_cookie(tmp_path):
             "terms_accepted_at) VALUES ('rider@example.com', 'Ada', ?, 1, 1, 't', 1)", (e.acc.hasher.hash(GOOD),)).lastrowid
         csrf = await e.csrf("/login")                      # the cookie by hand: it is Secure, the test client is not
         r = await e.c.post("/login", data={"csrf": csrf, "email": "rider@example.com", "password": GOOD},
-                           headers={"Cookie": f"openride_csrf={csrf}"}, allow_redirects=False)
+                           headers={"Cookie": f"__Host-openride_csrf={csrf}"}, allow_redirects=False)
         cookie = next(v for v in r.headers.getall("Set-Cookie") if "session" in v)
         assert r.status == 303 and cookie.startswith("__Host-openride_session=")
         assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=Lax" in cookie and "Path=/" in cookie and "Domain" not in cookie
@@ -1618,7 +1618,8 @@ def test_the_way_back_from_a_provider_is_checked(tmp_path):
 def test_two_step_login_applies_to_provider_sign_in_too(tmp_path):
     async def test(e):
         await provider_sign_in(e, e.c, sub="g-ada", email="ada@gmail.com", name="Ada")
-        secret, codes = await turn_on_two_step(e, password=None)           # no password to ask for
+        await confirm_with_provider(e, e.c, sub="g-ada", email="ada@gmail.com")     # no password: a fresh sign-in instead
+        secret, codes = await turn_on_two_step(e, password=None)
         b = await e.browser()
         r = await provider_sign_in(e, b, sub="g-ada", email="ada@gmail.com")
         assert r.headers["Location"] == "/login/code" and not await e.logged_in(b)
@@ -1660,3 +1661,214 @@ def test_older_accounts_keep_working_after_the_security_upgrade(tmp_path):
             assert r.status == 200 and "(this device)" in await r.text()
             assert (await e.login()).headers["Location"] == "/account"
     asyncio.run(test())
+
+
+# ================================================= review fixes (PR #7) --
+async def confirm_with_provider(e, c, key="google", auth_time=None, **claims):
+    """Prove it is still the owner of an account with no password: sign in again at its provider."""
+    r = await e.post(f"/account/confirm/{key}", c=c, form_at="/account/security")
+    assert r.status == 200, r.status
+    url = re.search(r'<a class="provider" href="([^"]+)">Continue to', await r.text()).group(1).replace("&amp;", "&")
+    q = parse_qs(urlsplit(url).query)
+    assert q["prompt"] == ["login"] and q["max_age"] == ["0"]          # the provider is asked for a fresh sign-in
+    return await come_back(e, c, key, url, auth_time=e.clock.t if auth_time is None else auth_time, **claims)
+
+
+def test_a_burst_of_wrong_passwords_is_held_to_the_limit(tmp_path):
+    async def test(e):
+        await e.register()
+        checked = []
+        verify = e.acc.hasher.verify
+
+        def counting(stored, password):
+            checked.append(password)
+            return verify(stored, password)
+        e.acc.hasher.verify = counting
+
+        csrf = await e.csrf("/login")                      # 30 guesses sent at once, from one browser
+        rs = await asyncio.gather(*[e.c.post("/login", data={"csrf": csrf, "email": "rider@example.com",
+                                                               "password": f"wrong-password-{i:03d}-xx"}, allow_redirects=False)
+                                    for i in range(30)])
+        statuses = [r.status for r in rs]
+        assert statuses.count(401) <= 5 and statuses.count(401) + statuses.count(429) == 30, statuses
+        assert len(checked) <= 5                           # the rest were never even tried
+        assert (await e.login()).status == 429             # and the account is now waiting, as after 5 in a row
+
+        # the same with the password asked again inside the account
+        e.clock.t += 901
+        assert (await e.login()).headers["Location"] == "/account"
+        checked.clear()
+        csrf = await e.csrf("/account/security")
+        rs = await asyncio.gather(*[e.c.post("/account/2fa/start", data={"csrf": csrf, "current": f"wrong-password-{i:03d}-xx"},
+                                             allow_redirects=False) for i in range(30)])
+        texts = [await r.text() for r in rs]
+        assert sum("not your password" in t for t in texts) <= 5 and len(checked) <= 5
+        assert sum("Too many attempts" in t for t in texts) >= 25 and e.user()["totp_secret"] is None
+        rs = await asyncio.gather(*[e.c.post("/account/password", data={"csrf": csrf, "current": f"wrong-password-{i:03d}-xx",
+                                                                        "password": NEW, "password2": NEW}, allow_redirects=False)
+                                    for i in range(10)])
+        assert {r.status for r in rs} == {429} and len(checked) <= 5
+    run(test, tmp_path)
+
+
+def test_a_burst_of_wrong_login_codes_is_held_to_the_limit(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        secret, codes = await turn_on_two_step(e)
+        good = {totp.code_at(secret, int(e.clock.t // 30) + d) for d in (-1, 0, 1)}
+        wrong = [f"{i:06d}" for i in range(100) if f"{i:06d}" not in good][:30]
+
+        b = await e.browser()
+        await e.login(c=b)
+        csrf = await e.csrf("/login/code", b)
+        rs = await asyncio.gather(*[b.post("/login/code", data={"csrf": csrf, "code": c}, allow_redirects=False) for c in wrong])
+        statuses = [r.status for r in rs]
+        assert statuses.count(401) <= 5 and statuses.count(401) + statuses.count(429) == 30, statuses
+        assert (await e.post("/login/code", c=b, code=app_code(e, secret))).status == 429 and not await e.logged_in(b)
+
+        e.clock.t += 901                                   # and for new recovery codes, from inside the account
+        csrf = await e.csrf("/account/security")
+        rs = await asyncio.gather(*[e.c.post("/account/2fa/codes", data={"csrf": csrf, "code": c}, allow_redirects=False)
+                                    for c in wrong])
+        statuses = [r.status for r in rs]
+        assert statuses.count(400) <= 5 and statuses.count(400) + statuses.count(429) == 30, statuses
+        assert e.acc.store.recovery_codes_left(e.user()["id"]) == 10
+    run(test, tmp_path)
+
+
+def test_a_right_password_takes_back_its_count(tmp_path):
+    async def test(e):
+        await e.register()
+        for _ in range(30):                                # many good logins from one address are not failures
+            assert (await e.login(c=await e.browser())).headers["Location"] == "/account"
+        assert e.acc.store.attempts("login-ip:127.0.0.1", 900) == 0
+        assert e.acc.store.attempts("login:rider@example.com", 900) == 0
+    run(test, tmp_path)
+
+
+def test_an_account_without_a_password_needs_a_fresh_provider_sign_in(tmp_path):
+    async def test(e):
+        await provider_sign_in(e, e.c, sub="g-ada", email="ada@gmail.com", name="Ada")
+        page = await (await e.c.get("/account/security")).text()
+        assert 'action="/account/confirm/google"' in page and 'action="/account/confirm/microsoft"' not in page
+
+        # a logged-in browser alone changes nothing
+        r = await e.post("/account/2fa/start", form_at="/account/security")
+        assert r.status == 400 and "confirm it is you" in await r.text() and e.user("ada@gmail.com")["totp_secret"] is None
+        r = await e.post("/account/connect/microsoft", form_at="/account/security")
+        assert r.status == 400 and "Continue to" not in await r.text() and e.count("oauth_states") == 0
+
+        # what doesn't count as proof
+        assert (await e.post("/account/confirm/microsoft", form_at="/account/security")).status == 400      # not connected
+        for claims, says in ((dict(auth_time=e.clock.t - 3600), "fresh sign-in"),                         # remembered from earlier
+                             (dict(auth_time=e.clock.t + 3600), "fresh sign-in"),
+                             (dict(sub="g-mallory"), "not the Google account")):                            # someone else's Google
+            r = await confirm_with_provider(e, e.c, **{"sub": "g-ada", "email": "ada@gmail.com", **claims})
+            assert r.status == 400 and says in await r.text(), claims
+        r = await confirm_with_provider(e, e.c, sub="g-ada", email="ada@gmail.com", auth_time=False)
+        assert r.status == 400                                                                              # no auth_time at all
+        assert (await e.post("/account/2fa/start", form_at="/account/security")).status == 400
+
+        # a fresh sign-in is good for one change, from this login, for five minutes
+        r = await confirm_with_provider(e, e.c, sub="g-ada", email="ada@gmail.com")
+        assert r.headers["Location"] == "/account/security?confirmed"
+        other = await e.browser()
+        await provider_sign_in(e, other, sub="g-ada", email="ada@gmail.com")
+        assert (await e.post("/account/2fa/start", c=other, form_at="/account/security")).status == 400      # another login
+        e.clock.t += 301
+        assert (await e.post("/account/2fa/start", form_at="/account/security")).status == 400              # too late
+
+        await confirm_with_provider(e, e.c, sub="g-ada", email="ada@gmail.com")
+        r = await e.post("/account/connect/microsoft", form_at="/account/security")
+        url = re.search(r'<a class="provider" href="([^"]+)">Continue to Microsoft', await r.text()).group(1).replace("&amp;", "&")
+        assert (await come_back(e, e.c, "microsoft", url, sub="ms-ada", email="ada@outlook.com")).headers["Location"] \
+            == "/account/security?connected"
+        assert (await e.post("/account/2fa/start", form_at="/account/security")).status == 400              # used up
+
+        r = await e.post("/account/disconnect/google", form_at="/account/security")
+        assert r.status == 400 and e.count("identities") == 2
+        await confirm_with_provider(e, e.c, "microsoft", sub="ms-ada", email="ada@outlook.com")
+        r = await e.post("/account/disconnect/google", form_at="/account/security")
+        assert r.headers["Location"] == "/account/security?disconnected" and e.count("identities") == 1
+        assert "Confirmed it was you (Microsoft)" in await (await e.c.get("/account/security")).text()
+
+        await confirm_with_provider(e, e.c, "microsoft", sub="ms-ada", email="ada@outlook.com")
+        assert (await e.post("/account/2fa/start", form_at="/account/security")).status == 200
+    run(test, tmp_path, **BOTH)
+
+
+def test_form_tokens_that_are_not_ascii_are_refused_not_crashed_on(tmp_path):
+    async def test(e):
+        await e.csrf()                                     # a real cookie, a token with an accent
+        form = {"name": "Ada Rider", "email": "rider@example.com", "password": GOOD, "password2": GOOD, "terms": "yes"}
+        assert (await e.c.post("/signup", data={**form, "csrf": "é"})).status == 403
+        await e.register()
+        await e.login()
+        assert (await e.c.post("/account/2fa/start", data={"csrf": "é", "current": GOOD})).status == 403
+        assert (await e.c.post("/logout", data={"csrf": "ü" * 64})).status == 403 and await e.logged_in()
+        await e.c.get("/login/google", allow_redirects=False)
+        r = await e.c.get("/login/google/callback", params={"code": "c", "state": "é" * 30})
+        assert r.status == 400
+    run(test, tmp_path, **GOOGLE)
+
+
+def test_a_provider_that_does_not_answer_in_time_is_reported(tmp_path):
+    from aiohttp import web as aioweb
+
+    async def slow(request):
+        await asyncio.sleep(5)
+        return aioweb.json_response({})
+
+    async def go():
+        app = aioweb.Application()
+        app.router.add_post("/token", slow)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            g = providers.google("id", "secret")
+            g.token_url, g.timeout_s = str(server.make_url("/token")), 0.2
+            with pytest.raises(providers.ProviderError, match="could not be reached"):
+                await g.identify("code", "verifier", "https://a.example/cb", "nonce", 0)
+        finally:
+            await server.close()
+    asyncio.run(go())
+
+
+def test_a_login_waiting_for_its_code_ends_when_the_password_changes(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        secret, codes = await turn_on_two_step(e)
+        thief = await e.browser()                          # someone with the old password, at the second step
+        assert (await e.login(c=thief)).headers["Location"] == "/login/code"
+        r = await e.post("/account/password", form_at="/account/password", current=GOOD, password=NEW, password2=NEW)
+        assert r.headers["Location"] == "/account?changed"
+        assert e.acc.store.db.execute("SELECT COUNT(*) FROM email_tokens WHERE purpose = 'mfa'").fetchone()[0] == 0
+        r = await e.post("/login/code", c=thief, form_at="/login", code=codes[0])
+        assert r.headers["Location"] == "/login" and not await e.logged_in(thief)
+
+        thief = await e.browser()                          # and the same after a reset by email
+        assert (await e.login(password=NEW, c=thief)).headers["Location"] == "/login/code"
+        await e.post("/forgot", email="rider@example.com", c=await e.browser())
+        b = await e.browser()
+        fields = dict(re.findall(r'name="(csrf|token)" value="([^"]+)"', await (await b.get(e.reset_link())).text()))
+        assert (await b.post("/reset", data={**fields, "password": GOOD, "password2": GOOD})).status == 200
+        r = await e.post("/login/code", c=thief, form_at="/login", code=codes[1])
+        assert r.headers["Location"] == "/login" and not await e.logged_in(thief)
+        assert e.acc.store.recovery_codes_left(e.user()["id"]) == 10
+    run(test, tmp_path)
+
+
+def test_https_binds_the_form_cookie_to_the_host(tmp_path):
+    async def test(e):
+        r = await e.c.get("/signup")
+        cookie = next(v for v in r.headers.getall("Set-Cookie") if "csrf" in v)
+        assert cookie.startswith("__Host-openride_csrf=") and "Secure" in cookie and "Path=/" in cookie and "Domain" not in cookie
+        token = re.search(r'name="csrf" value="([^"]+)"', await r.text()).group(1)
+        form = {"csrf": token, "name": "Ada", "email": "x", "password": "p", "password2": "p"}
+        r = await e.c.post("/signup", data=form, headers={"Cookie": f"openride_csrf={token}"})
+        assert r.status == 403                             # the plain name, as a sibling subdomain could set it, is ignored
+        r = await e.c.post("/signup", data=form, headers={"Cookie": f"__Host-openride_csrf={token}"})
+        assert r.status == 400                             # past the token: only the form itself is wrong
+    run(test, tmp_path, base_url="https://accounts.example.org", behind_proxy=True)
