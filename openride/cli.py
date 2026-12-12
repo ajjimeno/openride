@@ -45,6 +45,17 @@ def cmd_relay(a) -> None:
     run_relay(a.host, a.port, a.behind_proxy)
 
 
+def cmd_accounts(a) -> None:
+    try:
+        from .accounts.app import ConfigError, run
+        from .accounts.db import SchemaError
+        from .accounts.mail import MailError
+        from .accounts.passwords import Unavailable
+        run(a.host, a.port, a.behind_proxy)
+    except (ConfigError, SchemaError, MailError, Unavailable) as e:
+        sys.exit(f"openride accounts: {e}")
+
+
 def cmd_scan(a) -> None:
     from .ble.devices import scan
     print(f"Scanning for {a.timeout:.0f}s ...")
@@ -316,6 +327,13 @@ def main(argv=None) -> None:
     sp.add_argument("--behind-proxy", action="store_true",
                     help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limit)")
     sp.set_defaults(func=cmd_relay)
+
+    sp = sub.add_parser("accounts", help="run the online accounts service: sign-up and rider profiles (on a server)")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8767)
+    sp.add_argument("--behind-proxy", action="store_true",
+                    help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limit)")
+    sp.set_defaults(func=cmd_accounts)
 
     sp = sub.add_parser("scan", help="find Bluetooth trainers / HR straps")
     sp.add_argument("--timeout", type=float, default=8.0)
