@@ -78,6 +78,11 @@ class RideSession:
         self.started_at: Optional[float] = None
         self.activity_id: Optional[str] = None
         self.on_finish: Callable[["RideSession"], None] = lambda s: None
+        # races (docs/racing.md): the event this ride is in, where its finish line is (a loop
+        # raced over laps ends there, not at the route's end), and the "race" summary block
+        self.race_event_id: Optional[str] = None
+        self.finish_at: Optional[float] = None
+        self.race: Optional[dict] = None
         self._task: Optional[asyncio.Task] = None
         self._last_sample = 0.0
         self._last_ele = route.at(0).ele
@@ -238,6 +243,9 @@ class RideSession:
         if not self.route.loop and self.distance >= self.route.length:
             self.distance = self.route.length
             self.state = "finished"
+        if self.finish_at and self.distance >= self.finish_at:
+            self.distance = self.finish_at
+            self.state = "finished"
 
         if self.elapsed - self._last_sample >= 1.0 or self.state == "finished":
             self._last_sample = self.elapsed
@@ -332,6 +340,7 @@ class RideSession:
             "workout": self.workout.name if self.workout else None,
             "workout_id": self.workout.id if self.workout else None,
             "workout_scale": self.workout_scale if self.workout else None,
+            **({"race": self.race} if self.race else {}),
         }
 
     def intervals(self) -> list[dict]:
@@ -387,6 +396,20 @@ class RideSession:
         base.with_suffix(".tcx").write_text(to_tcx(self.samples, self.route.name, intervals,
                                                    self.workout.name if self.workout else ""))
         return self.activity_id
+
+
+def update_race_summary(activities_dir: Path, activity_id: str, race: dict) -> bool:
+    """Rewrite a saved ride's "race" block (the final results arrive after the ride)."""
+    p = activities_dir / f"{activity_id}.json"
+    try:
+        doc = json.loads(p.read_text())
+        doc["summary"]["race"] = race
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    tmp = p.with_suffix(".json.part")
+    tmp.write_text(json.dumps(doc, separators=(",", ":")))
+    tmp.replace(p)
+    return True
 
 
 def normalized_power(powers: list[float]) -> float:
