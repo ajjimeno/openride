@@ -490,6 +490,10 @@ class App:
         unless we are in an event). RaceError(503) when the in-process hub can't start."""
         s = self.settings
         key = (s.race_server_url.strip(), s.race_create_key)
+        if self.race_hub is not None:      # the in-process hub reads the profile store in the settings
+            store = self.profile_store()
+            if store is not None:
+                self.race_hub.profiles = store
         ctl = self.race_ctl
         if ctl is not None and (self._race_key == key or ctl.joined):
             return ctl

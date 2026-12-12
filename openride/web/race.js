@@ -336,7 +336,9 @@ export function initRace(ctx) {
     const ev = d.event, allowed = (d.me && d.me.allowed_categories) || ev.categories.map(c => c.id);
     const cats = ev.categories.filter(c => allowed.includes(c.id));
     if (!cats.length) throw new Error('No category of this event is open to you');
-    const pref = (app.settings && app.settings.race_category) || '';
+    // the preferred category, else the easiest allowed one (your own: you may also race harder ones)
+    let pref = (app.settings && app.settings.race_category) || '';
+    if (!cats.some(c => c.id === pref)) pref = cats[cats.length - 1].id;
     const m = $('#summary');
     m.classList.remove('hidden');
     m.innerHTML = `<div class="box"><h2>Sign up: ${esc(ev.name)}</h2>
@@ -451,6 +453,24 @@ export function initRace(ctx) {
       loadEvents();
     } catch (e) { fail(e); }
   }
+  // where events come from: the in-process race server (empty) or a central one
+  $('#race-cfg-btn').onclick = () => {
+    const f = $('#race-cfg'), st = app.settings || {};
+    f.classList.toggle('hidden');
+    for (const k of ['race_server_url', 'race_create_key', 'race_category']) f.elements[k].value = st[k] || '';
+  };
+  $('#race-cfg').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, data = {};
+    for (const k of ['race_server_url', 'race_create_key', 'race_category']) data[k] = f.elements[k].value.trim();
+    try {
+      const r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+      app.settings = await r.json();
+      f.classList.add('hidden'); toast('Saved');
+    } catch (err) { fail(err); }
+    loadEvents();
+  };
   $('#race-new').onclick = () => openForm().catch(fail);
   $('#race-refresh').onclick = () => loadEvents();
 

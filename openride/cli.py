@@ -11,6 +11,9 @@
   openride ride ROUTE_ID --workout WORKOUT_ID
   openride activities              list recorded rides (TCX files for Strava etc.)
   openride upload ID [--to strava|intervals]   send a ride (connect Strava in the app first)
+  openride relay [--port 8766]     host group rides over the internet (rooms)
+  openride race-server [--port 8767] [--create-key KEY] [--profile-store SPEC]
+                                   host competitions centrally (events, races with bots, results)
 """
 from __future__ import annotations
 

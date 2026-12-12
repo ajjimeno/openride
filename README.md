@@ -44,6 +44,13 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   and it rides beside you as a translucent cyclist. The HUD shows the gap in seconds
   (+0:12 behind, −0:05 ahead) and how far ahead or behind the ghost is. From the terminal:
   `openride ride ROUTE --ghost best`.
+- **Competitions**: create an event (road race or individual time trial, on any route, with
+  laps, categories, sprint and KOM points), sign up, and race a field of computer riders that
+  ride with the same physics as you, draft, attack on climbs and sprint for the line. Live
+  leaderboard per category, every competitor drawn on the road (about 100 riders stay
+  smooth), follow any rider with the camera, or just watch. Results with points and mountains
+  classifications. On your own computer with bots, or with other riders on a shared
+  **race server** (`openride race-server`). See [Competitions](#competitions).
 - **Smart trainer control (FTMS)**: simulation mode sends the real gradient, scaled by a
   difficulty slider like Zwift's, plus **24 virtual gears** (`+`/`−`) with the same ratios as
   Zwift's virtual shifting (0.75 to 5.49). ERG mode holds a target wattage.
@@ -212,6 +219,62 @@ and start the relay with `.venv/bin/openride relay --host 127.0.0.1 --behind-pro
 to keep it running). Riders then enter just `relay.example.org`. Limits: 60 riders a room, 16
 connections from one address, 2,000 rooms.
 
+### Competitions
+
+The **Events** tab is a calendar of races: *Live*, *Upcoming* and *Finished*.
+
+**Creating an event.** *Create event*: a name, one of your routes (optionally up and back), the
+format, the start time, laps (loop routes), bot difficulty (easy / normal / hard), drafting,
+and the categories. The default categories go by W/kg (FTP / weight): **A** 4.0 and up,
+**B** 3.2-4.0, **C** 2.5-3.2, **D** under 2.5, each with its own bots, start offset, ranking,
+points and KOM; change them or add your own. Timing points are *auto* (a KOM at the top of each
+categorised climb and an intermediate sprint half-way) or your own (sprint, KOM or split, at a
+distance).
+
+- **Road race**: mass start per category, drafting, packs. Ranked by finish order; points
+  for the finish and intermediate sprints (25, 20, 16, … and 10, 8, 6, …) and mountain points
+  by climb category (HC 20, 15, 12, … down to Cat 4: 1).
+- **Time trial**: riders start one at a time (every 30 s by default), no drafting, ranked by
+  time; timing points are splits.
+
+**Racing.** *Sign up* (you can race your category or a harder one), then *Ride* when the
+waiting room opens, 10 minutes before the start: the field by category and a countdown. Your
+ride starts by itself on the race clock (in a time trial, at your own start time). The
+leaderboard shows the overall and each category; click a rider to follow them with the
+camera (*Back to me* or `Esc` to return). The elevation profile and the map show every rider.
+*End ride* abandons (DNF); your ride is saved either way, with your place, which is updated
+when the results are final. *Watch* opens a race without riding (`←`/`→` change rider);
+*Results* shows the overall, category, points, mountains and timing-point classifications.
+
+**Racing bots on your own computer.** Nothing to set up: with no race server configured,
+openride runs one inside the app. Create an event a few minutes ahead with some bots per
+category, sign up, and ride. Everything stays on this computer (`~/.openride/race/`).
+
+**A central race server.** To race other people, everyone points openride at the same race
+server: Events → *Race server…* → its address (and the create key if it has one). The server
+owns the clock, the calendar, sign-ups, the race (bots ride there) and the results; each
+rider's openride sends its own rider 2 times a second and gets the whole field back. Run it like
+a relay (see above), on its own port:
+
+```bash
+.venv/bin/openride race-server --host 127.0.0.1 --behind-proxy --create-key "$KEY"
+# port 8767; data in ~/.openride/race-server (--data DIR); OPENRIDE_RACE_CREATE_KEY also works
+```
+
+behind an HTTPS proxy (`races.example.org { reverse_proxy 127.0.0.1:8767 }` with Caddy).
+Without `--create-key` anyone who can reach it may create events (up to 20 an hour per address).
+Riders' names, categories, W/kg, kit colours and race positions are public on the server;
+weights and FTPs are not. A race running when the server stops is cancelled.
+
+**Rider profiles from a database.** Riders (name, weight, FTP, category, kit, country, and
+which ones are bots) are read through one small interface, `ProfileStore`. openride ships a
+JSON file (`profiles.json`); a database-backed store is a Python class with `get`, `get_many`
+and `list`, plugged in with one setting, `"profile_store": "python:package.module:factory"`
+in `settings.json`, or `openride race-server --profile-store python:package.module:factory`.
+Bots marked `is_bot` in the store join races before generated ones. See
+[docs/profiles-store.md](docs/profiles-store.md); the design of the whole feature is in
+[docs/racing.md](docs/racing.md).
+
 ### A tablet as the screen (Amazon Fire, iPad, Android)
 
 Bluetooth stays on the computer (or a Raspberry Pi) that runs openride; the tablet just shows
@@ -378,6 +441,8 @@ openride activities               list saved rides   (activities rm ID... delete
 openride upload ID... [--to strava|intervals]
 openride relay [--port 8766] [--behind-proxy]
                                   run a relay for group rides over the internet (on a server)
+openride race-server [--port 8767] [--data DIR] [--create-key KEY] [--profile-store SPEC] [--behind-proxy]
+                                  host competitions for many riders (on a server)
 ```
 
 ## Where things are stored
@@ -392,6 +457,10 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `workouts/` | imported workouts |
 | `activities/` | each ride as `.json` (every second + intervals) and `.tcx` |
 | `cache/tiles/` | elevation and imagery cache: a route ridden once works offline |
+| `profiles.json` | rider profiles (the JSON `profile_store`), including roster bots |
+| `race/` | the in-process race server: events, results and their routes |
+| `race_tokens.json` | your sign-up and event admin tokens, per race server |
+| `race-server/` | `openride race-server`'s data (events, results, routes) |
 
 ## Map data and terms
 
@@ -435,8 +504,11 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - `openride/route.py`: GPX/TCX parsing, 10 m resampling, DEM fill, median + Gaussian elevation
   smoothing, grade lookup.
 - `openride/session.py`: the ride loop (4 Hz), trainer updates, workouts, recording, TCX.
+- `openride/race/`: competitions: `events.py` (events, categories, timing points),
+  `engine.py` + `bots.py` (the race simulation, timing and scoring), `hub.py` (the race server,
+  central or in-process), `client.py` (openride talking to it), `profiles.py` (ProfileStore).
 - `openride/web/`: the 3D app (`world.js` renderer, `rider.js` cyclist, `app.js` UI,
-  `street.js` photos).
+  `street.js` photos, `race.js` events and races).
 
 Virtual speed comes from your power and the route's gradient, not from the trainer's flywheel,
 so it's consistent across trainers.
@@ -456,8 +528,13 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
   simulated devices, then checks the saved activity and TCX.
+- `tests/test_race_*.py`: competitions: events, profiles, the engine and bots, the race server
+  (HTTP and websocket), the client, the UI's pure helpers, and `test_race_e2e.py` with the
+  real parts together (in-process and over the network).
 - `scripts/smoke_browser.py`: loads the real page in headless Chrome, builds the 3D world for
-  every route, rides, ends the ride, and fails on any JavaScript error. Run it from pytest with
+  every route, rides, ends the ride, races a ghost, then rides a race against ~30 bots
+  (waiting room, gun, leaderboard, follow a rider, abandon, watch), and fails on any
+  JavaScript error. Run it from pytest with
   `OPENRIDE_BROWSER_TEST=1`.
 - GitHub Actions runs the tests on Windows, macOS and Linux (Python 3.9 and 3.12) on every push.
   The browser smoke test is manual there (Actions → *browser smoke test* → *Run workflow*):

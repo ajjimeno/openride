@@ -1332,7 +1332,11 @@ export class World {
       o.pos.copy(obj.position); o.dirV = pl.dir;
       if (o.model) o.model.userData.update(o.speed, o.cadence, dt, pl.grade, o.wkg);
       else if (n < RACE_MAX) { dm.updateMatrix(); im.setMatrixAt(n, dm.matrix); im.setColorAt(n, o.col); n++; }
-      if (o.tag) { o.tag.position.copy(o.pos); o.tag.position.y += 2.55; }
+      if (o.tag) {
+        o.tag.position.copy(o.pos); o.tag.position.y += 2.55;
+        // a tag right at the camera would fill the screen
+        o.tag.visible = o.tag.position.distanceToSquared(this.camera.position) > 36;
+      }
     }
     im.count = n;
     im.instanceMatrix.needsUpdate = true;

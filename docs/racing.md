@@ -6,9 +6,11 @@ in **categories**. Anyone can **create an event**; events are listed in an **eve
 calendar**; riders sign up, wait in a **waiting room**, race, and get **results**. Everyone
 can **watch**: every competitor is drawn on the road.
 
-This file is the contract between the parts. Code to it exactly; when something here is
-ambiguous, pick the simplest reading, write it in your module docstring, and keep to your
-own files (see [File ownership](#file-ownership)).
+This file is the contract between the parts, and now describes what was built. Code to it
+exactly; when something here is ambiguous, pick the simplest reading, write it in your
+module docstring, and add it to [Decisions made while building](#decisions-made-while-building).
+How to use it (create an event, race bots, host a race server) is in the README,
+*Competitions*.
 
 ## Architecture
 
@@ -49,18 +51,23 @@ network), `segments.find_climbs` (auto KOMs).
 | `profiles.py` | **done** | `RiderProfile`, `ProfileStore` protocol, `JsonProfileStore`, `load_store(spec)`, `category_for`, `clean_profile`, `profile_from_settings` |
 | `events.py` | **done** | `Category`, `TimingPoint`, `Entrant`, `Event` (create/update validation, status, sign-up, to_dict/from_dict), `EventStore`, `default_categories`, `auto_timing_points`, tokens |
 | `protocol.py` | **done** | constants (rates, limits, headers, close codes) and `clean_*` validators for every network message |
-| `bots.py` | stub → ENGINE | `generate_bots`, `make_field`, `BotContext`, `BotBrain` |
-| `engine.py` | stub → ENGINE | `RaceEngine` (pure simulation, scoring, results) |
-| `hub.py` | stub → HUB | `RaceError`, `RaceHub` (methods + aiohttp app), `run_race_server` |
-| `client.py` | stub → CLIENT | `RaceClient`, `LocalRaceClient`, `RemoteRaceClient`, `RaceFeed`, `RaceController`, `make_client` |
+| `bots.py` | **done** | `generate_bots`, `make_field`, `BotContext`, `BotBrain` |
+| `engine.py` | **done** | `RaceEngine` (pure simulation, scoring, results) |
+| `hub.py` | **done** | `RaceError`, `RaceHub` (methods + aiohttp app), `run_race_server` |
+| `client.py` | **done** | `RaceClient`, `LocalRaceClient`, `RemoteRaceClient`, `RaceFeed`, `RaceController`, `make_client` |
+| `web/race.js` | **done** | events calendar, create form, waiting room, leaderboard, follow, spectating, results |
 
-The stubs hold the exact signatures and docstrings; they are part of this contract. Read
-the done modules before starting: their shapes are used everywhere below.
+The module docstrings hold the exact signatures; they are part of this contract.
+
+Tests: `tests/test_race_*.py` (each part on its own, with fakes for the others) and
+`tests/test_race_e2e.py` (the real hub, engine and bots, in-process and over HTTP /
+websocket, and the local server's `/api/race/*`). `scripts/smoke_browser.py` rides a race
+against ~30 bots in headless Chrome.
 
 ## File ownership
 
-Four builders work in parallel, each in their own worktree from the architect's commit.
-**Edit only your files.** Need something from another module? Code against the signature
+(How the first version was built.) Four builders worked in parallel, each in their own
+worktree from the architect's commit. **Edit only your files.** Need something from another module? Code against the signature
 here; do not change it. Tests may use fakes for other builders' modules.
 
 | builder | owns | depends on (read only) |
@@ -192,8 +199,9 @@ Order classes: finished → racing → waiting → dnf → dns.
 - **Time trial**: ranking by time only; points and kom stay 0.
 - **DNF**: withdrew, not heard for STALE_S (60 s) while racing, or still racing when the
   race closes. **DNS**: real rider never heard from by start + LATE_JOIN_S.
-- **Closing**: when nobody is waiting/racing, or CLOSE_AFTER_S (1200 s) after the first
-  finisher, or MAX_RACE_S (6 h) after the gun.
+- **Closing**: per category, CLOSE_AFTER_S (1200 s) after that category's first finisher
+  (its riders still out become DNF); the race closes when nobody is waiting/racing, or
+  MAX_RACE_S (6 h) after the gun.
 
 ### Results (`engine.results()`, stored by the hub, `GET .../results`)
 
@@ -450,3 +458,63 @@ once the race is finished. Before the field exists, `riders` is the entrants wit
 - **Results page**: tabs Overall / categories / Points / KOM / timing points, from
   `GET /api/race/events/{id}/results`.
 - Always escape names and event text (`esc()`).
+
+## Decisions made while building
+
+Readings of points the contract left open (each is also in its module's docstring).
+
+**Engine / bots**
+- Closing is per category (above): with one clock for the whole race, a slow category on a
+  hilly course was all DNF before its first rider could finish.
+- `BotContext` has three more fields with defaults: `altitude` (air density), `course` (a
+  grade histogram for time-trial pacing) and `lap_m`. `BotBrain` exposes `aggression`,
+  `sprinter`, `climber` (set by the engine from the whole field), `w`, `w_max`, `mode` and a
+  `power_for()` helper. Tuned numbers: bridging at 1.15 ftp, followers up to 1.2 ftp to hold
+  an opening wheel, a neutral first minute and a ramp-up over the second, pulls of 15-40 s
+  with swing-offs at 0.4 ftp; riders level with each other draft as if 0.8 m behind.
+- Time-trial start order: a category starts at its `start_offset_s` or, if later, one
+  interval after the previous category's last starter. A late TT entrant gets the next free
+  slot after every starter and at least 30 s from now.
+- `gap_s` is interpolated in the reference rider's 50 m track; where it has no point there
+  yet, the last common 50 m mark is used. Never negative; TT racers always get one.
+- A real rider finishes on a report within 1 m of the race distance, or a `"finished"`
+  report within 10 m. Their timing-line crossings come only from their reports; between
+  reports the leaderboard extrapolates them, never past the line. In a TT, timing points
+  appear in the results with kind `"split"`.
+
+**Hub**
+- In the waiting room the hub builds a *preview* engine (never ticked) over the entrants and
+  bots: its `field()` gives start offsets before the gun (time-trial slots too), its `rows()`
+  the waiting `tick` rows, and `welcome.start_offset_s` comes from it. So a rider knows their
+  TT start before the gun. The engine constructor must stay cheap and side-effect free.
+- A race that was live when the hub stopped is cancelled with `cancel_reason: "interrupted"`
+  (engines live in memory). "missed" is applied at every scheduler step.
+- `phase` is `"finished"` for any finished event, also after its engine is dropped.
+- Sign-up rejects rider ids starting with `bot-` and ids the ProfileStore holds as bots;
+  `is_bot` is forced false for real riders.
+- Websocket: an unknown rider in a rider hello closes 4401; a full event, or a socket 200
+  messages behind, closes 1013. `withdraw` after the finish gets an `error` (HTTP: 409).
+  `PATCH /api/events/{id}` may carry a `"route"`.
+
+**Client / local server**
+- A bare race server address on the local network (`192.168.1.20`) means port 8767.
+- Our start offset comes from, in order: the welcome's `start_offset_s`, the sign-up's
+  answer (late entries), our field entry, the category's offset (road).
+- `leave` withdraws only while the race is on and we have not finished; leaving the waiting
+  room keeps the entry (`DELETE .../signup` un-signs). `leave` / `end` also stop and save the
+  race ride and broadcast the usual `finished` message.
+- The activity's `race.of` counts competitors overall, like `pos`.
+- `GET /api/race` `status`: `"ok"`, `"unreachable"` (503, also an in-process hub that failed
+  to start) or `"error"`.
+- A changed `profile_store` setting reaches the in-process hub on the next race call (its
+  `profiles` is swapped); live races keep running.
+- The race server address, its create key and the preferred category are set in the
+  Events tab (*Race server…*), saved in the settings.
+
+**UI**
+- The spectator HUD shows the followed rider's power, W/kg, speed, distance and time, and
+  hides HR, cadence, grade and the trainer controls.
+- Competitors are placed at their race `distance` (equivalent to `subject + gap_m`). Level of
+  detail ranks riders by distance from the chase camera (riders behind it count 3x). Waiting
+  riders line up six abreast at the start. Name tags closer than 6 m to the camera are hidden.
+- `window.openride.mockRace({n, format, t, speedup})` watches a fake race (UI development).

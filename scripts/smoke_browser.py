@@ -11,6 +11,11 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * selects every route (3D world + preview) and checks the route geometry loads
   * starts a ride with a workout, checks the HUD updates and the rider moves
   * ends the ride and opens the saved activity
+  * races a ghost of that ride
+  * competitions: creates a road race with ~30 bots on a sample route (in-process race
+    server), signs up from the Events tab, rides it from the waiting room through the gun,
+    checks the leaderboard and the competitors in 3D, follows a bot, abandons, then watches
+    the race as a spectator and leaves
 Any uncaught exception or console.error (other than missing map tiles) fails the run.
 Needs Google Chrome / Chromium. Map tiles need internet, but missing tiles don't fail it.
 """
@@ -267,6 +272,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         print("  raced the recorded ride as a ghost")
         if shots:
             await b.shot(shots / "smoke-activity.png")
+        await race_step(b, ids, shots)
         return b.errors
     except Exception:
         if b:
@@ -310,6 +316,76 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         elif "Traceback" in (out or ""):
             print(out)
             raise AssertionError("server raised an exception (see log above)")
+
+
+async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
+    """A road race against ~30 bots on the in-process race server, seen from the browser."""
+    # the shortest sample route: the bots must still be racing when we watch
+    rid = await b.js("return [...window.openride.app.routes].sort((a, b) => a.distance_m - b.distance_m)[0].id;")
+    ev = await b.js(f"""const r = await fetch('/api/race/events', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ name: 'Smoke race', route_id: '{rid}', start_in_s: 25, bots_per_category: 8, format: 'road' }}) }});
+      return [r.status, await r.json()];""")
+    assert ev[0] == 201, f"event not created: {ev}"
+    eid = ev[1]["event"]["id"]
+    await b.js("document.querySelector('[data-tab=events]').click();")
+    card = f"#race-events .ev-card[data-id=\"{eid}\"]"
+    await b.until(f"document.querySelector('{card} button[data-act=signup]')", 20, "event card in the calendar")
+    await b.js(f"document.querySelector('{card} button[data-act=signup]').click();")
+    await b.until("document.querySelector('#su-ok') && document.querySelector('#su-cat').options.length", 20, "sign-up dialog")
+    await b.js("document.querySelector('#su-ok').click();")
+    await b.until(f"document.querySelector('{card} button[data-act=ride]')", 20, "Ride button after signing up")
+    if shots:
+        await b.shot(shots / "race-calendar.png")
+    await b.js(f"document.querySelector('{card} button[data-act=ride]').click();")
+    await b.until("window.openride.app.racing && window.openride.app.last && window.openride.app.last.state === 'ready'"
+                  " && !document.querySelector('#race-wait').classList.contains('hidden')", 40, "waiting room")
+    await b.until("document.querySelectorAll('#race-panel tr[data-id]').length >= 30", 20, "the field in the leaderboard")
+    print("  signed up and in the waiting room with",
+          await b.js("return document.querySelectorAll('#race-panel tr[data-id]').length;"), "riders")
+    if shots:
+        await b.shot(shots / "race-waiting.png")
+    # the gun: the race clock starts our ride
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.race"
+                  " && window.openride.app.last.race.phase === 'racing'", 60, "the ride to start on the gun")
+    await b.until("window.openride.app.last.race.riders.filter(r => r.state === 'racing' && r.distance > 20).length >= 20",
+                  60, "bots racing")
+    drawn = await b.js("""const w = window.openride.world, rs = [...w.racers.values()];
+      return [rs.length, rs.filter(o => o.model).length, w.raceInst.count, rs.filter(o => o.tag).length];""")
+    assert drawn[0] >= 25 and drawn[1] >= 1 and drawn[1] + drawn[2] >= 25, f"competitors not drawn: {drawn}"
+    print(f"  racing: {drawn[0]} competitors drawn ({drawn[1]} full models, {drawn[2]} instanced, {drawn[3]} name tags)")
+    # follow a bot from the leaderboard
+    bot = await b.js("""const tr = [...document.querySelectorAll('#race-panel tr[data-id]')].find(t => !t.classList.contains('me'));
+      tr.click(); return tr.dataset.id;""")
+    await b.until(f"window.openride.world.follow === '{bot}' && window.openride.app.last.race.follow === '{bot}'"
+                  " && document.querySelector('#race-panel .rp-me')", 20, "camera following a bot")
+    await asyncio.sleep(3)
+    if shots:
+        await b.shot(shots / "race-follow.png")
+    await b.js("document.querySelector('#race-panel .rp-me').click();")
+    await b.until("window.openride.world.follow === null", 10, "back to me")
+    print("  followed", bot, "and came back")
+    # abandon: DNF, the ride is saved with its race block
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && /Race complete/.test(document.querySelector('#summary').textContent)",
+                  60, "race summary")
+    if shots:
+        await b.shot(shots / "race-summary.png")
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+    # watch the rest as a spectator
+    await b.js("document.querySelector('[data-tab=events]').click();")
+    await b.until(f"document.querySelector('{card} button[data-act=watch]')", 30, "Watch button")
+    await b.js(f"document.querySelector('{card} button[data-act=watch]').click();")
+    await b.until("window.openride.app.spectating && !document.querySelector('#race-spec').classList.contains('hidden')"
+                  " && document.querySelectorAll('#race-panel tr[data-id]').length >= 30"
+                  " && window.openride.world.racers.size >= 20", 40, "spectator view")
+    await b.until("/Watching/.test(document.querySelector('#ride-state').textContent)", 20, "spectator HUD")
+    await asyncio.sleep(3)
+    if shots:
+        await b.shot(shots / "race-spectate.png")
+    await b.js("document.querySelector('#race-leave').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.openride.race.active", 20, "left the race")
+    print("  watched the race as a spectator")
 
 
 def main() -> int:
