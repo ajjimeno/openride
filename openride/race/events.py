@@ -25,6 +25,7 @@ from .profiles import CATEGORY_ID, COLOUR, RiderProfile, category_for
 from .protocol import EVENT_ID, LATE_JOIN_S, MAX_RACE_S, WAITING_ROOM_S
 
 FORMATS = ("tt", "road")
+VISIBILITIES = ("public", "private")   # public: on the calendar; private: an invite code
 STATUSES = ("upcoming", "live", "finished", "cancelled")
 DIFFICULTY = {"easy": 0.85, "normal": 1.0, "hard": 1.15}
 TP_KINDS = ("sprint", "kom", "split")
@@ -280,7 +281,8 @@ class Entrant:
 # fields a creator may set (create and update); everything else is the server's
 _EDITABLE = ("name", "description", "route_id", "route_name", "out_and_back", "format", "start_at",
              "start_in_s", "laps", "categories", "timing_points", "drafting", "bot_difficulty",
-             "tt_interval_s", "max_riders", "enforce_categories", "created_by", "bots_per_category")
+             "tt_interval_s", "max_riders", "enforce_categories", "created_by", "bots_per_category",
+             "visibility")
 
 
 @dataclass
@@ -311,6 +313,11 @@ class Event:
     cancel_reason: str = ""
     entrants: list = field(default_factory=list)
     admin_token_hash: str = ""
+    visibility: str = "public"               # public (listed) | private (joined by invite_code)
+    invite_code: str = ""                    # private rides: the code riders join with (private)
+    owner_id: str = ""                       # the creator's rider id, when known (private)
+    banned: list = field(default_factory=list)   # rider ids the organiser removed (private)
+    max_real: int = 0                        # most real riders (0 = only max_riders counts)
 
     # ---- derived ------------------------------------------------------------
     @property
@@ -435,6 +442,11 @@ class Event:
             new.max_riders = int(_num(d, "max_riders", 1, MAX_RIDERS, 200))
         if "enforce_categories" in d:
             new.enforce_categories = bool(d["enforce_categories"])
+        if creating or "visibility" in d:
+            vis = d.get("visibility") or "public"
+            if vis not in VISIBILITIES:
+                raise EventError("visibility: public or private")
+            new.visibility = vis
         if "categories" in d and d["categories"] not in (None, "default"):
             cats = d["categories"]
             if not isinstance(cats, list) or not 1 <= len(cats) <= MAX_CATEGORIES:
@@ -495,8 +507,10 @@ class Event:
             raise EventError("sign-up is closed", 409)
         if self.entrant(profile.id) is not None:
             raise EventError("already signed up", 409)
+        if profile.id in self.banned:
+            raise EventError("the organiser has removed you from this event", 403)
         real = len([e for e in self.entrants if not e.is_bot])
-        if real + sum(c.bots for c in self.categories) >= self.max_riders:
+        if real + sum(c.bots for c in self.categories) >= self.max_riders or (self.max_real and real >= self.max_real):
             raise EventError("the event is full", 409)
         allowed = self.allowed_categories(profile)
         cat = category or category_for(profile, self.categories)
@@ -537,11 +551,12 @@ class Event:
             "created_at": self.created_at, "created_by": self.created_by,
             "started_at": self.started_at, "finished_at": self.finished_at,
             "cancelled": self.cancelled, "cancel_reason": self.cancel_reason,
-            "entrant_count": len(self.entrants), "counts": counts,
+            "entrant_count": len(self.entrants), "counts": counts, "visibility": self.visibility,
         }
         if private:
             d["entrants"] = [e.to_dict(private=True) for e in self.entrants]
-            d["admin_token_hash"] = self.admin_token_hash
+            d.update(admin_token_hash=self.admin_token_hash, invite_code=self.invite_code, owner_id=self.owner_id,
+                     banned=list(self.banned), max_real=self.max_real)
             return d
         d["status"] = self.status(now)
         d["waiting_open"] = self.waiting_open(now)
@@ -572,7 +587,11 @@ class Event:
             finished_at=None if d.get("finished_at") is None else float(d["finished_at"]),
             cancelled=bool(d.get("cancelled")), cancel_reason=str(d.get("cancel_reason") or ""),
             entrants=[Entrant.from_dict(e) for e in d.get("entrants") or []],
-            admin_token_hash=str(d.get("admin_token_hash") or ""))
+            admin_token_hash=str(d.get("admin_token_hash") or ""),
+            visibility=d.get("visibility") if d.get("visibility") in VISIBILITIES else "public",
+            invite_code=str(d.get("invite_code") or ""), owner_id=str(d.get("owner_id") or ""),
+            banned=[str(x) for x in d.get("banned") or [] if isinstance(x, str)],
+            max_real=int(d.get("max_real") or 0))
 
 
 # ----------------------------------------------------------------------- store --

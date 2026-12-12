@@ -2,6 +2,8 @@
 the live feed and the HTTP / websocket API. The engine and bots are faked (the ENGINE
 builder's own tests cover them): FakeEngine follows the engine.RaceEngine contract."""
 import asyncio
+import functools
+import hashlib
 import json
 
 import pytest
@@ -120,6 +122,9 @@ def hub(tmp_path, monkeypatch):
     clock = Clock()
     h = RaceHub(tmp_path / "race", JsonProfileStore(tmp_path / "profiles.json"), clock=clock)
     h.routes.save(flat_route())
+    # these tests create events as the server's own openride (the access rules have their
+    # own tests in test_race_access.py)
+    h.create_event = functools.partial(h.create_event, trusted=True)
     return h
 
 
@@ -398,16 +403,22 @@ def test_http_api(hub):
             assert r.status == 403
             r = await c.patch(f"/api/events/{eid}", json={"name": "New"}, headers={P.ADMIN_HEADER: tok})
             assert (await r.json())["event"]["name"] == "New"
-            r = await c.post(f"/api/events/{eid}/entries", json={"profile": prof("u-1"), "category": None, "credential": CRED})
+            r = await c.post(f"/api/events/{eid}/entries", json={"profile": prof("u-1"), "category": None})
             assert r.status == 201
-            entry = await r.json()
-            assert (await c.post(f"/api/events/{eid}/entries", json={"profile": prof("u-1"), "credential": CRED})).status == 409
+            entry = await r.json()          # a new rider: the server's id and key, not the body's id
+            rid, key = entry["rider_id"], entry["rider_key"]
+            assert rid.startswith("rk-") and entry["entry"]["id"] == rid
+            auth = {"Authorization": f"Bearer {key}"}
+            assert (await c.post(f"/api/events/{eid}/entries", json={"profile": prof("u-1")}, headers=auth)).status == 409
+            assert (await c.post(f"/api/events/{eid}/entries", json={"profile": prof("u-1")},
+                                 headers={"Authorization": "Bearer " + "x" * 40})).status == 401
+            assert (await (await c.get("/api/race/me", headers=auth)).json())["id"] == rid
             assert (await c.post(f"/api/events/{eid}/entries", json=[1])).status == 400
             assert (await c.get(f"/api/events/{eid}/live")).status == 200
             assert (await c.get(f"/api/events/{eid}/results")).status == 404
             assert (await c.get("/api/routes/0123abcd")).status == 200
-            assert (await c.delete(f"/api/events/{eid}/entries/u-1", headers={P.ENTRY_HEADER: "x" * 20})).status == 403
-            r = await c.delete(f"/api/events/{eid}/entries/u-1", headers={P.ENTRY_HEADER: entry["entry_token"]})
+            assert (await c.delete(f"/api/events/{eid}/entries/{rid}", headers={P.ENTRY_HEADER: "x" * 20})).status == 403
+            r = await c.delete(f"/api/events/{eid}/entries/{rid}", headers={P.ENTRY_HEADER: entry["entry_token"]})
             assert r.status == 204
             assert (await c.delete(f"/api/events/{eid}")).status == 403
             assert (await c.delete(f"/api/events/{eid}", headers={P.ADMIN_HEADER: tok})).status == 204
@@ -504,16 +515,22 @@ def test_websocket_hello_timeout(hub, monkeypatch):
 # ----------------------------------------------------------------------- CLI --
 def test_cli_race_server(monkeypatch, tmp_path):
     seen = {}
-    monkeypatch.setattr(hubmod, "run_race_server", lambda *a: seen.setdefault("args", a))
+    monkeypatch.setattr(hubmod, "run_race_server", lambda *a, **k: seen.setdefault("args", (a, k)))
     monkeypatch.setenv("OPENRIDE_RACE_CREATE_KEY", "envkey")
-    cli.main(["race-server", "--port", "9000", "--data", str(tmp_path), "--behind-proxy"])
-    assert seen["args"] == ("0.0.0.0", 9000, tmp_path, "json", "envkey", True)
+    monkeypatch.setenv("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", "ik")
+    cli.main(["race-server", "--port", "9000", "--data", str(tmp_path), "--behind-proxy", "--auth", "accounts",
+              "--accounts-url", "https://acc.example", "--organiser", "acct-1", "--organiser", "acct-2"])
+    a, k = seen["args"]
+    assert a == ("0.0.0.0", 9000, tmp_path, "json", "envkey", True)
+    assert k == {"auth": "accounts", "accounts_url": "https://acc.example", "introspect_key": "ik",
+                 "config_path": None, "organisers": ["acct-1", "acct-2"]}
 
 
 # -------------------------------------------------------------- review fixes --
 def test_signup_identity(hub):
-    """Over the network a stored (database) profile needs the store's verify hook; any
-    other id is bound to the first credential that used it."""
+    """Over the network the rider id never comes from the body: a new rider gets a
+    server-made id and key; a stored (database) profile needs the store's verify hook; ids
+    bound to a credential by older servers keep working with it."""
     hub.profiles.save(RiderProfile.from_dict(prof("db-7", ftp=320, weight=64, name="Stored Ann")))
     a = hub.create_event(body())["event"]["id"]
     b = hub.create_event(body())["event"]["id"]
@@ -524,18 +541,21 @@ def test_signup_identity(hub):
     with pytest.raises(RaceError):
         hub.signup(a, prof("db-7"), credential=CRED)
     assert hub.signup(a, prof("db-7"), credential="ann-secret-from-the-db")["entry"]["name"] == "Stored Ann"
-    with pytest.raises(RaceError) as e:                    # an anonymous id needs a credential ...
-        hub.signup(a, prof("local-1"))
-    assert e.value.status == 400
-    hub.signup(a, prof("local-1"), credential=CRED)       # ... and is bound to it
-    with pytest.raises(RaceError) as e:                    # someone who saw the id in a field
-        hub.signup(b, prof("local-1"), credential="d" * 24)
-    assert e.value.status == 403
-    assert hub.signup(b, prof("local-1"), credential=CRED)["entry"]["id"] == "local-1"
-    # the binding survives a restart
+    new = hub.signup(a, prof("local-1"))                  # no credential: a new rider, the server's id
+    rid, key = new["rider_id"], new["rider_key"]
+    assert rid != "local-1" and new["entry"]["id"] == rid and hub.get_event(a)["event"]["entrants"][-1]["id"] == rid
+    ident = asyncio.run(hub.identify({"auth": key}))
+    assert ident.id == rid
+    assert hub.signup(b, prof("whatever"), identity=ident)["entry"]["id"] == rid
+    with pytest.raises(RaceError) as e:                     # a made-up key
+        asyncio.run(hub.identify({"auth": "rk_" + "x" * 40}))
+    assert e.value.status == 401
+    assert json.loads((hub.dir / "rider_keys.json").read_text()) and key not in (hub.dir / "rider_keys.json").read_text()
+    # an id an older server bound to a credential
+    (hub.dir / "rider_claims.json").write_text(json.dumps({"old-1": hashlib.sha256(CRED.encode()).hexdigest()}))
     again = RaceHub(hub.dir, hub.profiles, clock=hub.clock)
-    with pytest.raises(RaceError):
-        again.signup(b, prof("local-1"), credential="d" * 24)
+    assert again.signup(b, prof("old-1"), credential=CRED)["entry"]["id"] == "old-1"
+    assert again.signup(a, prof("old-1"), credential="d" * 24)["entry"]["id"] != "old-1"
 
 
 def test_http_signups_and_creates_are_rate_limited(hub, monkeypatch):
