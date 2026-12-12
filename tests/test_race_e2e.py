@@ -155,7 +155,9 @@ def test_remote_race_server_with_the_real_engine(tmp_path):
             priv = await ctl.create_event({"name": "Ride with friends", "route_id": "e2e0abcd01", "start_in_s": 600,
                                            "visibility": "private"})
             code = priv["invite_code"]
-            assert priv["event"]["id"] not in [e["id"] for e in (await ctl.list_events())["events"]]
+            assert priv["event"]["id"] not in [e["id"] for e in (await ctl.client.list_events())["events"]]
+            mine = next(e for e in (await ctl.list_events())["events"] if e["id"] == priv["event"]["id"])
+            assert mine["visibility"] == "private" and mine["me"]["admin"] and mine["me"]["invite"] == code
             friend = controller(tmp_path / "friend", RemoteRaceClient(str(srv.make_url("")).rstrip("/")))
             found = await friend.find_invite(code.lower())
             assert found["event"]["id"] == priv["event"]["id"]

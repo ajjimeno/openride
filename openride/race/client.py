@@ -951,8 +951,24 @@ class RaceController:
         return await self.client.info()
 
     async def list_events(self, status: Optional[str] = None) -> dict:
+        """The public calendar, plus the private rides we created or entered (they are not
+        listed by the server: we know them from our tokens)."""
         d = await self.client.list_events(status)
-        return {"events": [{**e, "me": self._me_info(e)} for e in d.get("events", [])], "server_now": d.get("server_now")}
+        events = list(d.get("events", []))
+        known, prefix = {e["id"] for e in events}, f"{self.client.url or 'local'}|"
+        mine = [k[len(prefix):] for k, v in self._tokens().items() if k.startswith(prefix) and isinstance(v, dict)
+                and (v.get("entry") or v.get("admin")) and EVENT_ID.match(k[len(prefix):])]
+        for eid in [e for e in mine if e not in known][:20]:
+            try:
+                ev = (await self.client.get_event(eid))["event"]
+            except RaceError as e:
+                if e.status == 404:      # gone (deleted, or hidden): forget it
+                    self._keep(eid, entry=None, admin=None, invite=None, rider_id=None, category=None, start_offset_s=None)
+                    continue
+                raise
+            if status in (None, "") or ev["status"] == status:
+                events.append({k: v for k, v in ev.items() if k != "entrants"})
+        return {"events": [{**e, "me": self._me_info(e)} for e in events], "server_now": d.get("server_now")}
 
     async def get_event(self, eid: str) -> dict:
         d = await self.client.get_event(eid)
