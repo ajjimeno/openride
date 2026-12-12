@@ -313,9 +313,38 @@ a relay (see above), on its own port:
 ```
 
 behind an HTTPS proxy (`races.example.org { reverse_proxy 127.0.0.1:8768 }` with Caddy).
-Without `--create-key` anyone who can reach it may create events (up to 20 an hour per address).
 Riders' names, categories, W/kg, kit colours and race positions are public on the server;
 weights and FTPs are not. A race running when the server stops is cancelled.
+
+**Who is who.** By default a race server gives each rider a secret rider key on their
+first sign-up (openride keeps it in `race_tokens.json`). With
+`--auth accounts --accounts-url https://accounts.example.org` (and the accounts service's
+introspect key in `OPENRIDE_ACCOUNTS_INTROSPECT_KEY`) riders sign in with their openride
+account instead: Settings → *openride accounts address* → Save → *Sign in*, which opens the
+accounts site to approve this openride. The account's name is the rider's name there.
+
+**Public events and private rides.** Only organisers put events on the public calendar:
+whoever has the create key, or riders listed with `--organiser RIDER_ID` (repeatable).
+Anyone else creates a **private ride**: not listed, joined with its invite code (Events →
+*Invite code* → *Join ride*), up to 20 riders and 50 bots, 3 upcoming per rider. A server
+caps events at 100 bots, and runs at most 50 races and 2000 bots at once; events start at
+most 90 days ahead. Change any of these with `--config policy.json` (see
+[docs/racing.md](docs/racing.md)).
+
+**Keeping it friendly.** Names and event titles are checked (no links, no slurs or
+profanity, also spelled with digits); in a race riders send only preset messages
+("Ride on", "Nice pull!", ...), one every 5 s, and anyone can mute a rider. Implausible
+numbers (over 25 W/kg for 5 s, 7 W/kg for 20 min, 120 km/h) are capped and the result is
+marked *under review*. Three sign-ups without starting in 30 days block sign-ups for a
+week. An event's organiser can remove and ban riders from it; the server's owner bans
+riders or addresses and hides events:
+
+```bash
+.venv/bin/openride race-server ban rk-0123456789ab --reason "abuse"   # or an address / network
+.venv/bin/openride race-server hide EVENT_ID                         # unban / unhide undo
+```
+
+Every moderation action is appended to `moderation.log.jsonl` in the server's data folder.
 
 **Rider profiles from a database.** Riders (name, weight, FTP, category, kit, country, and
 which ones are bots) are read through one small interface, `ProfileStore`. openride ships a
@@ -587,7 +616,10 @@ openride upload ID... [--to strava|intervals]
 openride relay [--port 8766] [--behind-proxy]
                                   run a relay for group rides over the internet (on a server)
 openride race-server [--port 8768] [--data DIR] [--create-key KEY] [--profile-store SPEC] [--behind-proxy]
+                    [--auth rider-key|accounts] [--accounts-url URL] [--organiser ID] [--config policy.json]
                                   host competitions for many riders (on a server)
+openride race-server ban|unban|hide|unhide TARGET [--reason TEXT] [--data DIR]
+                                  moderate: a rider id, an address or network, or an event id
 openride accounts [--port 8767] [--behind-proxy]
                                   run the online accounts service (on a server; in development)
 ```
@@ -606,7 +638,8 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `cache/tiles/` | elevation and imagery cache: a route ridden once works offline |
 | `profiles.json` | rider profiles (the JSON `profile_store`), including roster bots |
 | `race/` | the in-process race server: events, results and their routes |
-| `race_tokens.json` | your sign-up and event admin tokens, per race server |
+| `race_tokens.json` | your rider key, sign-up and event admin tokens and invite codes, per race server |
+| `account.json` | your openride accounts app token, if you signed in (Settings) |
 | `race-server/` | `openride race-server`'s data (events, results, routes) |
 | `models/` | optional: your own rider model, `rider.glb` (see *Your look*) |
 

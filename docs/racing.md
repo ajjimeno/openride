@@ -306,14 +306,16 @@ or live):
   with `cancel_reason: "missed"`.
 - An event cancelled while live: broadcast `cancelled`, drop the engine, no results.
 
-Sign-up uses `profiles.clean_profile(body.profile)`; if the hub's ProfileStore has that id
-the stored profile wins (the database is authoritative). Identity: the in-process hub
-trusts its own openride (`signup(..., trusted=True)`). Over HTTP a stored (non-bot) profile
-is only used when the store's optional `verify(profile_id, credential)` accepts the body's
-`credential` (else 403); any other id is bound to the first `credential` that signs up
-with it (`<data>/rider_claims.json`, sha256) and later sign-ups with that id must send the
-same one (400 without, 403 another). openride sends a random per-server credential kept
-in `race_tokens.json`. Real riders are what openride
+Sign-up uses `profiles.clean_profile(body.profile)`; the profile's id is never trusted.
+Who the rider is comes from, in order: `trusted` (the in-process hub's own openride), the
+request's bearer credential (`Authorization: Bearer ...`, checked by the server's
+`Authenticator`, see *Access, limits and abuse*), a database profile whose store's
+`verify(profile_id, credential)` accepts the body's `credential`, an id an older server
+bound to a `credential` (`<data>/rider_claims.json`), else (rider-key servers) a new
+rider, whose `rider_id` and `rider_key` come back in the answer. If the hub's ProfileStore
+has the rider id the stored profile wins (the database is authoritative); with openride
+accounts that id is `acct-<n>`, and the account's display name replaces the sent one.
+openride keeps its identity per server Real riders are what openride
 sends; bots come from the store (`is_bot`) or are generated. Data folder: `<data>/events`,
 `<data>/routes`. Rate limits: CREATES_PER_HOUR per address (a create that uploads a
 route counts even when it fails; the route is only written once the event is valid),
@@ -331,13 +333,19 @@ Errors are `{"error": "message"}` with the status. All bodies JSON.
 | method & path | body / headers | answer |
 |---|---|---|
 | `GET /` | | text: name, events, riders connected |
-| `GET /api/race/info` | | `info()`: `{"name", "proto", "server_now", "events": {"upcoming", "live", "finished"}}` |
+| `GET /api/race/info` | | `info()`: `{"name", "proto", "server_now", "events": {"upcoming", "live", "finished"}, "auth": "rider-key" \| "accounts", "accounts_url" (accounts), "presets": {id: text}, "limits": {...}}` (counts: the public calendar only) |
+| `GET /api/race/me` | `Authorization: Bearer` | `{"id", "name", "organiser"}`; 401, 403 banned, 503 accounts service down |
+| `POST /api/riders` | | 201 `{"rider_id": "rk-...", "rider_key": "rk_..."}` (rider-key servers; 404 on accounts servers; 20 a day per address) |
+| `GET /api/invites/{code}` | | `{"event": EventSummary, "server_now"}` for a private ride's invite code; 404 (30 tries an hour per address, failures count as strikes) |
 | `GET /api/events?status=upcoming\|live\|finished\|cancelled&limit=N` | | `{"events": [EventSummary], "server_now"}`; 400 bad status |
-| `POST /api/events` | `{...create body, "route": RouteData?}`, `X-Openride-Create-Key` if the server has one | 201 `{"event": EventPublic, "admin_token"}`; 400, 403, 409, 413, 429 |
+| `POST /api/events` | `{...create body, "visibility": "public" \| "private", "route": RouteData?}`, `X-Openride-Create-Key` or `Authorization: Bearer` | 201 `{"event": EventPublic, "admin_token"}` (+ `"invite_code"` for a private ride); 400, 401, 403, 409, 413, 429 |
 | `GET /api/events/{id}` | | `{"event": EventPublic, "phase", "server_now"}`; 404 |
 | `PATCH /api/events/{id}` | update body, `X-Openride-Admin: <admin_token>` | `{"event"}`; 400, 403, 404, 409 |
 | `DELETE /api/events/{id}` | `X-Openride-Admin` | 204 (cancel; delete if already finished/cancelled); 403, 404 |
-| `POST /api/events/{id}/entries` | `{"profile": RiderProfile dict, "category": "B" \| null, "credential": "16-256 chars"}` | 201 `{"entry": EntrantPublic, "entry_token", "allowed_categories", "start_offset_s": n \| null}`; 400, 403, 404, 409, 429 |
+| `POST /api/events/{id}/hide` | `{"hidden": bool, "reason"}`, `X-Openride-Create-Key` | `{"hidden"}` (the server owner hides an event from everyone); 403 |
+| `POST /api/events/{id}/bans` | `{"rider_id", "reason"}`, `X-Openride-Admin` | `{"banned": [ids]}`: the organiser removes a rider (entry gone, or DNF) and bans them from the event; 403, 404 |
+| `DELETE /api/events/{id}/bans/{rider_id}` | `X-Openride-Admin` | `{"banned"}` |
+| `POST /api/events/{id}/entries` | `{"profile": RiderProfile dict, "category": "B" \| null, "invite": code (private rides), "credential": optional}`, `Authorization: Bearer` (rider key or accounts token) | 201 `{"entry": EntrantPublic, "entry_token", "rider_id", "allowed_categories", "start_offset_s": n \| null}` (+ `"rider_key"` when it made the rider); 400, 401, 403, 404, 409, 429 |
 | `DELETE /api/events/{id}/entries/{rider_id}` | `X-Openride-Entry: <entry_token>` | 204; 403, 404 |
 | `GET /api/events/{id}/live` | | `live()`: `{"phase", "t", "server_now", "field", "riders"}` |
 | `GET /api/events/{id}/results` | | Results; 404 until finished |
@@ -360,6 +368,7 @@ client → hub:
 | `state` | `rider`: `{state, distance, speed_kmh, power, cadence, hr, elapsed}` | riders only, every SEND_EVERY (0.5 s); `protocol.clean_rider_state` then `engine.update_real` |
 | `ping` | `c`: client time.time() | answered with `pong` |
 | `withdraw` | | rider abandons (DNF / entry removed before the start) |
+| `say` | `preset`: a key of `policy.PRESETS` | riders only; one every `say_every_s` (5 s); bad preset / too soon: `error` (the socket stays open) |
 
 hub → client:
 
@@ -371,6 +380,7 @@ hub → client:
 | `pong` | `c` (echo), `s` (server time.time()) | reply to ping |
 | `results` | `results`: Results | once, when the race closes (and after welcome if already finished) |
 | `cancelled` | `reason` | the event was cancelled |
+| `say` | `rider_id`, `preset`, `server_now` | a rider's preset message, to everyone on the event |
 | `error` | `message` | before closing with a 44xx code |
 
 **Clock sync**: the client sends `ping` 3 times on connect and every 10 s; offset =
@@ -380,6 +390,75 @@ offset 0, no pings.
 
 **In-process (LocalRaceClient)**: `hub.subscribe(eid, send, rider_id, token)` delivers the
 same dicts to `send`; `RaceFeed.send_state` calls `hub.rider_state(eid, rider_id, state)`.
+
+## Access, limits and abuse (`auth.py`, `policy.py`)
+
+**Identity.** A race server identifies riders with one `Authenticator` (`auth.py`),
+chosen with `openride race-server --auth rider-key|accounts`:
+
+- `rider-key` (default): a rider's first sign-up (or `POST /api/riders`) makes them a rider
+  id `rk-<12 hex>` and a secret rider key `rk_...` (stored hashed, `<data>/rider_keys.json`);
+  openride keeps both per server in `race_tokens.json` and sends the key as
+  `Authorization: Bearer`. Names are what riders type, within the text rules.
+- `accounts`: riders sign in to openride accounts (`--accounts-url URL`); openride sends its
+  accounts app token, and the race server asks the accounts service
+  (`POST /api/introspect`, header `X-Openride-Introspect-Key` from
+  `OPENRIDE_ACCOUNTS_INTROSPECT_KEY`) who it is. Answers are cached 60 s (valid) / 10 s
+  (invalid); the accounts service down = 503. The rider id is `acct-<n>` and the name the
+  account's. A ProfileStore keyed by `acct-<n>` gives those riders their stored numbers.
+  openride only sends its token to a race server whose `accounts_url` matches its own
+  `accounts_url` setting.
+
+**Who may create what.** The public calendar takes events from organisers only: the
+create key's holders, riders whose id is in the policy's `organisers` (or
+`--organiser ID`), and the in-process hub's own openride. Any identified rider may create
+a *private ride*: unlisted (not in `GET /api/events`, the counts or `info`), joined with
+its 8-character invite code, at most `private_max_riders` (20) real riders and
+`private_max_bots` (50) bots, at most `private_upcoming_per_rider` (3) upcoming per rider
+and `private_per_day_per_address` (10) created per address a day. Visibility can't change
+after creation.
+
+**Server limits** (409 with a message saying which): at most `max_bots_per_event` (100)
+bots in an event, `max_live_races` (50) races and `max_total_bots` (2000) bots running at
+any one time (checked over each event's expected duration), events at most
+`max_ahead_days` (90) ahead. With `enforce_categories` riders race their own W/kg
+category or a harder one.
+
+**Text.** Rider names (2-24 characters), event names (3-80) and descriptions: no web
+addresses or handles, no words from `race/banned_words.txt` (or the policy's
+`banned_words_file`), matched as whole words case-insensitively, through look-alike
+digits (`sh1t`), repeated letters and spelled-out letters (`f u c k`); "Scunthorpe" passes.
+
+**Messages.** No free text: riders send a preset (`policy.PRESETS`: "Ride on", "Nice
+pull!", ...) over the race socket, one every 5 s. The UI shows the latest per rider in the
+race panel and as a bubble on their leaderboard row; muting a rider is local (browser
+storage).
+
+**Plausibility.** Each real rider's reports pass `policy.Plausibility`: speed over 120 km/h,
+power over 25 W/kg averaged over 5 s or 7 W/kg over 20 minutes, or a distance jump the
+speed can't explain are capped, and the rider is flagged: their result rows carry
+`"under_review": true` and the results `"review": {rider_id: [reasons]}`; the flag is
+logged to the moderation log. Big weight (2 kg) or FTP (10%) changes between sign-ups are
+allowed once a day (429 otherwise).
+
+**No-shows.** Signing up and not starting 3 times in 30 days blocks sign-ups for 7 days
+(`<data>/noshows.json`).
+
+**Moderation.** The organiser of an event removes and bans riders from it (`POST
+/api/events/{id}/bans`; banned riders can't sign up, subscribe or send messages). The
+server owner bans riders (by id) and addresses (or networks, `10.0.0.0/8`) from the whole
+server and hides events: `openride race-server ban|unban|hide|unhide TARGET [--reason
+...]` or by editing `<data>/moderation.json` (re-read when it changes). Every action, and
+every plausibility flag, is appended to `<data>/moderation.log.jsonl` (never rewritten).
+An address that keeps failing (401/403, or 4xx on writes: 10 strikes in 10 minutes) is
+slowed down, then refused (429) after 60.
+
+**Policy file.** `openride race-server --config policy.json` overrides any of the
+defaults above (`policy.Policy` field names; unknown keys are an error).
+
+**Privacy.** Public endpoints and race messages carry rider ids, names, categories, W/kg,
+kit colours and race positions, never weights, FTPs, entry/admin tokens, rider keys or
+invite codes (`tests/test_race_access.py::test_privacy_public_endpoints` walks them all).
 
 ## Client (`client.py`, `server.py`, `session.py`, `config.py`)
 
@@ -391,7 +470,14 @@ race_create_key: str = ""     # the server's create key, if it has one
 profile_store: str = "json"   # profiles.load_store spec: json | json:PATH | python:module:factory
 profile_id: str = ""          # this rider's profile id; generated ("local-" + 12 hex) and saved on first use
 race_category: str = ""       # preferred category when signing up ("" = from W/kg)
+accounts_url: str = ""        # openride accounts service ("" = no online account)
 ```
+
+Signing in (`account.py`): `GET /api/account/connect` sends the browser to
+`{accounts_url}/connect/openride?redirect_uri=http://127.0.0.1:{port}/api/account/callback&state=S`;
+the callback trades the code (`POST /api/connect/token`) for an app token kept in
+`<home>/account.json` (mode 0600), never in settings.json or the browser.
+`DELETE /api/account` revokes it (`POST /api/token/revoke`) and deletes the file.
 
 This rider's profile: `store.get(settings.profile_id)` or else
 `profile_from_settings(settings, settings.profile_id)`. In-process hub:
@@ -402,12 +488,16 @@ Tokens: `<home>/race_tokens.json`.
 
 | method & path | body | answer |
 |---|---|---|
-| `GET /api/race` | | `{"server": url \| "", "local": bool, "status", "error", "profile": RiderProfile dict, "joined": {event_id, role, category} \| null}` |
+| `GET /api/race` | | `{"server": url \| "", "local": bool, "status", "error", "profile": RiderProfile dict, "joined": {event_id, role, category} \| null, "auth", "accounts_url", "account": {signed_in, name, url}, "me": {id, name, organiser} \| null}` |
+| `GET /api/race/invite/{code}` | | `{"event" + "me", "server_now"}` for a private ride's invite code |
+| `POST /api/race/events/{id}/ban` | `{"rider_id", "reason"}` | as the server's bans (uses the kept admin token) |
+| `GET /api/account` / `DELETE` | | `{"configured", "signed_in", "id", "name", "url"}` / sign out |
+| `GET /api/account/connect`, `/api/account/callback` | | the sign-in redirects; back to `/?account=connected\|denied\|failed` |
 | `GET /api/race/events?status=` | | `{"events": [EventSummary + "me": {"signed_up", "category", "admin"}], "server_now"}` |
 | `POST /api/race/events` | create body (route data added from the local RouteStore) | `{"event", "admin": true}`; admin token kept locally |
 | `GET /api/race/events/{id}` | | `{"event", "phase", "server_now", "me": {"signed_up", "category", "admin", "allowed_categories"}}` |
 | `PATCH /api/race/events/{id}` / `DELETE` | update body | as the server (uses the kept admin token; 403 without) |
-| `POST /api/race/events/{id}/signup` | `{"category": optional}` | `{"entry", "allowed_categories"}` |
+| `POST /api/race/events/{id}/signup` | `{"category": optional, "invite": optional}` | `{"entry", "allowed_categories"}` |
 | `DELETE /api/race/events/{id}/signup` | | `{}` |
 | `POST /api/race/events/{id}/join` | | `{"event", "route_id", "out_and_back", "start_at_local"}`; route copied locally; a RideSession made (state ready); `{"type": "session", ..., "race": true}` broadcast as for start_route |
 | `POST /api/race/events/{id}/spectate` | | same shape; no session |
@@ -416,7 +506,11 @@ Tokens: `<home>/race_tokens.json`.
 | `GET /api/race/events/{id}/results` | | Results |
 
 Errors from the race server pass through as `{"error"}` with the same status (503 when
-the server can't be reached). Browser `/ws` command: `{"cmd": "race_follow", "id": rider_id | null}`.
+the server can't be reached). Browser `/ws` commands: `{"cmd": "race_follow", "id": rider_id | null}`,
+`{"cmd": "race_say", "preset": id}` (answered `{"type": "race_said", "ok", "message"}`).
+`GET /api/race/events` also lists the private rides we created or entered (known from
+`race_tokens.json`), with `me.invite` for their organiser. RaceView carries `messages`
+(`[{rider_id, name, preset, text, age_s}]`, the last 8 s) and `presets`.
 
 ### Riding a race
 
@@ -538,6 +632,19 @@ Readings of points the contract left open (each is also in its module's docstrin
   `profiles` is swapped); live races keep running.
 - The race server address, its create key and the preferred category are set in the
   Events tab (*Race server…*), saved in the settings.
+
+**Access**
+- Rider-key servers make the rider on their first sign-up, after every other check
+  passed, so a refused sign-up leaves no rider behind. A rider who used a server before
+  rider keys keeps their id: the old per-server credential still proves it (`legacy`).
+- Without a create key or an organiser identity, a create defaults to a private ride; an
+  explicit public one is 403. The in-process hub's own openride publishes freely.
+- Capacity is checked against each event's expected duration (distance at about 25 km/h,
+  the longest category start offset, time-trial slots and 10 minutes), not just its start.
+- Plausibility caps power at the limit and marks the result; it does not remove the
+  rider. Clearing a flag is left to the operator (the log says why).
+- A rider banned from the event or the server can't subscribe (in-process 403; the socket
+  closes with 4401 like a bad token).
 
 **UI**
 - The spectator HUD shows the followed rider's power, W/kg, speed, distance and time, and
