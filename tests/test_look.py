@@ -3,7 +3,6 @@
 import asyncio
 import json
 
-import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 import openride.server as server
@@ -129,10 +128,11 @@ def test_models_routes(tmp_path, monkeypatch):
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("field", ["look"])
-def test_me_shares_the_look(tmp_path, monkeypatch, field):
+def test_me_shares_the_look(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
-    core = server.App(sim=True)
-    core.settings.update({"look": {"skin": "tan"}})
-    me = group.clean(core.me())
-    assert me[field]["skin"] == "tan"
+
+    async def go():      # the app makes asyncio objects: on Python 3.9 they need a running loop
+        core = server.App(sim=True)
+        core.settings.update({"look": {"skin": "tan"}})
+        return group.clean(core.me())
+    assert asyncio.run(go())["look"]["skin"] == "tan"
