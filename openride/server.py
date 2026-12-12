@@ -23,11 +23,15 @@ from .ble.devices import DeviceManager, scan
 from . import ghost as ghosts
 from . import group as groups
 from . import osm
+from .race.client import RaceController, RaceError, make_client, result_block
+from .race.events import EVENT_ID, STATUSES
+from .race.hub import RaceHub
+from .race.profiles import PROFILE_ID, RiderProfile, load_store, profile_from_settings
 from .controls import UI_ACTIONS, ButtonMapper
 from .route import Route, RouteError, RouteStore, build_route, out_and_back
 from . import upload as uploads
 from .segments import find_climbs
-from .session import RideSession
+from .session import RideSession, update_race_summary
 from .tiles import BING_SOURCE, CesiumBing, DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
 
@@ -65,6 +69,15 @@ class App:
         self._ticks = 0
         self._scenery_locks: dict[str, asyncio.Lock] = {}
         self._places_lock = asyncio.Lock()
+        # races (docs/racing.md): the race server we talk to (an in-process hub when
+        # race_server_url is empty) and the event we are riding or watching
+        self.race_hub: Optional[RaceHub] = None
+        self.race_ctl: Optional[RaceController] = None
+        self._race_key: Optional[tuple] = None
+        self._profile_store: Optional[tuple] = None      # (spec, store)
+        self.race_error = ""
+        self._race_rides: dict[str, tuple] = {}           # event id -> (activity id, race block, rider id)
+        self._race_waits: set[asyncio.Task] = set()       # fetching results of races we left
 
     # ------------------------------------------------------------ helpers --
     def _devices_changed(self) -> None:
@@ -147,13 +160,21 @@ class App:
                     await self.broadcast({"type": "devices", "devices": self.devices.info()})
                 if self.lan:
                     self.hub.update(self.me())
+                ctl = self.race_ctl
                 if self.session is not None:
                     snap = self.session.snapshot()
-                    snap["group"] = self.riding_with(snap)
-                    self.session.draft_target = groups.draft_saving([r["gap_m"] for r in snap["group"] if r["state"] == "riding"])
+                    if self.session.race_event_id:
+                        self.race_tick(snap)
+                    else:
+                        snap["group"] = self.riding_with(snap)
+                        self.session.draft_target = groups.draft_saving([r["gap_m"] for r in snap["group"] if r["state"] == "riding"])
                     await self.broadcast({"type": "state", **snap})
                 else:
                     await self.broadcast({"type": "live", **self.devices.readings()})
+                    if ctl is not None and ctl.joined and ctl.joined["role"] == "spectator" and self._ticks % 2 == 0:
+                        view = ctl.view()
+                        if view:
+                            await self.broadcast({"type": "race", **view})
                 if self._ticks % 4 == 0 and (self.lan or self.link is not None):
                     await self.broadcast({"type": "group", **self.group_info()})
             except Exception:
@@ -429,6 +450,266 @@ class App:
         await self.hub.serve(ws)
         return ws
 
+    # -------------------------------------------------------------- races --
+    def profile_store(self):
+        """The ProfileStore settings name (None when it can't be loaded: race_error says why)."""
+        spec = self.settings.profile_store or "json"
+        if self._profile_store is None or self._profile_store[0] != spec:
+            try:
+                self._profile_store = (spec, load_store(spec, config.home()))
+            except Exception as e:
+                log.warning("profile store %s: %s", spec, e)
+                self.race_error = f"profile_store {spec!r}: {e}"
+                self._profile_store = (spec, None)
+        return self._profile_store[1]
+
+    def race_profile(self) -> RiderProfile:
+        """This rider: the profile store's entry for profile_id, else from the settings."""
+        s = self.settings
+        if not PROFILE_ID.match(s.profile_id or ""):
+            s.profile_id = "local-" + secrets.token_hex(6)
+            s.save()
+        store = self.profile_store()
+        try:
+            p = store.get(s.profile_id) if store is not None else None
+        except Exception:
+            log.exception("profile store get failed")
+            p = None
+        return p or profile_from_settings(s, s.profile_id)
+
+    async def start_race_hub(self) -> RaceHub:
+        """The in-process race server (made and started once)."""
+        if self.race_hub is None:
+            hub = RaceHub(config.home() / "race", self.profile_store() or load_store("json", config.home()))
+            await hub.start()
+            self.race_hub = hub
+        return self.race_hub
+
+    async def race(self) -> RaceController:
+        """The race controller for the race server in the settings (remade when they change,
+        unless we are in an event). RaceError(503) when the in-process hub can't start."""
+        s = self.settings
+        key = (s.race_server_url.strip(), s.race_create_key)
+        ctl = self.race_ctl
+        if ctl is not None and (self._race_key == key or ctl.joined):
+            return ctl
+        if ctl is not None:
+            await ctl.close()
+            self.race_ctl = None
+        if not key[0]:
+            try:
+                await self.start_race_hub()
+            except Exception as e:
+                log.exception("the in-process race server failed to start")
+                self.race_error = f"the race server could not start: {e or type(e).__name__}"
+                raise RaceError(503, self.race_error)
+        self.race_ctl = RaceController(make_client(s, lambda: self.race_hub), config.home() / "race_tokens.json",
+                                       self.race_profile, routes=self.routes)
+        self.race_ctl.on_results = self._race_results
+        self._race_key, self.race_error = key, ""
+        return self.race_ctl
+
+    def _race_results(self, eid: str, results: dict) -> None:
+        """The final results came: put them in the saved ride."""
+        ride = self._race_rides.get(eid)
+        if ride and isinstance(results, dict):
+            aid, block, rider = ride
+            if update_race_summary(config.activities_dir(), aid, result_block(dict(block), results, rider)):
+                self._race_rides.pop(eid, None)
+
+    def _race_ride_done(self, s: RideSession) -> None:
+        """A race ride finished (crossed the line or ended): keep it for the results."""
+        ctl = self.race_ctl
+        if not (s.race_event_id and s.activity_id and ctl is not None):
+            return
+        block = s.race or ctl.summary_block()
+        if block is None:
+            return
+        self._race_rides[s.race_event_id] = (s.activity_id, block, ctl.me or self.race_profile().id)
+        if ctl.feed is not None and ctl.feed.results is not None:
+            self._race_results(s.race_event_id, ctl.feed.results)
+
+    async def _await_race_results(self, eid: str) -> None:
+        """We left a race we had finished before its results: fetch them when they're ready."""
+        deadline = time.monotonic() + 3 * 3600
+        while eid in self._race_rides and time.monotonic() < deadline:
+            await asyncio.sleep(30)
+            try:
+                res = await (await self.race()).results(eid)
+            except RaceError as e:
+                if e.status != 404:
+                    log.info("race results for %s: %s", eid, e.message)
+                continue
+            self._race_results(eid, res)
+            return
+
+    async def leave_race(self) -> Optional[dict]:
+        """Leave the event we are in (withdrawing if still racing); a race ride is stopped
+        and saved. Returns the "finished" message for that ride, if there was one."""
+        ctl, s, out = self.race_ctl, self.session, None
+        if s is not None and s.race_event_id:
+            aid = await s.stop()
+            self.session = None
+            out = {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
+            if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
+                asyncio.get_running_loop().create_task(self.auto_upload(aid))
+        if ctl is not None and ctl.joined:
+            eid = ctl.joined["event_id"]
+            await ctl.leave()
+            if eid in self._race_rides:
+                task = asyncio.get_running_loop().create_task(self._await_race_results(eid))
+                self._race_waits.add(task)
+                task.add_done_callback(self._race_waits.discard)
+        return out
+
+    @staticmethod
+    async def _body(request) -> dict:
+        try:
+            d = await request.json()
+        except ValueError:
+            return {}
+        return d if isinstance(d, dict) else {}
+
+    @staticmethod
+    def _eid(request) -> str:
+        eid = request.match_info["id"]
+        if not EVENT_ID.match(eid):
+            raise RaceError(404, "no such event")
+        return eid
+
+    async def race_status(self, request):
+        s = self.settings
+        url = s.race_server_url.strip()
+        out = {"server": url, "local": not url, "status": "ok", "error": "", "profile": self.race_profile().to_dict(),
+               "joined": None}
+        try:
+            ctl = await self.race()
+            out["server"] = ctl.client.url
+            out["joined"] = ctl.joined
+            await ctl.info()
+        except RaceError as e:
+            out.update(status="unreachable" if e.status == 503 else "error", error=e.message)
+        if self.race_error and out["status"] == "ok":
+            out["error"] = self.race_error
+        return web.json_response(out)
+
+    async def race_events(self, request):
+        status = request.query.get("status") or None
+        if status is not None and status not in STATUSES:
+            raise RaceError(400, f"status: one of {', '.join(STATUSES)}")
+        return web.json_response(await (await self.race()).list_events(status))
+
+    async def race_create(self, request):
+        body = await self._body(request)
+        body.pop("route", None)            # the route comes from our own store, not the page
+        try:
+            route = self.routes.get(str(body.get("route_id") or ""))
+        except KeyError:
+            raise RaceError(400, "unknown route: import it first")
+        body.setdefault("route_name", route.get("name", ""))
+        if not body.get("created_by"):
+            body["created_by"] = self.race_profile().name
+        return web.json_response(await (await self.race()).create_event(body, route), status=201)
+
+    async def race_event(self, request):
+        return web.json_response(await (await self.race()).get_event(self._eid(request)))
+
+    async def race_update(self, request):
+        return web.json_response(await (await self.race()).update_event(self._eid(request), await self._body(request)))
+
+    async def race_cancel(self, request):
+        await (await self.race()).cancel_event(self._eid(request))
+        return web.json_response({})
+
+    async def race_signup(self, request):
+        eid, body = self._eid(request), await self._body(request)
+        ctl = await self.race()
+        cat = str(body.get("category") or "") or None
+        pref = self.settings.race_category
+        if cat is None and pref and pref in (await ctl.get_event(eid))["me"]["allowed_categories"]:
+            cat = pref       # the preferred category, when this event has it and we may enter it
+        return web.json_response(await ctl.signup(eid, cat))
+
+    async def race_withdraw(self, request):
+        eid = self._eid(request)
+        ctl = await self.race()
+        if ctl.joined and ctl.joined["event_id"] == eid:
+            msg = await self.leave_race()
+            if msg:
+                await self.broadcast(msg)
+        await ctl.withdraw(eid)
+        return web.json_response({})
+
+    async def race_join(self, request):
+        eid = self._eid(request)
+        ctl = await self.race()
+        if self.session and self.session.state != "finished":
+            if self.session.race_event_id:
+                msg = await self.leave_race()
+                if msg:
+                    await self.broadcast(msg)
+            else:
+                await self.session.stop()
+        res = await ctl.join(eid)
+        try:
+            data = self.routes.get(res["route_id"])
+        except KeyError:
+            await ctl.leave(withdraw=False)
+            raise RaceError(502, "the event's route could not be copied")
+        route = Route(out_and_back(data) if res["out_and_back"] else data)
+        sess = RideSession(route, self.settings, self.devices, config.activities_dir())
+        sess.race_event_id = eid
+        sess.finish_at = res["event"]["distance_m"] or None
+        sess.on_finish = self._race_ride_done
+        self.session = sess
+        await self.broadcast({"type": "session", "route_id": route.id, "out_and_back": res["out_and_back"],
+                              "ghost": None, "race": True})
+        return web.json_response(res)
+
+    async def race_spectate(self, request):
+        eid = self._eid(request)
+        ctl = await self.race()
+        s = self.session
+        if s and s.race_event_id:
+            msg = await self.leave_race()
+        elif s:            # watching, not riding: the ride we were on ends (and is saved)
+            aid = await s.stop()
+            self.session = None
+            msg = {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
+        else:
+            msg = None
+        if msg:
+            await self.broadcast(msg)
+        return web.json_response(await ctl.spectate(eid))
+
+    async def race_leave(self, request):
+        msg = await self.leave_race()
+        if msg:
+            await self.broadcast(msg)
+        return web.json_response({})
+
+    async def race_live(self, request):
+        return web.json_response(await (await self.race()).live(self._eid(request)))
+
+    async def race_results(self, request):
+        return web.json_response(await (await self.race()).results(self._eid(request)))
+
+    def race_tick(self, snap: dict) -> None:
+        """One ticker step of a race ride: start at our start time, send our state, draft
+        on the field, and put the race in the snapshot."""
+        s, ctl = self.session, self.race_ctl
+        snap["group"] = []        # the race's field is drawn instead
+        if ctl is None or not ctl.joined or ctl.joined["role"] != "rider" or ctl.joined["event_id"] != s.race_event_id:
+            return
+        start = ctl.my_start_local()
+        if s.state == "ready" and start is not None and time.time() >= start:
+            asyncio.get_running_loop().create_task(s.start())
+        ctl.feed_session(snap)
+        s.draft_target = groups.draft_saving(ctl.draft_gaps(s.distance))
+        snap["race"] = ctl.view(s.distance)
+        if s.state != "finished":
+            s.race = ctl.summary_block()
+
     async def list_ghosts(self, request):
         """Earlier rides on a route that can be raced as a ghost, best first."""
         rid = request.query.get("route_id", "")
@@ -520,8 +801,12 @@ class App:
         s = self.session
         log.debug("ws command %s (session %s)", op, s.state if s else None)
         if op == "start_route":
-            if s and s.state != "finished":
+            if s and s.race_event_id:
+                await self.leave_race()        # a free ride instead: out of the race (DNF if racing)
+            elif s and s.state != "finished":
                 await s.stop()
+            elif self.race_ctl is not None and self.race_ctl.joined:
+                await self.race_ctl.leave()    # stop watching
             data = self.routes.get(c["route_id"])
             route = Route(out_and_back(data) if c.get("out_and_back") else data)
             workout = Workout(self.workouts.get(c["workout_id"])) if c.get("workout_id") else None
@@ -535,9 +820,13 @@ class App:
             return {"type": "session", "route_id": route.id, "out_and_back": bool(route.data.get("out_and_back")),
                     "ghost": ghost.label if ghost else None}
         if op == "resume" and s:
-            await s.start()
+            start = self.race_ctl.my_start_local() if s.race_event_id and self.race_ctl else None
+            if not (s.race_event_id and s.state == "ready" and (start is None or time.time() < start)):
+                await s.start()        # (a race ride starts itself at our start time)
         elif op == "pause" and s:
             s.pause()
+        elif op == "end" and s and s.race_event_id:
+            return await self.leave_race()     # out of the race too: DNF unless finished
         elif op == "end" and s:
             aid = await s.stop()
             self.session = None
@@ -574,6 +863,10 @@ class App:
             self.settings.save()
         elif op == "button":   # same as pressing a controller button (testing, on-screen remote)
             await self.press(str(c.get("button", "")))   # broadcast to every page, this one included
+        elif op == "race_follow":
+            if self.race_ctl is not None:
+                rid = c.get("id")
+                self.race_ctl.set_follow(None if rid in (None, "") else str(rid))
         elif op == "effort":  # simulator only: make the virtual rider push harder/easier
             tr = self.devices.trainer
             if tr is not None and hasattr(tr, "effort"):
@@ -684,6 +977,15 @@ def lan_addresses() -> list[str]:
 
 
 @web.middleware
+async def race_errors(request, handler):
+    """A race server's answer (or our own race checks) as {"error"} with its status."""
+    try:
+        return await handler(request)
+    except RaceError as e:
+        return web.json_response({"error": e.message}, status=e.status)
+
+
+@web.middleware
 async def no_stale_assets(request, handler):
     """The UI changes with every update: make browsers revalidate it instead of
     running a cached old world.js against a newer server. (Tiles keep their long cache.)"""
@@ -695,7 +997,7 @@ async def no_stale_assets(request, handler):
 
 def make_app(sim: bool = False) -> web.Application:
     core = App(sim=sim)
-    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[network_auth, no_stale_assets])
+    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[network_auth, no_stale_assets, race_errors])
     app[CORE] = core
     r = app.router
     r.add_get("/", core.index)
@@ -731,6 +1033,19 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/group/route", core.group_route)
     r.add_delete("/api/group", core.group_leave)
     r.add_get("/api/group/ws", core.group_ws)
+    r.add_get("/api/race", core.race_status)
+    r.add_get("/api/race/events", core.race_events)
+    r.add_post("/api/race/events", core.race_create)
+    r.add_get("/api/race/events/{id}", core.race_event)
+    r.add_patch("/api/race/events/{id}", core.race_update)
+    r.add_delete("/api/race/events/{id}", core.race_cancel)
+    r.add_post("/api/race/events/{id}/signup", core.race_signup)
+    r.add_delete("/api/race/events/{id}/signup", core.race_withdraw)
+    r.add_post("/api/race/events/{id}/join", core.race_join)
+    r.add_post("/api/race/events/{id}/spectate", core.race_spectate)
+    r.add_post("/api/race/leave", core.race_leave)
+    r.add_get("/api/race/events/{id}/live", core.race_live)
+    r.add_get("/api/race/events/{id}/results", core.race_results)
     r.add_static("/static", WEB)
 
     async def lag_probe():   # debug aid: report event-loop stalls with the blocking stack
@@ -759,6 +1074,11 @@ def make_app(sim: bool = False) -> web.Application:
         if log.isEnabledFor(logging.DEBUG):
             app[PROBE] = asyncio.create_task(lag_probe())
         await core.autoconnect()
+        if not core.settings.race_server_url.strip():
+            try:      # the in-process race server runs with the app (events start on time)
+                await core.start_race_hub()
+            except Exception as e:
+                log.warning("the in-process race server did not start: %s", e or type(e).__name__)
 
     async def on_stop(app):
         app[TICKER].cancel()
@@ -768,6 +1088,12 @@ def make_app(sim: bool = False) -> web.Application:
             await core.link.close()
         if core.session and core.session.state != "finished":
             await core.session.stop()
+        for task in list(core._race_waits):
+            task.cancel()
+        if core.race_ctl is not None:
+            await core.race_ctl.close()
+        if core.race_hub is not None:
+            await core.race_hub.close()
         await core.devices.close()
 
     app.on_startup.append(on_start)
