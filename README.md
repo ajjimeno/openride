@@ -112,7 +112,7 @@ software (CPU) renderer, which is far slower than any real GPU. If the frame rat
 
 ## Install
 
-You need **Python 3.9 or newer** and a computer with **Bluetooth LE**. The first time you run it,
+You need **Python 3.10 or newer** and a computer with **Bluetooth LE**. The first time you run it,
 the launcher scripts create a private virtual environment and install the dependencies
 (`bleak`, `aiohttp`, `pillow`).
 
@@ -143,7 +143,9 @@ Your browser opens at <http://127.0.0.1:8765/>.
 
 ### macOS (Intel or Apple silicon)
 
-1. Install Python 3: `brew install python`, or the installer from python.org.
+1. Install Python 3.10 or newer: `brew install python`, or the installer from python.org.
+   The `python3` that comes with Apple's command-line tools is 3.9, which is too old; `run.sh`
+   tells you if that's the one it finds.
 2. In a terminal:
 
    ```bash
@@ -157,7 +159,7 @@ Your browser opens at <http://127.0.0.1:8765/>.
 
 ### Linux
 
-1. You need BlueZ (installed on nearly every desktop distro) and Python 3.9+ with venv:
+1. You need BlueZ (installed on nearly every desktop distro) and Python 3.10+ with venv:
 
    ```bash
    sudo apt install python3-venv bluez        # Debian/Ubuntu
@@ -469,7 +471,7 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - `scripts/smoke_browser.py`: loads the real page in headless Chrome, builds the 3D world for
   every route, rides, ends the ride, and fails on any JavaScript error. Run it from pytest with
   `OPENRIDE_BROWSER_TEST=1`.
-- GitHub Actions runs the tests on Windows, macOS and Linux (Python 3.9 and 3.12) on every push.
+- GitHub Actions runs the tests on Windows, macOS and Linux (Python 3.10 and 3.12) on every push.
   The browser smoke test is manual there (Actions → *browser smoke test* → *Run workflow*):
   GitHub's runners draw 3D without a GPU and are slow, so run it locally instead.
 
