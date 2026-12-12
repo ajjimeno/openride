@@ -12,7 +12,7 @@
   openride activities              list recorded rides (TCX files for Strava etc.)
   openride upload ID [--to strava|intervals]   send a ride (connect Strava in the app first)
   openride relay [--port 8766]     host group rides over the internet (rooms)
-  openride race-server [--port 8767] [--create-key KEY] [--profile-store SPEC]
+  openride race-server [--port 8768] [--create-key KEY] [--profile-store SPEC]
                                    host competitions centrally (events, races with bots, results)
 """
 from __future__ import annotations
@@ -53,6 +53,16 @@ def cmd_race_server(a) -> None:
     from .race.hub import run_race_server
     run_race_server(a.host, a.port, Path(a.data).expanduser() if a.data else None, a.profile_store,
                     a.create_key or os.environ.get("OPENRIDE_RACE_CREATE_KEY", ""), a.behind_proxy)
+
+def cmd_accounts(a) -> None:
+    try:
+        from .accounts.app import ConfigError, run
+        from .accounts.db import SchemaError
+        from .accounts.mail import MailError
+        from .accounts.passwords import Unavailable
+        run(a.host, a.port, a.behind_proxy)
+    except (ConfigError, SchemaError, MailError, Unavailable) as e:
+        sys.exit(f"openride accounts: {e}")
 
 
 def cmd_scan(a) -> None:
@@ -329,7 +339,7 @@ def main(argv=None) -> None:
 
     sp = sub.add_parser("race-server", help="host competitions (events, sign-ups, live races) for many openrides (on a server)")
     sp.add_argument("--host", default="0.0.0.0")
-    sp.add_argument("--port", type=int, default=8767)
+    sp.add_argument("--port", type=int, default=8768)
     sp.add_argument("--data", help="folder for events, results and routes (default: <openride home>/race-server)")
     sp.add_argument("--profile-store", default="json",
                     help="where rider profiles come from: json, json:PATH or python:package.module:factory")
@@ -338,6 +348,13 @@ def main(argv=None) -> None:
     sp.add_argument("--behind-proxy", action="store_true",
                     help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limits)")
     sp.set_defaults(func=cmd_race_server)
+
+    sp = sub.add_parser("accounts", help="run the online accounts service: sign-up and rider profiles (on a server)")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8767)
+    sp.add_argument("--behind-proxy", action="store_true",
+                    help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limit)")
+    sp.set_defaults(func=cmd_accounts)
 
     sp = sub.add_parser("scan", help="find Bluetooth trainers / HR straps")
     sp.add_argument("--timeout", type=float, default=8.0)

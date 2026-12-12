@@ -281,7 +281,7 @@ def test_clean_event_keeps_known_fields_and_rejects_junk():
 
 
 def test_race_url_defaults_to_the_race_server_port():
-    assert race_url("192.168.1.20") == "http://192.168.1.20:8767"
+    assert race_url("192.168.1.20") == "http://192.168.1.20:8768"
     assert race_url("192.168.1.20:9000") == "http://192.168.1.20:9000"
     assert race_url("race.example.org") == "https://race.example.org"
     assert race_url("http://localhost:1234/") == "http://localhost:1234"

@@ -19,8 +19,8 @@ export const QUALITY = {
   // budget tablets (Amazon Fire, entry Android): coarser terrain and imagery, few trees,
   // no antialiasing, 30 fps
   tablet: { maxBuildings: 2500, nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0, pixelRatio: 0.85,
-            maxTrees: 500, clouds: false, nearSegs: 64, nearImgZ: 15, antialias: false, maxFps: 30 },
-  low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, clouds: false },
+            maxTrees: 500, clouds: false, nearSegs: 64, nearImgZ: 15, antialias: false, maxFps: 30, rider: 'medium' },
+  low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, clouds: false, rider: 'medium' },
   medium: { nearRadius: 2, farRadius: 2, horizonRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500, clouds: true },
   high:   { nearRadius: 2, farRadius: 3, horizonRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500, clouds: true },
 };
@@ -604,7 +604,9 @@ export class World {
     this.scene.add(sunL, sunL.target, new THREE.HemisphereLight(0xcfe3ff, 0x4a4030, 1.2));
     this.detail = detailTexture();
 
-    this.rider = makeRider();
+    // rider detail per preset (rider.js); our own rider may use ~/.openride/models/rider.glb
+    this.riderDetail = this.q.rider || 'high';
+    this.rider = makeRider({ detail: this.riderDetail, model: true });
     this.scene.add(this.rider);
 
     this.near = new Map(); this.far = new Map(); this.horizon = new Map();
@@ -646,7 +648,7 @@ export class World {
   // Ghost rider: a translucent second cyclist replaying an earlier ride, half a lane over.
   setGhost(on) {
     if (on && !this.ghost) {
-      this.ghost = makeRider();
+      this.ghost = makeRider({ detail: this.riderDetail });
       this.ghost.userData.setKit('#8fd8ff', '#2b6f99');
       const faded = new Set();   // meshes share materials: fade each material once
       this.ghost.traverse(o => {
@@ -694,7 +696,7 @@ export class World {
       if (!o) {
         if (this.others.size >= 24) continue;
         const [k1, k2] = groupKit(r.id);
-        const obj = makeRider();
+        const obj = makeRider({ lod: { near: this.riderDetail, far: 'low', at: 40 } });
         obj.userData.setKit(k1, k2);
         obj.add(nameTag(r.name, k1));
         this.scene.add(obj);
@@ -702,6 +704,9 @@ export class World {
               lane: (0.45 + 0.55 * (hashId(r.id) % 3)), dirKey: 'odir_' + r.id };
         this.others.set(r.id, o);
       }
+      // their own look, as they set it up (validated by the server)
+      const lk = r.look ? JSON.stringify(r.look) : '';
+      if (lk && lk !== o.look) { o.look = lk; o.obj.userData.setLook(r.look); }
       o.speed = r.state === 'riding' ? r.speed_kmh / 3.6 : 0;
       // other riders' cadence isn't shared: pedal unless they are putting out no power
       o.cadence = o.speed > 0.5 && r.power > 15 ? 86 : 0;
@@ -1302,6 +1307,7 @@ export class World {
         // the other riders keep toward the middle of the road from us, in their own line
         const g = this.placeRider(o.obj, o.dist, this.lane - Math.sign(this.lane) * o.lane, o.dirKey, dt).grade;
         o.obj.userData.update(o.speed, o.cadence, dt, g, o.wkg);
+        if (o.obj.userData.lod) o.obj.userData.lod(this.camera);
       }
       let subj = null;
       if (this.raceOn) subj = this.frameRace(dt);

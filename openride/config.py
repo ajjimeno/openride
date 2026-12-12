@@ -11,6 +11,8 @@ import os
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from .look import clean_look
+
 
 def home() -> Path:
     p = Path(os.environ.get("OPENRIDE_HOME", Path.home() / ".openride"))
@@ -132,6 +134,10 @@ class Settings:
 
     tile_sources: dict = field(default_factory=lambda: json.loads(json.dumps(DEFAULT_TILE_SOURCES)))
 
+    # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
+    # set (the app then fills it from the jersey colours it used to keep in the browser).
+    look: dict = field(default_factory=dict)
+
     @property
     def system_mass(self) -> float:
         return self.rider_weight_kg + self.bike_weight_kg
@@ -166,6 +172,8 @@ class Settings:
                 v = float(v)
             elif isinstance(cur, str):
                 v = str(v)
+            elif k == "look":
+                v = clean_look(v) if isinstance(v, dict) and v else {}
             elif isinstance(cur, dict):
                 merged = dict(cur)
                 merged.update(v or {})

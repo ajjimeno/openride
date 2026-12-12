@@ -116,12 +116,12 @@ class App:
         s = self.session
         name = self.settings.rider_name.strip() or "Rider"
         if s is None:
-            return {"id": self.rider_id, "name": name, "state": "menu"}
+            return {"id": self.rider_id, "name": name, "state": "menu", "look": self.settings.look or None}
         snap = s.snapshot()
         return {"id": self.rider_id, "name": name, "route_id": s.route.id, "route_name": s.route.name,
                 "out_and_back": bool(s.route.data.get("out_and_back")), "state": snap["state"],
                 "distance": snap["distance"], "speed_kmh": snap["speed_kmh"], "power": snap["power"],
-                "wkg": snap["wkg"], "elapsed": snap["elapsed"]}
+                "wkg": snap["wkg"], "elapsed": snap["elapsed"], "look": self.settings.look or None}
 
     def group_riders(self) -> list[dict]:
         """Everyone in the group ride (us included), from the host we joined or the one we are."""
@@ -204,6 +204,18 @@ class App:
 
     async def favicon(self, request):
         return web.FileResponse(WEB / "favicon.svg")
+
+    # ------------------------------------------------- optional rider model --
+    async def list_models(self, request):
+        """Which rider model the user put in ~/.openride/models (the app loads it if there is one)."""
+        rider = next((n for n in ("rider.glb", "rider.gltf") if model_file(n)), None)
+        return web.json_response({"rider": rider})
+
+    async def model(self, request):
+        p = model_file(request.match_info["name"])
+        if p is None:
+            raise web.HTTPNotFound()
+        return web.FileResponse(p, headers={"Cache-Control": "no-cache"})
 
     async def list_routes(self, request):
         routes = self.routes.list()
@@ -874,7 +886,8 @@ class App:
         elif op == "effort":  # simulator only: make the virtual rider push harder/easier
             tr = self.devices.trainer
             if tr is not None and hasattr(tr, "effort"):
-                tr.effort = max(0.2, min(2.5, tr.effort + float(c.get("delta", 0))))
+                tr.effort = round(max(0.2, min(2.5, tr.effort + float(c.get("delta", 0)))), 2)
+                self._dev_dirty = True   # the device list carries the level shown beside the buttons
         return None
 
 
@@ -968,6 +981,21 @@ async def network_auth(request, handler):
     raise web.HTTPUnauthorized(text="sign in at /login")
 
 
+MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.(glb|gltf|bin|png|jpe?g|webp|ktx2)$")
+
+
+def model_file(name: str) -> Optional[Path]:
+    """A file in ~/.openride/models, by plain name only (no folders, no dot-dot, no links out)."""
+    if not isinstance(name, str) or not MODEL_NAME.match(name) or ".." in name:
+        return None
+    folder = (config.home() / "models").resolve()
+    try:
+        p = (folder / name).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return p if p.parent == folder and p.is_file() else None
+
+
 def lan_addresses() -> list[str]:
     """This computer's address(es) on the local network, for the tablet to open."""
     out = []
@@ -1006,6 +1034,8 @@ def make_app(sim: bool = False) -> web.Application:
     r = app.router
     r.add_get("/", core.index)
     r.add_get("/favicon.ico", core.favicon)
+    r.add_get("/api/models", core.list_models)
+    r.add_get("/models/{name}", core.model)
     r.add_get("/api/routes", core.list_routes)
     r.add_post("/api/routes", core.upload_route)
     r.add_get("/api/routes/{id}", core.get_route)

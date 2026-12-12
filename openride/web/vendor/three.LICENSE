@@ -19,3 +19,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+----
+Files in this folder: three.module.min.js (three.js r170 build), Sky.js, and, unmodified from
+the same release (https://github.com/mrdoob/three.js/tree/r170/examples/jsm),
+jsm/loaders/GLTFLoader.js and jsm/utils/BufferGeometryUtils.js. All are part of three.js and
+covered by the MIT licence above.

@@ -7,7 +7,7 @@ name = "openride"
 version = "0.1.0"
 description = "Open-source indoor cycling: ride any GPX route in 3D on a smart trainer (FTMS / Zwift Hub) with heart-rate."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = [
     "bleak>=0.22",
@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+server = ["argon2-cffi>=23.1"]      # the hosted accounts service (openride accounts)
+dev = ["pytest>=7", "argon2-cffi>=23.1"]
 
 [project.scripts]
 openride = "openride.cli:main"
@@ -25,4 +26,4 @@ openride = "openride.cli:main"
 include = ["openride*"]
 
 [tool.setuptools.package-data]
-openride = ["web/*", "web/**/*", "workouts/*.zwo"]
+openride = ["web/*", "web/**/*", "workouts/*.zwo", "accounts/static/*"]

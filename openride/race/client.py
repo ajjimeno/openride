@@ -11,7 +11,7 @@ Everything received from a remote server is validated (protocol.clean_tick / cle
 used for remote data: event dicts are only displayed and read for a few numbers).
 
 Choices where the contract left room (docs/racing.md):
-- A bare race server address on the local network ("192.168.1.20") means port 8767, the
+- A bare race server address on the local network ("192.168.1.20") means port 8768, the
   race server's default (group.host_url alone would pick openride's 8765).
 - The rider's start offset is, in order: our entry in the latest "field" (it follows
   sign-ups and withdrawals that move time-trial slots), the welcome's ``start_offset_s``,
@@ -51,7 +51,7 @@ from .protocol import (ADMIN_HEADER, CREATE_HEADER, ENTRY_HEADER, EVENT_ID, MAX_
 log = logging.getLogger("openride.race")
 
 OnMessage = Callable[[dict], None]
-RACE_PORT = 8767             # `openride race-server`'s default port
+RACE_PORT = 8768             # `openride race-server`'s default port
 RECONNECT_S = 3.0
 PING_EVERY_S = 10.0
 MAX_WS_MSG = 8 * 1024 * 1024  # a tick of 1,000 riders is ~200 KB
@@ -225,7 +225,7 @@ def allowed_categories(event: dict, profile: RiderProfile) -> list:
 
 
 def race_url(address: str) -> str:
-    """Where to reach a race server (group.host_url, but port 8767 on the local network)."""
+    """Where to reach a race server (group.host_url, but port 8768 on the local network)."""
     a = address.strip()
     url = groups.host_url(a)
     if not re.match(r"^(https?|wss?)://", a) and not a.partition(":")[2] and url.endswith(":8765"):

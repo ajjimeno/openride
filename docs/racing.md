@@ -521,7 +521,7 @@ Readings of points the contract left open (each is also in its module's docstrin
   `PATCH /api/events/{id}` may carry a `"route"`.
 
 **Client / local server**
-- A bare race server address on the local network (`192.168.1.20`) means port 8767.
+- A bare race server address on the local network (`192.168.1.20`) means port 8768.
 - Our start offset comes from, in order: our entry in the latest `field` (time-trial slots
   move as riders sign up or withdraw), the welcome's `start_offset_s`, the sign-up's
   answer (late entries), the category's offset (road).

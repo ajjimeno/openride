@@ -991,7 +991,7 @@ class RaceHub:
         return ws
 
 
-def run_race_server(host: str = "0.0.0.0", port: int = 8767, data_dir: Optional[Path] = None,
+def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[Path] = None,
                     profile_store: str = "json", create_key: str = "", trust_proxy: bool = False) -> None:
     """``openride race-server``: data_dir defaults to config.home()/"race-server";
     profile_store as profiles.load_store (with home = data_dir)."""

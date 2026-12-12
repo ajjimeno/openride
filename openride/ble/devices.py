@@ -316,6 +316,10 @@ class SimTrainer(Device):
         self._task = None
         self.controllable = True
 
+    def info(self) -> dict:
+        # effort 1.0 = about 72% of FTP on the flat; shown beside the easier/harder buttons
+        return {**super().info(), "effort": round(self.effort, 2), "ftp": self.ftp}
+
     async def start(self) -> None:
         self._set_state("connected")
         self._task = asyncio.create_task(self._run())

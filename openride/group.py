@@ -23,6 +23,8 @@ from typing import Callable, Optional
 
 import aiohttp
 
+from .look import clean_look
+
 log = logging.getLogger("openride.group")
 
 SEND_EVERY = 0.5     # seconds between position updates
@@ -63,6 +65,8 @@ def clean(r: dict) -> Optional[dict]:
         "wkg": num("wkg", 0, 40, 2),
         "elapsed": num("elapsed", 0, 1e6, 0),
         "age": num("age", 0, 30, 2),    # seconds since the host heard from this rider
+        # how they look on the road (validated key by key; None: the app picks a kit)
+        "look": clean_look(r["look"]) if isinstance(r.get("look"), dict) and r["look"] else None,
     }
 
 

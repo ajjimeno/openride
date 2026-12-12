@@ -30,7 +30,10 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   cyclist pedals at your real cadence, with feet that stay on the pedals, in jersey colours you
   choose. It rides like one too: out of the saddle for a few strokes now and then on steep
   pitches (more often the steeper it gets) and to sprint, hands on the tops on steady climbs,
-  in the drops when riding hard and fast, and tucked with level pedals on fast descents. Four camera views, and three graphics quality levels.
+  in the drops when riding hard and fast, and tucked with level pedals on fast descents. The
+  shoulders rock under big efforts, the bike sways when standing, the ankles move through the
+  pedal stroke, the head turns now and then (and looks back when freewheeling), and the chain
+  runs with the cranks. You set up **your look** in the Rider tab (see below). Four camera views, and three graphics quality levels.
 - **Ride back down**: tick *Ride back down* to turn a climb into an out-and-back ride. You
   turn at the top and descend the same road; the gradient, the trainer and the 3D view all
   follow.
@@ -78,6 +81,42 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   <img src="docs/cyclist.jpg" alt="The cyclist model" width="38%">
 </p>
 
+## Your look
+
+**Rider → Your look** sets how your cyclist looks, with a turning preview: jersey pattern
+(plain, sash, hoops, chevron, side panels, gradient) in up to three colours, a number and a
+name on the back, shorts (black, matched to the jersey, or bib with coloured bands), helmet
+colour and shape (road or aero), glasses (dark, mirror, gold, clear or none), sock colour and
+height, shoe colour, skin tone, an optional ponytail, height (1.50–2.05 m, the frame grows
+with you) and build, and the bike's frame colour, wheels (shallow, deep or a rear disc) and bar
+tape. It is saved in `settings.json` as `look`, and in a group ride the others see you as
+you set yourself up (every value is checked: known keys only, colours as `#rrggbb`, choices
+from fixed lists).
+
+Riders far away are drawn with a simpler model, and the *tablet* and *low* graphics presets
+use a lighter rider up close too.
+
+### Your own 3D rider model (optional)
+
+You can replace the built-in body with your own rigged model: save it as
+`~/.openride/models/rider.glb` (or `rider.gltf` with its `.bin` and textures next to it) and
+reload the app. The local server serves only that folder, read-only, at `/models/`. No model
+is bundled or downloaded. The bike, and the IK that keeps the feet on the pedals and the hands
+on the bars, stay the same; the model's bones are turned to follow them. The model needs:
+
+- a humanoid skeleton with **Mixamo-style bone names** (a `mixamorig:` or similar prefix is
+  ignored): `Hips`, `Spine` (`Spine1`, `Spine2` optional), `Neck`, `Head`, `LeftUpLeg`,
+  `LeftLeg`, `LeftFoot`, `RightUpLeg`, `RightLeg`, `RightFoot`, `LeftArm`, `LeftForeArm`,
+  `LeftHand`, `RightArm`, `RightForeArm`, `RightHand`. Models exported from Mixamo, Blender's
+  Rigify (renamed) or Ready Player Me-style avatars fit;
+- Y up, standing in a T- or A-pose; it may face +Z (the glTF convention) or −Z, which is
+  detected from the legs;
+- any scale: it is resized so its leg length (hip to knee to ankle) matches the rider height
+  set under *Your look*. Arms and torso keep the model's own proportions.
+
+If the file is missing or a bone can't be found, the built-in rider is used (the browser
+console says why). Your look's kit colours don't apply to a model's own textures.
+
 ## Hardware requirements
 
 | | Minimum | Recommended |
@@ -85,10 +124,20 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 | **Computer** | Any 64-bit Windows 10/11, macOS 11+ or Linux machine from the last ~8 years | Recent laptop/desktop, or Apple M-series |
 | **CPU / RAM** | Dual-core, 4 GB RAM | Quad-core, 8 GB RAM |
 | **Graphics** | WebGL 2 capable integrated GPU (Intel UHD 620 class); use *Graphics quality: low* | Intel Iris Xe / AMD Radeon 680M / Apple M1 or better for *medium*; a discrete GPU (GTX 1060 / RX 580 or newer) for *high* |
-| **Browser** | Current Chrome, Edge, Firefox or Safari | Chrome / Edge (fastest WebGL) |
+| **Browser** | Any current browser with WebGL 2: Chrome, Edge, Firefox, or Safari 16.4+ | Chrome / Edge (fastest WebGL) |
 | **Bluetooth** | Bluetooth 4.0 LE, built in or a USB dongle | Bluetooth 5 dongle on a USB extension cable near the trainer (fewer dropouts) |
 | **Internet** | Needed the first time you ride a route (about 50–150 MB of terrain and imagery for a 30 km route at *medium*; cached afterwards) | Broadband for faster first loads |
 | **Disk** | ~200 MB plus the tile cache | 1–2 GB for a library of cached routes |
+
+**Browsers:**
+
+- **Chrome and Edge** draw the 3D world fastest, and Chrome is the browser the automated tests use.
+- **Firefox** works, usually a little slower in 3D.
+- **Safari** needs version 16.4 or later (2023): older versions can't load the terrain.
+- **Tablets** on your network (`openride serve --lan`): Amazon Fire tablets get the light *tablet*
+  graphics preset automatically; iPads and Android tablets work in their usual browser.
+- No Web Bluetooth is needed: openride's Python side talks to the trainer and sensors, so the
+  browser only draws the ride.
 
 **Trainers and sensors (Bluetooth LE only; ANT+ is not supported):**
 
@@ -109,7 +158,7 @@ software (CPU) renderer, which is far slower than any real GPU. If the frame rat
 
 ## Install
 
-You need **Python 3.9 or newer** and a computer with **Bluetooth LE**. The first time you run it,
+You need **Python 3.10 or newer** and a computer with **Bluetooth LE**. The first time you run it,
 the launcher scripts create a private virtual environment and install the dependencies
 (`bleak`, `aiohttp`, `pillow`).
 
@@ -140,7 +189,9 @@ Your browser opens at <http://127.0.0.1:8765/>.
 
 ### macOS (Intel or Apple silicon)
 
-1. Install Python 3: `brew install python`, or the installer from python.org.
+1. Install Python 3.10 or newer: `brew install python`, or the installer from python.org.
+   The `python3` that comes with Apple's command-line tools is 3.9, which is too old; `run.sh`
+   tells you if that's the one it finds.
 2. In a terminal:
 
    ```bash
@@ -154,7 +205,7 @@ Your browser opens at <http://127.0.0.1:8765/>.
 
 ### Linux
 
-1. You need BlueZ (installed on nearly every desktop distro) and Python 3.9+ with venv:
+1. You need BlueZ (installed on nearly every desktop distro) and Python 3.10+ with venv:
 
    ```bash
    sudo apt install python3-venv bluez        # Debian/Ubuntu
@@ -258,10 +309,10 @@ a relay (see above), on its own port:
 
 ```bash
 .venv/bin/openride race-server --host 127.0.0.1 --behind-proxy --create-key "$KEY"
-# port 8767; data in ~/.openride/race-server (--data DIR); OPENRIDE_RACE_CREATE_KEY also works
+# port 8768; data in ~/.openride/race-server (--data DIR); OPENRIDE_RACE_CREATE_KEY also works
 ```
 
-behind an HTTPS proxy (`races.example.org { reverse_proxy 127.0.0.1:8767 }` with Caddy).
+behind an HTTPS proxy (`races.example.org { reverse_proxy 127.0.0.1:8768 }` with Caddy).
 Without `--create-key` anyone who can reach it may create events (up to 20 an hour per address).
 Riders' names, categories, W/kg, kit colours and race positions are public on the server;
 weights and FTPs are not. A race running when the server stops is cancelled.
@@ -274,6 +325,80 @@ in `settings.json`, or `openride race-server --profile-store python:package.modu
 Bots marked `is_bot` in the store join races before generated ones. See
 [docs/profiles-store.md](docs/profiles-store.md); the design of the whole feature is in
 [docs/racing.md](docs/racing.md).
+
+### Online accounts (in development)
+
+`openride accounts` is the start of a hosted service where riders keep a profile. So far a
+rider can sign up with a name, an email address and a password, confirm the address through
+a link sent by email, log in and out (on one device or all of them), change the password,
+and reset a forgotten one by email. They can also sign in with Google or Microsoft, turn on
+two-step login with an authenticator app, and see their devices and recent activity on a
+security page. The rider profile, subscriptions and ride upload are not built yet. It is not
+needed to ride.
+
+It runs on a server, like the relay, and needs one extra package:
+
+```bash
+.venv/bin/pip install ".[server]"
+.venv/bin/openride accounts          # http://127.0.0.1:8767, mail to a local test inbox
+```
+
+To try it on one computer, run a catch-all inbox such as [Mailpit](https://mailpit.axllent.org/)
+next to it (`mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025`): every email the service
+sends shows up at <http://127.0.0.1:8025> and nothing leaves the machine.
+
+On a server, put it behind an HTTPS proxy (as for the relay, port 8767) and start it with
+`openride accounts --behind-proxy`. It refuses to start that way without its public address.
+Settings come from the environment:
+
+| Variable | What |
+| --- | --- |
+| `OPENRIDE_ACCOUNTS_URL` | the public address, e.g. `https://accounts.example.org`; it goes into the emailed links |
+| `OPENRIDE_SMTP_HOST`, `OPENRIDE_SMTP_PORT` | your mail provider's SMTP server (default: `127.0.0.1:1025`) |
+| `OPENRIDE_SMTP_USER`, `OPENRIDE_SMTP_PASSWORD` | its login |
+| `OPENRIDE_SMTP_TLS` | `starttls`, `ssl` or `none` (default: chosen from the port; `none` only works for a local server) |
+| `OPENRIDE_MAIL_FROM` | the sender, e.g. `openride <no-reply@example.org>` |
+| `OPENRIDE_ACCOUNTS_DB` | the database file (default: `~/.openride/accounts/accounts.db`) |
+| `OPENRIDE_ACCOUNTS_BREACH_CHECK` | `0` turns off the breached-password check |
+| `OPENRIDE_GOOGLE_CLIENT_ID`, `OPENRIDE_GOOGLE_CLIENT_SECRET` | offer *Log in with Google* |
+| `OPENRIDE_MICROSOFT_CLIENT_ID`, `OPENRIDE_MICROSOFT_CLIENT_SECRET` | offer *Log in with Microsoft* (personal accounts: Outlook.com, Hotmail, Live) |
+
+How passwords are handled (following NIST SP 800-63B-4 and the OWASP cheat sheets): at least 15
+characters and up to 128, with no rules about capitals or symbols; passwords that are easy to
+guess or that appear in a known data breach are refused; every form has a *Show password*
+box, and pasting and password managers work. Passwords are stored only as Argon2id hashes,
+upgraded at the next login if the settings are raised, and are Unicode-normalised (NFC) first
+so an accented letter is the same however it was typed. Wrong passwords are slowed down (5
+for one account or 20 from one network address in 15 minutes; the counts are kept in the
+database, so a restart doesn't reset them), and a wrong password and an unknown address get
+the same answer. A login lasts a
+month at most and ends after two weeks without a visit; changing or resetting the password
+logs out every other device and sends the account a notice. The breach check asks
+[Have I Been Pwned](https://haveibeenpwned.com/Passwords) with the first five characters of the
+password's SHA-1, never the password. The same check runs after each login, so a password that
+leaks later has to be changed at the next visit. The *Terms* and *Privacy policy* pages are
+placeholders: whoever runs the service has to write them before opening sign-up to the public.
+
+**Two-step login.** On the security page a rider can add an authenticator app (any TOTP app:
+enter the setup key by hand; there is no QR code yet). Logging in then also takes the app's
+six-digit code, however they log in, including after a password reset and through Google or
+Microsoft. Ten single-use recovery codes are shown once for a lost phone. Turning it off takes
+the password and a code. There is no other way back in if the app and the codes are both lost.
+
+**Security page.** Devices that are logged in (each can be logged out), and the last 25 things
+that happened to the account: logins, wrong passwords, password and two-step changes. A login
+from a browser the account hasn't seen before is reported by email. The log keeps the network
+address and browser of each event for 180 days.
+
+**Google and Microsoft.** Register an application with the provider (Google Cloud console →
+*OAuth client ID*, type *Web application*; Microsoft Entra → *App registrations*, account type
+*Personal Microsoft accounts*), give it the redirect address
+`https://accounts.example.org/login/google/callback` (or `/login/microsoft/callback`), and set
+the client ID and secret above. The buttons appear once both are set. openride asks only for
+the rider's name and email address and never sees their Google or Microsoft password. A
+provider is never joined to an existing account by matching email addresses: the account's
+owner connects it from the security page. Google's verified addresses are accepted as
+confirmed; an account created through Microsoft still confirms its address by email.
 
 ### A tablet as the screen (Amazon Fire, iPad, Android)
 
@@ -441,8 +566,10 @@ openride activities               list saved rides   (activities rm ID... delete
 openride upload ID... [--to strava|intervals]
 openride relay [--port 8766] [--behind-proxy]
                                   run a relay for group rides over the internet (on a server)
-openride race-server [--port 8767] [--data DIR] [--create-key KEY] [--profile-store SPEC] [--behind-proxy]
+openride race-server [--port 8768] [--data DIR] [--create-key KEY] [--profile-store SPEC] [--behind-proxy]
                                   host competitions for many riders (on a server)
+openride accounts [--port 8767] [--behind-proxy]
+                                  run the online accounts service (on a server; in development)
 ```
 
 ## Where things are stored
@@ -461,6 +588,7 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `race/` | the in-process race server: events, results and their routes |
 | `race_tokens.json` | your sign-up and event admin tokens, per race server |
 | `race-server/` | `openride race-server`'s data (events, results, routes) |
+| `models/` | optional: your own rider model, `rider.glb` (see *Your look*) |
 
 ## Map data and terms
 
@@ -500,6 +628,8 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - `openride/ble/devices.py`: BLE connections with auto-reconnect, plus simulators.
 - `openride/physics.py`: power → speed (gravity, rolling resistance, aerodynamic drag with
   altitude, inertia).
+- `openride/accounts/`: the online accounts service (database and migrations, password rules,
+  two-step login, Google/Microsoft sign-in, mail, pages, web app).
 - `openride/places.py`: the country and region of a route's start, for the grouped route list.
 - `openride/route.py`: GPX/TCX parsing, 10 m resampling, DEM fill, median + Gaussian elevation
   smoothing, grade lookup.
@@ -507,8 +637,10 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - `openride/race/`: competitions: `events.py` (events, categories, timing points),
   `engine.py` + `bots.py` (the race simulation, timing and scoring), `hub.py` (the race server,
   central or in-process), `client.py` (openride talking to it), `profiles.py` (ProfileStore).
-- `openride/web/`: the 3D app (`world.js` renderer, `rider.js` cyclist, `app.js` UI,
-  `street.js` photos, `race.js` events and races).
+- `openride/web/`: the 3D app (`world.js` renderer, `rider.js` cyclist with three levels of
+  detail, `look.js` the rider's look and its editor, `app.js` UI, `street.js` photos,
+  `race.js` events and races).
+- `openride/look.py`: validation of the look in settings and group rides.
 
 Virtual speed comes from your power and the route's gradient, not from the trainer's flywheel,
 so it's consistent across trainers.
@@ -524,6 +656,10 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 - `tests/test_controls.py`: Zwift controller messages, the handshake (fake BLE client),
   button actions, and presses reaching the ride over the WebSocket.
+- `tests/test_accounts.py`: the accounts service: migrations, password rules, sign-up with
+  email confirmation, logging in and out, sessions, changing and resetting passwords, two-step
+  login, the security log, and Google/Microsoft sign-in (with a stand-in for the provider),
+  over real HTTP (in-memory outbox, no network).
 - `tests/test_core.py`: protocol parsing, physics, routes, workouts, recording and TCX.
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
@@ -536,7 +672,7 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
   (waiting room, gun, leaderboard, follow a rider, abandon, watch), and fails on any
   JavaScript error. Run it from pytest with
   `OPENRIDE_BROWSER_TEST=1`.
-- GitHub Actions runs the tests on Windows, macOS and Linux (Python 3.9 and 3.12) on every push.
+- GitHub Actions runs the tests on Windows, macOS and Linux (Python 3.10 and 3.12) on every push.
   The browser smoke test is manual there (Actions → *browser smoke test* → *Run workflow*):
   GitHub's runners draw 3D without a GPU and are slow, so run it locally instead.
 
@@ -545,4 +681,5 @@ real trainer: `openride scan`, then a short ride.
 
 ## License
 
-MIT. Three.js (vendored in `openride/web/vendor`) is MIT licensed.
+MIT. Three.js (vendored in `openride/web/vendor`: the r170 build, Sky.js, and from the same
+release's examples `GLTFLoader.js` and `BufferGeometryUtils.js`) is MIT licensed.
