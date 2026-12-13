@@ -851,8 +851,11 @@ the trainer ones):
   shows *Spin up*; pedal again and it ramps back from there.
 - **Workout step-ups** are spread over a few seconds (default 3 s, 0 = at once); drops go out at
   once. Small rises (ramps, +10 W) are not touched.
-- A trainer that reports no cadence is never eased. Turn easing off to get the plain ERG of
-  before.
+- A trainer that reports no cadence is only released on a full stop (no watts). Turn easing
+  off to get the plain ERG of before.
+- **Pause / end**: the trainer is set to a flat road with no ERG, and the target goes back on
+  when you resume. ERG is also sent again every 5 s and after the trainer reconnects, so a
+  trainer that dropped out of ERG picks it up again.
 
 Rides record when ERG was eased: each second's sample keeps the planned `target` and adds
 `eased` (`low`, `stopped`, `ramp` or `step`) and `erg_w` (what the trainer was asked for); the
