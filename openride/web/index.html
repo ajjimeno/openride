@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/pacer.css">
 <link rel="stylesheet" href="/static/builder.css">
+<link rel="stylesheet" href="/static/training.css">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <script type="importmap">{ "imports": { "three": "/static/vendor/three.module.min.js" } }</script>
 </head>
@@ -89,6 +90,7 @@
       <button data-tab="devices">Devices <i id="dev-dot"></i></button>
       <button data-tab="settings">Rider</button>
       <button data-tab="activities">Activities</button>
+      <button data-tab="progress" class="hidden">Progress</button>
       <button data-tab="group">Group ride <i id="group-count"></i></button>
       <button data-tab="events">Events <i id="race-count"></i></button>
     </nav>
@@ -108,6 +110,7 @@
       <button id="btn-import-zwift">Import from my Zwift folder</button>
       <span class="hint">Pick a workout, then a route. Leave none selected for a free ride.</span>
     </div>
+    <div id="today-workout" class="group-box hidden"></div>
     <div id="workout-filter" class="chips"></div>
     <div id="workout-list" class="cards"></div>
   </section>
@@ -127,6 +130,10 @@
 
   <section id="tab-activities" class="tab hidden">
     <div id="activity-list"></div>
+  </section>
+
+  <section id="tab-progress" class="tab hidden">
+    <div id="progress-body"></div>
   </section>
 
   <section id="tab-group" class="tab hidden">
