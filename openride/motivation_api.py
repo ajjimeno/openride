@@ -87,7 +87,7 @@ class MotivationApi:
         def run():
             m = motivation.Motivation()
             today = _today()
-            return motivation.ride_view(m, m.update(today), aid, today)
+            return motivation.ride_view(m, m.update(today, current=aid), aid, today)
         async with self.lock:
             return web.json_response(await asyncio.to_thread(run))
 

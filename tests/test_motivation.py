@@ -259,6 +259,15 @@ def test_retroactive_first_run_then_incremental(home):
     assert {"first-ride", "dist-100"} <= set(m4.data["earned"]) and "ride-50k" not in m4.data["earned"]
 
 
+def test_first_run_from_a_ride_summary_reports_that_ride_as_new(home):
+    save_ride(home, date.today() - timedelta(days=2), km=20)
+    aid = save_ride(home, date.today(), km=55)
+    m = Motivation()
+    ev = m.update(current=aid)
+    assert set(ev["newly"]) == {"ride-50k"} and m.data["intro"] == 1          # first-ride came from the earlier ride
+    assert "retro" not in m.data["earned"]["ride-50k"] and m.data["earned"]["first-ride"]["retro"]
+
+
 def test_index_records_carry_what_achievements_need(home):
     w = {"segments": [{"kind": "steady", "duration": 100, "start": 0.5, "end": 0.5}]}
     aid = save_ride(home, date.today(), extra={"race": {"pos": 2, "of": 9, "time_s": 1234.5, "event_id": "e"},
@@ -352,7 +361,7 @@ def test_http_goals_ride_view_and_look_locks(home):
         c = await _client()
         try:
             v = await (await c.get("/api/motivation")).json()
-            assert v["intro"] == v["earned_count"] > 0 and v["total"] == len(ACHIEVEMENTS)
+            assert v["intro"] == v["earned_count"] > 0 and v["intro"] == sum(1 for a in v["achievements"] if a["earned"]) and v["total"] == len(ACHIEVEMENTS)
             assert any(u["value"] == "polka" and not u["unlocked"] for u in v["unlocks"])
             assert any(u["value"] == "checker" and u["unlocked"] for u in v["unlocks"])      # century
             assert (await c.post("/api/motivation/seen")).status == 200

@@ -410,21 +410,23 @@ class Motivation:
             since = today.isoformat()          # the streak counts from when goals were first set
         self.data["goals"] = {**g, "since": since if (g["week"] or g["month"]) else None}
 
-    def update(self, today: Optional[date] = None) -> dict:
+    def update(self, today: Optional[date] = None, current: Optional[str] = None) -> dict:
         """Bring the earned achievements up to date with the rides. Returns the evaluation
         with ``newly``: the ids earned by this update (rides already counted earn nothing
         again; an achievement once earned is kept, with its first date, even if the ride is
-        later deleted)."""
+        later deleted). On the first run what earlier rides earned is retroactive (counted in
+        ``intro``, not reported as new); ``current``, the ride just finished, still counts as new."""
         today = today or date.today()
         rides = (self.index or TrainingIndex()).update()
         ev = evaluate(rides, self.data["goals"], climb_routes(self.routes_dir), today)
         stored = self.data["earned"]
         first_run = self.data.pop("new", False)
         newly = [k for k in ev["earned"] if k not in stored]
+        retro = [k for k in newly if first_run and ev["earned"][k]["ride"] != current]
         for k in newly:
-            stored[k] = {**ev["earned"][k], **({"retro": True} if first_run else {})}
+            stored[k] = {**ev["earned"][k], **({"retro": True} if k in retro else {})}
         if first_run:
-            self.data["intro"] = len(newly)          # "you already earned N": said once
+            self.data["intro"] = len(retro)          # "you already earned N": said once
         g = ev["goal_streak"]
         streak = {"current": g["current"], "best": max(g["best"], (self.data.get("streak") or {}).get("best", 0)),
                   "tokens": g["tokens"][-12:], "token_left": g["token_left"]}
@@ -432,7 +434,7 @@ class Motivation:
         self.data["streak"] = streak
         if changed:
             self.save()
-        ev["newly"] = [] if first_run else newly
+        ev["newly"] = [k for k in newly if k not in retro]
         ev["rides"] = rides
         return ev
 
