@@ -179,8 +179,16 @@ function renderRoutes() {
 async function selectRoute(id) {
   app.routeId = id;
   renderRoutes(); updateSelection();
-  const r = await (await fetch(`/api/routes/${id}`)).json();
+  const res = await fetch(`/api/routes/${id}`).catch(() => null);
   if (app.routeId !== id) return;   // another route was picked meanwhile
+  if (!res || !res.ok) {            // deleted from another tab or device, or the server is away
+    if (res && res.status === 404) { toast('That route no longer exists'); app.routeId = null; app.route = null; loadRoutes(); }
+    else toast('Could not load the route');
+    updateSelection();
+    return;
+  }
+  const r = await res.json();
+  if (app.routeId !== id) return;
   app.route = r;
   updateSelection();   // now with the route's climbs
   world.setRoute(r);
@@ -245,9 +253,13 @@ async function uploadFiles(files) {
     const isZwo = /\.zwo$/i.test(f.name);
     const fd = new FormData(); fd.append('file', f, f.name);
     toast(`Importing ${f.name}…${isZwo ? '' : ' (fetching terrain elevation)'}`, 20000);
-    const r = await fetch(isZwo ? '/api/workouts' : '/api/routes', { method: 'POST', body: fd });
-    const j = await r.json();
-    if (!r.ok) { toast(`${f.name}: ${j.error}`, 6000); continue; }
+    // one file failing (too large, not a route, server error) must not stop the others
+    let r, j;
+    try {
+      r = await fetch(isZwo ? '/api/workouts' : '/api/routes', { method: 'POST', body: fd });
+      j = await r.json().catch(() => ({ error: r.status === 413 ? 'file too large' : `${r.status} ${r.statusText}` }));
+    } catch { r = { ok: false }; j = { error: 'no answer from openride' }; }
+    if (!r.ok) { toast(`${f.name}: ${j.error || 'could not be imported'}`, 6000); await new Promise(ok => setTimeout(ok, 1500)); continue; }
     if (isZwo) { toast(`Workout imported: ${j.added.map(a => a.name).join(', ')}`); await loadWorkouts(); }
     else { toast(`Route imported: ${j.name} — ${(j.distance_m / 1000).toFixed(1)} km, ${Math.round(j.ascent_m)} m climbing`); await loadRoutes(); selectRoute(j.id); }
   }
@@ -716,6 +728,7 @@ $('#btn-ride').onclick = () => startRide();
 async function startRide() {
   if (!app.routeId) return;
   if (!app.route || app.route.id !== app.routeId) await selectRoute(app.routeId);
+  if (!app.route || app.route.id !== app.routeId) return;   // it could not be loaded (selectRoute said why)
   const back = outBackBox.checked && !app.route.loop;
   const ghostId = $('.ghost-pick').classList.contains('hidden') ? '' : ghostSel.value;
   send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null,
