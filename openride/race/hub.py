@@ -193,7 +193,7 @@ class RaceHub:
     SIGNUPS_PER_HOUR = 120      # per address (HTTP only) ...
     SIGNUPS_PER_EVENT = 20      # ... and per address and event
     SOCKETS_PER_ADDRESS = 32
-    MAX_SUBSCRIBERS = 2000      # per event
+    MAX_SPECTATORS = 2000       # per event; an entrant always gets in (one socket each)
 
     # what builds the race and the bots (tests swap these for fakes)
     engine_factory = staticmethod(_engine_factory)
@@ -1351,10 +1351,10 @@ class RaceHub:
                     except Exception:
                         pass
         subs = self._subs.setdefault(ev.id, [])
-        if len(subs) >= self.MAX_SUBSCRIBERS:
+        if rider_id is None and sum(1 for x in subs if x.rider_id is None) >= self.MAX_SPECTATORS:
             if not subs:
                 del self._subs[ev.id]
-            raise RaceError(429, "too many riders and spectators on this event")
+            raise RaceError(429, "too many spectators on this event")
         s = _Sub(send, rider_id, on_replaced, route_hash if rider_id else None, on_route_changed,
                  credential if rider_id else "", on_refused)
         subs.append(s)

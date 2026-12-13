@@ -206,3 +206,18 @@ def test_event_list_gets_are_served_from_the_index(hub, monkeypatch):
         finally:
             await c.close()
     asyncio.run(go())
+
+
+# ------------------------------------------------------------- spectator limit --
+def test_spectators_cannot_lock_entrants_out(hub, monkeypatch):
+    monkeypatch.setattr(RaceHub, "MAX_SPECTATORS", 3)
+    eid = hub.create_event(body(), identity=ORG)["event"]["id"]
+    tok = hub.signup(eid, prof("x"), identity=ANN)["entry_token"]
+    for _ in range(3):
+        hub.subscribe(eid, lambda m: None)
+    with pytest.raises(RaceError) as e:
+        hub.subscribe(eid, lambda m: None)
+    assert e.value.status == 429
+    got = []
+    hub.subscribe(eid, got.append, ANN.id, tok)          # the entrant still gets in
+    assert got[0]["type"] == "welcome" and got[0]["role"] == "rider"
