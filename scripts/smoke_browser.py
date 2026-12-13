@@ -476,6 +476,10 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
         await b.shot(shots / "race-summary.png")
     await b.js("document.querySelector('#sum-close').click();")
     await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+    # "Loading terrain" is for the 3D view: never drawn over the menu (the preview loads behind it)
+    hidden = await b.js("const l = document.querySelector('#loading'); l.classList.remove('hidden');"
+                        " const d = getComputedStyle(l).display; l.classList.add('hidden'); return d;")
+    assert hidden == "none", f"the loading box shows over the menu ({hidden})"
     # watch the rest as a spectator
     await b.js("document.querySelector('[data-tab=events]').click();")
     await b.until(f"document.querySelector('{card} button[data-act=watch]')", 30, "Watch button")
