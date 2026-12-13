@@ -15,6 +15,9 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * races a ghost of that ride
   * training & progress: turns it on, opens the Progress tab, starts a plan, finds today's
     workout on the Workouts tab, quits the plan and turns it off again
+  * goals & achievements: the first ride's summary shows what it earned; the Rider tab shows
+    the achievements, a weekly goal drawn as rings, "Your look" greys out locked items
+    ("Unlock: ..."); turned off, all of it disappears
   * rides a route with a 200 W pacer: it is drawn in 3D with its name tag, the HUD shows the
     gap and it changes, +5% on the fly, and the summary has the time against it
   * competitions: creates a road race with ~30 bots on a sample route (in-process race
@@ -309,6 +312,11 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
             await b.shot(shots / "smoke-ride.png")
         await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
         await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-detail')", 60, "summary")
+        # goals & achievements (on by default): the first ride earns "First pedal strokes"
+        await b.until("/First pedal strokes/.test((document.querySelector('#mot-sum') || {}).textContent || '')", 20, "achievement in the summary")
+        if shots:
+            await b.shot(shots / "motivation-summary.png")
+        print("  summary:", await b.js("return document.querySelector('#mot-sum h3').textContent;"))
         await b.js("document.querySelector('#sum-detail').click();")
         await b.until("document.querySelector('#act-chart') && document.querySelectorAll('table.iv tr').length > 1", 20, "activity view")
         await b.until("document.querySelector('#summary [data-upload=strava]') && document.querySelector('#summary [data-upload=intervals]')", 10, "upload buttons")
@@ -335,6 +343,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
             await b.shot(shots / "smoke-activity.png")
         await workout_editor_step(b, shots)
         await training_step(b, shots)
+        await motivation_step(b, shots)
         await pacer_step(b, shots)
         await race_step(b, ids, shots)
         await builder_step(b, shots)
@@ -715,6 +724,43 @@ async def builder_step(b: Browser, shots: Path | None) -> None:
     if shots:
         await b.shot(shots / "link-import.png")
     print("  browsed the famous climbs and opened the link import")
+
+
+async def motivation_step(b: Browser, shots: Path | None) -> None:
+    """Goals & achievements on the Rider tab: earned achievements, a weekly goal drawn as rings,
+    locked looks greyed out in "Your look"; then off (all gone) and on again."""
+    await b.js("document.querySelector('[data-tab=settings]').click();")
+    await b.until("document.querySelector('#mot-box .mot-ach.earned') && !document.querySelector('#mot-box').classList.contains('hidden')",
+                  20, "achievements on the Rider tab")
+    await b.js("document.querySelector('#mot-box [data-mot=edit]').click();")
+    await b.until("document.querySelector('.mot-goals-form')", 5, "goals form")
+    await b.js("""const f = document.querySelector('.mot-goals-form');
+      f.elements['week.distance_km'].value = '50'; f.elements['week.rides'].value = '3';
+      f.querySelector('button[type=submit]').click();""")
+    await b.until("document.querySelectorAll('#mot-box .mot-ring').length === 2", 10, "goal rings")
+    await b.until("[...document.querySelectorAll('#look-editor option')].some(o => o.disabled && /Unlock:/.test(o.textContent))",
+                  10, "locked looks in the editor")
+    unlocked = await b.js("return [...document.querySelectorAll('#look-editor select[data-k=badge] option')]"
+                          ".filter(o => !o.disabled && !o.hidden).map(o => o.value);")
+    assert "first" in unlocked, f"the First ride badge should be unlocked: {unlocked}"
+    n = await b.js("return [document.querySelector('#mot-box .mot-head .hint').textContent,"
+                   " document.querySelectorAll('#look-editor option[disabled]').length];")
+    print(f"  goals & achievements: {n[0]}, goal rings drawn, {n[1]} looks locked in the editor")
+    if shots:
+        await b.js("document.querySelector('#mot-box details').open = true;")
+        await b.shot(shots / "motivation-rider-tab.png")
+        await b.js("document.querySelector('#look-editor').scrollIntoView();")
+        await asyncio.sleep(0.5)
+        await b.shot(shots / "motivation-look-editor.png")
+        await b.js("document.querySelector('#mot-box details').open = false;")
+    toggle = """const f = document.querySelector('#settings-form'); f.elements.motivation_enabled.checked = %s;
+      f.querySelector('button[type=submit]').click();"""
+    await b.js(toggle % "false")
+    await b.until("document.querySelector('#mot-box').classList.contains('hidden')"
+                  " && ![...document.querySelectorAll('#look-editor option')].some(o => o.disabled)", 10, "motivation off")
+    await b.js(toggle % "true")
+    await b.until("!document.querySelector('#mot-box').classList.contains('hidden')", 10, "motivation on again")
+    await b.js("document.querySelector('[data-tab=routes]').click();")
 
 
 async def companion_step(b: Browser, shots: Path | None) -> None:

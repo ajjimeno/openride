@@ -10,14 +10,21 @@ from __future__ import annotations
 import re
 from typing import Any
 
-PATTERNS = ("plain", "sash", "hoops", "chevron", "panels", "gradient")
+PATTERNS = ("plain", "sash", "hoops", "chevron", "panels", "gradient",
+            "polka", "pinstripe", "split", "stars", "rainbow")   # the last five: unlockables (motivation.py)
 SHORTS = ("black", "matched", "bib")
 HELMETS = ("road", "aero")
 GLASSES = ("dark", "mirror", "gold", "clear", "none")
 SOCKS = ("low", "mid", "high")
 SKIN = ("light", "fair", "medium", "tan", "brown", "dark")
 BUILDS = ("slim", "regular", "strong")
-WHEELS = ("shallow", "deep", "disc")
+WHEELS = ("shallow", "deep", "disc", "ultradeep")       # ultradeep: an unlockable
+# Optional extras unlocked by achievements (motivation.py). They are only written when set to
+# something other than the first value, so a look without them is unchanged and an older
+# openride, which drops keys it doesn't know, simply shows the plain version.
+HELMET_DESIGNS = ("classic", "stripe", "checker", "dots", "gold")
+FINISHES = ("gloss", "matte", "pearl", "chrome", "gold")
+BADGES = ("", "first", "century", "everest", "climber", "podium", "winner", "streak", "power", "globe")
 HEIGHT_MIN, HEIGHT_MAX = 1.5, 2.05
 
 DEFAULT_LOOK = {
@@ -69,7 +76,7 @@ def clean_look(d: Any) -> dict:
     colors = [_col(colors[i] if i < len(colors) else None, D["jersey"]["colors"][i]) for i in range(3)]
     number = _num(j.get("number"), 0, 999, 0)
     name = _NAME_DROP.sub("", str(j.get("name") or "")[:40].upper())[:12] if isinstance(j.get("name"), (str, type(None))) else ""
-    return {
+    out = {
         "jersey": {"pattern": _pick(j.get("pattern"), PATTERNS, D["jersey"]["pattern"]), "colors": colors,
                    "number": int(round(number)), "name": name},
         "shorts": _pick(L.get("shorts"), SHORTS, D["shorts"]),
@@ -84,3 +91,11 @@ def clean_look(d: Any) -> dict:
         "bike": {"frame": _col(k.get("frame"), D["bike"]["frame"]), "wheels": _pick(k.get("wheels"), WHEELS, D["bike"]["wheels"]),
                  "tape": _col(k.get("tape"), D["bike"]["tape"])},
     }
+    # the optional extras: present only when not the plain default
+    if (design := _pick(h.get("design"), HELMET_DESIGNS, "classic")) != "classic":
+        out["helmet"]["design"] = design
+    if (finish := _pick(k.get("finish"), FINISHES, "gloss")) != "gloss":
+        out["bike"]["finish"] = finish
+    if (badge := _pick(L.get("badge"), BADGES, "")):
+        out["badge"] = badge
+    return out

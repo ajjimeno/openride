@@ -888,6 +888,54 @@ The Progress tab reads a small cache, `training/index.json` (each ride's date, T
 efforts), updated with new or changed rides when it is opened and rebuilt from `activities/`
 if it is deleted; a few hundred rides take a second or two the first time.
 
+## Goals & achievements
+
+On by default and kept out of the way; untick *Goals & achievements* in the Rider tab to turn it
+off (then nothing of it shows and nothing of it is computed). It lives in a box at the top of
+the Rider tab.
+
+- **Goals**: weekly (Monday to Sunday) and monthly targets for distance, time, climbing, number
+  of rides or TSS, any mix. Each target is a progress ring on the Rider tab and, for the week,
+  in the summary after a ride. The **streak** counts the weeks in a row you met the weekly goal,
+  from the week you set it. It forgives: one missed week per calendar month is a *rest week*
+  and doesn't break the streak (a second miss in the same month does).
+- **Achievements**: 52, bronze, silver or gold, each with a plain rule:
+  - *Rides*: your first ride; 10, 50 and 250 rides.
+  - *Distance*: 100, 1,000, 5,000, 10,000 and 40,075 km (around the world) in total; 50, 100
+    and 200 km in one ride.
+  - *Climbing*: 1,000, 10,000 and 100,000 m in total; 1,000 and 2,500 m in one ride;
+    **Everesting**, 8,848 m in one ride.
+  - *Time*: 10 and 100 hours in total; 3 hours in one ride; a 250 TSS day.
+  - *Famous climbs* (from the climb library, ridden to the top): the first, 5 and 15 different
+    ones; Alpe d'Huez; Mont Ventoux (any side) and all three sides; the Stelvio.
+  - *Power*: 1,000 W for 5 s; 3, 4 and 5 W/kg for 20 minutes; an FTP test workout completed.
+  - *Consistency*: riding in 4, 12 and 52 weeks in a row (with the same rest week a month);
+    meeting your weekly goal once, 4 and 12 weeks in a row; meeting your monthly goal.
+  - *Workouts*: 1, 10 and 50 workouts ridden to the end (90 % of their time).
+  - *Racing*: a race finished, 10 races, a podium (top 3 of 3 or more), a win (of 2 or more);
+    riding with a pacer and ending a ride ahead of one.
+  - *Habits*: starting a ride before 7:00, or at 21:00 or later.
+
+  They are worked out from your saved rides (the same small ride index as Training & progress,
+  so a ride is read once). The first time, your past rides count: you get a single "you already
+  earned N achievements" note, not a pile of pop-ups. After a ride its summary lists what it
+  earned; during a ride a small note at the top says when you pass a milestone (100 km, say),
+  without covering anything. The Rider tab lists them all, earned ones with the date, the rest
+  with how far you are. Once earned an achievement stays, even if you delete the ride.
+- **Unlockable looks**: some achievements unlock extras for *Your look*: jersey patterns
+  (polka dots: 10,000 m climbed; pinstripe: 1,000 km; split: 10 workouts; stars: a 4-week goal
+  streak; rainbow bands: a race win), helmet designs (stripe, checker, dots, gold), frame
+  finishes (matte, pearl, chrome, gold: Everesting), ultra-deep wheels (a 1,000 W sprint) and a
+  small **badge** next to your name in group rides (first ride, century, Everest, climber,
+  podium, winner, 12-week streak, 4 W/kg, around the world). Locked ones are greyed out in the
+  editor with what unlocks them. Everything that was in *Your look* before stays free. The
+  extras are optional fields of the look, so a rider on an older openride simply sees the plain
+  version.
+
+It is all kept in `motivation.json` (your goals, what you earned and when, the streak). Delete it
+and it is rebuilt from your rides, except the goals. Nothing is sent anywhere and there are no
+notifications outside the app.
+
 ## Strava and intervals.icu
 
 Every ride can go to Strava (as a *Virtual Ride*) and/or intervals.icu, by hand from the ride
@@ -957,8 +1005,9 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `profiles.json` | rider profiles (the JSON `profile_store`), including roster bots |
 | `race/` | the in-process race server: events, results and their routes |
 | `race_tokens.json` | your rider key, sign-up and event admin tokens and invite codes, per race server |
-| `training/` | training & progress (when on): the ride index cache and your FTP history (`ftp.json`) |
+| `training/` | the ride index cache (training & progress, goals & achievements) and your FTP history (`ftp.json`) |
 | `plan.json` | your training plan and how it has adapted |
+| `motivation.json` | goals & achievements: your goals, the achievements you earned (date and ride) and the goal streak |
 | `account.json` | your openride accounts app token, if you signed in (Settings) |
 | `companion.json` | phone companion: on / off, its port, paired phones (token hashes only) |
 | `race-server/` | `openride race-server`'s data (events, results, routes) |

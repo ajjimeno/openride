@@ -153,6 +153,9 @@ class Settings:
     # Training & progress (optional): the Progress tab (power curve, FTP estimates, fitness
     # and form) and training plans. Off: nothing of it shows and nothing extra is computed.
     training_enabled: bool = False
+    # Goals & achievements (motivation.py): weekly / monthly goals, achievements and the looks
+    # they unlock. Off: none of it shows and nothing of it is computed.
+    motivation_enabled: bool = True
 
     # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
     # set (the app then fills it from the jersey colours it used to keep in the browser).

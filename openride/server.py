@@ -27,6 +27,7 @@ from . import ghost as ghosts
 from . import group as groups
 from . import osm
 from . import training_api
+from . import motivation_api
 from . import pacer as pacers
 from .race.client import RaceController, RaceError, make_client, needed_route_hashes, result_block
 from .race.events import EVENT_ID, STATUSES
@@ -56,6 +57,7 @@ class App:
         self.routes = RouteStore(config.routes_dir())
         self.workouts = WorkoutStore(config.workouts_dir())
         self.training = None    # training_api.TrainingApi, set by make_app
+        self.motivation = None  # motivation_api.MotivationApi (goals & achievements), set by make_app
         self.bing = CesiumBing(lambda: self.settings.cesium_ion_token)
         self.tiles = TileCache(config.cache_dir(), self.settings.tile_sources,
                                extra={"bing": {**BING_SOURCE, "url_fn": self.bing.url}})
@@ -351,6 +353,8 @@ class App:
     async def put_settings(self, request):
         data = await request.json()
         data.pop("tile_sources", None)  # edit settings.json by hand for those
+        if isinstance(data.get("look"), dict) and self.motivation is not None:   # no locked unlockables
+            data["look"] = self.motivation.enforce_look(data["look"], self.settings.look)
         self.settings.update(data)
         self.settings.save()
         return web.json_response(self.settings.to_dict())
@@ -1300,6 +1304,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_get("/api/race/invite/{code}", core.race_invite)
     r.add_post("/api/race/events/{id}/ban", core.race_ban)
     core.training = training_api.add_routes(r, core)     # optional training & progress
+    core.motivation = motivation_api.add_routes(r, core)  # goals & achievements (motivation.py)
     r.add_get("/api/account", core.account_status)
     r.add_get("/api/account/connect", core.account_connect)
     r.add_get("/api/account/callback", core.account_callback)
