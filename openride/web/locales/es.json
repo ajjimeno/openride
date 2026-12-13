@@ -607,5 +607,296 @@
       "power": "4 W/kg durante 20 minutos",
       "globe": "La vuelta al mundo: 40.075 km"
     }
+  },
+  "race": {
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "remove": "Quitar",
+    "you": "tú",
+    "overall": "General",
+    "points": "Puntos",
+    "mountains": "Montaña",
+    "ordinal": {
+      "st": "{n}.º",
+      "nd": "{n}.º",
+      "rd": "{n}.º",
+      "th": "{n}.º"
+    },
+    "format": {
+      "road": "Carrera en ruta",
+      "tt": "Contrarreloj"
+    },
+    "phase": {
+      "waiting": "sala de espera",
+      "racing": "en carrera",
+      "finished": "terminada"
+    },
+    "state": {
+      "waiting": "esperando",
+      "racing": "en carrera",
+      "finished": "en meta",
+      "dnf": "DNF",
+      "dns": "DNS"
+    },
+    "tp": {
+      "sprint": "sprint",
+      "kom": "KOM",
+      "split": "parcial"
+    },
+    "gap": {
+      "start_offset": "salida +{offset}",
+      "waiting": "esperando"
+    },
+    "review": {
+      "implausible": "Inverosímil: {what}",
+      "numbers": "los datos",
+      "power_5s": "potencia en 5 s",
+      "power_20min": "potencia en 20 min",
+      "speed": "velocidad",
+      "distance": "salto de distancia"
+    },
+    "card": {
+      "bots": {
+        "one": "+{count} bot",
+        "other": "+{count} bots"
+      },
+      "ride": "Rodar",
+      "signup": "Inscribirse",
+      "withdraw": "Retirarse",
+      "watch": "Ver",
+      "results": "Clasificación",
+      "riders": "Ciclistas",
+      "edit": "Editar",
+      "cancel": "Cancelar evento",
+      "delete": "Borrar",
+      "private": "Privado",
+      "private_title": "No sale en el calendario: los ciclistas se unen con el código de invitación",
+      "invite": "Código de invitación: {code}",
+      "invite_hint": "compártelo con quien quieras",
+      "laps": {
+        "one": "{count} vuelta",
+        "other": "{count} vueltas"
+      },
+      "up_and_back": "ida y vuelta",
+      "no_drafting": "sin rebufo",
+      "cancelled": "cancelado",
+      "youre_in": "estás inscrito",
+      "youre_in_cat": "estás inscrito en {cat}",
+      "starts_in": "empieza en {when}",
+      "days_hours": "{d} d {h} h",
+      "started": "empezado"
+    },
+    "server": {
+      "label": "Servidor de carreras: {server}",
+      "local": "este ordenador (tú y bots)",
+      "racing_as": "corres como {name} ({wkg})",
+      "racing_as_cat": "corres como {name} ({wkg}, categoría {cat})",
+      "signin": "acceso: cuentas de openride",
+      "signin_needed": "inicia sesión en Ajustes para correr aquí",
+      "organiser": "organizador"
+    },
+    "list": {
+      "live": "En directo",
+      "live_empty": "No hay ninguna carrera en marcha.",
+      "upcoming": "Próximos",
+      "upcoming_empty": "No hay nada previsto. Crea un evento para correr contra los bots o con tus amigos.",
+      "finished": "Terminados",
+      "finished_empty": "Aún no hay carreras terminadas."
+    },
+    "confirm": {
+      "cancel": "¿Cancelar «{name}»? Todos los inscritos pierden su plaza.",
+      "delete": "¿Borrar este evento y sus resultados?"
+    },
+    "toast": {
+      "withdrawn": "Te has retirado",
+      "cancelled": "Evento cancelado",
+      "signed_up": "Inscrito en {name}",
+      "saved": "Evento guardado",
+      "created": "Evento creado: {name}",
+      "private_created": "Salida privada creada: código de invitación {code}",
+      "settings_saved": "Guardado",
+      "results_in": "La carrera ha terminado: ya hay resultados",
+      "results_not_in": "Aún no hay resultados: la carrera sigue en marcha",
+      "pick_route": "Elige antes una ruta"
+    },
+    "signup": {
+      "title": "Inscripción: {name}",
+      "no_category": "Ninguna categoría de este evento está abierta para ti",
+      "own_or_harder": "Puedes correr en tu categoría (según tus W/kg) o en una más dura.",
+      "any": "Elige cualquier categoría.",
+      "category": "Categoría"
+    },
+    "entrants": {
+      "title": "Ciclistas: {name}",
+      "hint": "Quitar saca a un ciclista de este evento (puede volver a inscribirse). Vetar, además, le impide volver.",
+      "remove": "Quitar",
+      "ban": "Vetar",
+      "none": "No se ha inscrito nadie.",
+      "confirm_ban": "¿Quitar a {who} y vetarlo en este evento?",
+      "confirm_remove": "¿Quitar a {who} de este evento?",
+      "banned": "{who} queda vetado en este evento",
+      "removed": "Se ha quitado a {who}"
+    },
+    "invite": {
+      "bad_code": "Un código de invitación tiene 8 letras y números",
+      "already_in": "Ya estás en {name}"
+    },
+    "col": {
+      "rider": "Ciclista",
+      "cat": "Cat.",
+      "time": "Tiempo",
+      "gap": "Dif.",
+      "avg_w": "W med.",
+      "pts": "Pts"
+    },
+    "form": {
+      "create_title": "Crear un evento",
+      "edit_title": "Editar evento",
+      "name": "Nombre",
+      "name_placeholder": "Carrera de montaña del martes",
+      "route": "Ruta",
+      "loop": "circuito",
+      "out_and_back": "Subir y volver a bajar",
+      "format": "Formato",
+      "format_road": "Carrera en ruta (salida en masa)",
+      "start": "Salida",
+      "laps": "Vueltas",
+      "difficulty": "Dificultad de los bots",
+      "diff_easy": "fácil",
+      "diff_normal": "normal",
+      "diff_hard": "difícil",
+      "drafting": "Rebufo",
+      "tt_interval": "Intervalo de salida (s)",
+      "enforce": "Cada ciclista corre en su categoría o en una más dura",
+      "private": "Salida privada (solo con invitación)",
+      "private_title": "No sale en el calendario: los ciclistas se unen con un código de invitación (hasta 20 ciclistas y 50 bots en un servidor de carreras)",
+      "description": "Descripción",
+      "categories": "Categorías",
+      "cat_id": "Id",
+      "wkg_from": "W/kg desde",
+      "wkg_to": "hasta",
+      "bots": "Bots",
+      "start_offset": "Salida +s",
+      "colour": "Color",
+      "no_max": "sin límite",
+      "add_category": "Añadir categoría",
+      "timing_points": "Puntos de cronometraje",
+      "tp_auto": "Automáticos (ruta: un KOM en cada subida y un sprint a mitad de recorrido; contrarreloj: dos parciales)",
+      "tp_kind": "Tipo",
+      "kom_category": "Categoría KOM",
+      "add_tp": "Añadir punto",
+      "save": "Guardar cambios",
+      "create": "Crear evento",
+      "bots_hint": "Hay bots en todas las categorías; los ciclistas reales se inscriben desde el calendario."
+    },
+    "join": {
+      "no_route": "No se ha podido cargar la ruta de este evento",
+      "connecting": "Conectando con {name}…"
+    },
+    "panel": {
+      "finished": "terminada",
+      "back_to_me": "Volver a mí",
+      "mute": "silenciar",
+      "mute_title": "Silenciar a {name}",
+      "real_rider": "ciclista real"
+    },
+    "wait": {
+      "more": "+{count} más",
+      "until_start": "para la salida",
+      "until_your_start": "para tu salida",
+      "gun_offset": "(pistoletazo +{offset})",
+      "category": "categoría {cat}",
+      "warm_up": "calienta, la carrera empieza sola"
+    },
+    "hud": {
+      "to_go": "faltan {km} km",
+      "draft": "rebufo {pct} %",
+      "watching": "Viendo",
+      "watching_rider": "Viendo a {name} · {pos}",
+      "start_in": "Salida en {clock}",
+      "starting": "Saliendo…",
+      "pos_in_cat": "{pos} en {cat}"
+    },
+    "results": {
+      "bot": "bot",
+      "under_review": "en revisión",
+      "nobody_scored": "Nadie ha puntuado.",
+      "lap": "vuelta {n}",
+      "provisional": "provisional",
+      "review_note": "los resultados marcados «en revisión» tenían cifras inverosímiles: el organizador los revisará"
+    },
+    "summary": {
+      "of": "de {n}",
+      "pts": {
+        "one": "{count} pt",
+        "other": "{count} pts"
+      }
+    }
+  },
+  "pacer": {
+    "kind": {
+      "watts": "Potencia",
+      "ftp": "% de mi FTP",
+      "wkg": "W/kg",
+      "speed": "Velocidad",
+      "finish": "Tiempo final",
+      "workout": "Entrenamiento actual",
+      "profile": "Perfil de ciclista",
+      "activity": "Una salida anterior"
+    },
+    "unit": {
+      "hms": "h:mm:ss",
+      "pct_speed": "% velocidad"
+    },
+    "panel": {
+      "waits": "espera",
+      "draft": "rebufo",
+      "done": "en meta",
+      "easier": "5 % más fácil (tecla ,)",
+      "harder": "5 % más duro (tecla .)",
+      "remove": "Quitar esta liebre",
+      "add_title": "Añadir una liebre (tecla P)",
+      "add": "+ Liebre"
+    },
+    "dialog": {
+      "title": "Liebres",
+      "title_add": "Añadir una liebre",
+      "intro": "Ciclistas virtuales en tu salida que mantienen un objetivo para que los sigas, con la física de tu propia bici.",
+      "up_to_max": "Hasta {max}; si no hay ninguna, sales sin liebres.",
+      "none": "Sin liebres.",
+      "add_row": "+ Añadir liebre",
+      "draft": "Ir a rebufo de las liebres",
+      "cancel": "Cancelar",
+      "add": "Añadir",
+      "done": "Hecho",
+      "constant": "potencia constante",
+      "variable": "más fuerte en las subidas",
+      "bot": "(bot)",
+      "no_profiles": "Aún no hay perfiles de ciclista (profiles.json)",
+      "my_best": "Mi mejor salida en esta ruta",
+      "name_placeholder": "Nombre (opcional)",
+      "mode_title": "Espérame: afloja cuando se aleja demasiado",
+      "strict": "estricta",
+      "waits": "me espera",
+      "up_to": "hasta",
+      "kit": "Colores de la equipación",
+      "remove": "Quitar"
+    },
+    "toast": {
+      "at_most": {
+        "one": "Como mucho {count} liebre",
+        "other": "Como mucho {count} liebres"
+      }
+    },
+    "summary": {
+      "pacer": "Liebre",
+      "target": "Objetivo",
+      "at_end": "Liebre al final",
+      "you": "Tú",
+      "km_ahead": "{km} km por delante",
+      "km_behind": "{km} km por detrás",
+      "slower": "{time} más lento",
+      "faster": "{time} más rápido"
+    }
   }
 }

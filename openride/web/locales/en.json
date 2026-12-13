@@ -607,5 +607,296 @@
       "power": "4 W/kg for 20 minutes",
       "globe": "Around the world: 40,075 km"
     }
+  },
+  "race": {
+    "cancel": "Cancel",
+    "close": "Close",
+    "remove": "Remove",
+    "you": "you",
+    "overall": "Overall",
+    "points": "Points",
+    "mountains": "Mountains",
+    "ordinal": {
+      "st": "{n}st",
+      "nd": "{n}nd",
+      "rd": "{n}rd",
+      "th": "{n}th"
+    },
+    "format": {
+      "road": "Road race",
+      "tt": "Time trial"
+    },
+    "phase": {
+      "waiting": "waiting room",
+      "racing": "racing",
+      "finished": "finished"
+    },
+    "state": {
+      "waiting": "waiting",
+      "racing": "racing",
+      "finished": "finished",
+      "dnf": "DNF",
+      "dns": "DNS"
+    },
+    "tp": {
+      "sprint": "sprint",
+      "kom": "KOM",
+      "split": "split"
+    },
+    "gap": {
+      "start_offset": "start +{offset}",
+      "waiting": "waiting"
+    },
+    "review": {
+      "implausible": "Implausible {what}",
+      "numbers": "numbers",
+      "power_5s": "power over 5 s",
+      "power_20min": "power over 20 min",
+      "speed": "speed",
+      "distance": "distance jump"
+    },
+    "card": {
+      "bots": {
+        "one": "+{count} bot",
+        "other": "+{count} bots"
+      },
+      "ride": "Ride",
+      "signup": "Sign up",
+      "withdraw": "Withdraw",
+      "watch": "Watch",
+      "results": "Results",
+      "riders": "Riders",
+      "edit": "Edit",
+      "cancel": "Cancel event",
+      "delete": "Delete",
+      "private": "Private",
+      "private_title": "Not on the calendar: riders join with the invite code",
+      "invite": "Invite code: {code}",
+      "invite_hint": "share it with the riders you want",
+      "laps": {
+        "one": "{count} lap",
+        "other": "{count} laps"
+      },
+      "up_and_back": "up and back",
+      "no_drafting": "no drafting",
+      "cancelled": "cancelled",
+      "youre_in": "you're in",
+      "youre_in_cat": "you're in {cat}",
+      "starts_in": "starts in {when}",
+      "days_hours": "{d} d {h} h",
+      "started": "started"
+    },
+    "server": {
+      "label": "Race server: {server}",
+      "local": "this computer (you and bots)",
+      "racing_as": "racing as {name} ({wkg})",
+      "racing_as_cat": "racing as {name} ({wkg}, category {cat})",
+      "signin": "sign-in: openride accounts",
+      "signin_needed": "sign in under Settings to race here",
+      "organiser": "organiser"
+    },
+    "list": {
+      "live": "Live",
+      "live_empty": "No race is on right now.",
+      "upcoming": "Upcoming",
+      "upcoming_empty": "Nothing planned. Create an event to race the bots or your friends.",
+      "finished": "Finished",
+      "finished_empty": "No finished races yet."
+    },
+    "confirm": {
+      "cancel": "Cancel \"{name}\"? Everyone signed up loses their place.",
+      "delete": "Delete this event and its results?"
+    },
+    "toast": {
+      "withdrawn": "Withdrawn",
+      "cancelled": "Event cancelled",
+      "signed_up": "Signed up for {name}",
+      "saved": "Event saved",
+      "created": "Event created: {name}",
+      "private_created": "Private ride created: invite code {code}",
+      "settings_saved": "Saved",
+      "results_in": "The race is over: results are in",
+      "results_not_in": "Results are not in yet: the race is still on",
+      "pick_route": "Pick a route first"
+    },
+    "signup": {
+      "title": "Sign up: {name}",
+      "no_category": "No category of this event is open to you",
+      "own_or_harder": "You can race your own category (from your W/kg) or a harder one.",
+      "any": "Pick any category.",
+      "category": "Category"
+    },
+    "entrants": {
+      "title": "Riders: {name}",
+      "hint": "Remove takes a rider out of this event (they may sign up again). Ban also keeps them out of it.",
+      "remove": "Remove",
+      "ban": "Ban",
+      "none": "Nobody has signed up.",
+      "confirm_ban": "Remove {who} and ban them from this event?",
+      "confirm_remove": "Remove {who} from this event?",
+      "banned": "{who} is banned from this event",
+      "removed": "{who} was removed"
+    },
+    "invite": {
+      "bad_code": "An invite code is 8 letters and digits",
+      "already_in": "You're already in {name}"
+    },
+    "col": {
+      "rider": "Rider",
+      "cat": "Cat",
+      "time": "Time",
+      "gap": "Gap",
+      "avg_w": "Avg W",
+      "pts": "Pts"
+    },
+    "form": {
+      "create_title": "Create an event",
+      "edit_title": "Edit event",
+      "name": "Name",
+      "name_placeholder": "Tuesday hill race",
+      "route": "Route",
+      "loop": "loop",
+      "out_and_back": "Up and back down",
+      "format": "Format",
+      "format_road": "Road race (mass start)",
+      "start": "Start",
+      "laps": "Laps",
+      "difficulty": "Bot difficulty",
+      "diff_easy": "easy",
+      "diff_normal": "normal",
+      "diff_hard": "hard",
+      "drafting": "Drafting",
+      "tt_interval": "Start interval (s)",
+      "enforce": "Riders race their own category or harder",
+      "private": "Private ride (invite only)",
+      "private_title": "Not on the calendar: riders join with an invite code (up to 20 riders and 50 bots on a race server)",
+      "description": "Description",
+      "categories": "Categories",
+      "cat_id": "Id",
+      "wkg_from": "W/kg from",
+      "wkg_to": "to",
+      "bots": "Bots",
+      "start_offset": "Start +s",
+      "colour": "Colour",
+      "no_max": "none",
+      "add_category": "Add category",
+      "timing_points": "Timing points",
+      "tp_auto": "Automatic (road: a KOM on each climb and a sprint half-way; time trial: two splits)",
+      "tp_kind": "Kind",
+      "kom_category": "KOM category",
+      "add_tp": "Add timing point",
+      "save": "Save changes",
+      "create": "Create event",
+      "bots_hint": "Bots ride in every category; real riders sign up from the calendar."
+    },
+    "join": {
+      "no_route": "This event's route could not be loaded",
+      "connecting": "Connecting to {name}…"
+    },
+    "panel": {
+      "finished": "finished",
+      "back_to_me": "Back to me",
+      "mute": "mute",
+      "mute_title": "Mute {name}",
+      "real_rider": "real rider"
+    },
+    "wait": {
+      "more": "+{count} more",
+      "until_start": "until the start",
+      "until_your_start": "until your start",
+      "gun_offset": "(gun +{offset})",
+      "category": "category {cat}",
+      "warm_up": "warm up, the race starts on its own"
+    },
+    "hud": {
+      "to_go": "{km} km to go",
+      "draft": "draft {pct}%",
+      "watching": "Watching",
+      "watching_rider": "Watching {name} · {pos}",
+      "start_in": "Start in {clock}",
+      "starting": "Starting…",
+      "pos_in_cat": "{pos} in {cat}"
+    },
+    "results": {
+      "bot": "bot",
+      "under_review": "under review",
+      "nobody_scored": "Nobody scored.",
+      "lap": "lap {n}",
+      "provisional": "provisional",
+      "review_note": "results marked \"under review\" had implausible numbers: the organiser will look at them"
+    },
+    "summary": {
+      "of": "of {n}",
+      "pts": {
+        "one": "{count} pt",
+        "other": "{count} pts"
+      }
+    }
+  },
+  "pacer": {
+    "kind": {
+      "watts": "Power",
+      "ftp": "% of my FTP",
+      "wkg": "W/kg",
+      "speed": "Speed",
+      "finish": "Finish time",
+      "workout": "Current workout",
+      "profile": "Rider profile",
+      "activity": "My earlier ride"
+    },
+    "unit": {
+      "hms": "h:mm:ss",
+      "pct_speed": "% speed"
+    },
+    "panel": {
+      "waits": "waits",
+      "draft": "draft",
+      "done": "done",
+      "easier": "5% easier (key ,)",
+      "harder": "5% harder (key .)",
+      "remove": "Remove this pacer",
+      "add_title": "Add a pacer (key P)",
+      "add": "+ Pacer"
+    },
+    "dialog": {
+      "title": "Pacers",
+      "title_add": "Add a pacer",
+      "intro": "Computer riders on your ride holding a target for you to follow, on your own bike's physics.",
+      "up_to_max": "Up to {max}; none means no pacers.",
+      "none": "No pacers.",
+      "add_row": "+ Add pacer",
+      "draft": "Draft behind pacers",
+      "cancel": "Cancel",
+      "add": "Add",
+      "done": "Done",
+      "constant": "constant power",
+      "variable": "harder on climbs",
+      "bot": "(bot)",
+      "no_profiles": "No rider profiles yet (profiles.json)",
+      "my_best": "My best on this route",
+      "name_placeholder": "Name (optional)",
+      "mode_title": "Wait for me: it eases off when it gets too far ahead",
+      "strict": "strict",
+      "waits": "waits for me",
+      "up_to": "up to",
+      "kit": "Kit colours",
+      "remove": "Remove"
+    },
+    "toast": {
+      "at_most": {
+        "one": "At most {count} pacer",
+        "other": "At most {count} pacers"
+      }
+    },
+    "summary": {
+      "pacer": "Pacer",
+      "target": "Target",
+      "at_end": "Pacer at the end",
+      "you": "You",
+      "km_ahead": "{km} km ahead",
+      "km_behind": "{km} km behind",
+      "slower": "{time} slower",
+      "faster": "{time} faster"
+    }
   }
 }

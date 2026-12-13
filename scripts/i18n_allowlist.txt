@@ -3,3 +3,16 @@
 #   <file glob> :: <exact text, whitespace collapsed; ${...} written as {…}>
 #   <file glob> :: <start of the text>*
 # Keep it short: most flagged text should get a key instead.
+# race.js: window.openride.mockRace() debug data (console only)
+openride/web/race.js :: Mock time trial
+openride/web/race.js :: Mock road race
+openride/web/race.js :: Mock route
+openride/web/race.js :: Split 1
+openride/web/race.js :: Split 2
+# KOM climb categories: protocol values the race server validates (docs/racing.md)
+openride/web/race.js :: Cat 4
+openride/web/race.js :: Cat 3
+openride/web/race.js :: Cat 2
+openride/web/race.js :: Cat 1
+# the default category names are event data and must match openride/race/events.py
+openride/web/race.js :: D (under 2.5 W/kg)
