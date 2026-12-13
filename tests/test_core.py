@@ -366,6 +366,18 @@ def test_trainer_updates_on_shift_and_grade_changes(tmp_path):
     asyncio.run(go())
 
 
+def test_samples_record_the_gear(tmp_path):
+    sess = _shifting_session(tmp_path)
+    sess.state = "riding"
+    sess.devices.readings = lambda: {"power": 200, "cadence": 85, "hr": 0}
+    for _ in range(8):
+        sess.tick(0.25)
+    sess.shift(+3)
+    for _ in range(8):
+        sess.tick(0.25)
+    assert sess.samples[0]["gear"] == 12 and sess.samples[-1]["gear"] == 15
+
+
 def test_tcx_minimal():
     x = to_tcx([{"t": 1.0, "lat": 1, "lon": 2, "ele": 3, "dist": 0, "speed": 1, "power": 100, "cadence": 80, "hr": 0}], "a<b")
     assert "a&lt;b" in x and ET.fromstring(x) is not None

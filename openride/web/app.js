@@ -636,18 +636,22 @@ function drawActivityChart(canvas, samples) {
       let v = 0, c = 0;
       for (let k = Math.max(0, i - smoothN + 1); k <= i; k++) { const sv = samples[k][key]; if (sv != null) { v += sv; c++; } }
       if (!c) { started = false; continue; }
-      const Y = key === 'hr' ? H - 10 - (H - 30) * (v / c - 40) / 170 : yp(v / c);
+      const Y = key === 'hr' ? H - 10 - (H - 30) * (v / c - 40) / 170
+        : key === 'gear' ? H - 10 - (H - 30) * (v / c - 1) / 23 : yp(v / c);
       if (!started) { g.moveTo(x(i), Y); started = true; } else g.lineTo(x(i), Y);
     }
     g.stroke();
   };
   if (samples.some(s => s.target != null)) { g.setLineDash([4, 3]); line('target', '#ffd166'); g.setLineDash([]); }
+  const gears = samples.some(s => s.gear != null);   // rides recorded before gears were kept have none
+  if (gears) line('gear', '#7fb3ff', 1);
   line('power', '#ff6a13', 3);
   line('hr', '#e74c3c', 1);
   g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '11px system-ui';
   g.fillText(`${Math.round(maxP / 1.1)} W`, 2, yp(maxP / 1.1) + 4); g.fillText('0', 2, H - 8);
   g.fillText(`0:00`, 40, H - 1); g.fillText(fmtTime(samples[n - 1].el ?? n), W - 80, H - 1);
   g.fillStyle = '#ff6a13'; g.fillText('■ power', W - 230, 14); g.fillStyle = '#ffd166'; g.fillText('■ target', W - 170, 14);
+  if (gears) { g.fillStyle = '#7fb3ff'; g.fillText('■ gear', W - 280, 14); }
   g.fillStyle = '#e74c3c'; g.fillText('■ HR', W - 110, 14); g.fillStyle = 'rgba(255,255,255,.4)'; g.fillText('■ elevation', W - 70, 14);
 }
 

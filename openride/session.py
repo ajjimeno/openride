@@ -339,7 +339,7 @@ class RideSession:
                 "lat": round(new.lat, 7), "lon": round(new.lon, 7),
                 "ele": round(new.ele, 1), "dist": round(self.distance, 1), "speed": round(self.speed, 2),
                 "power": round(power), "cadence": round(r["cadence"]), "hr": round(r["hr"] or 0),
-                "grade": round(new.grade, 1), "target": target, "seg": seg,
+                "grade": round(new.grade, 1), "target": target, "seg": seg, "gear": self.gear,
             })
             if len(self.samples) % 60 == 0:   # checkpoint every minute: survives a crash
                 try:
