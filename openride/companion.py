@@ -38,6 +38,7 @@ from . import config
 log = logging.getLogger("openride.companion")
 WEB = Path(__file__).parent / "web" / "companion"
 COOKIE = "openride_phone"
+DEVICE = web.RequestKey("device", dict)
 DEFAULT_PORT = 8769
 CODE_TTL_S = 120.0           # a pairing code lives two minutes ...
 CODE_MAX_FAILS = 5           # ... and is burnt after five wrong guesses
@@ -290,7 +291,7 @@ class Companion:
             dev = self.device_for(request)
             if dev is None:
                 raise web.HTTPUnauthorized(text="pair this phone first: openride → Settings → Phone companion")
-            request["device"] = dev
+            request[DEVICE] = dev
             resp = await handler(request)
         if isinstance(resp, web.StreamResponse) and not isinstance(resp, web.WebSocketResponse) and not resp.prepared:
             h = resp.headers
@@ -331,12 +332,12 @@ class Companion:
         return resp
 
     async def me(self, request):
-        d = request["device"]
+        d = request[DEVICE]
         return web.json_response({"device": {"id": d["id"], "name": d["name"]},
                                   "rider": self.core.settings.rider_name.strip() or "Rider"})
 
     async def forget(self, request):
-        await self.revoke(request["device"]["id"])
+        await self.revoke(request[DEVICE]["id"])
         resp = web.json_response({"ok": True})
         resp.del_cookie(COOKIE, path="/companion")
         return resp
@@ -347,7 +348,7 @@ class Companion:
         if s is None:
             raise web.HTTPNotFound(text="no ride")
         pts = s.route.data["points"]
-        step = max(1, len(pts) // 500)
+        step = max(1, -(-len(pts) // 500))
         thin = pts[::step]
         if thin[-1] is not pts[-1]:
             thin.append(pts[-1])
@@ -358,7 +359,7 @@ class Companion:
                                   "points": [[round(p[0], 6), round(p[1], 6), round(p[2], 1), round(p[3], 1)] for p in thin]})
 
     async def ws(self, request):
-        dev = request["device"]
+        dev = request[DEVICE]
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4096)
         await ws.prepare(request)
         self.sockets[ws] = dev["id"]
