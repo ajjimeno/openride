@@ -290,7 +290,58 @@ class Origin {
 
 // --------------------------------------------------------------------------
 
-function terrainGeometry(b, dem, segs, road, skirt) {
+// The terrain mesh is linear between vertices (15 m apart near the rider, 200 m to 1 km in the
+// distance), so carving the vertices near the road isn't enough: a triangle reaching from a
+// carved vertex to one up the hillside still rises over the road between them, and a coarse
+// tile has no vertex near the road at all. Walk the road (centre and both edges, a few samples
+// per triangle) and wherever the surface is above it, lower that triangle's high corners just
+// enough. Only the triangles the road actually crosses change.
+function clearRoad(pos, b, segs, road, coarse) {
+  const n = segs + 1, w = b.x1 - b.x0, h = b.z1 - b.z0;
+  const step = Math.min(w, h) / segs / 3, pad = 8;
+  const lower = (x, z, y) => {
+    const gu = (x - b.x0) / w * segs, gv = (z - b.z0) / h * segs;
+    if (!(gu >= 0 && gv >= 0 && gu <= segs && gv <= segs)) return;
+    const i = Math.min(segs - 1, Math.floor(gu)), j = Math.min(segs - 1, Math.floor(gv));
+    const fu = gu - i, fv = gv - j, a = j * n + i;
+    // same split as the index buffer: (a, c, b) and (b, c, d)
+    const tri = fu + fv <= 1 ? [a, 1 - fu - fv, a + 1, fu, a + n, fv]
+      : [a + n + 1, fu + fv - 1, a + n, 1 - fu, a + 1, 1 - fv];
+    let Y = 0, S = 0;
+    for (let k = 0; k < 6; k += 2) {
+      const yk = pos[tri[k] * 3 + 1];
+      Y += yk * tri[k + 1];
+      if (yk > y && tri[k + 1] > 1e-6) S += tri[k + 1] * (yk - y);
+    }
+    if (Y <= y || S <= 0) return;
+    const f = (Y - y) / S;
+    for (let k = 0; k < 6; k += 2) {
+      const yk = pos[tri[k] * 3 + 1];
+      if (yk > y && tri[k + 1] > 1e-6) pos[tri[k] * 3 + 1] = yk - (yk - y) * f;
+    }
+  };
+  for (let i = 0; i < road.n - 1; i++) {
+    const ax = road.x[i], az = road.z[i], bx = road.x[i + 1], bz = road.z[i + 1];
+    if (Math.max(ax, bx) < b.x0 - pad || Math.min(ax, bx) > b.x1 + pad ||
+        Math.max(az, bz) < b.z0 - pad || Math.min(az, bz) > b.z1 + pad) continue;
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+    if (!L) continue;
+    const nx = -dz / L, nz = dx / L;
+    // under a bridge deck keep the clearance the near carving gives; coarse rings also stay
+    // clear of the widest road OpenStreetMap may give it later, so they never need rebuilding
+    const drop = road.bridge[i] && road.bridge[i + 1] ? 2.5 : coarse ? 1 : 0.4;
+    for (let s = 0, k = Math.ceil(L / step); s <= k; s++) {
+      const f = s / k, x = ax + dx * f, z = az + dz * f;
+      const y = road.y[i] + (road.y[i + 1] - road.y[i]) * f - drop;
+      const half = road.half[i] + (road.half[i + 1] - road.half[i]) * f;
+      const e = (coarse ? Math.max(half, 4.6) : half) + 1.2;   // the shoulder reaches half + 0.9
+      lower(x, z, y); lower(x + nx * e, z + nz * e, y); lower(x - nx * e, z - nz * e, y);
+    }
+  }
+}
+
+// carve: shape a road bed (near tiles); every level gets clearRoad.
+function terrainGeometry(b, dem, segs, road, skirt, carve = true) {
   const n = segs + 1;
   const pos = new Float32Array((n * n + 4 * n) * 3);
   const uv = new Float32Array((n * n + 4 * n) * 2);
@@ -299,7 +350,7 @@ function terrainGeometry(b, dem, segs, road, skirt) {
     const u = i / segs, v = j / segs;
     const X = b.x0 + u * w, Z = b.z0 + v * h;
     let Y = sampleDem(dem, u, v);
-    if (road) {  // carve the road bed so the ribbon is never buried
+    if (road && carve) {  // carve the road bed so the ribbon sits in a cutting, not on the hillside
       const r = road.nearest(X, Z, 32);
       if (r && r.bridge) {   // a bridge: only cut what would poke through the deck; the valley stays open
         if (r.dist < r.half + 3) Y = Math.min(Y, r.y - 2.5);
@@ -313,6 +364,7 @@ function terrainGeometry(b, dem, segs, road, skirt) {
     pos[k * 3] = X; pos[k * 3 + 1] = Y; pos[k * 3 + 2] = Z;
     uv[k * 2] = u; uv[k * 2 + 1] = 1 - v;
   }
+  if (road) clearRoad(pos, b, segs, road, !carve);
   const idx = [];
   for (let j = 0; j < segs; j++) for (let i = 0; i < segs; i++) {
     const a = j * n + i, b2 = a + 1, c = a + n, d = c + 1;
@@ -681,9 +733,20 @@ export class World {
     this.scene.add(this.shoulder, this.road);
     this.furniture = this.makeFurniture();
     for (const f of this.furniture) this.scene.add(f);
-    for (const t of this.near.values()) this.disposeTile(t);
-    this.near.clear();
-    this.updateTiles(true);
+    this.recarveNear();
+  }
+
+  // Re-carve the loaded near tiles for the new road widths in place, a tile at a time. Throwing
+  // them away instead would uncover the coarse rings until they had all downloaded again.
+  async recarveNear() {
+    const geo = this.geo, todo = [...this.near.values()];
+    for (const t of todo) {
+      await new Promise(r => setTimeout(r, 0));
+      if (this.geo !== geo || t.dead || !t.mesh) continue;
+      const old = t.mesh.geometry;
+      t.mesh.geometry = terrainGeometry(t.bounds, t.dem, t.segs, geo, 40);
+      old.dispose();
+    }
   }
 
   // Group ride: the other riders on this road, as the server last saw them.
@@ -1124,7 +1187,8 @@ export class World {
       const [dem, img] = await Promise.all([loadDem(z, x, y, prio, alive), loadImagery(z, x, y, iz, prio, alive)]);
       if (t.dead || !dem) return;
       const b = this.origin.tileBounds(z, x, y);
-      const geom = terrainGeometry(b, dem, segs, isNear ? this.geo : null, [40, 60, 400][level]);
+      // every level keeps clear of the road: coarse tiles show wherever near ones aren't loaded yet
+      const geom = terrainGeometry(b, dem, segs, this.geo, [40, 60, 400][level], isNear);
       const tex = new THREE.CanvasTexture(img);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = this.maxAniso;
@@ -1133,7 +1197,7 @@ export class World {
       t.mesh.receiveShadow = isNear;
       if (!isNear) t.mesh.position.y = level === 1 ? -4 : -30;  // coarser rings sit just under the finer ones
       this.scene.add(t.mesh);
-      if (isNear) { t.img = img; t.dem = dem; t.bounds = b; this.maybeTrees(t); }
+      if (isNear) { t.img = img; t.dem = dem; t.bounds = b; t.segs = segs; this.maybeTrees(t); }
       this.updateHole();
     } finally {
       this.loading--; this.onProgress(this.loading);
