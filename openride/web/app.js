@@ -956,8 +956,42 @@ $('#street').addEventListener('click', (e) => {
   if (!$('#street').classList.contains('google')) $('#street').classList.toggle('big');   // Street View handles its own taps
 });
 
+// Dialogs (.modal): Escape closes the topmost one (with its own close button, so whatever
+// closing does still happens), Tab stays inside it, and focus moves into it when it opens.
+const openModal = () => $$('.modal:not(.hidden)').pop() || null;
+const CLOSERS = '#sum-close, #act-close, #res-close, #er-close, #su-no, #cl-close, [data-act=cancel], [data-act=done]';
+const typing = (el) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable;
 window.addEventListener('keydown', (e) => {
-  if (!app.riding || e.target.tagName === 'INPUT') return;
+  const m = openModal(); if (!m) return;
+  if (e.key === 'Escape') {
+    if (m.id === 'workout-editor') return;    // the editor asks before throwing changes away
+    e.preventDefault(); e.stopImmediatePropagation();
+    const c = m.querySelector(CLOSERS);
+    if (c) c.click(); else m.classList.add('hidden');
+  } else if (e.key === 'Tab') {
+    const f = [...m.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter(x => !x.disabled && x.offsetParent !== null);
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === f.length - 1)) {
+      e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus();
+    }
+  }
+}, true);   // capture: before the ride and race keys
+new MutationObserver((recs) => {
+  for (const r of recs) {
+    const m = r.target;
+    if (m.classList.contains('modal') && !m.classList.contains('hidden') && !m.contains(document.activeElement)) {
+      // a field to fill in, else the way out (never Delete by accident)
+      const f = m.querySelector('input:not([type=hidden]):not([type=checkbox]), select, textarea') || m.querySelector(CLOSERS) || m.querySelector('button');
+      if (f) f.focus({ preventScroll: true });
+    }
+  }
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], childList: false });
+
+window.addEventListener('keydown', (e) => {
+  // keys typed into a form field, or used in a dialog, don't ride the bike
+  if (!app.riding || typing(e.target) || openModal()) return;
   const k = e.key.toLowerCase();
   if (k === ' ') { e.preventDefault(); togglePause(); }
   else if (k === 'arrowup' || k === '+' || k === '=') send({ cmd: 'shift', delta: 1 });

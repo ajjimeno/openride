@@ -823,7 +823,8 @@ export function initRace(ctx) {
 
   // ----------------------------------------------------------- keys --
   window.addEventListener('keydown', (e) => {
-    if (!S.active || !S.view || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (!S.active || !S.view || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    if (document.querySelector('.modal:not(.hidden)')) return;   // keys belong to the dialog (Esc closes it)
     const v = S.view;
     if (e.key === 'Escape') setFollow(null);
     else if (v.role === 'spectator' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
