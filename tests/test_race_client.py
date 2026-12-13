@@ -768,3 +768,39 @@ def test_results_from_a_race_server_are_typed():
                          "points": 12, "kom": 2, "avg_power": 251}]}
     out = rc.result_block(dict(block), rc.clean_results(good), "u-1")
     assert (out["pos"], out["cat_pos"], out["time_s"], out["points"], out["kom"], out["category"]) == (3, 1, 61.25, 12, 2, "A")
+
+
+def test_rider_hello_carries_our_sign_in():
+    """The hello sends the credential the client's bearer gives (an accounts server checks it
+    on every connection); spectators send none."""
+    hellos = []
+
+    async def ws(request):
+        sock = web.WebSocketResponse()
+        await sock.prepare(request)
+        hellos.append(json.loads((await sock.receive(timeout=10)).data))
+        await sock.close()
+        return sock
+
+    async def go():
+        app = web.Application()
+        app.router.add_get("/api/race/ws", ws)
+        srv = TestServer(app)
+        await srv.start_server()
+        cl = RemoteRaceClient(str(srv.make_url("")).rstrip("/"))
+
+        async def bearer():
+            return "acct-token-0123456789"
+        cl.bearer = bearer
+        for rider in ("acct-42", None):
+            feed = await cl.connect("abcdef123456", lambda m: None, rider, "entry-token-1" if rider else None)
+            while len(hellos) < (1 if rider else 2):
+                await asyncio.sleep(0.01)
+            await feed.close()
+        await cl.close()
+        await srv.close()
+    asyncio.run(go())
+    assert hellos[0]["auth"] == "acct-token-0123456789" and clean_hello(hellos[0])["auth"] == "acct-token-0123456789"
+    from openride import __version__
+    assert hellos[0]["client"] == __version__ and clean_hello(hellos[1])["client"] == __version__
+    assert "auth" not in hellos[1]

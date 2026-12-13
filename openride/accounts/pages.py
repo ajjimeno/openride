@@ -43,10 +43,16 @@ def _providers(providers, verb: str) -> str:
             'and means you agree to the <a href="/terms">terms</a> and the <a href="/privacy">privacy policy</a>.</p></div>')
 
 
-def signup(csrf: str, values: dict | None = None, errors: dict | None = None, providers=()) -> str:
+def _hint(hint: str) -> str:
+    """A note that this page was opened at another address than the service's own."""
+    return f'<p class="notice" role="note">{esc(hint)}</p>' if hint else ""
+
+
+def signup(csrf: str, values: dict | None = None, errors: dict | None = None, providers=(), hint: str = "") -> str:
     v, e = values or {}, errors or {}
     return layout("Create your account", f"""<h1>Create your account</h1>
 <p class="dim">Your rider profile, your rides and your results, wherever you ride.</p>
+{_hint(hint)}
 {f'<p class="notice" role="alert">{esc(e["form"])}</p>' if e.get("form") else ''}
 <form method="post" action="/signup" novalidate>
 <input type="hidden" name="csrf" value="{esc(csrf)}">
@@ -69,10 +75,12 @@ def signup(csrf: str, values: dict | None = None, errors: dict | None = None, pr
 <p class="foot">Already have an account? <a href="/login">Log in</a></p>""")
 
 
-def sent() -> str:
-    return layout("Check your inbox", """<h1>Check your inbox</h1>
+def sent(origin: str = "", hint: str = "") -> str:
+    where = f" It opens at {esc(origin)}." if origin else ""
+    return layout("Check your inbox", f"""<h1>Check your inbox</h1>
 <p>If that address can be used for a new account, we have sent it a link to confirm it.
-Open the link within one hour in the browser where you signed up.</p>
+Open the link within one hour in this browser, the one where you signed up.{where}</p>
+{_hint(hint)}
 <p class="dim">Nothing there? Look in the spam folder, or <a href="/signup">sign up again</a> to get a new link.</p>""")
 
 
@@ -90,13 +98,22 @@ def verified(name: str) -> str:
 <p><a href="/login">Log in</a></p>""")
 
 
-def bad_link(kind: str = "confirm") -> str:
+def bad_link(kind: str = "confirm", origin: str = "", hint: str = "") -> str:
+    """``origin``: the service's public address (its emailed links open there)."""
     if kind == "reset":
         text = 'Reset links work once, for 30 minutes. <a href="/forgot">Ask for a new one</a>.'
-    else:
-        text = ('Confirmation links work once, for one hour, in the browser used to sign up. <a href="/signup">Sign up again</a> with the same '
-                'email address to get a new one.')
-    return layout("This link no longer works", f"<h1>This link no longer works</h1>\n<p>{text}</p>")
+        return layout("This link no longer works", f"<h1>This link no longer works</h1>\n<p>{text}</p>{_hint(hint)}")
+    at = f" at <strong>{esc(origin)}</strong>" if origin else ""
+    signup_url = f"{esc(origin)}/signup" if origin else "/signup"
+    text = (f"Confirmation links work once, for one hour, and only in the same browser where you signed up{at}. "
+            "Opening it in another browser, a private window or another app's built-in browser doesn't work.")
+    loop = ""
+    if any(h in origin for h in ("://127.0.0.1", "://localhost", "://[::1]")):
+        loop = ("<p>On this computer, <strong>localhost</strong> and <strong>127.0.0.1</strong> are different "
+                f"addresses to a browser: if you signed up at the other one, sign up again at {esc(origin)}.</p>")
+    return layout("This link no longer works", f"""<h1>This link no longer works</h1>
+<p>{text}</p>{loop}{_hint(hint)}
+<p><a href="{signup_url}">Sign up again</a> with the same email address, in the browser you will open the email in, to get a new link.</p>""")
 
 
 def _new_password_fields(errors: dict) -> str:

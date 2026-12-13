@@ -198,6 +198,43 @@ def test_profile_pacer_rides_like_a_tt_bot():
                 end_d=r.length, resolver=res)
 
 
+def test_profile_pacer_wears_the_riders_kit_unless_you_chose_one():
+    prof = RiderProfile(id="club-ann", name="Ann", weight_kg=60.0, ftp_w=240, kit_primary="#123456", kit_secondary="#abcdef")
+    plain = RiderProfile(id="club-bob", name="Bob", weight_kg=70.0, ftp_w=250)
+    res = P.Resolver(profile={"club-ann": prof, "club-bob": plain}.get)
+    r = straight(0.0, 5000)
+    group = P.build([P.clean_spec({"kind": "profile", "ref": "club-ann"}, 0),
+                     P.clean_spec({"kind": "profile", "ref": "club-ann", "kit": ["#ff0000", "#00ff00"]}, 1),
+                     P.clean_spec({"kind": "profile", "ref": "club-bob"}, 2)],
+                    route=r, settings=Settings(), end_d=r.length, resolver=res)
+    kits = [s["kit"] for s in group.state(0.0, 0.0)]
+    assert kits == [["#123456", "#abcdef"], ["#ff0000", "#00ff00"], list(P.KITS[2])]
+
+
+def test_a_waiting_pacer_drafts_behind_you():
+    r = straight(0.0)
+    mk = lambda **kw: P.build([P.clean_spec({"kind": "watts", "value": 200, **kw})], route=r,
+                              settings=Settings(), end_d=r.length)
+    wait_draft, wait, strict_draft = mk(mode="wait", draft=True), mk(mode="wait"), mk(draft=True)
+    for g in (wait_draft, wait, strict_draft):
+        g.pacers[0].distance = 100.0
+        g.pacers[0].speed = 8.0
+        g.tick(DT, 102.0, 8.0, DT)                 # you are 2 m ahead of it
+    p = wait_draft.pacers[0]
+    assert 0.2 < p.draft < 0.35 and p.bike.cda == pytest.approx(p.base_cda * (1 - p.draft))
+    assert wait.pacers[0].draft == 0.0 and strict_draft.pacers[0].draft == 0.0
+    assert p.speed > wait.pacers[0].speed           # same watts, less drag
+    wait_draft.tick(DT, 300.0, 8.0, 2 * DT)         # you rode away: no shelter
+    assert p.draft == 0.0 and p.bike.cda == p.base_cda
+
+
+def test_pacer_dots_on_the_elevation_profile():
+    js = (WEB / "pacer.js").read_text()
+    app = (WEB / "app.js").read_text()
+    assert "drawOnProfile(canvas, at, lap)" in js
+    assert "pacers.drawOnProfile($('#profile'), drawHudProfile(s.distance)" in app
+
+
 def test_workout_pacer_follows_the_session_targets():
     r = straight(0.0)
     group = P.build([P.clean_spec({"kind": "workout"})], route=r, settings=Settings(ftp_w=250), end_d=r.length)

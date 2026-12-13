@@ -2102,3 +2102,143 @@ def test_email_change_link_expires_and_is_replaced(tmp_path):
         assert (await e.c.get(links[1])).status == 400
         assert e.user()["email"] == "rider@example.com"
     run(test, tmp_path)
+
+
+def test_a_bad_confirmation_link_says_where_and_in_which_browser(tmp_path):
+    """The error page names the service's public address and the same-browser rule, with a
+    localhost / 127.0.0.1 note on this computer; a page opened at another address than the
+    service's own says so (the sign-up's cookie would not reach the link)."""
+    async def test(e):
+        await e.sign_up()
+        other = await e.browser()                       # opened in another browser: no cookie half
+        r = await other.get(e.link())
+        text = await r.text()
+        assert r.status == 400 and "http://127.0.0.1:8767" in text and "same browser" in text
+        assert "localhost" in text and "127.0.0.1" in text
+        # this test server is not at 127.0.0.1:8767 (the configured address): every page says so
+        port = e.c.server.port
+        assert f"You opened this page at http://127.0.0.1:{port}" in text
+        assert "Use http://127.0.0.1:8767 instead" in await (await e.c.get("/signup")).text()
+        assert "It opens at http://127.0.0.1:8767" in await (await e.c.get("/signup/sent")).text()
+    run(test, tmp_path)
+
+    async def here(e):                                  # at its own address: no note
+        e.acc.cfg.base_url = f"http://127.0.0.1:{e.c.server.port}"
+        assert "You opened this page" not in await (await e.c.get("/signup")).text()
+        r = await e.c.get("/verify?token=" + "a" * 22)
+        assert r.status == 400 and "You opened this page" not in await r.text()
+    run(here, tmp_path / "b")
+
+    async def public(e):                                # a public address: no loopback note
+        text = await (await e.c.get("/verify?token=" + "a" * 22)).text()
+        assert "https://accounts.example.org" in text and "localhost" not in text
+    run(public, tmp_path / "c", base_url="https://accounts.example.org")
+
+
+def test_login_and_forgot_do_the_same_work_for_unknown_addresses(tmp_path, monkeypatch):
+    """Structural: what only an existing account causes (the failed-login log line, the
+    reset link and its log line) is not waited for on the request path. The writes are held
+    until the answers are back; an answer that waited would not come."""
+    import threading
+    import time as _time
+
+    async def test(e):
+        await e.register()
+        gate, writes = threading.Event(), []
+        store = e.acc.store
+        real_log, real_reset = store.log_event, store.start_reset
+
+        def held(real, name):
+            def f(*a, **k):
+                writes.append(name)
+                gate.wait(10)
+                return real(*a, **k)
+            return f
+        monkeypatch.setattr(store, "log_event", held(real_log, "log_event"))
+        monkeypatch.setattr(store, "start_reset", held(real_reset, "start_reset"))
+
+        async def answer(url, **form):
+            c = e.c
+            data = {"csrf": await e.csrf(url, c), **form}
+            return await asyncio.wait_for(c.post(url, data=data, allow_redirects=False), 5)
+
+        r = await answer("/login", email="rider@example.com", password="wrong-password-1")
+        assert r.status == 401
+        r = await answer("/forgot", email="rider@example.com")
+        assert r.status == 303 and r.headers["Location"] == "/forgot/sent"
+        assert not e.outbox.sent                          # still held: the answer came first
+        gate.set()
+        await e.acc.idle()
+        assert sorted(set(writes)) == ["log_event", "start_reset"]
+        kinds = [row[0] for row in store.db.execute("SELECT kind FROM events ORDER BY id")]
+        assert "login_failed" in kinds and "reset_requested" in kinds
+        m, = e.outbox.sent
+        assert m["to"] == "rider@example.com" and "/reset?token=" in m["text"]
+
+        # loosely, by the clock: slow writes make no difference between the two kinds of address
+        writes.clear()
+        gate.clear()
+
+        def slow(real):
+            def f(*a, **k):
+                _time.sleep(0.2)
+                return real(*a, **k)
+            return f
+        monkeypatch.setattr(store, "log_event", slow(real_log))
+        monkeypatch.setattr(store, "start_reset", slow(real_reset))
+        took = {}
+        for who in ("rider@example.com", "ghost@example.com"):
+            ts = []
+            for i in range(3):
+                t0 = _time.perf_counter()
+                await answer("/login", email=who, password=f"wrong-password-{i}")
+                await answer("/forgot", email=who)
+                ts.append(_time.perf_counter() - t0)
+            took[who] = sorted(ts)[1]
+        # an awaited write would add at least 0.4 s (two of them) to every known-address round
+        assert took["rider@example.com"] < took["ghost@example.com"] + 0.3, took
+        await e.acc.idle()
+    run(test, tmp_path)
+
+
+def test_a_loopback_proxy_without_behind_proxy_is_warned_about(tmp_path, caplog):
+    async def test(e):
+        with caplog.at_level("WARNING", logger="openride.accounts"):
+            await e.c.get("/login")
+            assert "behind-proxy" not in caplog.text                       # no proxy: nothing to say
+            for _ in range(2):
+                await e.c.get("/login", headers={"X-Forwarded-For": "203.0.113.9"})
+        assert caplog.text.count("--behind-proxy is off") == 1             # once
+    run(test, tmp_path)
+
+    async def behind(e):
+        with caplog.at_level("WARNING", logger="openride.accounts"):
+            await e.c.get("/login", headers={"X-Forwarded-For": "203.0.113.9"})
+        assert "--behind-proxy is off" not in caplog.text
+    caplog.clear()
+    run(behind, tmp_path / "b", behind_proxy=True, base_url="https://accounts.example.org")
+
+
+def test_logging_in_again_in_the_same_browser_ends_its_previous_login(tmp_path):
+    """A browser already logged in that logs in again (password or second step) keeps one
+    login: the previous session ends instead of being left behind."""
+    async def test(e):
+        await e.register()
+        assert (await e.login()).status == 303
+        first = e.cookie(e.c)
+        r = await e.post("/login", form_at="/account/security", email="rider@example.com", password=GOOD)
+        assert r.status == 303 and e.cookie(e.c) != first
+        assert e.sessions() == 1
+        page = await (await e.c.get("/account/security")).text()
+        assert page.count("(this device)") == 1 and "Log this device out" not in page
+        old = await e.browser()                            # the first cookie no longer logs anyone in
+        old.session.cookie_jar.update_cookies({"openride_session": first})
+        assert not await e.logged_in(old)
+        # with two-step login on, the second step ends it too
+        secret, _ = await turn_on_two_step(e)
+        before = e.cookie(e.c)
+        r = await e.post("/login", form_at="/account/security", email="rider@example.com", password=GOOD)
+        assert r.headers["Location"] == "/login/code"
+        r = await e.post("/login/code", code=app_code(e, secret))
+        assert r.status == 303 and e.cookie(e.c) != before and e.sessions() == 1
+    run(test, tmp_path)

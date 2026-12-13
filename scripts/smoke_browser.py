@@ -153,13 +153,21 @@ class Browser:
             raise AssertionError("JS failed: " + r["exceptionDetails"].get("exception", {}).get("description", "?"))
         return r["result"].get("value")
 
-    async def until(self, expr: str, timeout: float = 30, what: str = ""):
+    async def until(self, expr: str, timeout: float = 30, what: str = "", diag: str = ""):
+        """Wait for ``expr``; on a timeout the message carries ``diag`` (a JS expression)
+        evaluated then, so a failure says which part was missing."""
         t0 = time.time()
         while time.time() - t0 < timeout:
             if await self.js(f"return !!({expr});"):
                 return
             await asyncio.sleep(0.25)
-        raise AssertionError(f"timed out waiting for {what or expr}")
+        state = ""
+        if diag:
+            try:
+                state = f" ({await self.js(f'return JSON.stringify({diag});')})"
+            except Exception as e:
+                state = f" (state unavailable: {e})"
+        raise AssertionError(f"timed out waiting for {what or expr}{state}")
 
     async def shot(self, path: Path):
         """Best effort: screenshots are a debugging aid, and with software GL on a 2-CPU CI
@@ -464,6 +472,10 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
       w.scene.traverse(o => { if (o.userData && o.userData.draw) os.push(o); });
       return [os.length, os.filter(t => t.parent && t.parent.visible).length];""")
     assert drawn[0] == 2 and drawn[1] >= 1, f"pacers not drawn: {drawn}"
+    # ... and as dots on the elevation profile (redrawn about once a second)
+    await b.js("""const P = window.openride.pacers, f = P.drawOnProfile;
+      P.drawOnProfile = (...a) => (window.__pacerProfileDots = f(...a));""")
+    await b.until("window.__pacerProfileDots === 2", 10, "pacer dots on the elevation profile")
     # +5% on the fly, with the key
     await b.js("document.querySelector('#pacer-panel .pc').click();"
                "window.dispatchEvent(new KeyboardEvent('keydown', { key: '.' }));")
@@ -572,14 +584,34 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
         await b.shot(shots / "race-summary.png")
     await b.js("document.querySelector('#sum-close').click();")
     await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+    # "Loading terrain" is for the 3D view: never drawn over the menu (the preview loads behind it)
+    hidden = await b.js("const l = document.querySelector('#loading'); l.classList.remove('hidden');"
+                        " const d = getComputedStyle(l).display; l.classList.add('hidden'); return d;")
+    assert hidden == "none", f"the loading box shows over the menu ({hidden})"
     # watch the rest as a spectator
     await b.js("document.querySelector('[data-tab=events]').click();")
     await b.until(f"document.querySelector('{card} button[data-act=watch]')", 30, "Watch button")
     await b.js(f"document.querySelector('{card} button[data-act=watch]').click();")
-    await b.until("window.openride.app.spectating && !document.querySelector('#race-spec').classList.contains('hidden')"
-                  " && document.querySelectorAll('#race-panel tr[data-id]').length >= 30"
-                  " && window.openride.world.racers.size >= 20", 40, "spectator view")
-    await b.until("/Watching/.test(document.querySelector('#ride-state').textContent)", 20, "spectator HUD")
+    # One step at a time, each with what it saw on a timeout. The 3D check doesn't ask for a
+    # fixed number of riders near the leader: how far the field has spread by now depends on
+    # how long the steps before took (a busy machine), so it checks that every rider the race
+    # view has near the camera's subject is drawn.
+    spec = """({ spectating: window.openride.app.spectating, spec: !document.querySelector('#race-spec').classList.contains('hidden'),
+      rows: document.querySelectorAll('#race-panel tr[data-id]').length, view: !!window.openride.race.view,
+      phase: window.openride.race.view && window.openride.race.view.phase,
+      racing: window.openride.race.view && window.openride.race.view.riders.filter(r => r.state === 'racing').length,
+      drawn: window.openride.world.racers ? window.openride.world.racers.size : null })"""
+    await b.until("window.openride.app.spectating && !document.querySelector('#race-spec').classList.contains('hidden')",
+                  60, "spectator view", spec)
+    await b.until("window.openride.race.view && window.openride.race.view.role === 'spectator'"
+                  " && document.querySelectorAll('#race-panel tr[data-id]').length >= 30", 30, "the field in the spectator leaderboard", spec)
+    near = """(() => { const v = window.openride.race.view, w = window.openride.world;
+      return v.riders.filter(r => (r.state === 'racing' || r.state === 'finished')
+        && Math.abs(r.distance - v.subject_distance) < 1500).map(r => [r.id, w.racers && w.racers.has(r.id)]); })()"""
+    await b.until(f"(() => {{ const n = {near}; return n.length > 0 && n.every(x => x[1]); }})()", 30,
+                  "the riders near the leader drawn in 3D", f"{{ ...{spec}, near: {near} }}")
+    await b.until("/Watching/.test(document.querySelector('#ride-state').textContent)", 20, "spectator HUD", spec)
+    print("  spectating:", await b.js(f"return JSON.stringify({spec});"))
     await asyncio.sleep(3)
     if shots:
         await b.shot(shots / "race-spectate.png")

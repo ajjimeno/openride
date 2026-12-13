@@ -15,6 +15,7 @@ from typing import Any, Optional
 from .profiles import CATEGORY_ID, COLOUR, COUNTRY, PROFILE_ID
 
 PROTO = 1                 # bumped on incompatible changes; sent in hello / welcome
+CLIENT = re.compile(r"^[0-9A-Za-z.+_-]{1,32}$")    # an openride version in the hello
 TICK_S = 0.25             # the hub advances the race this often
 BROADCAST_S = 0.5         # ... and sends a tick to every subscriber this often
 SEND_EVERY = 0.5          # a rider's openride sends its state this often
@@ -71,20 +72,28 @@ def _id(v: Any) -> Optional[str]:
 # ------------------------------------------------------------ rider -> hub --
 def clean_hello(d: Any) -> Optional[dict]:
     """{"type": "hello", "event_id", "role": "rider"|"spectator", "rider_id", "token", "proto",
-    "route_hash"}. ``route_hash`` (riders): route.route_fingerprint of the road they ride,
-    None when missing (older openrides); a malformed one makes the hello bad."""
+    "route_hash", "auth", "client"}. ``route_hash`` (riders): route.route_fingerprint of the
+    road they ride, None when missing (older openrides); a malformed one makes the hello bad.
+    ``client``: the openride version that says hello ("" from openrides before it was sent),
+    for the operator's logs.
+    ``auth`` (riders): the credential the rider signs in with (an accounts server checks it
+    again on every hello, auth.bearer reads it), "" when missing (older openrides)."""
     if not isinstance(d, dict) or d.get("type") != "hello":
         return None
     eid, role = str(d.get("event_id") or ""), d.get("role")
     if not EVENT_ID.match(eid) or role not in ROLES:
         return None
+    client = d.get("client")
     out = {"event_id": eid, "role": role, "rider_id": None, "token": None,
-           "proto": int(_num(d, "proto", 0, 1000, 0, PROTO))}
+           "proto": int(_num(d, "proto", 0, 1000, 0, PROTO)),
+           "client": client if isinstance(client, str) and CLIENT.match(client) else ""}
     if role == "rider":
         rid, tok = _id(d.get("rider_id")), str(d.get("token") or "")
         if rid is None or not 8 <= len(tok) <= 128:
             return None
         out.update(rider_id=rid, token=tok)
+        auth = d.get("auth")
+        out["auth"] = auth if isinstance(auth, str) and len(auth) <= 256 else ""
         h = d.get("route_hash")
         if h not in (None, ""):
             if not ROUTE_HASH.match(str(h)):

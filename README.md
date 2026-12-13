@@ -383,7 +383,7 @@ admin's id. Who gets in:
 With accounts, the accounts service must list the race server's callback in
 `OPENRIDE_ACCOUNTS_SERVER_CALLBACKS=https://races.example.org/admin/callback`, and the admin's
 account needs two-step login and a login from the last 15 minutes; no app token is made. An
-admin session lasts 30 minutes (a restart ends it), and sign-ins are rate-limited per address.
+admin session lasts 30 minutes (it survives a restart; a new admin key ends them all), and sign-ins are rate-limited per address.
 
 **Rider profiles from a database.** Riders (name, weight, FTP, category, kit, country, and
 which ones are bots) are read through one small interface, `ProfileStore`. openride ships a
@@ -465,6 +465,19 @@ sends shows up at <http://127.0.0.1:8025> and nothing leaves the machine.
 
 On a server, put it behind an HTTPS proxy (as for the relay, port 8767) and start it with
 `openride accounts --behind-proxy`. It refuses to start that way without its public address.
+
+*Running behind a proxy.* `--behind-proxy` means exactly one trusted proxy (Caddy, nginx)
+sits in front, on the same machine or network, and is the only way in. The service then
+takes each rider's address for its per-address limits from the **last**
+`X-Forwarded-For` entry, the one that proxy adds; earlier entries come from the client and
+are ignored. Bind the service to `127.0.0.1` so nobody can reach it around the proxy and
+make up the header, and don't chain a second proxy or CDN in front (the last entry would be
+that proxy's address). Without `--behind-proxy` the header is ignored and every rider has
+the proxy's address, so they share one set of limits: when requests arrive from a proxy on
+this machine (a loopback address with `X-Forwarded-For`) and the flag is off, the service
+logs a warning once. Emailed links use `OPENRIDE_ACCOUNTS_URL`; a sign-up has to be confirmed
+in the same browser at that same address (on one computer, `localhost` and `127.0.0.1`
+count as different addresses), and the pages say so when they are opened at another one.
 Settings come from the environment:
 
 | Variable | What |
@@ -871,6 +884,7 @@ openride relay [--port 8766] [--behind-proxy]
 openride race-server [--port 8768] [--data DIR] [--create-key KEY] [--profile-store SPEC] [--behind-proxy]
                     [--auth rider-key|accounts] [--accounts-url URL] [--organiser ID] [--config policy.json]
                     [--admin-key KEY | --admin ACCOUNT_ID --public-url URL]
+                    [--require-route-hash]
                                   host competitions for many riders (on a server; admin pages at /admin)
 openride race-server ban|unban|hide|unhide TARGET [--reason TEXT] [--data DIR]
                                   moderate: a rider id, an address or network, or an event id

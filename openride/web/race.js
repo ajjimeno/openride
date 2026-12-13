@@ -860,6 +860,7 @@ export function initRace(ctx) {
   return {
     loadEvents, onView, afterHud, summaryBlock, leave, mockRace, showResults,
     get active() { return S.active; },
+    get view() { return S.view; },           // the last RaceView shown (scripts/smoke_browser.py)
     async resume() {   // the page was reloaded during a race: back into it
       try {
         const i = await api('GET', '/api/race');

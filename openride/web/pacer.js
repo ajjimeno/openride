@@ -2,7 +2,7 @@
 // follow. The server simulates them (so a tablet screen shows the same); this module is the
 // UI: the set-up dialog (menu and during a ride), the HUD panel with the live gaps and the
 // ±5% buttons, the riders on the road with a name tag (target and gap), the dots on the
-// minimap and the result in the ride summary.
+// minimap and the elevation profile, and the result in the ride summary.
 //
 // Keys while riding: P add a pacer, , and . the selected pacer 5% easier / harder, ; the
 // next pacer. The set-up for the next ride is kept in localStorage['openride.pacers'].
@@ -236,6 +236,7 @@ export function initPacers({ world, send, toast, app }) {
   function spec(p) {
     const out = { kind: p.kind, name: (p.name || '').trim(), mode: p.mode || 'strict', wait_s: Number(p.wait_s) || 20,
       kit: kit(p), power: p.power || 'constant', draft: saved.draft };
+    if (p.kind === 'profile' && !p.kitSet) delete out.kit;   // the server dresses it in that rider's kit
     out.value = p.kind === 'finish' ? String(p.value || KINDS.finish.def) : Number(p.value);
     if (p.kind === 'profile' || p.kind === 'activity') out.ref = p.ref || (p.kind === 'activity' ? 'best' : '');
     return out;
@@ -258,9 +259,17 @@ export function initPacers({ world, send, toast, app }) {
   dlg.addEventListener('change', async (e) => {
     const f = e.target.dataset.f;
     readRows();
+    const p = f && draft[Number(e.target.closest('.pc-row').dataset.i)];
+    if (f === 'kit0' || f === 'kit1') p.kitSet = true;   // chosen colours win over a profile's kit
     if (f === 'kind') {   // a new kind: its default value
-      const p = draft[Number(e.target.closest('.pc-row').dataset.i)];
       p.value = KINDS[p.kind].def; p.ref = '';
+      if (p.kind === 'profile' && profiles && profiles.length) p.ref = profiles[0].id;
+    }
+    // a rider profile pacer wears that rider's kit unless you picked colours
+    const prof = p && p.kind === 'profile' && !p.kitSet && (profiles || []).find(x => x.id === p.ref);
+    if (prof && (f === 'kind' || f === 'ref') && Array.isArray(prof.kit) && prof.kit.every(c => COLOUR.test(c))) {
+      p.kit = [...prof.kit];
+      if (f === 'ref') await renderDialog();
     }
     if (f === 'kind' || f === 'mode') await renderDialog();
   });
@@ -304,6 +313,18 @@ export function initPacers({ world, send, toast, app }) {
     leave() { live = []; renderPanel(); for (const id of [...objs.keys()]) drop(id); closeDialog(); },
     // minimap dots
     dots: () => live.map((p, i) => ({ d: p.distance, color: kit(p, i)[0], big: true })),
+    // the same dots on the elevation profile: at(d) -> [x, y] (drawHudProfile), lap for loops
+    drawOnProfile(canvas, at, lap) {
+      if (!at || !live.length) return 0;
+      const g = canvas.getContext('2d');
+      live.forEach((p, i) => {
+        const d = lap > 0 ? ((p.distance % lap) + lap) % lap : p.distance;
+        const [x, y] = at(d);
+        g.fillStyle = kit(p, i)[0]; g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1.5;
+        g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fill(); g.stroke();
+      });
+      return live.length;
+    },
     summaryBlock(s) {
       const ps = Array.isArray(s.pacers) ? s.pacers : [];
       if (!ps.length) return '';

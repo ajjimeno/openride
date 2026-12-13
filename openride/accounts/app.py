@@ -16,7 +16,10 @@ What it takes care of:
   (cross-site posts are refused), sign-ups are limited per address and per network
   address, and passwords are hashed off the event loop, a few at a time.
 - A wrong password and an unknown address get the same answer in the same time, and
-  repeated failures are slowed down per account and per network address.
+  repeated failures are slowed down per account and per network address. What only an
+  existing account causes (the failed-login log line; a reset link, its log line and its
+  mail) is written in the background, so login and /forgot do the same work on the
+  request path whether or not the address has an account.
 - A login is a random token in an HttpOnly cookie, kept here only as a hash. Logging in
   always makes a new one; changing or resetting the password ends all the others.
 - Two-step login (an authenticator app, with recovery codes) applies however the rider
@@ -337,14 +340,50 @@ class Accounts:
         self._dummy = ""                  # a hash no password matches: see _password_ok
         self._tasks: set[asyncio.Task] = set()
         self.api_limiter = RateLimiter()  # the busy API limits: in memory, not a database write per call
+        self._proxy_warned = False
 
     # ------------------------------------------------------------- helpers --
     def _ip(self, request) -> str:
+        """The rider's network address. Behind exactly one trusted proxy (--behind-proxy) it
+        is the last X-Forwarded-For entry, the one that proxy added (earlier ones come from
+        the client and can be anything)."""
         if self.cfg.behind_proxy:
             fwd = request.headers.get("X-Forwarded-For", "")
             if fwd:
                 return fwd.split(",")[-1].strip()
         return request.remote or "?"
+
+    def _check_proxy(self, request) -> None:
+        """Warn (once) when a proxy on this machine forwards requests but --behind-proxy is
+        off: every rider then has the proxy's address, and the per-address limits lump
+        them all together."""
+        if self.cfg.behind_proxy or self._proxy_warned or "X-Forwarded-For" not in request.headers:
+            return
+        if is_loopback(request.remote or ""):
+            self._proxy_warned = True
+            log.warning("requests come through a proxy on this machine (X-Forwarded-For from %s) but "
+                        "--behind-proxy is off: every rider has the proxy's address, so the per-address "
+                        "limits count them together. Start with --behind-proxy (exactly one trusted proxy).",
+                        request.remote)
+
+    @property
+    def origin(self) -> str:
+        """The service's public address (scheme://host[:port]): where emailed links open."""
+        u = urlsplit(self.cfg.base_url)
+        return f"{u.scheme}://{u.netloc}"
+
+    def _address_hint(self, request) -> str:
+        """A note when this page was opened at another address than the service's own (a
+        sign-up at localhost whose link opens at 127.0.0.1 can't be confirmed: the browser
+        keeps their cookies apart). Not behind a proxy, where the Host may be internal."""
+        if self.cfg.behind_proxy:
+            return ""
+        here, own = (request.host or "").lower(), urlsplit(self.cfg.base_url).netloc.lower()
+        if not here or here == own:
+            return ""
+        return (f"You opened this page at {request.scheme}://{request.host}, but this service's address is "
+                f"{self.origin}: its emailed links open there, and a sign-up only works in the same browser "
+                f"at the same address. Use {self.origin} instead.")
 
     def _page(self, request, html: str, status: int = 200, new_csrf: str = "") -> web.Response:
         resp = web.Response(text=html, content_type="text/html", status=status)
@@ -414,6 +453,12 @@ class Accounts:
         """Write to the account's security log."""
         ip, agent = self._where(request)
         await asyncio.to_thread(self.store.log_event, user_id, kind, ip, agent, detail)
+
+    def _event_later(self, request, user_id: int, kind: str, detail: str = "") -> None:
+        """_event off the request path (where waiting for it would tell an existing account
+        from an unknown address by the time the answer takes)."""
+        ip, agent = self._where(request)
+        self._later(asyncio.to_thread(self.store.log_event, user_id, kind, ip, agent, detail))
 
     def _member(self, request, forced_ok: bool = False):
         """The logged-in user, or a redirect to the login page. While the password is known
@@ -501,6 +546,8 @@ class Accounts:
         new, first = await asyncio.to_thread(self.store.seen_device, user["id"], device)
         # always a new session: a cookie planted before logging in is never adopted
         session = await asyncio.to_thread(self.store.create_session, user["id"], agent, ip)
+        if request[SESSION]:          # this browser was logged in already: that login ends, not left behind
+            await asyncio.to_thread(self.store.delete_session, request[SESSION])
         await asyncio.to_thread(self.store.log_event, user["id"], "login", ip, agent, how)
         if new and not first:
             await asyncio.to_thread(self.store.log_event, user["id"], "new_device", ip, agent)
@@ -605,7 +652,8 @@ class Accounts:
 
     async def signup_form(self, request):
         token, new = self._csrf(request)
-        return self._page(request, pages.signup(token, providers=self.providers.values()), new_csrf=new)
+        return self._page(request, pages.signup(token, providers=self.providers.values(),
+                                                hint=self._address_hint(request)), new_csrf=new)
 
     async def signup(self, request):
         form = await request.post()
@@ -669,13 +717,13 @@ class Accounts:
         return part + rest if re.fullmatch(r"[A-Za-z0-9_-]{21}", rest) else ""
 
     async def signup_sent(self, request):
-        return self._page(request, pages.sent())
+        return self._page(request, pages.sent(self.origin, self._address_hint(request)))
 
     async def verify_form(self, request):
         token = request.query.get("token", "")
         full = self._verification_token(request, token)
         if not full or not await asyncio.to_thread(self.store.token_is_live, full):
-            return self._page(request, pages.bad_link(), 400)
+            return self._page(request, pages.bad_link("confirm", self.origin, self._address_hint(request)), 400)
         csrf, new = self._csrf(request)
         return self._page(request, pages.confirm(csrf, token), new_csrf=new)
 
@@ -687,7 +735,7 @@ class Accounts:
         full = self._verification_token(request, token)
         user = await asyncio.to_thread(self.store.verify_email, full) if full else None
         if not user:
-            return self._page(request, pages.bad_link(), 400)
+            return self._page(request, pages.bad_link("confirm", self.origin, self._address_hint(request)), 400)
         await self._event(request, user["id"], "email_confirmed")
         log.info("email confirmed for user %s", user["id"])
         return self._page(request, pages.verified(user["display_name"]))
@@ -726,7 +774,7 @@ class Accounts:
         user = await asyncio.to_thread(self.store.user_by_email, email) if email else None
         if not await self._password_ok(user["password_hash"] if user else None, password):
             if user and user["email_verified_at"]:        # its owner can see the attempts; nobody else learns a thing
-                await self._event(request, user["id"], "login_failed")
+                self._event_later(request, user["id"], "login_failed")      # not waited for: no timing difference
             return again("Wrong email or password.", 401)
         await self._release(by_ip)                        # the right password is not a failure
         if not user["email_verified_at"]:
@@ -1212,14 +1260,20 @@ class Accounts:
         if await self._allow("mail:" + email, *MAILS_PER_ADDRESS):
             user = await asyncio.to_thread(self.store.user_by_email, email)
             if user and user["email_verified_at"]:       # anyone else gets no mail, and the same page
-                token = await asyncio.to_thread(self.store.start_reset, user["id"], email)
-                if not token:
-                    raise web.HTTPSeeOther("/forgot/sent")
-                link = f"{self.cfg.base_url}/reset?token={quote(token)}"
-                self._later(self._send(email, *pages.password_reset(user["display_name"], link)))
-                await self._event(request, user["id"], "reset_requested")
-                log.info("reset link sent: user %s", user["id"])
+                # the link, its log line and its mail in the background: an unknown address
+                # gets the same answer after the same work (the look-up above)
+                ip, agent = self._where(request)
+                self._later(self._send_reset(user, email, ip, agent))
         raise web.HTTPSeeOther("/forgot/sent")
+
+    async def _send_reset(self, user, email: str, ip: str, agent: str) -> None:
+        token = await asyncio.to_thread(self.store.start_reset, user["id"], email)
+        if not token:
+            return
+        await asyncio.to_thread(self.store.log_event, user["id"], "reset_requested", ip, agent, "")
+        log.info("reset link sent: user %s", user["id"])
+        link = f"{self.cfg.base_url}/reset?token={quote(token)}"
+        await self._send(email, *pages.password_reset(user["display_name"], link))
 
     async def forgot_sent(self, request):
         return self._page(request, pages.forgot_sent())
@@ -1586,6 +1640,7 @@ class Accounts:
     @web.middleware
     async def _harden(self, request, handler):
         request[USER] = request[SESSION] = None
+        self._check_proxy(request)
         session = request.cookies.get(self._session_cookie, "")
         if 20 <= len(session) <= 128 and not request.path.startswith("/static/"):
             request[USER] = await asyncio.to_thread(self.store.session_user, session)
@@ -1693,15 +1748,22 @@ class Accounts:
         return app
 
 
-def run(host: str = "127.0.0.1", port: int = 8767, behind_proxy: bool = False) -> None:
+def is_loopback(host: str) -> bool:
     import ipaddress
-    cfg = Config.from_env(base_url=f"http://127.0.0.1:{port}", behind_proxy=behind_proxy)
     try:
-        local = host == "localhost" or ipaddress.ip_address(host).is_loopback
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
     except ValueError:
-        local = False
+        return False
+
+
+def run(host: str = "127.0.0.1", port: int = 8767, behind_proxy: bool = False) -> None:
+    cfg = Config.from_env(base_url=f"http://127.0.0.1:{port}", behind_proxy=behind_proxy)
+    local = is_loopback(host)
     cfg.check(public=not local)
     accounts = Accounts(cfg)
     print(f"openride accounts on {host}:{port}  (riders reach it at {cfg.base_url})")
+    if local and not behind_proxy and not is_loopback(urlsplit(cfg.base_url).hostname or ""):
+        print("  only this machine can reach it: if an HTTPS proxy here forwards riders to it, start it with "
+              "--behind-proxy, or every rider shares the proxy's address for the limits")
     print(f"  mail goes through {cfg.smtp_host}:{cfg.smtp_port}; the database is schema {accounts.store.version()}")
     web.run_app(accounts.app(), host=host, port=port, print=None)

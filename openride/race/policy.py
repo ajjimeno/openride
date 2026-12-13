@@ -61,6 +61,7 @@ class Policy:
     weight_change_kg: float = 2.0       # a bigger weight change ...
     ftp_change_pct: float = 10.0        # ... or FTP change ...
     profile_change_every_days: float = 1.0   # ... only this often
+    route_keep_days: float = 30.0       # stored routes no event uses are deleted after this long (0: never)
 
     @classmethod
     def load(cls, path: Optional[Path] = None, **over) -> "Policy":
