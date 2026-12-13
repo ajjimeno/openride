@@ -12,7 +12,8 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * starts a ride with a workout, checks the HUD updates and the rider moves
   * ends the ride and opens the saved activity
   * makes a workout in the workout editor, saves it, reopens it and rides it
-  * races a ghost of that ride
+  * races a ghost of that ride; on it, ERG at 450 W stalls the simulated legs and the HUD
+    shows ERG easing off
   * training & progress: turns it on, opens the Progress tab, starts a plan, finds today's
     workout on the Workouts tab, quits the plan and turns it off again
   * goals & achievements: the first ride's summary shows what it earned; the Rider tab shows
@@ -331,6 +332,17 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.ghost", 30, "ghost in the ride state")
         await b.until("!document.querySelector('#m-ghost-box').classList.contains('hidden') && /[0-9]:[0-9]{2}|done/.test(document.querySelector('#m-ghost').textContent)"
                       " && window.openride.world.ghost && window.openride.world.ghost.visible", 30, "ghost on the HUD and in 3D")
+        # ERG far above what the simulated legs can push: the cadence sinks, ERG eases (HUD hint)
+        await b.js("""const w = new WebSocket(`ws://${location.host}/ws`);
+          await new Promise(r => w.onopen = r); w.send(JSON.stringify({ cmd: 'mode', mode: 'erg', watts: 450 }));
+          await new Promise(r => setTimeout(r, 300)); w.close();""")
+        await b.until("!document.querySelector('#erg-hint').classList.contains('hidden')"
+                      " && /Cadence low|Spin up/.test(document.querySelector('#erg-hint').textContent)", 30, "ERG easing hint")
+        print("  ERG eased at low cadence:", await b.js("return document.querySelector('#erg-hint').textContent;"))
+        await b.js("""const w = new WebSocket(`ws://${location.host}/ws`);
+          await new Promise(r => w.onopen = r); w.send(JSON.stringify({ cmd: 'mode', mode: 'sim' }));
+          await new Promise(r => setTimeout(r, 300)); w.close();""")
+        await b.until("document.querySelector('#erg-hint').classList.contains('hidden')", 10, "ERG hint gone in sim mode")
         await asyncio.sleep(3)
         if shots:
             await b.shot(shots / "smoke-ghost.png")

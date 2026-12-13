@@ -10,14 +10,16 @@ sent to the trainer:
   command drops to target x (cadence / EASE_REF_RPM)^2, never below the floor. The torque
   that asks of the legs falls with the cadence, so the rider can spin back up.
 * a full stop (no cadence, no power for STOP_HOLD_S): the command drops to the floor
-  (FLOOR_FTP x FTP), so the pedals turn again; once they do it is eased as above.
+  (FLOOR_FTP x FTP), so the pedals turn again; once they do it is eased as above. This
+  also starts a ride from a standstill under a hard target.
 * cadence back above the threshold + RECOVER_MARGIN_RPM for RECOVER_HOLD_S: ramp back to
   the full target, at target / ``erg_ramp_s`` W/s and never faster than MAX_RISE_WPS.
 * step-ups (a workout's next step, ERG switched on mid-ride...) of STEP_W or more are
   spread over ``erg_step_ramp_s`` (0 = at once). Drops always go out at once.
 
 ``erg_ease`` off = the old behaviour for low cadence (the target goes out as it is).
-Nothing happens until a cadence has been seen: a trainer without cadence is left alone.
+Low cadence counts once a cadence has been seen: a trainer that reports none is only
+released on a full stop (no watts), and ramps back when the watts return.
 """
 from __future__ import annotations
 
@@ -39,6 +41,7 @@ FLOOR_MIN_W = 30.0
 MAX_RISE_WPS = 100.0     # the fastest the command ever climbs back after easing
 STEP_W = 20.0            # a target jump this big between two updates is a "step"
 SEEN_CADENCE_RPM = 20.0
+STOP_W = 20.0            # below this (and no cadence) nobody is pedalling
 
 
 class ErgEase:
@@ -88,7 +91,8 @@ class ErgEase:
         if cadence >= SEEN_CADENCE_RPM:
             self.seen_cadence = True
         fall = self._fall_rate(now, cadence)
-        on = bool(settings.erg_ease) and self.seen_cadence
+        on = bool(settings.erg_ease)
+        cad = self.seen_cadence      # without a cadence only a full stop (no power) counts
         thr = float(settings.erg_low_cadence_rpm)
         floor = min(target, max(FLOOR_MIN_W, FLOOR_FTP * ftp))
         desired = target
@@ -96,7 +100,8 @@ class ErgEase:
             self.state = "normal"
             self._low_since = self._ok_since = self._stop_since = None
         else:
-            if cadence < STOP_RPM and power < max(20.0, 0.3 * target):
+            stop_w = max(STOP_W, 0.3 * target) if cad else STOP_W
+            if cadence < STOP_RPM and power < stop_w:
                 self._stop_since = self._stop_since if self._stop_since is not None else now
                 if now - self._stop_since >= STOP_HOLD_S:
                     self.state = "stopped"
@@ -104,7 +109,9 @@ class ErgEase:
                 self._stop_since = None
             if self.state == "stopped" and cadence >= 2 * STOP_RPM:
                 self.state, self._ok_since = "low", None     # turning again: eased by cadence
-            if self.state in ("normal", "ramp"):
+            elif self.state == "stopped" and not cad and power >= STOP_W:
+                self.state = "ramp"                          # no cadence: pedalling = watts again
+            if self.state in ("normal", "ramp") and cad:
                 hard = target >= MIN_TARGET_FTP * ftp
                 low = cadence < thr and hard
                 self._low_since = (self._low_since if self._low_since is not None else now) if low else None

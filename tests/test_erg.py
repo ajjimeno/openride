@@ -154,10 +154,24 @@ def test_off_is_the_old_behaviour():
         assert r.out[-1] == tgt and r.e.eased is None
 
 
-def test_no_cadence_sensor_no_easing():
+def test_no_cadence_sensor_no_easing_but_stops_release():
     r = Run()
     r.go(10, 250, 0)                            # power at target, cadence never reported
     assert r.out[-1] == 250 and r.e.state == "normal"
+    r.go(1.5, 250, 0, power=0)                  # no watts: stopped, released
+    assert r.e.state == "stopped" and r.out[-1] == 50
+    r.go(0.5, 250, 0, power=50)                 # pedalling again (watts, still no cadence)
+    assert r.e.state == "ramp"
+    r.go(6, 250, 0)
+    assert r.out[-1] == 250 and r.e.state == "normal"
+
+
+def test_starting_from_a_standstill_under_a_hard_target():
+    r = Run()
+    r.go(1.5, 250, 0, power=0)                  # the ride starts before the legs do
+    assert r.e.state == "stopped" and r.out[-1] == 50
+    r.go(10, 250, 88)
+    assert r.out[-1] == 250
 
 
 def test_erg_off_resets():
