@@ -348,6 +348,31 @@ riders or addresses and hides events:
 ```
 
 Every moderation action is appended to `moderation.log.jsonl` in the server's data folder.
+An organiser sees *Riders* on their event's card in the Events tab: *Remove* takes a rider out
+(they may sign up again), *Ban* also keeps them out of that event.
+
+**Admin pages.** The race server has its own admin site at `https://races.example.org/admin`
+(plain pages, no script): a dashboard (live races, riders connected, bots racing against the
+caps, upcoming events), every event including private and hidden ones (search, hide, cancel,
+see the riders, remove or ban one), results *under review* with why and the numbers behind
+the flag (accept, or disqualify: the rider is ranked last and loses their points), server
+bans by rider id or address/network with a reason and an optional number of days, organisers
+(added here, besides `--organiser`), the limits in effect (read-only: they come from
+`--config`), and the moderation log with filters. Every sign-in and action is logged with the
+admin's id. Who gets in:
+
+```bash
+# rider keys: whoever has the admin key (at least 24 characters; or OPENRIDE_RACE_ADMIN_KEY)
+.venv/bin/openride race-server --behind-proxy --admin-key "$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+# openride accounts: the listed accounts, signing in on the accounts site
+.venv/bin/openride race-server --behind-proxy --auth accounts --accounts-url https://accounts.example.org \
+    --admin acct-12 --public-url https://races.example.org
+```
+
+With accounts, the accounts service must list the race server's callback in
+`OPENRIDE_ACCOUNTS_SERVER_CALLBACKS=https://races.example.org/admin/callback`, and the admin's
+account needs two-step login and a login from the last 15 minutes; no app token is made. An
+admin session lasts 30 minutes (a restart ends it), and sign-ins are rate-limited per address.
 
 **Rider profiles from a database.** Riders (name, weight, FTP, category, kit, country, and
 which ones are bots) are read through one small interface, `ProfileStore`. openride ships a
@@ -444,6 +469,8 @@ Settings come from the environment:
 | `OPENRIDE_GOOGLE_CLIENT_ID`, `OPENRIDE_GOOGLE_CLIENT_SECRET` | offer *Log in with Google* |
 | `OPENRIDE_MICROSOFT_CLIENT_ID`, `OPENRIDE_MICROSOFT_CLIENT_SECRET` | offer *Log in with Microsoft* (personal accounts: Outlook.com, Hotmail, Live) |
 | `OPENRIDE_ACCOUNTS_INTROSPECT_KEY` | a long random secret shared with race servers (`openride race-server --auth accounts`); unset, `/api/introspect` is off |
+| `OPENRIDE_ACCOUNTS_ADMINS` | administrators: account ids (`acct-12`) or email addresses, separated by commas or spaces (see *Admin pages* below) |
+| `OPENRIDE_ACCOUNTS_SERVER_CALLBACKS` | race servers whose admins sign in here: their exact callback addresses, e.g. `https://races.example.org/admin/callback` |
 
 How passwords are handled (following NIST SP 800-63B-4 and the OWASP cheat sheets): at least 15
 characters and up to 128, with no rules about capitals or symbols; passwords that are easy to
@@ -503,6 +530,24 @@ and race servers can call:
 | `POST /api/introspect` `{token}`, `X-Openride-Introspect-Key: KEY` | for race servers: `{active: true, id, name, verified}` or `{active: false}`; not counted as a use |
 
 They are rate-limited per network address, and unknown tokens or wrong keys are slowed down.
+
+**Admin pages.** The accounts listed in `OPENRIDE_ACCOUNTS_ADMINS` open `/admin` once they
+have two-step login on. They find an account by email (or its start), id (`acct-12`) or name,
+and see what its rider sees: profile summary, devices with their address, apps, the security
+log; never a password hash, an authenticator secret, a token or a recovery code. With a login
+from the last 15 minutes (else *Log in again* first) an admin can:
+
+- *disable* an account (with a reason): its logins end, its apps are disconnected, it can't
+  log in (only someone who types the right password is told why) and `/api/introspect`
+  answers `{active: false}`; *enable* it again (apps stay disconnected);
+- log it out on every device, revoke one app or all of them;
+- reset its two-step login, after typing the account's email address to confirm.
+
+Each change is written to the account's security log, where the rider reads "An administrator
+…" (not who, nor from where), and to the admin's own log with the account's id. Disabling and
+resetting two-step login also email the rider. Admins can't disable or reset their own account.
+Race servers cache introspection answers for up to a minute, so a disabled rider's races
+stop within a minute.
 
 **Google and Microsoft.** Register an application with the provider (Google Cloud console →
 *OAuth client ID*, type *Web application*; Microsoft Entra → *App registrations*, account type
@@ -687,7 +732,8 @@ openride relay [--port 8766] [--behind-proxy]
                                   run a relay for group rides over the internet (on a server)
 openride race-server [--port 8768] [--data DIR] [--create-key KEY] [--profile-store SPEC] [--behind-proxy]
                     [--auth rider-key|accounts] [--accounts-url URL] [--organiser ID] [--config policy.json]
-                                  host competitions for many riders (on a server)
+                    [--admin-key KEY | --admin ACCOUNT_ID --public-url URL]
+                                  host competitions for many riders (on a server; admin pages at /admin)
 openride race-server ban|unban|hide|unhide TARGET [--reason TEXT] [--data DIR]
                                   moderate: a rider id, an address or network, or an event id
 openride accounts [--port 8767] [--behind-proxy]
