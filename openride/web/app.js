@@ -3,6 +3,7 @@ import { StreetView } from './street.js';
 import { RideSound } from './sound.js';
 import { initRace } from './race.js';
 import { initPacers } from './pacer.js';
+import { initTraining } from './training.js';
 import { mountLookEditor, kitLook, normalizeLook } from './look.js';
 import { mountRiderPreview } from './rider.js';
 
@@ -84,6 +85,8 @@ $$('nav button').forEach(b => b.onclick = () => {
   $('#menu > footer').classList.toggle('hidden', !RIDE_TABS.has(b.dataset.tab));
   if (b.dataset.tab === 'activities') loadActivities();
   if (b.dataset.tab === 'events') race.loadEvents();
+  if (b.dataset.tab === 'progress') training.open();
+  if (b.dataset.tab === 'workouts') training.refreshToday();
 });
 const RIDE_TABS = new Set(['routes', 'workouts', 'group']);
 
@@ -440,6 +443,7 @@ const FIELDS = [
   ['auto_upload_intervals', 'Upload every ride to intervals.icu', 'check'],
   ['scenery_from_osm', 'Buildings, guardrails, bridges and road widths (OpenStreetMap)', 'check'],
   ['accounts_url', 'openride accounts address (empty: no online account)', 'url'],
+  ['training_enabled', 'Training & progress: Progress tab, FTP estimates and training plans', 'check'],
 ];
 
 async function loadSettings() {
@@ -489,6 +493,7 @@ async function loadSettings() {
   lookEditor = mountLookEditor($('#look-editor'), app.look, (l) => { app.look = l; applyLook(l); }, touchOnly ? null : mountRiderPreview);
   refreshStrava();
   refreshAccount();
+  training.configure(app.settings);
 }
 $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
@@ -502,6 +507,7 @@ $('#settings-form').onsubmit = async (e) => {
   app.ftp = app.settings.ftp_w;
   street.configure(app.settings);
   toast('Saved');
+  training.configure(app.settings);
   const imageryChanged = before[0] !== app.settings.imagery_provider || before[1] !== app.settings.cesium_ion_token;
   if (q !== quality || imageryChanged) setTimeout(() => location.reload(), 400);
 };
@@ -697,7 +703,8 @@ async function startRide() {
          pacers: pacers.forStart() });
   world.setGhost(!!ghostId);
   $('#m-ghost-box').classList.toggle('hidden', !ghostId);
-  enterHud(back ? outAndBack(app.route) : app.route, { workout: app.workouts.find(w => w.id === app.workoutId) || null });
+  enterHud(back ? outAndBack(app.route) : app.route, { workout: app.workouts.find(w => w.id === app.workoutId)
+    || (app.extraWorkout && app.extraWorkout.id === app.workoutId ? app.extraWorkout : null) });
 }
 
 // The HUD over the 3D view: riding (a session on the server), or watching a race (spectator:
@@ -955,6 +962,7 @@ function showSummary(m) {
   $('#summary').innerHTML = `<div class="box wide"><h2>${s.race ? 'Race complete' : 'Ride complete'}</h2><div>${esc(s.route_name)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
     ${race.summaryBlock(s)}
     ${pacers.summaryBlock(s)}
+    ${training.summaryBlock(s, m.activity_id)}
     ${statsGrid(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
@@ -1082,6 +1090,7 @@ const tileInfo = fetch('/api/tiles').then(r => r.json()).then(t => {
   $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');
 }).catch(() => {});
 const pacers = initPacers({ world, send, toast, app });
+const training = initTraining({ app, toast, esc, fmtTime, startRide, showActivity, drawWorkout });
 const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, loadRoutes, selectRoute,
   outAndBack, fmtTime });
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
