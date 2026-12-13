@@ -24,24 +24,31 @@ export function initBackupSettings({ toast }) {
     return out;
   }
 
+  // The panel is built once: #bk-head, the file row and #bk-rest are filled in by render(), and
+  // the file input itself is never replaced or moved (re-rendering on a status refresh or a
+  // language change must not drop a file being picked, nor a reference held to the element,
+  // like the DevTools node the browser smoke test sets the file on).
+  box.innerHTML = `<div id="bk-head"></div><h4 id="bk-restore-title"></h4>
+    <div class="bk-row"><input type="file" id="bk-file" accept=".zip,application/zip"><span id="bk-riding"></span></div>
+    <div id="bk-rest"></div>`;
+  box.querySelector('#bk-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) act(() => upload(f)); };   // (the same file can be picked again)
+
   function render() {
     const s = state.status || { auto: {} };
     const p = state.preview;
     const last = s.auto.last ? fmt.dateTime(s.auto.last * 1000) : t('backup.auto.none_yet');
-    // the file picker survives re-renders (the status refreshes whenever the tab opens): a
-    // new one would drop a file being picked, and anything holding on to the element
-    const picker = box.querySelector('#bk-file');
-    box.innerHTML = `<h3>${t('backup.title')}</h3>
+    const $ = (sel) => box.querySelector(sel);
+    const secrets = $('#bk-secrets')?.checked || false;
+    $('#bk-head').innerHTML = `<h3>${t('backup.title')}</h3>
       <p class="hint">${t('backup.intro')}</p>
       <div class="bk-row">
         <button id="bk-download" class="primary">${t('backup.download')}</button>
-        <label class="bk-choice"><input type="checkbox" id="bk-secrets"> ${t('backup.include_secrets')}</label>
+        <label class="bk-choice"><input type="checkbox" id="bk-secrets" ${secrets ? 'checked' : ''}> ${t('backup.include_secrets')}</label>
       </div>
-      <p class="bk-warn hidden" id="bk-secrets-warn">${t('backup.secrets_warning')}</p>
-      <h4>${t('backup.restore.title')}</h4>
-      <div class="bk-row"><input type="file" id="bk-file" accept=".zip,application/zip">
-        ${s.riding ? `<span class="bk-warn">${t('backup.restore.finish_ride')}</span>` : ''}</div>
-      ${p ? `<div class="bk-preview" id="bk-preview">
+      <p class="bk-warn ${secrets ? '' : 'hidden'}" id="bk-secrets-warn">${t('backup.secrets_warning')}</p>`;
+    $('#bk-restore-title').textContent = t('backup.restore.title');
+    $('#bk-riding').innerHTML = s.riding ? ` <span class="bk-warn">${t('backup.restore.finish_ride')}</span>` : '';
+    $('#bk-rest').innerHTML = `${p ? `<div class="bk-preview" id="bk-preview">
           <p>${t('backup.restore.of', { date: esc(p.created ? fmt.dateTime(p.created) : '?') })} <b>${esc(describe(p.counts))}</b></p>
           <p class="hint">${t('backup.restore.here_now', { what: esc(describe(p.current)) })}</p>
           <label class="bk-choice"><input type="radio" name="bk-mode" value="merge" checked>
@@ -63,11 +70,8 @@ export function initBackupSettings({ toast }) {
       </div>
       ${s.auto.dir ? `<p class="hint">${t('backup.auto.last', { when: esc(last) })}</p>` : ''}
       ${s.auto.error ? `<p class="bk-warn">${esc(s.auto.error)}</p>` : ''}`;
-    const $ = (sel) => box.querySelector(sel);
-    if (picker) $('#bk-file').replaceWith(picker);
     $('#bk-secrets').onchange = (e) => $('#bk-secrets-warn').classList.toggle('hidden', !e.target.checked);
     $('#bk-download').onclick = () => act(download);
-    $('#bk-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) act(() => upload(f)); };   // (the same file can be picked again)
     $('#bk-auto-save').onclick = () => act(async () => {
       await api('PUT', '/api/settings', { auto_backup_dir: $('#bk-dir').value.trim(),
         auto_backup_keep: Math.max(1, Math.min(52, parseInt($('#bk-keep').value, 10) || 4)) });
