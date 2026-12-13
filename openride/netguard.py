@@ -15,7 +15,7 @@ has open in the same browser:
   (another rider's openride joining a group ride, scripts) send neither and are let through.
 * **Content-Type** (CSRF with "simple" requests): bodies must be JSON
   (``application/json``) or a file upload (``multipart/form-data``, also checked by Origin);
-  only the PIN form at /login posts a classic form.
+  only the PIN form at /login posts a classic form, and only a backup restore sends a raw .zip.
 * **Login attempts** (``serve --lan``): wrong PINs and group codes are limited per address
   and overall, and an attempt is counted *before* the request body is read, so many requests
   sent at once can't all pass the check.
@@ -32,6 +32,9 @@ from urllib.parse import urlsplit
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 BODY_TYPES = frozenset({"application/json", "multipart/form-data"})
 FORM_PATHS = frozenset({"/login"})          # the PIN page's own <form>
+# endpoints that take a raw file as the body (types a browser must preflight cross-site)
+RAW_BODY = {"/api/restore/preview": frozenset({"application/zip", "application/x-zip-compressed",
+                                               "application/octet-stream"})}
 
 # serve --lan sign-in: wrong PINs / group codes per address, and from everyone
 IP_FAILS = 5
@@ -112,7 +115,8 @@ def check(request, lan: bool) -> Optional[tuple[int, str]]:
             return 403, "cross-site requests are not allowed"
     if request.method not in SAFE_METHODS and request.body_exists:
         ctype = request.content_type
-        if ctype not in BODY_TYPES and not (request.path in FORM_PATHS and ctype == "application/x-www-form-urlencoded"):
+        if (ctype not in BODY_TYPES and ctype not in RAW_BODY.get(request.path, ())
+                and not (request.path in FORM_PATHS and ctype == "application/x-www-form-urlencoded")):
             return 415, "send JSON (Content-Type: application/json)"
     return None
 
