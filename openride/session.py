@@ -13,7 +13,8 @@ from xml.sax.saxutils import escape
 from . import config, osm, segments
 from .ble.devices import DeviceManager
 from .config import Settings
-from .physics import BikeModel
+from .ble.protocol import SIM_GRADE_MAX, SIM_GRADE_MIN
+from .physics import G, BikeModel
 from .route import Route
 from .workout import Workout
 
@@ -32,6 +33,10 @@ SURFACE_CRR = {"paved": 1.0, "gravel": 2.6, "cobbles": 2.0}
 VIRTUAL_GEARS = [0.75, 0.87, 0.99, 1.11, 1.23, 1.38, 1.53, 1.68, 1.86, 2.04, 2.22, 2.40,
                  2.61, 2.82, 3.03, 3.24, 3.49, 3.74, 3.99, 4.24, 4.54, 4.84, 5.14, 5.49]
 GEAR_MIN, GEAR_MAX = 1, len(VIRTUAL_GEARS)
+WHEEL_M = 2.1            # wheel circumference (700x25c-ish), the trainer's own assumption too
+# What we tell the trainer about its own rolling resistance in "equivalent_grade" shifting:
+# a constant, so every bit of the gear's effect travels in the grade (see trainer_params).
+TRAINER_CRR = 0.004
 
 
 class RideSession:
@@ -89,7 +94,7 @@ class RideSession:
         self._task: Optional[asyncio.Task] = None
         self._last_sample = 0.0
         self._last_ele = route.at(0).ele
-        self._sent_grade: Optional[tuple[float, int]] = None   # (grade, gear) last sent
+        self._sent_grade: Optional[tuple[float, int, float]] = None   # (grade, gear, cw) last sent
         self._sent_at = 0.0
         self._sent_erg: Optional[float] = None
 
@@ -195,18 +200,78 @@ class RideSession:
         """How much harder (>1) or easier (<1) the current gear is than the real one."""
         return self.gear_ratio / self.physical_ratio
 
-    def trainer_params(self, grade: float) -> tuple[float, float, float]:
+    def trainer_speed(self) -> float:
+        """The trainer's own wheel speed v_t (m/s): what it reports over FTMS, else from
+        cadence through the real gear on the bike and a 2.1 m wheel."""
+        r = self.devices.readings()
+        kmh = r.get("trainer_speed") or 0.0
+        if kmh > 0.5:
+            return kmh / 3.6
+        return r.get("cadence", 0.0) / 60.0 * self.physical_ratio * WHEEL_M
+
+    def trainer_cw(self) -> float:
+        """Air drag coefficient (kg/m) sent to the trainer in equivalent-grade shifting: the
+        rider's own undrafted 0.5*rho*CdA at sea level, fixed for the ride. With it, gear
+        factor 1 and no draft send exactly the (difficulty scaled) route grade, so a trainer
+        that ignores cw and uses its own feels the same as one that honours it."""
+        return round(0.5 * self.bike.air_density(0) * self.base_cda, 2)
+
+    def road_force(self, grade: float, v: float) -> float:
+        """Force (N) to ride at road speed v: rolling (surface included) + the route grade,
+        scaled by trainer_difficulty + air drag (drafting included), at the rider's mass."""
+        s, b = self.settings, self.bike
+        rho = b.air_density(self._last_ele)
+        return b.mass_kg * G * (b.crr + grade * s.trainer_difficulty / 100.0) + 0.5 * rho * b.cda * v * v
+
+    def trainer_force(self, trainer_grade: float, v_t: float, cw: Optional[float] = None) -> float:
+        """The force a trainer simulating `trainer_grade` resists with at wheel speed v_t."""
+        cw = self.trainer_cw() if cw is None else cw
+        return self.bike.mass_kg * G * (TRAINER_CRR + trainer_grade / 100.0) + cw * v_t * v_t
+
+    def equivalent_grade(self, grade: float, v_t: float) -> float:
+        """The grade (unclamped, %) at which the trainer, with TRAINER_CRR and trainer_cw(),
+        resists like the road does in the current virtual gear.
+
+        In a gear q times the real one, wheel speed v_t means road speed v = q*v_t, and the
+        rider's pedals feel q times the road force: F_t = q * F_road(q*v_t). Solve
+        m*g*(crr_t + G/100) + cw_t*v_t^2 = F_t for G."""
+        q = self.gear_factor
+        f_t = q * self.road_force(grade, q * v_t)
+        return 100.0 * ((f_t - self.trainer_cw() * v_t * v_t) / (self.bike.mass_kg * G) - TRAINER_CRR)
+
+    def trainer_params(self, grade: float, v_t: Optional[float] = None) -> tuple[float, float, float]:
         """(grade %, crr, cw kg/m) for the trainer's simulation mode.
 
-        In a gear q times taller than the one on the bike, the same cadence means q times the
-        road speed, so the trainer, spinning at its own speed, must resist with q times the
-        road force: grade and rolling resistance scale by q, air drag (speed squared) by q^3.
+        "equivalent_grade" (default): the whole effect of the virtual gear goes into the grade
+        (equivalent_grade), clamped first to what FTMS trainers accept and then to
+        min/max_trainer_grade. Many trainers (the Zwift Hub among them) ignore crr and cw, so
+        a gear that only scaled those did next to nothing on the flat.
+
+        "scaled" (the old model): in a gear q times taller, grade and rolling resistance scale
+        by q and air drag by q^3, after trainer_difficulty has scaled the grade.
         """
         s = self.settings
+        if s.virtual_shifting == "scaled":
+            q = self.gear_factor
+            g = grade * s.trainer_difficulty * q
+            cw = 0.5 * self.bike.air_density(0) * self.bike.cda * q ** 3
+            return max(s.min_trainer_grade, min(s.max_trainer_grade, g)), self.bike.crr * q, min(2.55, cw)
+        g = self.equivalent_grade(grade, self.trainer_speed() if v_t is None else v_t)
+        g = max(SIM_GRADE_MIN, min(SIM_GRADE_MAX, g))
+        g = max(s.min_trainer_grade, min(s.max_trainer_grade, g))
+        return g, TRAINER_CRR, self.trainer_cw()
+
+    def gear_effort(self, grade: float, cadence: Optional[float] = None) -> Optional[float]:
+        """How many times the watts of the real gear the current virtual gear takes at the same
+        cadence on this grade (what a shift does to your legs, for the HUD); None when the
+        road pushes you along (steep enough downhill) and watts are no measure."""
+        cad = cadence or self.devices.readings().get("cadence") or 85.0
+        v_t = cad / 60.0 * self.physical_ratio * WHEEL_M
+        base = self.road_force(grade, v_t)
+        if base <= 1.0:
+            return None
         q = self.gear_factor
-        g = grade * s.trainer_difficulty * q
-        cw = 0.5 * self.bike.air_density(0) * self.bike.cda * q ** 3
-        return max(s.min_trainer_grade, min(s.max_trainer_grade, g)), self.bike.crr * q, min(2.55, cw)
+        return max(0.0, q * self.road_force(grade, q * v_t) / base)
 
     def surface(self, d: Optional[float] = None) -> str:
         d = self.distance if d is None else d
@@ -229,8 +294,8 @@ class RideSession:
         self.draft += (self.draft_target - self.draft) * min(1.0, dt * 1.5)
         self.bike.cda = self.base_cda * (1.0 - self.draft)
         self.bike.crr = self.base_crr * SURFACE_CRR.get(self.surface(), 1.0)
-        r = self.devices.readings()
         pos = self.route.at(self.distance)
+        r = self.devices.readings()
         power = r["power"]
         self.speed = self.bike.step(self.speed, power, pos.grade, dt, pos.ele)
         self.distance += self.speed * dt
@@ -295,13 +360,16 @@ class RideSession:
                 self._sent_erg, self._sent_grade = erg, None
             return
         g, crr, cw = self.trainer_params(self.route.at(self.distance).grade)
-        g = round(g, 1)
-        key = (g, self.gear, round(cw, 2))
-        if self._sent_grade is None or self._sent_grade[1] != self.gear \
-                or ((abs(g - self._sent_grade[0]) >= 0.2 or abs(cw - self._sent_grade[2]) >= 0.02) and now - self._sent_at > 0.7) \
-                or now - self._sent_at > 5.0:
+        g = round(g, 2)                      # FTMS carries 0.01 %
+        last = self._sent_grade
+        since = now - self._sent_at
+        # immediately on a shift; when the grade moves 0.1 % (air drag changes with speed,
+        # so it does while you accelerate); any smaller drift once a second; else every 5 s
+        if last is None or last[1] != self.gear \
+                or ((abs(g - last[0]) >= 0.1 or abs(cw - last[2]) >= 0.02) and since >= 0.5) \
+                or (g != last[0] and since >= 1.0) or since > 5.0:
             await tr.set_grade(g, crr, cw)
-            self._sent_grade, self._sent_at, self._sent_erg = key, now, None
+            self._sent_grade, self._sent_at, self._sent_erg = (g, self.gear, cw), now, None
 
     # --------------------------------------------------------- reporting --
     def snapshot(self) -> dict:
@@ -311,6 +379,8 @@ class RideSession:
             "route_id": self.route.id, "route_name": self.route.name, "state": self.state,
             "mode": self.mode, "erg_watts": self.erg_watts, "gear": self.gear, "gears": GEAR_MAX,
             "gear_ratio": self.gear_ratio, "gear_factor": round(self.gear_factor, 2),
+            "gear_effort": None if (ge := self.gear_effort(pos.grade)) is None else round(ge, 2),
+            "virtual_shifting": self.settings.virtual_shifting,
             "distance": round(self.distance, 1), "route_length": self.route.length,
             "lat": pos.lat, "lon": pos.lon, "ele": round(pos.ele, 1), "grade": round(pos.grade, 1),
             "heading": round(pos.heading, 1), "trainer_grade": round(self.trainer_grade(pos.grade), 1),

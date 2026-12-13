@@ -73,8 +73,15 @@ class Settings:
     drivetrain_efficiency: float = 0.97
 
     # Trainer behaviour
-    trainer_difficulty: float = 0.5   # like Zwift's slider: fraction of real grade sent
-    max_trainer_grade: float = 20.0   # clamp in %
+    trainer_difficulty: float = 0.5   # like Zwift's slider: fraction of the route grade felt
+    # Virtual gears on a smart trainer: "equivalent_grade" sends the whole force of the
+    # virtual gear (route grade, rolling and air drag at the road speed the gear gives) as one
+    # grade, which every FTMS trainer honours; "scaled" (the old model) scales grade, crr and
+    # cw by the gear, which trainers that ignore crr/cw (the Zwift Hub...) barely feel.
+    virtual_shifting: str = "equivalent_grade"
+    # Safety clamp in % on what is sent (after the gear): 20 % at 85 rpm in 36x15 already
+    # takes ~1300 W, so it only bites in absurd cases; -10 % lets the trainer spin freely
+    max_trainer_grade: float = 20.0
     min_trainer_grade: float = -10.0
     # The real gear your chain sits in while you use virtual gears (big ring / cog teeth).
     # Virtual gear ratios are felt relative to it; 36x15 = 2.40 makes gear 12 neutral.
