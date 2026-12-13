@@ -931,8 +931,10 @@ function updateHud(s) {
   else if (now - lastProfileDraw > 1000) {
     lastProfileDraw = now;
     const r = app.rideRoute || app.route;
-    pacers.drawOnProfile($('#profile'), drawHudProfile(s.distance), r && r.loop ? r.distance_m : 0);
-    drawMinimap(s, pacers.dots());
+    // a loop is ridden lap after lap: the profile and map show where you are on this lap
+    const lapD = r && r.loop && r.distance_m > 0 ? s.distance % r.distance_m : s.distance;
+    pacers.drawOnProfile($('#profile'), drawHudProfile(lapD), r && r.loop ? r.distance_m : 0);
+    drawMinimap({ ...s, distance: lapD }, pacers.dots());
   }
   const w = s.workout;
   if (w && app.wk) {
