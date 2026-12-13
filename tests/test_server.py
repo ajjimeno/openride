@@ -539,7 +539,7 @@ def test_group_ride_over_a_relay(env, monkeypatch, tmp_path):
             await wait(lambda: sorted(x["name"] for x in ac.group_riders()) == ["Ann", "Ben"], "A never saw B")
 
             # B copies A's route through the relay and rides it with A
-            await wait(lambda: any(rid in room.routes for room in relay.rooms.values()), "route never shared")
+            await wait(lambda: any(room.find_route(rid) for room in relay.rooms.values()), "route never shared")
             r = await b.post("/api/group/route", json={"route_id": rid})
             assert r.status == 200 and (await r.json())["id"] == rid
             bws = await b.ws_connect("/ws")

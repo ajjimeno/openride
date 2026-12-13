@@ -10,6 +10,13 @@ an online ride, which makes the code, and the others join with the relay's addre
 code. The route each rider is on is passed through the relay so the others can copy it. Each openride sends where its rider is a few times a second and
 gets everyone back; riders on the same route then see each other on the road. Only positions
 and the numbers on the rider list are shared: no rides, settings or devices.
+
+Same road: each rider's state carries ``route_hash``, the route.route_fingerprint of the
+route they ride. Riders count as on the same road when their fingerprints match (by route
+id only when one of them has none, as older openrides). "Ride with" copies the other
+rider's route when ours differs, checks its fingerprint and keeps it as a separate local
+route "<name> (group copy)" (route.save_copy). A relay keeps routes by fingerprint and
+``GET /api/routes/{id}?hash=`` picks the one asked for.
 """
 from __future__ import annotations
 
@@ -24,6 +31,7 @@ from typing import Callable, Optional
 import aiohttp
 
 from .look import clean_look
+from .route import ROUTE_HASH, route_fingerprint
 
 log = logging.getLogger("openride.group")
 
@@ -57,6 +65,7 @@ def clean(r: dict) -> Optional[dict]:
         "name": (str(r.get("name") or "").strip() or "Rider")[:24],
         "route_id": route if re.fullmatch(r"[a-f0-9]{6,32}", route) else None,
         "route_name": str(r.get("route_name") or "")[:80],
+        "route_hash": str(r["route_hash"]) if ROUTE_HASH.match(str(r.get("route_hash") or "")) else None,
         "out_and_back": bool(r.get("out_and_back")),
         "state": r.get("state") if r.get("state") in _STATES else "menu",
         "distance": num("distance", 0, 1e6),
@@ -68,6 +77,15 @@ def clean(r: dict) -> Optional[dict]:
         # how they look on the road (validated key by key; None: the app picks a kit)
         "look": clean_look(r["look"]) if isinstance(r.get("look"), dict) and r["look"] else None,
     }
+
+
+def same_route(a: dict, b: dict) -> bool:
+    """Two riders (``clean`` dicts or alike) on the same road: equal fingerprints, or equal
+    route ids when either has no fingerprint (an older openride)."""
+    ha, hb = a.get("route_hash"), b.get("route_hash")
+    if ha and hb:
+        return ha == hb
+    return bool(a.get("route_id")) and a.get("route_id") == b.get("route_id")
 
 
 def clean_route(d) -> Optional[dict]:
@@ -277,12 +295,15 @@ class GroupLink:
                 return
             await asyncio.sleep(SEND_EVERY)
 
-    async def fetch_route(self, rid: str) -> dict:
-        """Copy one of the host's routes (so every rider rides the same road)."""
+    async def fetch_route(self, rid: str, route_hash: Optional[str] = None) -> dict:
+        """Copy one of the host's routes (so every rider rides the same road). The caller
+        checks ``route_hash``; a relay uses it to pick the right one of routes with that id."""
         if not re.fullmatch(r"[a-f0-9]{6,32}", rid):
             raise KeyError(rid)
+        q = {"hash": route_hash} if route_hash and ROUTE_HASH.match(route_hash) else None
         async with aiohttp.ClientSession(headers={CODE_HEADER: self.code}) as http:
-            async with http.get(f"{self.base}/api/routes/{rid}", timeout=aiohttp.ClientTimeout(total=30)) as r:
+            async with http.get(f"{self.base}/api/routes/{rid}", params=q,
+                                timeout=aiohttp.ClientTimeout(total=30)) as r:
                 if r.status != 200:
                     raise KeyError(rid)
                 data = await r.json()
@@ -317,10 +338,19 @@ class Room:
         self.empty_since: Optional[float] = time.monotonic()
 
     def keep_route(self, route: dict) -> None:
-        self.routes.pop(route["id"], None)
-        self.routes[route["id"]] = route
+        """Kept by fingerprint: two riders' different routes with one id are both kept."""
+        key = route_fingerprint(route)
+        self.routes.pop(key, None)
+        self.routes[key] = route
         while len(self.routes) > Relay.ROUTES_PER_ROOM:
             self.routes.pop(next(iter(self.routes)))
+
+    def find_route(self, rid: str, route_hash: Optional[str] = None) -> Optional[dict]:
+        """The route with that fingerprint (and id), or without one the latest with the id."""
+        if route_hash:
+            r = self.routes.get(route_hash)
+            return r if r is not None and r["id"] == rid else None
+        return next((r for r in reversed(list(self.routes.values())) if r["id"] == rid), None)
 
 
 class Relay:
@@ -388,7 +418,7 @@ class Relay:
         from aiohttp import web
         key = room_key(request.headers.get(CODE_HEADER, ""))
         room = self.rooms.get(key) if key else None
-        r = room.routes.get(request.match_info["rid"]) if room else None
+        r = room.find_route(request.match_info["rid"], request.query.get("hash") or None) if room else None
         if r is None:
             raise web.HTTPNotFound()
         return web.json_response(r)
