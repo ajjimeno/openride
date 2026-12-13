@@ -71,6 +71,9 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   drills, a ramp test and a 20-minute FTP test. They can be filtered by category and show their
   length and estimated TSS. You can also import any `.zwo` file, or the custom workouts in your
   Zwift folder in one click. Intensity `[` `]`, skip segment `S`, ERG on/off `E`.
+- **Training & progress (optional)**: power curve, FTP estimates from hard efforts (you
+  accept them, or not), fitness / fatigue / form and weekly totals, and adaptive multi-week
+  training plans with today's workout one click away. Off unless you turn it on.
 - **Ride history**: power, target, HR, cadence, speed and elevation every second. Per-interval
   results (target vs. actual, % compliance, HR, cadence), NP / IF / TSS, charts. **TCX export with
   one lap per interval.** Delete rides one at a time or several at once, in the app or with
@@ -724,6 +727,42 @@ its own and has not yet been tested against real hardware.
   export them.
 - Zwift's own built-in workout library is Zwift's content and is not bundled.
 
+## Training & progress (optional)
+
+Off by default: tick *Training & progress* in the Rider tab. While it is off nothing of it
+shows and nothing extra is computed or stored.
+
+- **Progress tab**: today's fitness (CTL, the 42-day weighted average of daily TSS), fatigue
+  (ATL, 7 days) and form (TSB = fitness − fatigue going into the day), charted over 6 weeks,
+  4 months or a year; your **power curve** (best average power for 1 s … 60 min, all-time and
+  the last 6 weeks, in W or W/kg with each ride's own weight); and weekly totals (time,
+  distance, TSS, climbing). Tap a chart for the values.
+- **FTP from your rides**: 95 % of your best 20 min (when it was a hard effort, at least 88 %
+  of your FTP), a critical-power fit of your 3–20 min bests, or an FTP test workout (ramp:
+  75 % of the best minute; 20 min test: 95 %), from the last 6 weeks. The Progress tab shows the
+  estimate, how it was made and the rides it came from; *Use* sets your FTP (kept in an FTP
+  history), *Ignore* hides it until the estimate changes. FTP never changes by itself, and
+  ordinary rides only ever suggest raising it (an ERG sweet-spot session holds 90 % on purpose);
+  a test may lower it.
+- **Training plans**: *FTP builder* (6 weeks), *Base* (8 weeks) and *Climbing* (6 weeks), built
+  from the workout library and generated workouts. Pick one and 2–6 rides a week; the plan puts
+  the sessions on a calendar (hard days apart) and *Today's workout* appears on the Workouts
+  tab, ridden with one click on the selected route. It adapts:
+  - a plan workout ridden (or another ride that day with ≥ 60 % of its TSS) is *done*; a day
+    that passes without one is *missed*; a finished week with half or more missed is repeated
+    (at most twice) and the rest of the plan moves back;
+  - after a plan ride, *How hard was it?*: *Easy* raises the next workouts' intensity 3 %,
+    *Hard* lowers it 3 % (85–110 %); two *Hard* in a row also turn the next hard session into
+    an endurance ride;
+  - targets are in % of FTP, so accepting a new FTP rescales them; an intensity above 100 %
+    is folded into the new FTP rather than counted twice;
+  - *Pause* keeps the plan where it is and *Resume* moves the remaining sessions on by the days
+    paused; *Quit plan* ends it (your rides stay).
+
+The Progress tab reads a small cache, `training/index.json` (each ride's date, TSS and best
+efforts), updated with new or changed rides when it is opened and rebuilt from `activities/`
+if it is deleted; a few hundred rides take a second or two the first time.
+
 ## Strava and intervals.icu
 
 Every ride can go to Strava (as a *Virtual Ride*) and/or intervals.icu, by hand from the ride
@@ -791,6 +830,8 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `profiles.json` | rider profiles (the JSON `profile_store`), including roster bots |
 | `race/` | the in-process race server: events, results and their routes |
 | `race_tokens.json` | your rider key, sign-up and event admin tokens and invite codes, per race server |
+| `training/` | training & progress (when on): the ride index cache and your FTP history (`ftp.json`) |
+| `plan.json` | your training plan and how it has adapted |
 | `account.json` | your openride accounts app token, if you signed in (Settings) |
 | `race-server/` | `openride race-server`'s data (events, results, routes) |
 | `models/` | optional: your own rider model, `rider.glb` (see *Your look*) |
@@ -869,11 +910,16 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
   simulated devices, then checks the saved activity and TCX.
+- `tests/test_training.py`: training & progress: the power curve on known arrays, the FTP
+  estimates, CTL/ATL/TSB against the reference recurrence, the ride index (incremental,
+  rebuilt when missing, fast on 300 rides), plan scheduling and every adaptation rule, the off
+  switch, and a plan workout ridden over the WebSocket.
 - `tests/test_race_*.py`: competitions: events, profiles, the engine and bots, the race server
   (HTTP and websocket), the client, the UI's pure helpers, and `test_race_e2e.py` with the
   real parts together (in-process and over the network).
 - `scripts/smoke_browser.py`: loads the real page in headless Chrome, builds the 3D world for
-  every route, rides, ends the ride, races a ghost, then rides a race against ~30 bots
+  every route, rides, ends the ride, races a ghost, turns training & progress on (Progress
+  tab, a plan, today's workout) and off again, then rides a race against ~30 bots
   (waiting room, gun, leaderboard, follow a rider, abandon, watch), and fails on any
   JavaScript error. Run it from pytest with
   `OPENRIDE_BROWSER_TEST=1`.
