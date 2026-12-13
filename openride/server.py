@@ -26,6 +26,7 @@ from . import config, places
 from .ble.devices import EFFORT_MAX, EFFORT_MIN, ROLES, DeviceManager
 from . import ghost as ghosts
 from . import group as groups
+from . import netguard
 from . import osm
 from . import training_api
 from . import motivation_api
@@ -363,8 +364,17 @@ class App:
         w = self.training.plan_workout(wid) if wid.startswith("plan-") and self.training else None
         return w if w is not None else self.workouts.get(wid)
 
+    # never through the API: the --lan sign-in secret, and what loads code or opens files
+    # (profile_store is a python import or a file path): edit settings.json for those
+    SETTINGS_FILE_ONLY = ("tile_sources", "profile_store", "network_pin", "network_secret")
+
+    def settings_view(self) -> dict:
+        d = self.settings.to_dict()
+        d.pop("network_secret", None)     # with the PIN it makes the --lan sign-in cookie
+        return d
+
     async def get_settings(self, request):
-        return web.json_response(self.settings.to_dict())
+        return web.json_response(self.settings_view())
 
     async def put_settings(self, request):
         try:
@@ -373,7 +383,8 @@ class App:
             data = None
         if not isinstance(data, dict):
             return web.json_response({"error": "settings must be a JSON object"}, status=400)
-        data.pop("tile_sources", None)  # edit settings.json by hand for those
+        for k in self.SETTINGS_FILE_ONLY:     # edit settings.json by hand for those
+            data.pop(k, None)
         for k in ("max_hr", "lthr"):
             if data.get(k) in ("", None) and k in data:
                 data[k] = 0
@@ -388,7 +399,7 @@ class App:
             return web.json_response({"error": f"Not saved: {e}", "fields": e.errors}, status=400)
         self.settings.save()
         self._configure_devices()
-        return web.json_response(self.settings.to_dict())
+        return web.json_response(self.settings_view())
 
     async def list_activities(self, request):
         return web.json_response(await asyncio.to_thread(self._activity_summaries))
@@ -1166,7 +1177,15 @@ class App:
 # On `serve --lan` other devices (a tablet as the screen) can reach openride. This computer
 # is always trusted; any other device must enter the PIN once, and then carries a cookie.
 AUTH_COOKIE = "openride_auth"
-_failed: dict[str, list[float]] = {}
+_failed = netguard.Attempts()      # wrong PINs / group codes, per address and overall
+
+
+def _attempts() -> netguard.Attempts:
+    """The sign-in attempt counter (a test may reset it by setting ``_failed`` to {})."""
+    global _failed
+    if not isinstance(_failed, netguard.Attempts):
+        _failed = netguard.Attempts()
+    return _failed
 
 LOGIN_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>openride</title><style>body{font-family:system-ui,sans-serif;background:#12161d;color:#e8edf4;display:flex;
@@ -1201,10 +1220,22 @@ def ensure_pin(settings: config.Settings) -> str:
     return settings.network_pin
 
 
-def _locked_out(ip: str) -> bool:
-    recent = [t for t in _failed.get(ip, []) if time.time() - t < 300]
-    _failed[ip] = recent
-    return len(recent) >= 5
+@web.middleware
+async def local_guard(request, handler):
+    """Only openride's own page may use the server (netguard.py): the Host it was opened
+    as, the Origin of state-changing requests and WebSockets, JSON bodies."""
+    refused = netguard.check(request, request.app[CORE].lan)
+    if refused is not None:
+        status, text = refused
+        log.warning("refused %s %s (Host %r, Origin %r): %s", request.method, request.path,
+                    request.host, request.headers.get("Origin"), text)
+        raise _refusal(status, text)
+    return await handler(request)
+
+
+def _refusal(status: int, text: str) -> web.HTTPException:
+    return {421: web.HTTPMisdirectedRequest, 403: web.HTTPForbidden,
+            415: web.HTTPUnsupportedMediaType}[status](text=text)
 
 
 @web.middleware
@@ -1218,13 +1249,13 @@ async def network_auth(request, handler):
     if code is not None:
         # another rider's openride: the group code opens the group socket and route copies, nothing else
         ip = request.remote or "?"
-        if _locked_out(ip):
+        stamp = _attempts().take(ip)      # counted now, before anything is awaited
+        if stamp is None:
             raise web.HTTPTooManyRequests(text="too many wrong codes: wait five minutes")
-        if not (s.group_code and hmac.compare_digest(code.strip(), s.group_code)):
-            _failed.setdefault(ip, []).append(time.time())
+        if not (s.group_code and hmac.compare_digest(code.strip().encode(), s.group_code.encode())):
             await asyncio.sleep(1)
             raise web.HTTPUnauthorized(text="wrong group code")
-        _failed.pop(ip, None)
+        _attempts().ok(ip, stamp)
         if request.path == "/api/group/ws" or (request.method == "GET" and re.fullmatch(r"/api/routes/[a-f0-9]{6,32}", request.path)):
             return await handler(request)
         raise web.HTTPForbidden(text="the group code only opens group rides")
@@ -1232,20 +1263,22 @@ async def network_auth(request, handler):
         msg = ""
         if request.method == "POST":
             ip = request.remote or "?"
-            if _locked_out(ip):
+            # count the attempt before reading the body: requests sent together can't all
+            # pass the check while their bodies are still on the way
+            stamp = _attempts().take(ip)
+            if stamp is None:
                 msg = "Too many wrong PINs: wait five minutes"
             else:
                 pin = (await request.post()).get("pin", "")
-                if hmac.compare_digest(str(pin).strip(), s.network_pin):
-                    _failed.pop(ip, None)
+                if hmac.compare_digest(str(pin).strip().encode(), s.network_pin.encode()):
+                    _attempts().ok(ip, stamp)
                     resp = web.HTTPFound("/")
                     resp.set_cookie(AUTH_COOKIE, _auth_token(s), max_age=365 * 86400, httponly=True, samesite="Strict")
                     raise resp
-                _failed.setdefault(ip, []).append(time.time())
                 await asyncio.sleep(1)
                 msg = "Wrong PIN"
         return web.Response(text=LOGIN_PAGE % msg, content_type="text/html")
-    if hmac.compare_digest(request.cookies.get(AUTH_COOKIE, ""), _auth_token(s)):
+    if hmac.compare_digest(request.cookies.get(AUTH_COOKIE, "").encode(), _auth_token(s).encode()):
         return await handler(request)
     if request.path == "/" and request.method == "GET":
         raise web.HTTPFound("/login")
@@ -1300,7 +1333,7 @@ async def no_stale_assets(request, handler):
 
 def make_app(sim: bool = False) -> web.Application:
     core = App(sim=sim)
-    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[network_auth, no_stale_assets, race_errors])
+    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[local_guard, network_auth, no_stale_assets, race_errors])
     app[CORE] = core
     r = app.router
     r.add_get("/", core.index)
