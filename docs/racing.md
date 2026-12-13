@@ -448,8 +448,12 @@ chosen with `openride race-server --auth rider-key|accounts`:
 - `accounts`: riders sign in to openride accounts (`--accounts-url URL`); openride sends its
   accounts app token, and the race server asks the accounts service
   (`POST /api/introspect`, header `X-Openride-Introspect-Key` from
-  `OPENRIDE_ACCOUNTS_INTROSPECT_KEY`) who it is. Answers are cached 60 s (valid) / 10 s
-  (invalid); the accounts service down = 503. The rider id is `acct-<n>` and the name the
+  `OPENRIDE_ACCOUNTS_INTROSPECT_KEY`) who it is. Answers are cached 30 s (valid) / 10 s
+  (invalid); the accounts service down = 503. A disabled account answers inactive, and
+  the cache is skipped where it matters: a rider's websocket hello carries their token
+  (`auth`) and is checked afresh (another account's or an inactive one closes 4401;
+  openrides that send none are let in and logged), and at the gun every connected
+  rider's token is checked again, an inactive account withdrawn (DNF) and dropped. The rider id is `acct-<n>` and the name the
   account's. A ProfileStore keyed by `acct-<n>` gives those riders their stored numbers.
   openride only sends its token to a race server whose `accounts_url` matches its own
   `accounts_url` setting.
@@ -543,8 +547,11 @@ option, but it needs a token in hand, i.e. a long-lived app token for the admin.
 ignored on accounts servers.
 
 Either way the browser gets a random session cookie (`openride_race_admin`, `__Host-` over
-https, HttpOnly, SameSite=Strict, 30 minutes; kept in memory as a SHA-256, so a restart
-signs admins out). Since SameSite=Strict cookies don't come along on a redirect that
+https, HttpOnly, SameSite=Strict, 30 minutes). The server keeps only its SHA-256, the
+admin and the form token in `<data>/admin_sessions.json` (mode 600), so a restart keeps
+admins signed in; on start-up expired sessions are dropped, all of them when the admin key
+(the file keeps a hash of it) or the sign-in kind changed, and an account's when it is no
+longer listed with `--admin`. Since SameSite=Strict cookies don't come along on a redirect that
 started on the accounts site, the callback answers with a page that moves on to `/admin`
 itself (`Refresh: 0`). Sign-ins: 10 failures per address in 15 minutes block it (also the
 right key), 30 attempts of any kind likewise; each failure is logged with the address.

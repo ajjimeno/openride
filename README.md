@@ -379,7 +379,7 @@ admin's id. Who gets in:
 With accounts, the accounts service must list the race server's callback in
 `OPENRIDE_ACCOUNTS_SERVER_CALLBACKS=https://races.example.org/admin/callback`, and the admin's
 account needs two-step login and a login from the last 15 minutes; no app token is made. An
-admin session lasts 30 minutes (a restart ends it), and sign-ins are rate-limited per address.
+admin session lasts 30 minutes (it survives a restart; a new admin key ends them all), and sign-ins are rate-limited per address.
 
 **Rider profiles from a database.** Riders (name, weight, FTP, category, kit, country, and
 which ones are bots) are read through one small interface, `ProfileStore`. openride ships a

@@ -6,7 +6,7 @@ import asyncio
 import json
 
 import pytest
-from aiohttp import web
+from aiohttp import WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer
 
 from openride import cli
@@ -408,7 +408,7 @@ def test_accounts_auth_and_caching(tmp_path, monkeypatch):
             await c.get("/api/race/me", headers=bad)
             assert len(calls) == 3
             await c.get("/api/race/me", headers=good)
-            assert len(calls) == 3                                        # the good one 60 s
+            assert len(calls) == 3                                        # the good one 30 s
             t[0] = 61
             await c.get("/api/race/me", headers=good)
             assert len(calls) == 4
@@ -518,4 +518,94 @@ def test_nothing_private_in_public_responses(hub):
                     assert not bad, (url, bad)
         finally:
             await c.close()
+    asyncio.run(go())
+
+
+def test_disabled_account_is_refused_on_hello_and_at_the_gun(tmp_path, monkeypatch):
+    """The accounts service answers "inactive" for a disabled account: the race server asks
+    again (not from its cache) on every rider hello and, for riders connected, at the gun."""
+    monkeypatch.setattr(RaceHub, "engine_factory", staticmethod(FakeEngine))
+    monkeypatch.setattr(RaceHub, "field_factory", staticmethod(fake_field))
+    disabled = set()
+
+    def accounts():
+        async def introspect(request):
+            tok = (await request.json()).get("token")
+            who = {"ann-token-0123456789x": "acct-42", "bob-token-0123456789x": "acct-43"}.get(tok)
+            if who is None or who in disabled:
+                return web.json_response({"active": False})
+            return web.json_response({"active": True, "id": who, "name": who, "verified": True})
+        app = web.Application()
+        app.router.add_post("/api/introspect", introspect)
+        return app
+
+    async def go():
+        acc = TestServer(accounts())
+        await acc.start_server()
+        t = [0.0]
+        auth = AccountsAuth(str(acc.make_url("")), "ik-secret", clock=lambda: t[0])
+        hub = RaceHub(tmp_path / "race", JsonProfileStore(tmp_path / "p.json"), clock=Clock(), auth=auth,
+                      accounts_url="https://acc.example", policy=Policy(organisers=["acct-42"]))
+        hub.routes.save(flat_route())
+        c = TestClient(TestServer(hub.app()))
+        await c.start_server()
+        hdr = {n: {"Authorization": f"Bearer {n}-token-0123456789x"} for n in ("ann", "bob")}
+        try:
+            eid = (await (await c.post("/api/events", json=body(bots_per_category=0), headers=hdr["ann"])).json())["event"]["id"]
+            entry = {}
+            for n, aid in (("ann", "acct-42"), ("bob", "acct-43")):
+                r = await c.post(f"/api/events/{eid}/entries", json={"profile": prof(aid)}, headers=hdr[n])
+                assert r.status == 201
+                entry[n] = (await r.json())["entry_token"]
+
+            async def hello(n, aid, auth=None):
+                w = await c.ws_connect("/api/race/ws")
+                h = {"type": "hello", "event_id": eid, "role": "rider", "rider_id": aid, "token": entry[n], "proto": P.PROTO}
+                if auth:
+                    h["auth"] = auth
+                await w.send_json(h)
+                return w, await w.receive_json(timeout=5)
+
+            # signed in and active: welcome (the good answer is now cached)
+            ann, m = await hello("ann", "acct-42", "ann-token-0123456789x")
+            assert m["type"] == "welcome"
+            # someone else's sign-in with Ann's entry: refused
+            w, m = await hello("ann", "acct-42", "bob-token-0123456789x")
+            assert m["type"] == "error" and (await w.receive()).data == P.WS_BAD_TOKEN
+            bob, m = await hello("bob", "acct-43", "bob-token-0123456789x")
+            assert m["type"] == "welcome"
+            # Bob's account is disabled: a new hello is refused at once, cache or not
+            disabled.add("acct-43")
+            w, m = await hello("bob", "acct-43", "bob-token-0123456789x")
+            assert m["type"] == "error" and (await w.receive()).data == P.WS_BAD_TOKEN
+            # an older openride (no sign-in in the hello) still connects
+            old, m = await hello("bob", "acct-43")
+            assert m["type"] == "welcome"
+            await old.close()
+            # the gun: connected riders are checked again (Bob, enabled again, connects; the
+            # refusal was kept 10 s); then he is disabled while waiting for the start
+            disabled.discard("acct-43")
+            t[0] += 11
+            bob2, m = await hello("bob", "acct-43", "bob-token-0123456789x")
+            assert m["type"] == "welcome"
+            disabled.add("acct-43")
+            hub.clock.t = NOW + 3600
+            await hub.run_once()
+            L = hub._live[eid]
+            assert L.recheck is not None and await L.recheck == ["acct-43"]
+            assert L.engine.withdrawn == ["acct-43"]
+            msgs = []
+            while True:
+                m = await bob2.receive(timeout=5)
+                if m.type != WSMsgType.TEXT:
+                    break
+                msgs.append(json.loads(m.data))
+            assert {"type": "error", "message": "your account can't race on this server"} in msgs
+            assert bob2.close_code == P.WS_BAD_TOKEN
+            for w in (ann, bob):
+                await w.close()
+        finally:
+            await c.close()
+            await acc.close()
+            await auth.close()
     asyncio.run(go())

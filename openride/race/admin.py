@@ -21,8 +21,11 @@ Who is an admin:
   ``OPENRIDE_RACE_ADMIN_KEY``, at least 24 characters), compared in constant time.
 
 Either way the browser then holds a random admin session cookie (HttpOnly, SameSite=Strict,
-``__Host-`` over https, 30 minutes, kept here in memory as a hash: a restart signs admins
-out). Every form carries the session's CSRF token. Logins are rate limited per address;
+``__Host-`` over https, 30 minutes). The server keeps only its sha256, with the admin, the
+CSRF token and the expiry, in ``<data>/admin_sessions.json`` (mode 600), so a restart
+does not sign admins out. On loading, expired sessions are dropped, and so are all of them
+when the admin key changed (the file keeps a hash of it) or the sign-in kind changed, and
+an account's when it is no longer in ``--admin``. Every form carries the session's CSRF token. Logins are rate limited per address;
 every sign-in and every action goes to the moderation log with the admin's id.
 """
 from __future__ import annotations
@@ -30,7 +33,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import logging
+import os
 import secrets
 import time
 from html import escape
@@ -49,6 +54,7 @@ ADMIN_COOKIE = "openride_race_admin"          # "__Host-openride_race_admin" ove
 CSRF_COOKIE = "openride_race_admin_csrf"      # the login form's token, before there is a session
 STATE_COOKIE = "openride_race_admin_state"    # ties the trip to the accounts service to this browser
 SESSION_TTL_S = 1800.0
+SESSIONS_FILE = "admin_sessions.json"
 MAX_SESSIONS = 200
 LOGIN_FAILS_PER_IP = (10, 900.0)              # wrong admin keys / refused sign-ins per address
 LOGIN_TRIPS_PER_IP = (30, 900.0)              # sign-in attempts of any kind per address
@@ -86,8 +92,9 @@ def _same(a: str, b: str) -> bool:
 class _Session:
     __slots__ = ("id", "name", "csrf", "expires")
 
-    def __init__(self, aid: str, name: str, expires: float):
-        self.id, self.name, self.csrf, self.expires = aid, name, secrets.token_urlsafe(24), expires
+    def __init__(self, aid: str, name: str, expires: float, csrf: str = ""):
+        self.id, self.name, self.expires = aid, name, expires
+        self.csrf = csrf or secrets.token_urlsafe(24)
 
 
 class RaceAdmin:
@@ -111,10 +118,11 @@ class RaceAdmin:
             if u.scheme not in ("http", "https") or not u.netloc or u.path:
                 raise ValueError("admins signing in with openride accounts need --public-url "
                                  "(this server's address, like https://race.example.org)")
-        self._sessions: dict = {}        # sha256(cookie) -> _Session
+        self._sessions: dict = {}        # sha256(cookie) -> _Session (also in SESSIONS_FILE)
         self._fails: dict = {}           # address -> deque (hub._allow books)
         self._trips: dict = {}
         self._http = None
+        self._load_sessions()
         hub.admin = self
 
     @property
@@ -129,6 +137,51 @@ class RaceAdmin:
         return self.public_url + CALLBACK_PATH
 
     # ---- sessions ------------------------------------------------------------------------
+    @property
+    def _sessions_path(self) -> Path:
+        return Path(self.hub.dir) / SESSIONS_FILE
+
+    def _who_signs_in(self) -> str:
+        """What a stored session was made under: the sign-in kind and, for the admin key, a
+        hash of it. A different one at start-up signs everyone out."""
+        return "accounts" if self.mode == "accounts" else "key:" + _sha("openride race admin key|" + self.key)
+
+    def _load_sessions(self) -> None:
+        try:
+            doc = json.loads(self._sessions_path.read_text())
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError):
+            log.warning("%s is damaged: admins sign in again", self._sessions_path)
+            return
+        if not isinstance(doc, dict) or not self.enabled or not _same(str(doc.get("who") or ""), self._who_signs_in()):
+            self._save_sessions()                  # a new key or kind: nobody stays signed in
+            return
+        now = self.clock()
+        for h, d in (doc.get("sessions") or {}).items():
+            try:
+                s = _Session(str(d["id"]), str(d["name"]), float(d["expires"]), str(d["csrf"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if len(h) != 64 or s.expires <= now or not s.csrf:
+                continue
+            if self.mode == "accounts" and s.id not in self.admins:
+                continue                           # no longer an admin
+            self._sessions[h] = s
+
+    def _save_sessions(self) -> None:
+        doc = {"who": self._who_signs_in(), "sessions": {
+            h: {"id": s.id, "name": s.name, "csrf": s.csrf, "expires": s.expires} for h, s in self._sessions.items()}}
+        p = self._sessions_path
+        tmp = p.with_name(p.name + ".part")
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump(doc, f, separators=(",", ":"))
+            os.replace(tmp, p)
+        except OSError:
+            log.exception("could not save the admin sessions (a restart signs admins out)")
+
     def _secure(self, request) -> bool:
         return (self.public_url.startswith("https://") or request.scheme == "https"
                 or (self.hub.trust_proxy and request.headers.get("X-Forwarded-Proto", "").lower() == "https"))
@@ -157,14 +210,15 @@ class RaceAdmin:
                 del self._sessions[k]
         tok = secrets.token_urlsafe(32)
         self._sessions[_sha(tok)] = _Session(aid, name, now + SESSION_TTL_S)
+        self._save_sessions()
         resp.set_cookie(self._cookie_name(request), tok, max_age=int(SESSION_TTL_S), httponly=True,
                         samesite="Strict", secure=self._secure(request), path="/")
         resp.del_cookie(CSRF_COOKIE, path="/admin")
 
     def _end_session(self, request, resp) -> None:
         tok = request.cookies.get(self._cookie_name(request), "")
-        if tok:
-            self._sessions.pop(_sha(tok), None)
+        if tok and self._sessions.pop(_sha(tok), None) is not None:
+            self._save_sessions()
         resp.set_cookie(self._cookie_name(request), "", max_age=0, httponly=True, samesite="Strict",
                         secure=self._secure(request), path="/")
 

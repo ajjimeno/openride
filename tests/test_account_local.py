@@ -120,7 +120,7 @@ class StubAccountsAuth:
     def __init__(self):
         self.seen = []
 
-    async def authenticate(self, request_or_hello):
+    async def authenticate(self, request_or_hello, fresh=False):
         tok = bearer(request_or_hello)
         self.seen.append(tok)
         return Identity("acct-7", "Ann Account", True) if tok == TOKEN else None

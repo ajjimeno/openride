@@ -71,8 +71,10 @@ def _id(v: Any) -> Optional[str]:
 # ------------------------------------------------------------ rider -> hub --
 def clean_hello(d: Any) -> Optional[dict]:
     """{"type": "hello", "event_id", "role": "rider"|"spectator", "rider_id", "token", "proto",
-    "route_hash"}. ``route_hash`` (riders): route.route_fingerprint of the road they ride,
-    None when missing (older openrides); a malformed one makes the hello bad."""
+    "route_hash", "auth"}. ``route_hash`` (riders): route.route_fingerprint of the road they
+    ride, None when missing (older openrides); a malformed one makes the hello bad.
+    ``auth`` (riders): the credential the rider signs in with (an accounts server checks it
+    again on every hello, auth.bearer reads it), "" when missing (older openrides)."""
     if not isinstance(d, dict) or d.get("type") != "hello":
         return None
     eid, role = str(d.get("event_id") or ""), d.get("role")
@@ -85,6 +87,8 @@ def clean_hello(d: Any) -> Optional[dict]:
         if rid is None or not 8 <= len(tok) <= 128:
             return None
         out.update(rider_id=rid, token=tok)
+        auth = d.get("auth")
+        out["auth"] = auth if isinstance(auth, str) and len(auth) <= 256 else ""
         h = d.get("route_hash")
         if h not in (None, ""):
             if not ROUTE_HASH.match(str(h)):

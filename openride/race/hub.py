@@ -158,12 +158,14 @@ def _apply_review(res: dict, rid: str, decision: str) -> None:
 
 
 class _Sub:
-    __slots__ = ("send", "rider_id", "on_replaced", "route_hash", "on_route_changed")
+    __slots__ = ("send", "rider_id", "on_replaced", "route_hash", "on_route_changed", "credential", "on_refused")
 
     def __init__(self, send: Send, rider_id: Optional[str], on_replaced: Optional[Callable[[], None]] = None,
-                 route_hash: Optional[str] = None, on_route_changed: Optional[Callable[[], None]] = None):
+                 route_hash: Optional[str] = None, on_route_changed: Optional[Callable[[], None]] = None,
+                 credential: str = "", on_refused: Optional[Callable[[], None]] = None):
         self.send, self.rider_id, self.on_replaced = send, rider_id, on_replaced
         self.route_hash, self.on_route_changed = route_hash, on_route_changed
+        self.credential, self.on_refused = credential, on_refused   # the hello's sign-in (accounts), re-checked at the gun
 
 
 ROUTE_MISMATCH = "Your copy of the route differs from the race's; re-join to download it"
@@ -180,6 +182,7 @@ class _Live:
         self.last: float = 0.0               # clock of the last engine tick
         self.next_broadcast: float = 0.0
         self.finished_at: Optional[float] = None
+        self.recheck: Optional[asyncio.Task] = None   # the sign-ins checked again at the gun
 
 
 class RaceHub:
@@ -358,6 +361,43 @@ class RaceHub:
         self._broadcast(ev.id, {"type": "field", "riders": L.engine.field()})
         L.next_broadcast = now
         self._tick(L, now)
+        if self.auth.kind == "accounts" and any(s.credential for s in self._subs.get(ev.id, ())):
+            try:
+                L.recheck = asyncio.get_running_loop().create_task(self._recheck_riders(ev.id))
+            except RuntimeError:          # no event loop (a test stepping the hub by hand)
+                pass
+
+    async def _recheck_riders(self, eid: str) -> list:
+        """At the gun, on an accounts server: ask the accounts service again (not its cache)
+        about every connected rider's sign-in. A disabled (or signed out) account, or one
+        that is banned now, is withdrawn (DNF) and dropped. Returns the riders refused; when
+        the service can't be asked they race on (logged)."""
+        refused = []
+        for s in [x for x in self._subs.get(eid, ()) if x.rider_id and x.credential]:
+            try:
+                ident = await self.identify({"auth": s.credential}, fresh=True)
+                ok = ident is not None and ident.id == s.rider_id
+            except RaceError as e:
+                if e.status == 503:
+                    log.warning("race %s: rider %s not checked again at the start (%s)", eid, s.rider_id, e.message)
+                    continue
+                ok = False
+            if ok:
+                continue
+            refused.append(s.rider_id)
+            log.info("race %s: rider %s withdrawn at the start: the account is no longer active", eid, s.rider_id)
+            try:
+                self._withdraw(self._event(eid, hidden_ok=True), s.rider_id)
+            except RaceError:
+                pass
+            self._deliver(eid, s, {"type": "error", "message": "your account can't race on this server"})
+            self._drop(eid, s)
+            if s.on_refused is not None:
+                try:
+                    s.on_refused()
+                except Exception:
+                    pass
+        return refused
 
     def _tick(self, L: _Live, now: float) -> None:
         eng, ev = L.engine, L.event
@@ -534,14 +574,15 @@ class RaceHub:
         return True
 
     # ---- who is who ----------------------------------------------------------------------
-    async def identify(self, request_or_hello: Any) -> Optional[Identity]:
+    async def identify(self, request_or_hello: Any, fresh: bool = False) -> Optional[Identity]:
         """The Identity the request's bearer credential proves, None when it carries none.
         RaceError 401 for a credential that is not valid here, 503 when the accounts service
-        can't be asked, 403 for a banned rider."""
+        can't be asked, 403 for a banned rider. ``fresh``: not from the accounts cache."""
         if not bearer(request_or_hello):
             return None
         try:
-            ident = await self.auth.authenticate(request_or_hello)
+            ident = await (self.auth.authenticate(request_or_hello, fresh=True) if fresh   # not every
+                           else self.auth.authenticate(request_or_hello))               # authenticator caches
         except AuthUnavailable as e:
             raise RaceError(503, f"this race server can't check sign-ins right now ({e})") from None
         if ident is None:
@@ -1238,7 +1279,8 @@ class RaceHub:
     def subscribe(self, eid: str, send: Send, rider_id: Optional[str] = None,
                   token: Optional[str] = None, on_replaced: Optional[Callable[[], None]] = None, *,
                   route_hash: Optional[str] = None,
-                  on_route_changed: Optional[Callable[[], None]] = None) -> Callable[[], None]:
+                  on_route_changed: Optional[Callable[[], None]] = None,
+                  credential: str = "", on_refused: Optional[Callable[[], None]] = None) -> Callable[[], None]:
         """Follow an event's live messages: immediately "welcome", then "field" (if the
         waiting room is open), then every "field" / "tick" / "results" / "cancelled" (see
         docs/racing.md, "Websocket"). With rider_id+token the subscriber also speaks for
@@ -1251,7 +1293,9 @@ class RaceHub:
         the event's: else RaceError 412 (websocket WS_ROUTE_MISMATCH). None (an openride
         from before fingerprints) or an event without route_hash: not checked, logged.
         Spectators are not checked. If the event's road changes later, the rider gets an
-        "error", is dropped and ``on_route_changed`` is called."""
+        "error", is dropped and ``on_route_changed`` is called. ``credential`` (an accounts
+        server, from the hello) is checked again at the gun: an account no longer active is
+        withdrawn (DNF), gets an "error", is dropped and ``on_refused`` is called."""
         ev, now = self._event(eid), self.clock()
         if rider_id is not None:
             self._entrant(ev, rider_id, token)
@@ -1277,7 +1321,8 @@ class RaceHub:
             if not subs:
                 del self._subs[ev.id]
             raise RaceError(429, "too many riders and spectators on this event")
-        s = _Sub(send, rider_id, on_replaced, route_hash if rider_id else None, on_route_changed)
+        s = _Sub(send, rider_id, on_replaced, route_hash if rider_id else None, on_route_changed,
+                 credential if rider_id else "", on_refused)
         subs.append(s)
         L = self._live.get(ev.id)
         eng = L and (L.engine or L.preview)
@@ -1604,6 +1649,25 @@ class RaceHub:
                     await ws.send_str(json.dumps(m, separators=(",", ":")))
 
             eid, rid = hello["event_id"], hello["rider_id"]
+            credential = ""
+            if rid is not None and self.auth.kind == "accounts":
+                # a rider's sign-in is asked again on every hello (not from the cache): a
+                # disabled account can't come back to a race. Older openrides send none.
+                credential = bearer(hello)
+                if credential:
+                    try:
+                        ident = await self.identify(hello, fresh=True)
+                    except RaceError as e:
+                        if e.status != 503:
+                            await refuse(P.WS_BAD_TOKEN, e.message)
+                            return ws
+                        log.warning("event %s: rider %s's sign-in not checked (%s)", eid, rid, e.message)
+                    else:
+                        if ident is None or ident.id != rid:
+                            await refuse(P.WS_BAD_TOKEN, "that sign-in is not this rider's")
+                            return ws
+                else:
+                    log.info("event %s: rider %s connected without their sign-in (older openride)", eid, rid)
             try:
                 unsubscribe = self.subscribe(
                     eid, send, rid, hello["token"],
@@ -1611,7 +1675,10 @@ class RaceHub:
                         ws.close(code=P.WS_REPLACED, message=b"connected again from another openride")),
                     route_hash=hello.get("route_hash"),
                     on_route_changed=lambda: asyncio.ensure_future(
-                        ws.close(code=P.WS_ROUTE_MISMATCH, message=b"the race's route changed")))
+                        ws.close(code=P.WS_ROUTE_MISMATCH, message=b"the race's route changed")),
+                    credential=credential,
+                    on_refused=lambda: asyncio.ensure_future(
+                        ws.close(code=P.WS_BAD_TOKEN, message=b"your account can't race on this server")))
             except RaceError as e:
                 code = {404: P.WS_NO_EVENT, 403: P.WS_BAD_TOKEN, 412: P.WS_ROUTE_MISMATCH}.get(e.status, 1013)
                 if e.status == 404 and rid is not None and "signed" in e.message:

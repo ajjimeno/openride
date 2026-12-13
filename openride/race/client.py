@@ -403,11 +403,15 @@ class RemoteFeed(RaceFeed):
     """Websocket to a central race server, reconnecting every 3 s until closed."""
 
     def __init__(self, base: str, eid: str, on_message: OnMessage, rider_id: Optional[str] = None,
-                 token: Optional[str] = None, route_hash: Optional[str] = None):
+                 token: Optional[str] = None, route_hash: Optional[str] = None,
+                 auth: Optional[Callable[[], Any]] = None):
+        """``auth``: gives our sign-in credential (sync or async), sent in a rider's hello;
+        an accounts race server checks it on every connection."""
         super().__init__(eid, on_message, rider_id)
         self.url = base + "/api/race/ws"
         self.token = token
         self.route_hash = route_hash
+        self.auth = auth
         self._samples: list[tuple[float, float]] = []    # (rtt, offset)
         self._task: Optional[asyncio.Task] = None
         self._ws = None
@@ -435,6 +439,15 @@ class RemoteFeed(RaceFeed):
         if self.rider_id and self.route_hash:
             hello["route_hash"] = self.route_hash
         while self.status != "closed":
+            if self.rider_id and self.auth is not None:
+                try:
+                    cred = self.auth()
+                    if inspect.isawaitable(cred):
+                        cred = await cred
+                except Exception:
+                    cred = ""
+                if cred:
+                    hello["auth"] = cred
             try:
                 async with aiohttp.ClientSession() as http:
                     async with http.ws_connect(self.url, heartbeat=30, max_msg_size=MAX_WS_MSG,
@@ -819,7 +832,7 @@ class RemoteRaceClient(RaceClient):
 
     async def connect(self, eid: str, on_message: OnMessage, rider_id: Optional[str] = None,
                       token: Optional[str] = None, route_hash: Optional[str] = None) -> RaceFeed:
-        feed = RemoteFeed(self.url, self._eid(eid), on_message, rider_id, token, route_hash)
+        feed = RemoteFeed(self.url, self._eid(eid), on_message, rider_id, token, route_hash, self.bearer)
         feed.start()
         return feed
 
