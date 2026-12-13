@@ -91,6 +91,12 @@ class Settings:
     # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
     elevation_source: str = "auto"
 
+    # Route builder and climb library: road routing between the points you click. A BRouter
+    # server (brouter.de, or your own) or an OSRM API URL (with /route/v1/ in it); "" =
+    # straight lines only. routing_profile is BRouter's: fastbike, trekking, ...
+    routing_url: str = "https://brouter.de/brouter"
+    routing_profile: str = "fastbike"
+
     # Remembered devices (BLE addresses / ids)
     trainer_address: str = ""
     hr_address: str = ""
