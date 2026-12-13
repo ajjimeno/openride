@@ -185,9 +185,9 @@ function dims(look) {
     // where the hips, shoulders (y, z) and wrists go in each position; bow: how rounded the
     // back is (m; 0 is flat)
     postures: {
-      hoods: { hip: sc(0, 1.01, 0.18), sh: sc(0, 1.345, -0.25), hand: ck(0.2, 0.955, -0.55), head: 0.35, bow: 0.012 },
-      tops: { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.36, -0.22), hand: ck(0.13, 0.905, -0.5), head: 0.25, bow: 0.02 },
-      drops: { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.25, -0.33), hand: ck(0.205, 0.8, -0.585), head: 0.6, bow: -0.004 },
+      hoods: { hip: sc(0, 1.01, 0.18), sh: sc(0, 1.3, -0.29), hand: ck(0.2, 0.955, -0.55), head: 0.45, bow: 0.004 },
+      tops: { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.34, -0.24), hand: ck(0.13, 0.905, -0.5), head: 0.3, bow: 0.012 },
+      drops: { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.23, -0.34), hand: ck(0.205, 0.8, -0.585), head: 0.65, bow: -0.008 },
       stand: { hip: sc(0, 1.06, -0.05), sh: sc(0, 1.38, -0.38), hand: ck(0.2, 0.955, -0.55), head: 0.5, bow: 0.006 },
       tuck: { hip: sc(0, 1.015, 0.23), sh: sc(0, 1.17, -0.33), hand: ck(0.205, 0.8, -0.585), head: 0.85, bow: -0.008 },
     },
@@ -214,7 +214,7 @@ class Motion {
     this.yaw = 0; this.yawTarget = 0; this.twist = 0; this.gHold = 0; this.gTimer = 4 + Math.random() * 8;
     this.cur = { hip: new V3(), sh: new V3(), hand: new V3(), head: 0.35, bow: 0 };
     this.reset();
-    const leg = () => ({ hip: joint(), knee: joint(), ankle: joint(), pedal: joint(), pitch: 0 });
+    const leg = () => ({ hip: joint(), knee: joint(), ankle: joint(), pedal: joint(), pitch: 0, load: 0 });
     const arm = () => ({ sh: joint(), el: joint(), wrist: joint(), tip: joint() });
     this.pose = { legs: [leg(), leg()], arms: [arm(), arm()], hip: joint(), lumbar: joint(), top: joint(), shoulder: joint(), neck: joint(), head: joint(),
       headRot: new THREE.Euler(0, 0, 0, 'YXZ'), twist: 0, chest: 1, crank: 0, wheelA: 0, roll: 0, bodyRoll: 0, steer: 0, pony: 0 };
@@ -299,7 +299,7 @@ class Motion {
     // rock the shoulders too.
     const power = smooth(3.5, 9, wkg) * sway * (1 - standW);
     const roll = -Math.sin(crank) * sway * (0.022 * effort * effort * (1 - standW) + 0.11 * standW);
-    const rockAmp = 0.03 * sway * effort * (1 - standW) + 0.03 * power;
+    const rockAmp = 0.035 * sway * effort * (1 - standW) + 0.04 * power;
     const rock = Math.sin(crank) * rockAmp;
     const bodyRoll = roll * (0.5 + 0.5 * standW) - Math.sin(crank) * 0.05 * power;
     const counter = -roll * standW;
@@ -320,7 +320,8 @@ class Motion {
     O.top.copy(O.shoulder).addScaledVector(_y, 0.075 * s);
     // the small of the back: on the line from the hips to the neck, pushed out when the back rounds
     O.lumbar.lerpVectors(O.hip, O.top, LUMBAR).addScaledVector(_x.set(0, -_y.z, _y.y).normalize(), this.cur.bow * s);
-    O.neck.copy(O.shoulder).add(_x.set(rock, (0.08 - 0.02 * tuckW) * s, (-0.1 - 0.02 * tuckW) * s));
+    const bob = -Math.abs(Math.cos(crank)) * (0.004 * effort + 0.008 * power + 0.01 * standW) * sway;    // the head nods with the stroke
+    O.neck.copy(O.shoulder).add(_x.set(rock, (0.068 - 0.02 * tuckW) * s + bob, (-0.105 - 0.02 * tuckW) * s));
     O.head.copy(O.neck).add(_x.set(0, 0.07 * s, -0.05 * s));
     for (const v of [O.hip, O.lumbar, O.top, O.shoulder, O.neck, O.head]) rz(v, bodyRoll);
     // the flatter the back, the further the head tips back to look up the road; it stays
@@ -334,6 +335,7 @@ class Motion {
       const L = O.legs[i], side = i ? 1 : -1;
       const a = crank + (side > 0 ? 0 : Math.PI);
       L.pedal.set(side * 0.11, BB.y + Math.cos(a) * CRANK, BB.z - Math.sin(a) * CRANK);
+      L.load = Math.max(0, Math.sin(a + 0.3)) * sway * (0.4 + 0.6 * effort);   // the push, for the muscles
       L.pitch = -0.12 + sway * (-0.06 + 0.18 * Math.sin(a + 0.3)) + standW * 0.06 * Math.sin(a);
       const c = Math.cos(L.pitch), sn = Math.sin(L.pitch), ay = 0.085 * s, az = 0.105 * s;
       L.ankle.set(side * 0.1, L.pedal.y + ay * c - az * sn, L.pedal.z + ay * sn + az * c);
@@ -346,7 +348,7 @@ class Motion {
     // arms: shoulder -> elbow -> wrist, the hands on the bars (which steer and roll with the bike)
     for (let i = 0; i < 2; i++) {
       const A = O.arms[i], side = i ? 1 : -1;
-      A.sh.set(side * D.shX + sx, sy - 0.02 * s, sz + 0.02 * s + side * this.twist * 0.1);
+      A.sh.set(side * D.shX + sx, sy - 0.03 * s + side * Math.sin(crank) * (0.006 * effort + 0.012 * power) * sway, sz - 0.005 * s + side * this.twist * 0.1);
       rz(A.sh, bodyRoll);
       A.wrist.set(side * this.cur.hand.x, this.cur.hand.y, this.cur.hand.z);
       if (O.steer) A.wrist.sub(D.headTop).applyAxisAngle(D.steerAxis, O.steer).add(D.headTop);
@@ -493,12 +495,63 @@ function drawAtlas(c, L, sheen = false) {
   }
 }
 
-// Roughness for the body atlas (green channel): fabric matte, skin a little smoother.
+// Roughness for the body atlas (green channel): fabric matte, skin a little smoother and uneven.
 function roughness(c, L) {
   drawAtlas(c, L, true);
   const g = c.getContext('2d'), im = g.getImageData(0, 0, c.width, c.height), d = im.data;
-  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = d[i + 1] > 127 ? 168 : 120;
+  let n = 7;
+  for (let i = 0; i < d.length; i += 4) { n = (n * 1103515245 + 12345) & 0x7fffffff; d[i] = d[i + 1] = d[i + 2] = d[i + 1] > 127 ? 168 : 108 + (n % 28); }
   g.putImageData(im, 0, 0);
+}
+// The sheen mask, with a warm sheen on the skin: light seems to glow through at the edges.
+function warmSheen(c) {
+  const g = c.getContext('2d'), im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 1] < 128) { d[i] = 120; d[i + 1] = 42; d[i + 2] = 26; }
+  g.putImageData(im, 0, 0);
+}
+// Fabric relief on the body atlas (a normal map, the same for every look): folds over the
+// stomach, the small of the back and the sleeves, seams down the sides of the jersey and the
+// shorts, the edges of the leg and sleeve grippers and the jersey hem.
+function fabricNormals() {
+  return cached('tex:fabricNormals', () => {
+    const c = document.createElement('canvas'); c.width = AW; c.height = AH;
+    const g = c.getContext('2d'), im = g.createImageData(AW, AH), d = im.data;
+    const N = new Float32Array(AW * AH * 2);             // the slope (dx, dy) of a height field
+    const add = (x, y, dx, dy) => { if (x >= 0 && x < AW && y >= 0 && y < AH) { N[(y * AW + x) * 2] += dx; N[(y * AW + x) * 2 + 1] += dy; } };
+    for (let y = 0; y < AH; y++) {
+      const v = 1 - y / AH;
+      for (let x = 0; x < AW; x++) {
+        if (x < JW) {
+          const f = x / JW;                               // round the torso: 0 the back, 0.5 the chest
+          const front = Math.exp(-(((f - 0.5) / 0.17) ** 2)), back = Math.exp(-((Math.min(f, 1 - f) / 0.12) ** 2));
+          const belly = front * smooth(0.2, 0.26, v) * smooth(0.5, 0.36, v), lumbar = back * smooth(0.2, 0.23, v) * smooth(0.36, 0.28, v);
+          const w = Math.sin((v * 34 + Math.sin(f * 40) * 0.35) * Math.PI * 2);
+          add(x, y, 0, (belly * 0.55 + lumbar * 0.4) * w);
+          const seam = Math.exp(-((((f % 0.5) - 0.25) / 0.006) ** 2));       // side seams
+          add(x, y, seam * 0.6 * Math.sign((f % 0.5) - 0.25), 0);
+          add(x, y, 0, 0.7 * (Math.exp(-(((v - 0.2) / 0.006) ** 2)) * -1 + Math.exp(-(((v - 0.212) / 0.006) ** 2))));   // hem
+        } else {
+          const col = Math.floor((x - JW) / 32), f = clamp(((x - JW) % 32 - 3) / 26, 0, 1);
+          const edge = (v0) => -Math.exp(-(((v - v0 + 0.006) / 0.005) ** 2)) + Math.exp(-(((v - v0 - 0.006) / 0.005) ** 2));
+          if (col === COL.thigh) {
+            const seam = Math.exp(-((((f % 0.5) - 0.25) / 0.02) ** 2));       // in- and outseam
+            add(x, y, seam * 0.6 * Math.sign((f % 0.5) - 0.25) * (v < 0.8 ? 1 : 0), 0.6 * (edge(0.8) - edge(0.87)));
+          } else if (col === COL.upper) {
+            const inner = Math.exp(-((Math.min(f, 1 - f) / 0.2) ** 2)), w = Math.sin((v * 16 + Math.sin(f * 9) * 0.6 + Math.sin(v * 23) * 0.4) * Math.PI * 2) * smooth(0.3, 0.45, v) * smooth(0.64, 0.52, v) * 0.3 * inner;   // creases inside the elbow
+            add(x, y, 0, w + 0.6 * (edge(0.655) - edge(0.703)));
+          }
+        }
+      }
+    }
+    for (let i = 0; i < AW * AH; i++) {
+      const nx = -N[i * 2], ny = N[i * 2 + 1], l = Math.hypot(nx, ny, 1);
+      d[i * 4] = 128 + 127 * nx / l; d[i * 4 + 1] = 128 + 127 * ny / l; d[i * 4 + 2] = 128 + 127 / l; d[i * 4 + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4;
+    return t;
+  });
 }
 
 function canvasTex(w, h) {
@@ -553,7 +606,7 @@ const RINGS = {
 // The body is one skinned mesh (rider-body.js); the shoes are separate (their own texture).
 // Its regions map onto the atlas: the jersey artwork round the torso, a column per limb.
 const ATLAS_UV = {
-  uv: (region, v, f) => (region === 'jersey' ? [f * JW / AW, v] : [colU(COL[region]), v]),
+  uv: (region, v, f) => (region === 'jersey' ? [f * JW / AW, v] : [(JW + 32 * COL[region] + 3 + 26 * f) / AW, v]),
   key: (region) => region,
 };
 function bodyGeos(detail) {
@@ -774,7 +827,7 @@ function materials(detail, L) {
   const chainTex = hi ? chainImage().clone() : null;
   if (chainTex) { chainTex.wrapS = THREE.RepeatWrapping; chainTex.needsUpdate = true; }
   const M = {
-    body: phys({ map: atlas, roughness: 1, roughnessMap: roughTex, vertexColors: true, sheen: 0.7, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffffff), sheenColorMap: sheenTex }),
+    body: phys({ map: atlas, roughness: 1, roughnessMap: roughTex, normalMap: fabricNormals(), normalScale: new THREE.Vector2(0.8, 0.8), vertexColors: true, sheen: 0.7, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffffff), sheenColorMap: sheenTex }),
     helmet: phys({ map: helmetTex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1, envMap: env, envMapIntensity: 0.6, side: THREE.DoubleSide }),
     shoe: phys({ map: shoeTex, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.15, envMap: env, envMapIntensity: 0.5 }),
     lens: std({ ...LENS.dark, envMap: env, envMapIntensity: 1.2, side: THREE.DoubleSide }),
@@ -794,7 +847,7 @@ function materials(detail, L) {
   };
   const recolor = (L) => {
     drawAtlas(atlas.image, L); atlas.needsUpdate = true;
-    if (sheenTex) { drawAtlas(sheenTex.image, L, true); sheenTex.needsUpdate = true; }
+    if (sheenTex) { drawAtlas(sheenTex.image, L, true); warmSheen(sheenTex.image); sheenTex.needsUpdate = true; }
     roughness(roughTex.image, L); roughTex.needsUpdate = true;
     drawHelmet(helmetTex.image, L); helmetTex.needsUpdate = true;
     drawShoe(shoeTex.image, L); shoeTex.needsUpdate = true;
@@ -827,8 +880,9 @@ function poseBones(O, D, bn, rel) {
   bn.head.scale.setScalar(0.85 + 0.15 * s);
   for (let i = 0; i < 2; i++) {
     const k = i ? 'R' : 'L', J = O.legs[i], A = O.arms[i];
-    bone(bn['thigh' + k], J.hip, J.knee, gs, gs, REST.thigh);
-    bone(bn['shin' + k], J.knee, J.ankle, gs, gs, REST.shin);
+    // quads and calves tighten (and thicken a little) through the push
+    bone(bn['thigh' + k], J.hip, J.knee, gs * (1 + 0.035 * J.load), gs * (1 + 0.06 * J.load), REST.thigh);
+    bone(bn['shin' + k], J.knee, J.ankle, gs * (1 + 0.03 * J.load), gs * (1 + 0.06 * J.load), REST.shin);
     bone(bn['upper' + k], A.sh, A.el, gs, gs, REST.upper);
     bone(bn['fore' + k], A.el, A.wrist, gs, gs, REST.fore);
     bone(bn['hand' + k], A.wrist, A.tip, s, s, REST.hand, HAND_HINT);
