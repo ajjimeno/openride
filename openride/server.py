@@ -20,6 +20,7 @@ from aiohttp import WSMsgType, web
 
 from . import account as accounts
 from . import builder
+from . import companion as companions
 from . import config, places
 from .ble.devices import EFFORT_MAX, EFFORT_MIN, DeviceManager, scan
 from . import ghost as ghosts
@@ -1304,6 +1305,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_get("/api/account/callback", core.account_callback)
     r.add_delete("/api/account", core.account_sign_out)
     builder.register(r, core)      # route builder, link import, climb library (builder.py)
+    core.companion = companions.register(app, core)    # phone companion (companion.py): its own LAN listener
     r.add_static("/static", WEB)
 
     async def lag_probe():   # debug aid: report event-loop stalls with the blocking stack
