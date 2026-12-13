@@ -408,7 +408,12 @@ function renderDevices() {
     $('#eff-val').textContent = `${Math.round(tr.effort * 100)}%`;
     $('#eff-val').title = `Simulated rider effort: about ${Math.round((tr.ftp || 200) * 0.72 * tr.effort)} W on the flat, more on climbs (100% = 72% of FTP)`;
   }
-  $('#devstat').textContent = app.devices.map(d => `${d.role}: ${d.state}`).join(' · ');
+  renderDevstat();
+}
+// the HUD's device line: each device's state (the live numbers are the HUD's big ones)
+function renderDevstat() {
+  const tr = app.devices.find(d => d.role === 'trainer');
+  $('#devstat').textContent = [tr ? '' : 'trainer: not connected', ...app.devices.map(d => `${d.role}: ${d.state}`)].filter(Boolean).join(' · ');
 }
 
 $('#btn-scan').onclick = () => {
@@ -447,7 +452,6 @@ function renderLive(m) {
   const tr = app.devices.find(d => d.role === 'trainer');
   if (!$('#tab-devices').classList.contains('hidden') && app.devices.length) {
     $('#scan-hint').dataset.live = `${Math.round(m.power)} W · ${Math.round(m.cadence)} rpm · ${m.hr ? Math.round(m.hr) + ' bpm' : '-- bpm'}`;
-    $('#devstat').textContent = $('#scan-hint').dataset.live;
     const slots = $$('#dev-slots .slot .st.connected');
     if (slots.length && tr) slots[0].title = $('#scan-hint').dataset.live;
   }
@@ -753,6 +757,8 @@ async function startRide() {
   if (!app.route || app.route.id !== app.routeId) return;   // it could not be loaded (selectRoute said why)
   const back = outBackBox.checked && !app.route.loop;
   const ghostId = $('.ghost-pick').classList.contains('hidden') ? '' : ghostSel.value;
+  const tr = app.devices.find(d => d.role === 'trainer');
+  if (!tr || tr.state !== 'connected') toast('No trainer connected: power and speed stay at 0. Connect one (or the simulator) on the Devices tab.', 8000);
   send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null,
          pacers: pacers.forStart() });
   world.setGhost(!!ghostId);
@@ -772,6 +778,7 @@ function enterHud(rideRoute, { workout = null, spectator = false, racing = false
   app.endSent = false; app.rideOpenedAt = performance.now();
   app.last = null;   // the previous ride's final state must not drive this one
   app.wk = workout;
+  renderDevstat();
   $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
   $('#hud').classList.toggle('spectating', spectator);
   $('#workout-panel').classList.toggle('hidden', !app.wk);
