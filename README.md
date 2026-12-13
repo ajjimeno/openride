@@ -782,6 +782,7 @@ openride relay [--port 8766] [--behind-proxy]
 openride race-server [--port 8768] [--data DIR] [--create-key KEY] [--profile-store SPEC] [--behind-proxy]
                     [--auth rider-key|accounts] [--accounts-url URL] [--organiser ID] [--config policy.json]
                     [--admin-key KEY | --admin ACCOUNT_ID --public-url URL]
+                    [--require-route-hash]
                                   host competitions for many riders (on a server; admin pages at /admin)
 openride race-server ban|unban|hide|unhide TARGET [--reason TEXT] [--data DIR]
                                   moderate: a rider id, an address or network, or an event id

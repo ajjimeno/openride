@@ -430,7 +430,10 @@ description, place, DEM heights (drawing only) and timestamps are left out. Bump
 - **Feed.** A rider's hello carries `route_hash`; another road closes 4412 and the race
   panel shows "Your copy of the route differs from the race's; re-join to download it".
   Spectators are not checked. A hello without `route_hash` (openride before fingerprints)
-  is accepted and logged.
+  is accepted and logged with the openride version the hello names (`client`, sent since
+  this change; "unknown" before), so an operator can tell when no old openride is left;
+  `openride race-server --require-route-hash` then refuses such hellos (4412, "needs a newer
+  openride").
 - **Group rides** (`group.py`): each rider's state carries `route_hash`; riders are on the
   same road when fingerprints match (ids only when one has none). *Ride with* checks the
   host's route against the fingerprint and keeps a `"<name> (group copy)"` when ours

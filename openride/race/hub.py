@@ -48,8 +48,10 @@ Choices where the contract left room:
   their route.route_fingerprint (RouteBlobs, ``<data>/routes/sha256``), never by id, so two
   creators' different routes with one id can't be mixed up: an uploaded route is always
   the one an event uses, even when another event has a route with that id. The event keeps
-  ``route_hash``; a rider's hello must carry the same hash (else WS_ROUTE_MISMATCH). Events
-  from before fingerprints (no ``route_hash``) still use ``<data>/routes/<id>.json``,
+  ``route_hash``; a rider's hello must carry the same hash (else WS_ROUTE_MISMATCH). A hello
+  with none (openride before fingerprints) is let in and logged with the hello's openride
+  version, unless the server runs with ``require_route_hash`` (``--require-route-hash``).
+  Events from before fingerprints (no ``route_hash``) still use ``<data>/routes/<id>.json``,
   unchecked. Stored routes no event refers to (a deleted event, a road replaced before the
   start) are swept every ROUTE_SWEEP_EVERY_S once their file is older than
   ``Policy.route_keep_days`` (``sweep_routes``); the by-id files are never swept.
@@ -199,13 +201,16 @@ class RaceHub:
 
     def __init__(self, data_dir: Path, profiles: ProfileStore, *, clock: Callable[[], float] = time.time,
                  create_key: str = "", trust_proxy: bool = False, name: str = "openride race server",
-                 auth: Any = None, policy: Optional[Policy] = None, accounts_url: str = ""):
+                 auth: Any = None, policy: Optional[Policy] = None, accounts_url: str = "",
+                 require_route_hash: bool = False):
         """``data_dir``/events (EventStore) and ``data_dir``/routes (route.RouteStore) are
         created. ``profiles`` supplies stored profiles (authoritative over what a rider sends)
         and bot rosters. ``clock`` is wall time (tests pass a fake). ``create_key``: when set,
         it lets its holder add public calendar events (CREATE_HEADER / create_event(key=...)).
         ``auth``: an auth.RiderKeyAuth (default) or auth.AccountsAuth (``accounts_url`` is
-        then advertised in info()). ``policy``: the limits (policy.Policy defaults)."""
+        then advertised in info()). ``policy``: the limits (policy.Policy defaults).
+        ``require_route_hash``: refuse a rider's hello without a route fingerprint (older
+        openrides) on an event that has one."""
         self.dir = Path(data_dir)
         (self.dir / "routes").mkdir(parents=True, exist_ok=True)
         self.store = EventStore(self.dir / "events")
@@ -218,6 +223,7 @@ class RaceHub:
         self.name = name
         self.auth = auth if auth is not None else RiderKeyAuth(self.dir, clock)
         self.accounts_url = accounts_url.rstrip("/")
+        self.require_route_hash = require_route_hash
         self.policy = policy or Policy()
         self.text = TextRules.from_file(self.policy.banned_words_file or None)
         self.moderation = Moderation(self.dir, clock)
@@ -1280,7 +1286,8 @@ class RaceHub:
                   token: Optional[str] = None, on_replaced: Optional[Callable[[], None]] = None, *,
                   route_hash: Optional[str] = None,
                   on_route_changed: Optional[Callable[[], None]] = None,
-                  credential: str = "", on_refused: Optional[Callable[[], None]] = None) -> Callable[[], None]:
+                  credential: str = "", on_refused: Optional[Callable[[], None]] = None,
+                  client: str = "") -> Callable[[], None]:
         """Follow an event's live messages: immediately "welcome", then "field" (if the
         waiting room is open), then every "field" / "tick" / "results" / "cancelled" (see
         docs/racing.md, "Websocket"). With rider_id+token the subscriber also speaks for
@@ -1291,7 +1298,9 @@ class RaceHub:
 
         A rider's ``route_hash`` (the fingerprint of the road their openride rides) must be
         the event's: else RaceError 412 (websocket WS_ROUTE_MISMATCH). None (an openride
-        from before fingerprints) or an event without route_hash: not checked, logged.
+        from before fingerprints) or an event without route_hash: not checked, logged with
+        ``client`` (the hello's openride version), or with ``require_route_hash`` a missing
+        one is refused (412).
         Spectators are not checked. If the event's road changes later, the rider gets an
         "error", is dropped and ``on_route_changed`` is called. ``credential`` (an accounts
         server, from the hello) is checked again at the gun: an account no longer active is
@@ -1305,9 +1314,15 @@ class RaceHub:
                 log.info("event %s: rider %s refused, route %s is not the event's %s", ev.id, rider_id,
                          route_hash, ev.route_hash)
                 raise RaceError(412, ROUTE_MISMATCH)
+            if ev.route_hash and not route_hash and self.require_route_hash:
+                log.info("event %s: rider %s refused: no route fingerprint (openride %s)", ev.id, rider_id,
+                         client or "unknown: sent no version")
+                raise RaceError(412, "This race server needs a newer openride (one that checks the "
+                                     "race's route): update openride and join again")
             if not (ev.route_hash and route_hash):
-                log.info("event %s: rider %s joined without a route check (%s)", ev.id, rider_id,
-                         "old event" if not ev.route_hash else "old openride")
+                log.info("event %s: rider %s joined without a route check (%s, openride %s)", ev.id, rider_id,
+                         "old event" if not ev.route_hash else "no route_hash in the hello",
+                         client or "unknown: sent no version")
             for old in [x for x in self._subs.get(ev.id, ()) if x.rider_id == rider_id]:
                 self._deliver(ev.id, old, {"type": "error", "message": "connected again from another openride"})
                 self._drop(ev.id, old)
@@ -1676,7 +1691,7 @@ class RaceHub:
                     route_hash=hello.get("route_hash"),
                     on_route_changed=lambda: asyncio.ensure_future(
                         ws.close(code=P.WS_ROUTE_MISMATCH, message=b"the race's route changed")),
-                    credential=credential,
+                    credential=credential, client=hello["client"],
                     on_refused=lambda: asyncio.ensure_future(
                         ws.close(code=P.WS_BAD_TOKEN, message=b"your account can't race on this server")))
             except RaceError as e:
@@ -1739,13 +1754,15 @@ def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[
                     profile_store: str = "json", create_key: str = "", trust_proxy: bool = False,
                     auth: str = "rider-key", accounts_url: str = "", introspect_key: str = "",
                     config_path: Optional[Path] = None, organisers: Optional[list] = None,
-                    admin_key: str = "", admins: Optional[list] = None, public_url: str = "") -> None:
+                    admin_key: str = "", admins: Optional[list] = None, public_url: str = "",
+                    require_route_hash: bool = False) -> None:
     """``openride race-server``: data_dir defaults to config.home()/"race-server";
     profile_store as profiles.load_store (with home = data_dir). ``auth``: "rider-key" or
     "accounts" (with ``accounts_url`` and ``introspect_key``). ``config_path``: a JSON file
     of policy.Policy settings; ``organisers`` are added to its list. The admin pages
     (admin.py): ``admin_key`` (rider-key servers) or ``admins`` (account ids, accounts
-    servers, with ``public_url``)."""
+    servers, with ``public_url``). ``require_route_hash``: refuse riders whose openride sends
+    no route fingerprint (RaceHub)."""
     from aiohttp import web
     from .. import config
     from .auth import make_authenticator
@@ -1756,11 +1773,14 @@ def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[
     policy.organisers = list(dict.fromkeys(policy.organisers + list(organisers or [])))
     authn = make_authenticator(auth, data_dir, accounts_url, introspect_key)
     hub = RaceHub(data_dir, load_store(profile_store, home=data_dir), create_key=create_key,
-                  trust_proxy=trust_proxy, auth=authn, policy=policy, accounts_url=accounts_url)
+                  trust_proxy=trust_proxy, auth=authn, policy=policy, accounts_url=accounts_url,
+                  require_route_hash=require_route_hash)
     from .admin import RaceAdmin
     admin = RaceAdmin(hub, key=admin_key if auth != "accounts" else "", admins=admins or [], public_url=public_url)
     print(f"openride race server on {host}:{port}, data in {data_dir}  (put it behind HTTPS: see the README)")
     print(f"  riders identify with {'openride accounts at ' + accounts_url if auth == 'accounts' else 'rider keys'}")
+    if require_route_hash:
+        print("  riders' openrides must send the route fingerprint (--require-route-hash)")
     if not create_key and not policy.organisers:
         print("  nobody can add public calendar events: pass --create-key or --organiser (riders can still "
               "make private rides)")

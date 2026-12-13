@@ -801,4 +801,6 @@ def test_rider_hello_carries_our_sign_in():
         await srv.close()
     asyncio.run(go())
     assert hellos[0]["auth"] == "acct-token-0123456789" and clean_hello(hellos[0])["auth"] == "acct-token-0123456789"
+    from openride import __version__
+    assert hellos[0]["client"] == __version__ and clean_hello(hellos[1])["client"] == __version__
     assert "auth" not in hellos[1]

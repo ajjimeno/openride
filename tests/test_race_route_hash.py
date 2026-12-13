@@ -423,3 +423,40 @@ def test_routes_tab_groups_copies_with_a_remove_button():
     from pathlib import Path
     js = (Path(server.__file__).parent / "web" / "app.js").read_text()
     assert "r.copy ? COPIES" in js and "btn-remove-copies" in js and "/api/routes/remove-copies" in js
+
+
+def test_hello_without_a_route_hash_logs_the_version_or_is_refused(tmp_path, caplog):
+    """Older openrides send no route_hash: let in, with their version in the log line (so an
+    operator sees when it is safe to require it); --require-route-hash refuses them."""
+    async def go():
+        hub, ctl, _ = setup(tmp_path)
+        ev = await make_event(ctl, road(climb=0.5))
+        t = ctl.tokens(ev["id"])
+        rid = t.get("rider_id") or ME.id
+        c = TestClient(TestServer(hub.app()))
+        await c.start_server()
+        hello = {"type": "hello", "event_id": ev["id"], "role": "rider", "rider_id": rid, "token": t["entry"],
+                 "proto": P.PROTO}
+        try:
+            with caplog.at_level("INFO", logger="openride.race.hub"):
+                for extra in ({"client": "0.0.9"}, {}):
+                    ws = await c.ws_connect("/api/race/ws")
+                    await ws.send_json({**hello, **extra})
+                    assert (await ws.receive_json(timeout=5))["type"] == "welcome"
+                    await ws.close()
+            assert "no route_hash in the hello, openride 0.0.9" in caplog.text
+            assert "openride unknown: sent no version" in caplog.text
+            hub.require_route_hash = True
+            ws = await c.ws_connect("/api/race/ws")
+            await ws.send_json({**hello, "client": "0.0.9"})
+            msgs = [json.loads(m.data) for m in [m async for m in ws] if m.type == WSMsgType.TEXT]
+            assert ws.close_code == P.WS_ROUTE_MISMATCH and "newer openride" in msgs[0]["message"]
+            ws = await c.ws_connect("/api/race/ws")                  # with the hash: fine
+            await ws.send_json({**hello, "route_hash": ev["route_hash"]})
+            assert (await ws.receive_json(timeout=5))["type"] == "welcome"
+            await ws.close()
+        finally:
+            await c.close()
+        await ctl.close()
+    asyncio.run(go())
+    assert P.clean_hello({"type": "hello", "event_id": "abcdef123456", "role": "spectator", "client": "x y"})["client"] == ""

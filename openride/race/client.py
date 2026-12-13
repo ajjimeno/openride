@@ -54,6 +54,7 @@ from typing import Any, Callable, Optional
 import aiohttp
 
 from .. import group as groups
+from .. import __version__
 from ..route import ROUTE_HASH, route_fingerprint, same_road, save_copy
 from .events import FORMATS, KOM_CATEGORIES, MAX_CATEGORIES, MAX_TIMING_POINTS, ROUTE_ID, STATUSES, TP_KINDS
 from .hub import RaceError, RaceHub   # noqa: F401  (RaceError is part of this module's API)
@@ -435,7 +436,7 @@ class RemoteFeed(RaceFeed):
 
     async def _run(self) -> None:
         hello = {"type": "hello", "event_id": self.event_id, "role": self.role, "rider_id": self.rider_id,
-                 "token": self.token, "proto": PROTO}
+                 "token": self.token, "proto": PROTO, "client": __version__}
         if self.rider_id and self.route_hash:
             hello["route_hash"] = self.route_hash
         while self.status != "closed":
