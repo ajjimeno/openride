@@ -241,3 +241,69 @@ def test_race_rolling_resistance_ignores_local_surfaces_and_settings(tmp_path):
     s.race_event_id = "00000000abcd"
     s.tick(0.1)
     assert s.bike.crr == RACE_CRR == CRR and s.crr_factor(100) == 1.0
+
+
+# ------------------------------------------------------- accounts server hellos --
+def test_accounts_hellos_need_a_sign_in_and_a_valid_entry_before_introspection(tmp_path, monkeypatch):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from openride.race import hub as hubmod
+    from openride.race import protocol as P
+    from openride.race.auth import AccountsAuth
+    from test_race_hub import Clock, FakeEngine, fake_field, flat_route
+    monkeypatch.setattr(RaceHub, "engine_factory", staticmethod(FakeEngine))
+    monkeypatch.setattr(RaceHub, "field_factory", staticmethod(fake_field))
+    monkeypatch.setattr(hubmod, "SIGN_IN_CHECKS_PER_MIN", 3)
+    asked = []
+
+    async def introspect(request):
+        tok = (await request.json()).get("token")
+        asked.append(tok)
+        if tok == "ann-token-0123456789x":
+            return web.json_response({"active": True, "id": "acct-42", "name": "Ann", "verified": True})
+        return web.json_response({"active": False})
+
+    async def go():
+        app = web.Application()
+        app.router.add_post("/api/introspect", introspect)
+        acc = TestServer(app)
+        await acc.start_server()
+        auth = AccountsAuth(str(acc.make_url("")), "ik-secret")
+        hub = RaceHub(tmp_path / "race", JsonProfileStore(tmp_path / "p.json"), clock=Clock(), auth=auth,
+                      accounts_url="https://acc.example", policy=Policy(organisers=["acct-42"]))
+        hub.routes.save(flat_route())
+        c = TestClient(TestServer(hub.app()))
+        await c.start_server()
+        hdr = {"Authorization": "Bearer ann-token-0123456789x"}
+        try:
+            eid = (await (await c.post("/api/events", json=body(bots_per_category=0), headers=hdr)).json())["event"]["id"]
+            r = await c.post(f"/api/events/{eid}/entries", json={"profile": prof("acct-42")}, headers=hdr)
+            entry = (await r.json())["entry_token"]
+            asked.clear()
+
+            async def hello(**kw):
+                w = await c.ws_connect("/api/race/ws")
+                await w.send_json({"type": "hello", "event_id": eid, "role": "rider", "rider_id": "acct-42",
+                                   "token": entry, "proto": P.PROTO, **kw})
+                m = await w.receive_json(timeout=5)
+                code = None if m["type"] == "welcome" else (await w.receive()).data
+                await w.close()
+                return m["type"], code
+
+            assert await hello() == ("error", P.WS_BAD_TOKEN)                  # no sign-in
+            assert await hello(auth="short") == ("error", P.WS_BAD_TOKEN)      # not a credential's shape
+            for i in range(5):                                                  # a wrong entry token
+                assert await hello(token="x" * 20, auth=f"random-{i:02d}-0123456789abcdef") == ("error", P.WS_BAD_TOKEN)
+            assert asked == []                    # the accounts service was never asked
+            assert hub._strikes_of("127.0.0.1") >= 7
+            assert await hello(auth="ann-token-0123456789x") == ("welcome", None)
+            for i in range(2):
+                await hello(auth=f"random-{i:02d}-0123456789abcdef")
+            assert len(asked) == 3
+            assert await hello(auth="random-09-0123456789abcdef") == ("error", 1013)   # checks per address
+            assert len(asked) == 3
+        finally:
+            await c.close()
+            await acc.close()
+            await auth.close()
+    asyncio.run(go())

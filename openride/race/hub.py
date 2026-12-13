@@ -65,6 +65,7 @@ import inspect
 import json
 import logging
 import math
+import re
 import secrets
 import time
 from dataclasses import replace
@@ -96,6 +97,8 @@ STRIKE_WINDOW_S = 600.0      # failed requests from an address are remembered th
 SLOW_AFTER = 10              # ... more than this many slow its requests down ...
 BLOCK_AFTER = 60             # ... and this many refuses them (429) until they age out
 ROUTE_SWEEP_EVERY_S = 3600.0 # unused stored routes are looked for this often
+SIGN_IN_CHECKS_PER_MIN = 30  # accounts servers: rider hellos' sign-ins checked per address a minute
+SIGN_IN_SHAPE = re.compile(r"^[A-Za-z0-9_.~+/=-]{16,256}$")    # what a bearer credential looks like
 
 
 class RaceError(Exception):
@@ -243,6 +246,7 @@ class RaceHub:
         self._riders_made: dict = {}         # address -> deque of rider keys issued (a day)
         self._invites: dict = {}             # address -> deque of invite look-ups
         self._strikes: dict = {}             # address -> deque of failed requests
+        self._sign_in_checks: dict = {}      # address -> deque of rider hellos' sign-in checks
         self._state_at: dict = {}            # (event, rider) -> clock of the last state taken
         self._said: dict = {}                # (event, rider) -> clock of their last preset message
         self._plaus: dict = {}               # event -> {rider: policy.Plausibility}
@@ -1694,22 +1698,40 @@ class RaceHub:
             credential = ""
             if rid is not None and self.auth.kind == "accounts":
                 # a rider's sign-in is asked again on every hello (not from the cache): a
-                # disabled account can't come back to a race. Older openrides send none.
+                # disabled account can't come back to a race. A hello without one is refused
+                # (else leaving it out would skip this and the check at the gun). The cheap,
+                # local checks (its shape, the entry and its token) come first, and each
+                # address has only so many sign-in checks a minute: the accounts service is
+                # not asked on behalf of anyone who sends a hello.
                 credential = bearer(hello)
-                if credential:
-                    try:
-                        ident = await self.identify(hello, fresh=True)
-                    except RaceError as e:
-                        if e.status != 503:
-                            await refuse(P.WS_BAD_TOKEN, e.message)
-                            return ws
-                        log.warning("event %s: rider %s's sign-in not checked (%s)", eid, rid, e.message)
-                    else:
-                        if ident is None or ident.id != rid:
-                            await refuse(P.WS_BAD_TOKEN, "that sign-in is not this rider's")
-                            return ws
+                if not credential or not SIGN_IN_SHAPE.match(credential):
+                    self._strike(ip)
+                    await refuse(P.WS_BAD_TOKEN, "sign in with your openride account to race on this server "
+                                                 "(update openride if it doesn't ask you to)")
+                    return ws
+                try:
+                    self._entrant(self._event(eid), rid, hello["token"])
+                except RaceError as e:
+                    self._strike(ip)
+                    await refuse(P.WS_NO_EVENT if e.status == 404 and "signed" not in e.message else P.WS_BAD_TOKEN,
+                                 e.message)
+                    return ws
+                if not self._allow(self._sign_in_checks, ip, SIGN_IN_CHECKS_PER_MIN, 60.0):
+                    await refuse(1013, "too many sign-in checks from this address: try again in a minute")
+                    return ws
+                try:
+                    ident = await self.identify(hello, fresh=True)
+                except RaceError as e:
+                    if e.status != 503:
+                        self._strike(ip)
+                        await refuse(P.WS_BAD_TOKEN, e.message)
+                        return ws
+                    log.warning("event %s: rider %s's sign-in not checked (%s)", eid, rid, e.message)
                 else:
-                    log.info("event %s: rider %s connected without their sign-in (older openride)", eid, rid)
+                    if ident is None or ident.id != rid:
+                        self._strike(ip)
+                        await refuse(P.WS_BAD_TOKEN, "that sign-in is not this rider's")
+                        return ws
             try:
                 unsubscribe = self.subscribe(
                     eid, send, rid, hello["token"],

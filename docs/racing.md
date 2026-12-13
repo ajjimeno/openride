@@ -454,8 +454,10 @@ chosen with `openride race-server --auth rider-key|accounts`:
   `OPENRIDE_ACCOUNTS_INTROSPECT_KEY`) who it is. Answers are cached 30 s (valid) / 10 s
   (invalid); the accounts service down = 503. A disabled account answers inactive, and
   the cache is skipped where it matters: a rider's websocket hello carries their token
-  (`auth`) and is checked afresh (another account's or an inactive one closes 4401;
-  openrides that send none are let in and logged), and at the gun every connected
+  (`auth`) and is checked afresh (another account's or an inactive one closes 4401, and
+  so does a hello without one). The entry token is checked first, so the accounts service
+  is only asked for an entrant's hello, at most SIGN_IN_CHECKS_PER_MIN per address (then
+  1013); refused hellos count as failed requests (strikes). At the gun every connected
   rider's token is checked again, an inactive account withdrawn (DNF) and dropped. The rider id is `acct-<n>` and the name the
   account's. A ProfileStore keyed by `acct-<n>` gives those riders their stored numbers.
   openride only sends its token to a race server whose `accounts_url` matches its own
