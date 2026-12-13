@@ -203,3 +203,49 @@ def test_loop_routes_time_climbs_on_every_lap(tmp_path):
     assert nxt["phase"] == "next" and nxt["in_m"] > 0
     sess = RideSession(route, Settings(), DeviceManager(), tmp_path)
     assert sess.segment_tracker.lap_m == L
+
+
+# ---------------------------------------------------------- crank cadence ---
+
+import struct  # noqa: E402
+
+from openride.ble import devices as D  # noqa: E402
+from openride.ble.protocol import CrankCadence  # noqa: E402
+
+
+def _cadence_readings(rpm, hz, seconds=20):
+    c, out, revs, last_ev = CrankCadence(), [], 0, 0.0
+    period, next_rev = 60 / rpm, 60 / rpm
+    for i in range(int(seconds * hz)):
+        t = i / hz
+        while next_rev <= t:
+            revs, last_ev, next_rev = revs + 1, next_rev, next_rev + period
+        out.append(c.update(revs & 0xFFFF, int(round(last_ev * 1024)) & 0xFFFF, now=t))
+    return out[int(2 * hz):]          # after the first crank events
+
+
+@pytest.mark.parametrize("rpm,hz", [(60, 4), (40, 4), (75, 4), (60, 1), (90, 2)])
+def test_crank_cadence_is_steady_at_fast_notification_rates(rpm, hz):
+    out = _cadence_readings(rpm, hz)
+    assert all(abs(x - rpm) < 1 for x in out), out
+
+
+def test_crank_cadence_drops_to_zero_when_the_crank_stops():
+    c = CrankCadence()
+    c.update(10, 1024, now=0.0)
+    assert c.update(11, 2048, now=1.0) == 60
+    assert c.update(11, 2048, now=2.0) == 60          # within a crank period or two
+    assert c.update(11, 2048, now=3.6) == 0
+
+
+def test_trainer_uses_cps_cadence_only_without_ftms_cadence():
+    m = D.Metrics()
+    tr = D.BleTrainer(m, "AA")
+    cps = lambda revs, t: struct.pack("<HhHH", 0x20, 200, revs, t)   # noqa: E731
+    tr._on_cp(None, cps(1, 1024))
+    tr._on_cp(None, cps(2, 2048))
+    assert m.get("trainer_cadence") == 60                      # no FTMS cadence yet: CPS
+    tr._on_bike(None, struct.pack("<HHH", 0x0004, 3000, 180))   # speed + cadence 90 rpm
+    assert m.get("trainer_cadence") == 90
+    tr._on_cp(None, cps(3, 2560))                              # would be 120 rpm
+    assert m.get("trainer_cadence") == 90 and m.get("trainer_power") == 200

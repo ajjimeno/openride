@@ -186,11 +186,24 @@ class BleTrainer(BlePowerMeter):
         self._cp_lock = asyncio.Lock()
         self._cp_reply: Optional[asyncio.Future] = None
         self._has_ftms = False
+        self._ftms_cadence = False     # the trainer's FTMS data carries cadence
+
+    def _on_cp(self, _s, d) -> None:
+        """CPS on a trainer: power only, plus crank cadence when FTMS gives none (both
+        writing trainer_cadence would make it flicker between the two)."""
+        pd = P.parse_cycling_power(bytes(d))
+        if pd is None:
+            return
+        self.metrics.set(self.prefix + "power", pd.power_w)
+        if pd.crank_revs is not None and not self._ftms_cadence:
+            self.metrics.set(self.prefix + "cadence", self._cad.update(pd.crank_revs, pd.crank_time))
 
     def _on_bike(self, _s, d) -> None:
         b = P.parse_indoor_bike_data(bytes(d))
         self.metrics.set("trainer_power", b.power_w)
-        self.metrics.set("trainer_cadence", b.cadence_rpm)
+        if b.cadence_rpm is not None:     # FTMS cadence wins over the CPS crank cadence
+            self._ftms_cadence = True
+            self.metrics.set("trainer_cadence", b.cadence_rpm)
         self.metrics.set("trainer_speed", b.speed_kmh)
         if b.heart_rate:
             self.metrics.set("trainer_hr", b.heart_rate)

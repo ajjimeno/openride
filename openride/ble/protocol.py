@@ -9,6 +9,7 @@ Kept free of any BLE library so they are easy to unit-test.
 from __future__ import annotations
 
 import struct
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -193,24 +194,31 @@ def parse_cycling_power(data: bytes) -> Optional[PowerData]:
 
 
 class CrankCadence:
-    """Derives cadence from cumulative crank revolution / event time pairs."""
+    """Derives cadence from cumulative crank revolution / event time pairs.
+
+    Power meters notify at 1-4 Hz whether or not the crank came round, so a notification
+    without a new crank event is normal at low cadence (60 rpm at 4 Hz: 3 in 4 of them).
+    The cadence only drops to 0 when no crank event has arrived for STALE_S seconds."""
+
+    STALE_S = 2.5     # slower than 24 rpm is stopped
 
     def __init__(self):
         self.last: Optional[tuple[int, int]] = None
         self.rpm = 0.0
-        self.stale = 0
+        self._event_at: Optional[float] = None    # monotonic time of the last new crank event
 
-    def update(self, revs: int, t: int) -> float:
+    def update(self, revs: int, t: int, now: Optional[float] = None) -> float:
+        now = time.monotonic() if now is None else now
         if self.last is not None:
             dr = (revs - self.last[0]) & 0xFFFF
             dt = (t - self.last[1]) & 0xFFFF
             if dt > 0 and dr > 0:
                 self.rpm = dr * 60.0 * 1024.0 / dt
-                self.stale = 0
-            else:
-                self.stale += 1
-                if self.stale >= 3:   # no new crank events for ~3 s
-                    self.rpm = 0.0
+                self._event_at = now
+            elif self._event_at is None or now - self._event_at >= self.STALE_S:
+                self.rpm = 0.0
+        else:
+            self._event_at = now
         self.last = (revs, t)
         return self.rpm
 
