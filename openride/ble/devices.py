@@ -304,6 +304,9 @@ class BleZwiftController(BleDevice):
 
 EFFORT_MIN, EFFORT_MAX = 0.5, 1.5     # the simulated rider's effort level (easier/harder: 10 % steps)
 SIM_WHEEL_M = 2.1
+ERG_TORQUE_FTP = 1.6    # the simulated legs' torque limit in ERG: 1.6 x FTP's torque at 90 rpm
+ERG_MIN_RPM = 25.0      # a trainer's brake at a crawl: below this the torque stops rising
+ERG_SINK_RPM_S = 25.0   # how fast the cadence sinks when the trainer asks for too much
 
 
 def sim_power_share(grade: float) -> float:
@@ -331,8 +334,14 @@ class SimTrainer(Device):
     Riding (the session tells it the road, the virtual gear and the road speed through
     observe_ride), it pedals at the cadence that gear and speed give and puts out an effort
     level x a share of FTP that grows with the climb, minus what grinding or spinning out
-    costs; shift to keep the cadence sensible. With no ride, it spins at ~88 rpm. In ERG
-    mode it holds the target. ``effort`` (50-150 %) is the easier/harder buttons."""
+    costs; shift to keep the cadence sensible. With no ride, it spins at ~88 rpm.
+    ``effort`` (50-150 %) is the easier/harder buttons.
+
+    In ERG on a ride the gear does not matter: the rider spins at ``erg_cadence`` and the trainer
+    brakes with torque = target / cadence. The legs give at most effort x ERG_TORQUE_FTP x
+    (FTP at 90 rpm); asked for more, the cadence sinks, which raises the torque further:
+    the low-cadence stall real trainers have (power falls short of the target on the way
+    down, and from a standstill the pedals only turn again under a light target)."""
 
     role = "trainer"
     kind = "sim"
@@ -343,6 +352,7 @@ class SimTrainer(Device):
         self.grade = 0.0              # what the session sent as the trainer grade
         self.target: Optional[float] = None
         self.effort = 1.0
+        self.erg_cadence = 88.0       # the cadence the rider turns in ERG when the legs allow it
         self.ride: Optional[tuple[float, float, float]] = None   # (road grade, gear ratio, speed)
         self._ride_at = -1e9
         self.power = 0.0
@@ -378,11 +388,11 @@ class SimTrainer(Device):
         k = 1.0 - math.exp(-dt / 1.5)                 # legs respond within a couple of seconds
         if self.riding():
             grade, ratio, speed = self.ride
-            rpm = speed / (max(0.3, ratio) * SIM_WHEEL_M) * 60.0
-            self.cadence += (rpm - self.cadence) * k
             if self.target is not None:
-                want = self.target                    # ERG: the trainer makes the watts happen
+                want = self._erg_step(dt, k)
             else:
+                rpm = speed / (max(0.3, ratio) * SIM_WHEEL_M) * 60.0
+                self.cadence += (rpm - self.cadence) * k
                 want = self.ftp * sim_power_share(grade) * self.effort * cadence_factor(self.cadence)
         else:
             self.cadence += (88.0 - self.cadence) * k
@@ -396,6 +406,22 @@ class SimTrainer(Device):
             cad = max(0.0, self.cadence + random.gauss(0, 1.5))
         self.power = power
         return power, cad
+
+    def max_torque(self) -> float:
+        """The most torque (N m) the legs hold in ERG."""
+        return self.effort * ERG_TORQUE_FTP * self.ftp / (90.0 * math.pi / 30.0)
+
+    def _erg_step(self, dt: float, k: float) -> float:
+        """ERG: move the cadence (sinking when the trainer asks for more torque than the
+        legs have) and return the watts produced."""
+        w = max(0.0, self.cadence) * math.pi / 30.0
+        t_max = self.max_torque()
+        t_req = self.target / max(w, ERG_MIN_RPM * math.pi / 30.0)
+        if t_req > t_max:
+            self.cadence = max(0.0, self.cadence - ERG_SINK_RPM_S * dt * min(1.0, 2.0 * (t_req / t_max - 1.0)))
+        else:
+            self.cadence += (self.erg_cadence - self.cadence) * k
+        return min(self.target, t_max * max(0.0, self.cadence) * math.pi / 30.0)
 
     async def _run(self) -> None:
         last = time.monotonic()

@@ -443,6 +443,10 @@ const FIELDS = [
   ['ftp_w', 'FTP (W)', 'number', 1], ['trainer_difficulty', 'Trainer difficulty (0–1, share of real grade)', 'number', 0.05],
   ['max_trainer_grade', 'Max grade sent to trainer (%)', 'number', 0.5], ['min_trainer_grade', 'Min grade sent to trainer (%)', 'number', 0.5],
   ['cda_m2', 'CdA (m²)', 'number', 0.01], ['crr', 'Rolling resistance Crr', 'number', 0.0005],
+  ['erg_ease', 'ERG: ease the target when cadence drops (no stall)', 'check'],
+  ['erg_low_cadence_rpm', 'ERG: low cadence below (rpm)', 'number', 1],
+  ['erg_ramp_s', 'ERG: ramp back to the target over (s)', 'number', 0.5],
+  ['erg_step_ramp_s', 'ERG: spread workout step-ups over (s, 0 = at once)', 'number', 0.5],
   ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1],
   ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1],
   ['virtual_shifting', 'Virtual shifting on the trainer', 'select', ['equivalent_grade', 'scaled']],
@@ -486,6 +490,9 @@ async function loadSettings() {
      <b>scaled</b> is the old model (grade, rolling resistance and air drag scaled by the gear; many trainers ignore the last two).
      Difficulty only scales the route's grade, never the gear.
      "Route elevation" applies to newly imported routes: auto uses the file's elevation if present, otherwise terrain data.</p>
+    <p class="hint full">ERG at low cadence: when your cadence stays under the threshold for 2 s (or falls fast while the watts fall short),
+     openride lowers the ERG target so the trainer stops dragging your legs down, then ramps back to the full target once you spin up.
+     Stop pedalling and the resistance is released. Rides record when ERG was eased.</p>
     <p class="hint full">Aerial imagery: <b>esri</b> needs nothing. <b>bing</b> needs a free Cesium ion access token
      (ion.cesium.com → Access Tokens; non-commercial use) and is often sharper, but some places were photographed
      in low sun with long shadows. Changing it reloads the page.</p>
@@ -839,6 +846,15 @@ function drawMinimap(s, dots = null) {
   g.strokeStyle = '#ff6a13'; g.lineWidth = 2; g.stroke();
 }
 
+// the HUD hint while ERG is eased (s.erg_eased.why: low | stopped | ramp | step)
+const ERG_HINT = { low: 'Cadence low: easing ERG', stopped: 'Spin up', ramp: 'ERG back to' };
+function updateErgHint(e) {
+  const el = $('#erg-hint'), text = e && ERG_HINT[e.why];
+  el.className = `rider-only ${text ? e.why : 'hidden'}`;
+  if (!text) return;
+  el.textContent = e.why === 'ramp' ? `${text} ${e.target_w} W` : `${text} · ${e.cmd_w} / ${e.target_w} W`;
+}
+
 let lastProfileDraw = 0;
 function updateHud(s) {
   $('#m-power').textContent = s.power;
@@ -853,7 +869,8 @@ function updateHud(s) {
   const ge = $('#m-grade'); ge.textContent = s.grade.toFixed(1);
   ge.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
   $('#m-tgrade').textContent = s.mode === 'erg' || (s.workout && s.workout.erg && !s.workout.done && s.workout.kind !== 'free')
-    ? 'ERG' : `trainer ${s.trainer_grade.toFixed(1)}%`;
+    ? (s.erg_eased ? `ERG ${s.erg_eased.cmd_w} W` : 'ERG') : `trainer ${s.trainer_grade.toFixed(1)}%`;
+  updateErgHint(s.erg_eased);
   $('#gear').textContent = `Gear ${s.gear}`;
   // the ratio, then what it does to your legs: at the same cadence, speed × gear_factor and
   // watts × gear_effort (air drag makes that grow faster than the ratio)
