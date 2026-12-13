@@ -2217,3 +2217,28 @@ def test_a_loopback_proxy_without_behind_proxy_is_warned_about(tmp_path, caplog)
         assert "--behind-proxy is off" not in caplog.text
     caplog.clear()
     run(behind, tmp_path / "b", behind_proxy=True, base_url="https://accounts.example.org")
+
+
+def test_logging_in_again_in_the_same_browser_ends_its_previous_login(tmp_path):
+    """A browser already logged in that logs in again (password or second step) keeps one
+    login: the previous session ends instead of being left behind."""
+    async def test(e):
+        await e.register()
+        assert (await e.login()).status == 303
+        first = e.cookie(e.c)
+        r = await e.post("/login", form_at="/account/security", email="rider@example.com", password=GOOD)
+        assert r.status == 303 and e.cookie(e.c) != first
+        assert e.sessions() == 1
+        page = await (await e.c.get("/account/security")).text()
+        assert page.count("(this device)") == 1 and "Log this device out" not in page
+        old = await e.browser()                            # the first cookie no longer logs anyone in
+        old.session.cookie_jar.update_cookies({"openride_session": first})
+        assert not await e.logged_in(old)
+        # with two-step login on, the second step ends it too
+        secret, _ = await turn_on_two_step(e)
+        before = e.cookie(e.c)
+        r = await e.post("/login", form_at="/account/security", email="rider@example.com", password=GOOD)
+        assert r.headers["Location"] == "/login/code"
+        r = await e.post("/login/code", code=app_code(e, secret))
+        assert r.status == 303 and e.cookie(e.c) != before and e.sessions() == 1
+    run(test, tmp_path)

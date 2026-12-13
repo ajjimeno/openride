@@ -546,6 +546,8 @@ class Accounts:
         new, first = await asyncio.to_thread(self.store.seen_device, user["id"], device)
         # always a new session: a cookie planted before logging in is never adopted
         session = await asyncio.to_thread(self.store.create_session, user["id"], agent, ip)
+        if request[SESSION]:          # this browser was logged in already: that login ends, not left behind
+            await asyncio.to_thread(self.store.delete_session, request[SESSION])
         await asyncio.to_thread(self.store.log_event, user["id"], "login", ip, agent, how)
         if new and not first:
             await asyncio.to_thread(self.store.log_event, user["id"], "new_device", ip, agent)
