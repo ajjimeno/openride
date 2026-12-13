@@ -1126,7 +1126,15 @@ class App:
 # On `serve --lan` other devices (a tablet as the screen) can reach openride. This computer
 # is always trusted; any other device must enter the PIN once, and then carries a cookie.
 AUTH_COOKIE = "openride_auth"
-_failed: dict[str, list[float]] = {}
+_failed = netguard.Attempts()      # wrong PINs / group codes, per address and overall
+
+
+def _attempts() -> netguard.Attempts:
+    """The sign-in attempt counter (a test may reset it by setting ``_failed`` to {})."""
+    global _failed
+    if not isinstance(_failed, netguard.Attempts):
+        _failed = netguard.Attempts()
+    return _failed
 
 LOGIN_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>openride</title><style>body{font-family:system-ui,sans-serif;background:#12161d;color:#e8edf4;display:flex;
@@ -1161,12 +1169,6 @@ def ensure_pin(settings: config.Settings) -> str:
     return settings.network_pin
 
 
-def _locked_out(ip: str) -> bool:
-    recent = [t for t in _failed.get(ip, []) if time.time() - t < 300]
-    _failed[ip] = recent
-    return len(recent) >= 5
-
-
 @web.middleware
 async def local_guard(request, handler):
     """Only openride's own page may use the server (netguard.py): the Host it was opened
@@ -1196,13 +1198,13 @@ async def network_auth(request, handler):
     if code is not None:
         # another rider's openride: the group code opens the group socket and route copies, nothing else
         ip = request.remote or "?"
-        if _locked_out(ip):
+        stamp = _attempts().take(ip)      # counted now, before anything is awaited
+        if stamp is None:
             raise web.HTTPTooManyRequests(text="too many wrong codes: wait five minutes")
-        if not (s.group_code and hmac.compare_digest(code.strip(), s.group_code)):
-            _failed.setdefault(ip, []).append(time.time())
+        if not (s.group_code and hmac.compare_digest(code.strip().encode(), s.group_code.encode())):
             await asyncio.sleep(1)
             raise web.HTTPUnauthorized(text="wrong group code")
-        _failed.pop(ip, None)
+        _attempts().ok(ip, stamp)
         if request.path == "/api/group/ws" or (request.method == "GET" and re.fullmatch(r"/api/routes/[a-f0-9]{6,32}", request.path)):
             return await handler(request)
         raise web.HTTPForbidden(text="the group code only opens group rides")
@@ -1210,20 +1212,22 @@ async def network_auth(request, handler):
         msg = ""
         if request.method == "POST":
             ip = request.remote or "?"
-            if _locked_out(ip):
+            # count the attempt before reading the body: requests sent together can't all
+            # pass the check while their bodies are still on the way
+            stamp = _attempts().take(ip)
+            if stamp is None:
                 msg = "Too many wrong PINs: wait five minutes"
             else:
                 pin = (await request.post()).get("pin", "")
-                if hmac.compare_digest(str(pin).strip(), s.network_pin):
-                    _failed.pop(ip, None)
+                if hmac.compare_digest(str(pin).strip().encode(), s.network_pin.encode()):
+                    _attempts().ok(ip, stamp)
                     resp = web.HTTPFound("/")
                     resp.set_cookie(AUTH_COOKIE, _auth_token(s), max_age=365 * 86400, httponly=True, samesite="Strict")
                     raise resp
-                _failed.setdefault(ip, []).append(time.time())
                 await asyncio.sleep(1)
                 msg = "Wrong PIN"
         return web.Response(text=LOGIN_PAGE % msg, content_type="text/html")
-    if hmac.compare_digest(request.cookies.get(AUTH_COOKIE, ""), _auth_token(s)):
+    if hmac.compare_digest(request.cookies.get(AUTH_COOKIE, "").encode(), _auth_token(s).encode()):
         return await handler(request)
     if request.path == "/" and request.method == "GET":
         raise web.HTTPFound("/login")
