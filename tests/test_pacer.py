@@ -232,7 +232,8 @@ def test_pacer_dots_on_the_elevation_profile():
     js = (WEB / "pacer.js").read_text()
     app = (WEB / "app.js").read_text()
     assert "drawOnProfile(canvas, at, lap)" in js
-    assert "pacers.drawOnProfile($('#profile'), drawHudProfile(s.distance)" in app
+    assert "pacers.drawOnProfile($('#profile'), drawHudProfile(lapD)" in app      # on a loop: where on this lap
+    assert "s.distance % r.distance_m" in app
 
 
 def test_workout_pacer_follows_the_session_targets():
