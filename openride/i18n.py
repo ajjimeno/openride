@@ -151,3 +151,23 @@ def api_error(code: str, message: str, status: int = 400, **params: Any):
     ``params`` as placeholders; ``message`` is the English text, shown when it can't."""
     from aiohttp import web
     return web.json_response({"error": message, "code": code, "params": params}, status=status)
+
+
+class CodedError(Exception):
+    """An exception whose message the browser can translate: ``code`` names ``errors.<code>``
+    in its locale files, ``params`` fill its placeholders; ``str(e)`` stays the English text."""
+
+    def __init__(self, message: str = "", code: str = "", **params: Any):
+        super().__init__(message)
+        self.code = code
+        self.params = params
+
+
+def error_response(e: BaseException, status: int = 400, message: Optional[str] = None):
+    """The JSON error for exception ``e``: with its code and params when it has them."""
+    from aiohttp import web
+    msg = str(e) if message is None else message
+    code = getattr(e, "code", "")
+    if isinstance(code, str) and code:
+        return api_error(code, msg, status, **(getattr(e, "params", None) or {}))
+    return web.json_response({"error": msg}, status=status)

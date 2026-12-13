@@ -26,6 +26,7 @@ from . import climbs as library
 from . import config
 from . import upload as uploads
 from .geo import haversine
+from .i18n import api_error, error_response
 from .linkimport import Fetcher, LinkError, fetch_track
 from .route import RouteError, build_route
 from .routing import BadPoint, Router, RoutingError, check_point, track_gpx
@@ -50,13 +51,13 @@ CLIMB_ID = re.compile(r'"climb_id":"([a-z0-9-]+)"')
 
 def clean_track(raw) -> list[tuple[float, float]]:
     if not isinstance(raw, list) or not 2 <= len(raw) <= MAX_TRACK_POINTS:
-        raise RoutingError("a route needs at least two points")
+        raise RoutingError("a route needs at least two points", "route_two_points")
     pts = [check_point(p) for p in raw]
     km = sum(haversine(*a, *b) for a, b in zip(pts, pts[1:])) / 1000
     if km > MAX_TRACK_KM:
-        raise RoutingError(f"routes longer than {MAX_TRACK_KM} km aren't supported")
+        raise RoutingError(f"routes longer than {MAX_TRACK_KM} km aren't supported", "route_too_long", km=MAX_TRACK_KM)
     if km < 0.05:
-        raise RoutingError("the route is too short")
+        raise RoutingError("the route is too short", "route_too_short")
     return pts
 
 
@@ -131,7 +132,7 @@ class Builder:
         try:
             return web.json_response(await asyncio.to_thread(self.router.leg, d.get("from"), d.get("to"), mode))
         except RoutingError as e:
-            return web.json_response({"error": str(e)}, status=400 if isinstance(e, BadPoint) else 502)
+            return error_response(e, 400 if isinstance(e, BadPoint) else 502)
 
     async def preview(self, request):
         d = await self._json(request)
@@ -139,7 +140,7 @@ class Builder:
             track = clean_track(d.get("track"))
             out = await asyncio.to_thread(preview, track, DemSampler(self.core.tiles), self.core.settings.elevation_source)
         except (RoutingError, RouteError) as e:
-            return web.json_response({"error": str(e)}, status=400)
+            return error_response(e, 400)
         return web.json_response(out)
 
     async def save(self, request):
@@ -150,7 +151,7 @@ class Builder:
             extra = {"built": {"waypoints": clean_waypoints(d.get("waypoints"))}}
             route = await asyncio.to_thread(self._import, track_gpx(track, name).encode(), name, "Built route", extra)
         except (RoutingError, RouteError) as e:
-            return web.json_response({"error": str(e)}, status=400)
+            return error_response(e, 400)
         return web.json_response(self._meta(route))
 
     # --------------------------------------------------------------------- link --
@@ -166,16 +167,16 @@ class Builder:
         url = str(d.get("url") or "").strip()
         name = str(d.get("name") or "").strip()[:120]
         if not url:
-            return web.json_response({"error": "paste a link first"}, status=400)
+            return api_error("link_missing", "paste a link first", 400)
         token = self._strava_token if uploads.strava_token() else None
         try:
             data, fallback = await fetch_track(url, self.fetcher, token)
             kind = url.split("//", 1)[-1].split("/", 1)[0].lower()
             route = await asyncio.to_thread(self._import, data, name, fallback, {"source": {"kind": "link", "site": kind[:80]}})
         except LinkError as e:
-            return web.json_response({"error": str(e)}, status=400)
+            return error_response(e, 400)
         except RouteError as e:
-            return web.json_response({"error": f"the link's file: {e}"}, status=400)
+            return api_error("link_file_bad", f"the link's file: {e}", 400, detail=str(e))
         return web.json_response(self._meta(route))
 
     # ------------------------------------------------------------------- climbs --
@@ -215,8 +216,8 @@ class Builder:
                 route = await asyncio.to_thread(self._import, track_gpx(track, name).encode(), name, "",
                                                 {"climb_id": cid})
             except RoutingError as e:
-                return web.json_response({"error": f"{e} (adding climbs needs the routing service, so a connection)"},
-                                         status=502)
+                return api_error("climb_needs_routing", f"{e} (adding climbs needs the routing service, so a connection)",
+                                 502, detail=str(e))
         return web.json_response(self._meta(route))
 
 

@@ -24,6 +24,7 @@ from typing import Any, Optional
 
 from aiohttp import web
 
+from .i18n import api_error
 from .workout import WorkoutError, _cad, _f, parse_zwo
 
 # block type -> .zwo element
@@ -193,12 +194,13 @@ def validate(data: Any) -> tuple[Optional[dict], list[dict]]:
     """(clean model, []) or (None, [{"field", "message"}, ...]). Never trusts its input."""
     errs: list[dict] = []
 
-    def err(field: str, msg: str) -> None:
+    def err(field: str, msg: str, code: str = "", **params) -> None:
+        # code / params: errors.<code> in the browser's locale files (openride/i18n.py)
         if len(errs) < 50:
-            errs.append({"field": field, "message": msg})
+            errs.append({"field": field, "message": msg, **({"code": code, "params": params} if code else {})})
 
     if not isinstance(data, dict):
-        return None, [{"field": "", "message": "Expected a workout object"}]
+        return None, [{"field": "", "message": "Expected a workout object", "code": "workout_expected_object", "params": {}}]
 
     def text(key: str, limit: int, multiline: bool = False) -> str:
         v = data.get(key, "")
@@ -209,14 +211,14 @@ def validate(data: Any) -> tuple[Optional[dict], list[dict]]:
             return ""
         v = v.strip()
         if len(v) > limit:
-            err(key, f"{key.capitalize()} is too long (at most {limit} characters)")
+            err(key, f"{key.capitalize()} is too long (at most {limit} characters)", f"workout_{key}_too_long", max=limit)
         if (_CTRL_MULTILINE if multiline else _CTRL).search(v):
             err(key, f"{key.capitalize()} contains control characters")
         return v
 
     name = text("name", NAME_MAX)
     if not name and not any(e["field"] == "name" for e in errs):
-        err("name", "Give the workout a name")
+        err("name", "Give the workout a name", "workout_name_missing")
     author = text("author", AUTHOR_MAX)
     description = text("description", DESC_MAX, multiline=True).replace("\r\n", "\n")
 
@@ -236,10 +238,10 @@ def validate(data: Any) -> tuple[Optional[dict], list[dict]]:
 
     blocks_in = data.get("blocks")
     if not isinstance(blocks_in, list) or not blocks_in:
-        err("blocks", "Add at least one block")
+        err("blocks", "Add at least one block", "workout_no_blocks")
         return None, errs
     if len(blocks_in) > BLOCKS_MAX:
-        err("blocks", f"Too many blocks (at most {BLOCKS_MAX})")
+        err("blocks", f"Too many blocks (at most {BLOCKS_MAX})", "workout_too_many_blocks", max=BLOCKS_MAX)
         return None, errs
 
     blocks: list[dict] = []
@@ -298,9 +300,11 @@ def validate(data: Any) -> tuple[Optional[dict], list[dict]]:
             nseg += 1
         blocks.append(c)
     if total > TOTAL_S_MAX:
-        err("blocks", f"The workout is too long ({_fmt_s(total)}; at most {_fmt_s(TOTAL_S_MAX)})")
+        err("blocks", f"The workout is too long ({_fmt_s(total)}; at most {_fmt_s(TOTAL_S_MAX)})", "workout_too_long",
+            total=_fmt_s(total), max=_fmt_s(TOTAL_S_MAX))
     if nseg > SEGMENTS_MAX:
-        err("blocks", f"Too many intervals ({nseg} segments; at most {SEGMENTS_MAX})")
+        err("blocks", f"Too many intervals ({nseg} segments; at most {SEGMENTS_MAX})", "workout_too_many_intervals",
+            count=nseg, max=SEGMENTS_MAX)
     if errs:
         return None, errs
     return {"name": name, "description": description, "author": author, "tags": tags, "blocks": blocks}, []
@@ -338,7 +342,7 @@ def file_name(name: str) -> str:
 
 async def _read_model(request):
     """(model, None) or (None, error response). Bounded read: never more than MAX_BODY bytes."""
-    too_big = web.json_response({"error": f"Workout too large (at most {MAX_BODY // 1024} KB)"}, status=413)
+    too_big = api_error("workout_too_large", f"Workout too large (at most {MAX_BODY // 1024} KB)", 413, kb=MAX_BODY // 1024)
     if request.content_length is not None and request.content_length > MAX_BODY:
         return None, too_big
     raw = bytearray()
@@ -352,10 +356,12 @@ async def _read_model(request):
     try:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
-        return None, web.json_response({"error": "Expected a JSON workout"}, status=400)
+        return None, api_error("workout_expected_json", "Expected a JSON workout", 400)
     model, errs = validate(data)
     if errs:
-        return None, web.json_response({"error": errs[0]["message"], "errors": errs}, status=400)
+        return None, web.json_response({"error": errs[0]["message"], "errors": errs,
+                                        **({"code": errs[0]["code"], "params": errs[0]["params"]} if errs[0].get("code") else {})},
+                                       status=400)
     return model, None
 
 
@@ -372,7 +378,7 @@ async def save(store, request, wid: Optional[str] = None):
                 store.zwo(wid)
             except KeyError:
                 raise web.HTTPNotFound()
-            return web.json_response({"error": "Built-in workouts are read-only: duplicate it to make your own"}, status=403)
+            return api_error("workout_builtin_read_only", "Built-in workouts are read-only: duplicate it to make your own", 403)
         try:
             store.get(wid)
         except (KeyError, ValueError, OSError):
@@ -382,7 +388,9 @@ async def save(store, request, wid: Optional[str] = None):
         return bad
     if _name_taken(store, model["name"], wid):
         msg = f"You already have a workout called “{model['name']}”"
-        return web.json_response({"error": msg, "errors": [{"field": "name", "message": msg}]}, status=400)
+        return web.json_response({"error": msg, "code": "workout_name_taken", "params": {"name": model["name"]},
+                                  "errors": [{"field": "name", "message": msg, "code": "workout_name_taken",
+                                              "params": {"name": model["name"]}}]}, status=400)
     try:
         w = await asyncio.to_thread(store.save, to_zwo(model), wid, "editor")
     except KeyError:
