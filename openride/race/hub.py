@@ -251,6 +251,10 @@ class RaceHub:
         for ev in self.store.list(now=now):
             if ev.cancelled or ev.finished_at is not None:
                 continue
+            try:
+                ev = self.store.get(ev.id)          # our own copy: list() gives shared, read-only ones
+            except KeyError:
+                continue
             if ev.started_at is not None:     # was racing when the hub stopped: can't resume
                 if ev.status(now) == "live":
                     self._cancel(ev, "interrupted")
@@ -1481,13 +1485,20 @@ class RaceHub:
             except Exception:
                 raise RaceError(400, "the body must be JSON") from None
 
+        async def fresh_events():
+            # the event index is re-read off the event loop (only changed files are parsed)
+            if self.store.stale():
+                await asyncio.to_thread(self.store.refresh)
+
         async def index(request):
+            await fresh_events()
             c = self.info()["events"]
             riders = sum(len(s) for s in self._subs.values())
             return web.Response(text=f"{self.name}: {c['upcoming']} upcoming, {c['live']} live, "
                                      f"{c['finished']} finished events; {riders} riders and spectators connected\n")
 
         async def info(request):
+            await fresh_events()
             return web.json_response(self.info())
 
         async def me(request):
@@ -1500,6 +1511,7 @@ class RaceHub:
             return web.json_response(self.register_rider(), status=201)
 
         async def list_events(request):
+            await fresh_events()
             return web.json_response(self.list_events(request.query.get("status") or None,
                                                       request.query.get("limit", 200)))
 

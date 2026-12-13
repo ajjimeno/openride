@@ -15,6 +15,7 @@ import math
 import os
 import re
 import secrets
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -598,11 +599,60 @@ class Event:
 
 # ----------------------------------------------------------------------- store --
 class EventStore:
-    """Events as ``<dir>/<id>.json`` and their results as ``<dir>/<id>.results.json``."""
+    """Events as ``<dir>/<id>.json`` and their results as ``<dir>/<id>.results.json``.
+
+    ``list`` works from an in-memory index of the parsed files, re-read only when a file's
+    mtime or size changed (``refresh``, safe to run in a thread) and trusted for LIST_TTL_S
+    after a refresh unless this store wrote meanwhile: a public GET never reparses every
+    event. The events ``list`` returns are shared: read them, don't change them (``get``
+    gives a copy of one to change and ``update``)."""
+
+    LIST_TTL_S = 2.0
 
     def __init__(self, directory: Path):
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
+        self._index: dict = {}          # id -> ((mtime_ns, size), Event)
+        self._lock = threading.Lock()
+        self._gen = 0                   # bumped by every write of this store
+        self._fresh_at: Optional[float] = None    # time.monotonic() of the last complete refresh
+
+    def _changed(self, eid: str) -> None:
+        with self._lock:
+            self._gen += 1
+            self._index.pop(eid, None)
+            self._fresh_at = None
+
+    def stale(self) -> bool:
+        at = self._fresh_at
+        return at is None or time.monotonic() - at > self.LIST_TTL_S
+
+    def refresh(self) -> None:
+        """Bring the index up to date with the directory (only changed files are parsed)."""
+        with self._lock:
+            gen, old = self._gen, dict(self._index)
+        seen: dict = {}
+        for p in self.dir.glob("*.json"):
+            eid = p.stem
+            if p.name.endswith(".results.json") or not EVENT_ID.match(eid):
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            stamp = (st.st_mtime_ns, st.st_size)
+            have = old.get(eid)
+            if have is not None and have[0] == stamp:
+                seen[eid] = have
+                continue
+            try:
+                seen[eid] = (stamp, Event.from_dict(json.loads(p.read_text())))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        with self._lock:
+            self._index = seen
+            if self._gen == gen:        # nothing written meanwhile: trust it for a while
+                self._fresh_at = time.monotonic()
 
     def _path(self, eid: str, suffix: str = ".json") -> Path:
         if not EVENT_ID.match(str(eid)):
@@ -620,6 +670,7 @@ class EventStore:
         if p.exists():
             raise EventError("an event with this id exists", 409)
         self._write(p, event.to_dict(private=True))
+        self._changed(event.id)
         return event
 
     def get(self, eid: str) -> Event:
@@ -635,6 +686,7 @@ class EventStore:
         if not p.exists():
             raise KeyError(event.id)
         self._write(p, event.to_dict(private=True))
+        self._changed(event.id)
         return event
 
     def delete(self, eid: str) -> None:
@@ -642,21 +694,17 @@ class EventStore:
             p = self._path(eid, suffix)
             if p.exists():
                 p.unlink()
+        self._changed(eid)
 
     def list(self, status: Optional[str] = None, now: Optional[float] = None) -> list[Event]:
         """Events, optionally of one status. Upcoming and live soonest first; finished and
-        cancelled most recent first."""
+        cancelled most recent first. Shared, read-only events (see the class docstring)."""
         now = time.time() if now is None else now
-        out = []
-        for p in self.dir.glob("*.json"):
-            if p.name.endswith(".results.json"):
-                continue
-            try:
-                ev = self.get(p.stem)
-            except KeyError:
-                continue
-            if status is None or ev.status(now) == status:
-                out.append(ev)
+        if self.stale():
+            self.refresh()
+        with self._lock:
+            evs = [ev for _, ev in self._index.values()]
+        out = [ev for ev in evs if status is None or ev.status(now) == status]
         ahead = [e for e in out if e.status(now) in ("upcoming", "live")]
         past = [e for e in out if e.status(now) not in ("upcoming", "live")]
         return sorted(ahead, key=lambda e: e.start_at) + sorted(past, key=lambda e: -e.start_at)

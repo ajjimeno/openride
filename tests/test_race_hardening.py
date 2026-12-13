@@ -157,3 +157,52 @@ def test_policy_speed_power_action_is_checked():
     assert Policy.load(speed_power_action="clamp").speed_power_action == "clamp"
     with pytest.raises(ValueError):
         Policy.load(speed_power_action="ban")
+
+
+# -------------------------------------------------------------- the event index --
+def test_event_list_parses_only_changed_files(hub, monkeypatch):
+    from openride.race import events as evmod
+    eids = [hub.create_event(body(name=f"Race {i}"), identity=ORG)["event"]["id"] for i in range(3)]
+    store = hub.store
+    store.list(now=NOW)
+    parsed = []
+    real = evmod.Event.from_dict
+    monkeypatch.setattr(evmod.Event, "from_dict", staticmethod(lambda d: parsed.append(d["id"]) or real(d)))
+    monkeypatch.setattr(store, "LIST_TTL_S", 0.0)       # every list() checks the directory
+    assert len(store.list(now=NOW)) == 3 and parsed == []
+    ev = store.get(eids[0])
+    parsed.clear()
+    ev.name = "Renamed"
+    store.update(ev)
+    assert {e.name for e in store.list(now=NOW)} == {"Renamed", "Race 1", "Race 2"}
+    assert parsed == [eids[0]]
+    store.delete(eids[1])
+    assert len(store.list(now=NOW)) == 2
+    # a file changed behind the store's back is seen too (its stamp changed)
+    p = store.dir / f"{eids[2]}.json"
+    doc = json.loads(p.read_text())
+    doc["name"] = "Edited by hand"
+    p.write_text(json.dumps(doc))
+    assert "Edited by hand" in {e.name for e in store.list(now=NOW)}
+
+
+def test_event_list_gets_are_served_from_the_index(hub, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    from openride.race import events as evmod
+    hub.create_event(body(), identity=ORG)
+
+    async def go():
+        c = TestClient(TestServer(hub.app()))
+        await c.start_server()
+        try:
+            assert (await c.get("/api/events")).status == 200
+            calls = []
+            real = evmod.Event.from_dict
+            monkeypatch.setattr(evmod.Event, "from_dict", staticmethod(lambda d: calls.append(1) or real(d)))
+            for _ in range(20):
+                assert (await c.get("/api/race/info")).status == 200
+                assert (await c.get("/api/events")).status == 200
+            assert calls == []
+        finally:
+            await c.close()
+    asyncio.run(go())
