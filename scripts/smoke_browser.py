@@ -12,15 +12,15 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * starts a ride with a workout, checks the HUD updates and the rider moves
   * ends the ride and opens the saved activity
   * makes a workout in the workout editor, saves it, reopens it and rides it
-  * races a ghost of that ride; on it, ERG at 450 W stalls the simulated legs and the HUD
-    shows ERG easing off
+  * races a ghost of that ride
   * training & progress: turns it on, opens the Progress tab, starts a plan, finds today's
     workout on the Workouts tab, quits the plan and turns it off again
   * goals & achievements: the first ride's summary shows what it earned; the Rider tab shows
     the achievements, a weekly goal drawn as rings, "Your look" greys out locked items
     ("Unlock: ..."); turned off, all of it disappears
   * rides a route with a 200 W pacer: it is drawn in 3D with its name tag, the HUD shows the
-    gap and it changes, +5% on the fly, and the summary has the time against it
+    gap and it changes, +5% on the fly, and the summary has the time against it; on that ride
+    ERG at 450 W stalls the simulated legs and the HUD shows ERG easing off
   * competitions: creates a road race with ~30 bots on a sample route (in-process race
     server), joins a private ride with its invite code, signs up from the Events tab, rides
     it from the waiting room through the gun, checks the leaderboard and the competitors in
@@ -228,6 +228,14 @@ class Tab(Browser):
                 pass
 
 
+async def ws_command(base: str, cmd: dict) -> None:
+    """Send one command to the ride over the server's WebSocket (not through the page)."""
+    async with aiohttp.ClientSession() as http:
+        async with http.ws_connect(base.replace("http", "ws", 1) + "/ws") as w:
+            await w.send_json(cmd)
+            await asyncio.sleep(0.3)
+
+
 async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "medium", max_fps: int = 0,
                 window: str = "1600,900") -> list[str]:
     port = free_port()
@@ -332,17 +340,6 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.ghost", 30, "ghost in the ride state")
         await b.until("!document.querySelector('#m-ghost-box').classList.contains('hidden') && /[0-9]:[0-9]{2}|done/.test(document.querySelector('#m-ghost').textContent)"
                       " && window.openride.world.ghost && window.openride.world.ghost.visible", 30, "ghost on the HUD and in 3D")
-        # ERG far above what the simulated legs can push: the cadence sinks, ERG eases (HUD hint)
-        await b.js("""const w = new WebSocket(`ws://${location.host}/ws`);
-          await new Promise(r => w.onopen = r); w.send(JSON.stringify({ cmd: 'mode', mode: 'erg', watts: 450 }));
-          await new Promise(r => setTimeout(r, 300)); w.close();""")
-        await b.until("!document.querySelector('#erg-hint').classList.contains('hidden')"
-                      " && /Cadence low|Spin up/.test(document.querySelector('#erg-hint').textContent)", 30, "ERG easing hint")
-        print("  ERG eased at low cadence:", await b.js("return document.querySelector('#erg-hint').textContent;"))
-        await b.js("""const w = new WebSocket(`ws://${location.host}/ws`);
-          await new Promise(r => w.onopen = r); w.send(JSON.stringify({ cmd: 'mode', mode: 'sim' }));
-          await new Promise(r => setTimeout(r, 300)); w.close();""")
-        await b.until("document.querySelector('#erg-hint').classList.contains('hidden')", 10, "ERG hint gone in sim mode")
         await asyncio.sleep(3)
         if shots:
             await b.shot(shots / "smoke-ghost.png")
@@ -543,6 +540,14 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
     await b.until("window.openride.app.last.pacers[0].target === '200 W +5%' && /\\+5%/.test(document.querySelector('#pacer-panel').textContent)",
                   10, "pacer +5%")
     print("  rode with pacers:", await b.js("return window.openride.app.last.pacers.map(p => `${p.name} ${p.target} ${p.power} W gap ${p.gap_m} m`).join(' | ');"))
+    # ERG far above what the simulated legs can push: the cadence sinks, ERG eases (HUD hint)
+    base = "http://" + await b.js("return location.host;")
+    await ws_command(base, {"cmd": "mode", "mode": "erg", "watts": 450})
+    await b.until("!document.querySelector('#erg-hint').classList.contains('hidden')"
+              " && /Cadence low|Spin up/.test(document.querySelector('#erg-hint').textContent)", 30, "ERG easing hint")
+    print("  ERG eased at low cadence:", await b.js("return document.querySelector('#erg-hint').textContent;"))
+    await ws_command(base, {"cmd": "mode", "mode": "sim"})
+    await b.until("document.querySelector('#erg-hint').classList.contains('hidden')", 10, "ERG hint gone in sim mode")
     await b.js("window.openride.world.cameraMode = 0;")
     await asyncio.sleep(3)
     if shots:
