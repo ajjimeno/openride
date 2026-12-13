@@ -71,3 +71,12 @@ export function animStep(st, dt, dist, inView, bands) {
   st.n = 0; st.acc = 0;
   return step;
 }
+
+// How far `d` is ahead of `ref` along the road (negative: behind). On a loop (`lap` metres) race
+// distances keep counting up lap after lap, but a rider a lap ahead is on the same bit of road:
+// the gap wraps into [-lap/2, lap/2).
+export function roadGap(d, ref, lap = 0) {
+  if (!(lap > 0)) return d - ref;
+  const g = (((d - ref) % lap) + lap) % lap;
+  return g >= lap / 2 ? g - lap : g;
+}

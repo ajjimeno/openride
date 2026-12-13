@@ -6,7 +6,7 @@ import { Sky } from './vendor/Sky.js';
 import { makeRider, figureGeometry } from './rider.js';
 import { lodPlan, safeColor } from './race.js';
 import { kitLook } from './look.js';
-import { lodBands, budgetBands, pickDetail, pickShadow, animStep } from './lod.js';
+import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 
 const R = 6378137;
 const NEAR_Z = 14, NEAR_SEGS = 128, NEAR_IMG_Z = 16;
@@ -831,6 +831,7 @@ export class World {
       this.preview = false;
     }
     const seen = new Set();
+    const lap = this.geo && this.geo.loop ? this.geo.length : 0;    // loop races: lapped riders are beside you
     let waiting = 0;
     const nWaiting = rows.filter(r => r.state === 'waiting' && r.id !== me).length;
     for (const r of rows) {
@@ -840,7 +841,7 @@ export class World {
         const k = waiting++, row = Math.floor(k / 6);
         d = this.geo && this.geo.loop ? -row * 2.2 : (Math.floor((nWaiting - 1) / 6) - row) * 2.2; lane = -2.5 + (k % 6);
       } else lane = this.lane - Math.sign(this.lane) * (0.3 + 0.5 * (hashId(r.id) % 6));
-      if (Math.abs(d - subj) > RACE_VIEW_M && r.id !== this.follow) continue;
+      if (Math.abs(roadGap(d, subj, lap)) > RACE_VIEW_M && r.id !== this.follow) continue;
       seen.add(r.id);
       let o = this.racers.get(r.id);
       if (!o) {
@@ -863,7 +864,7 @@ export class World {
 
     // detail goes to riders near the chase camera (~6 m behind the subject); riders behind
     // the camera count three times as far (mostly out of view)
-    const score = (o) => { const g = o.target - (subj - 6); return g < 0 ? -3 * g : g; };
+    const score = (o) => { const g = roadGap(o.target, subj - 6, lap); return g < 0 ? -3 * g : g; };
     const plan = lodPlan([...this.racers.values()].map(o => ({ id: o.id, gap: score(o) })), {
       follow: this.follow, full: this.lod.full, max: RACE_MAX, tags: RACE_TAGS,
       hasModel: [...this.racers.values()].filter(o => o.model).map(o => o.id) });

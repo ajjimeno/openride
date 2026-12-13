@@ -74,3 +74,12 @@ def test_animation_rate(tmp_path):
     assert out["mid"] == [60, 2.0]                         # every 2nd frame, with the time of both
     assert out["far"] == [30, 2.0]
     assert out["hidden"] == [15, 2.0]                      # out of view: every 8th
+
+
+def test_road_gap_wraps_on_loops(tmp_path):
+    """Race distances count up lap after lap: on a 3 km loop a rider lapped (or a lap ahead)
+    is on the same bit of road, so world.js draws them and ranks their detail by the wrapped gap."""
+    out = run_node(tmp_path, """
+      console.log(JSON.stringify([L.roadGap(1000, 4000, 3000), L.roadGap(4010, 1000, 3000), L.roadGap(5900, 4000, 3000),
+        L.roadGap(2600, 4000, 3000), L.roadGap(1000, 4000, 0), L.roadGap(4500, 4000)]));""")
+    assert out == [0, 10, -1100, 1600 - 3000, -3000, 500]
