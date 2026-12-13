@@ -99,28 +99,45 @@ function sampleDem(dem, u, v) {  // u,v in [0,1] across the tile
   return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
 }
 
-// Which server tile set the imagery comes from: "imagery" (settings.json URL) or "bing".
-let imageryKind = 'imagery';
-export function setImageryKind(kind) { imageryKind = kind || 'imagery'; }
+// Which server tile set the imagery comes from: "imagery" (settings.json URL) or "bing", and
+// the deepest zoom it has (the server refuses deeper tiles: they would stay blank).
+let imageryKind = 'imagery', imageryMaxZoom = 19;
+export function setImageryKind(kind, maxZoom) {
+  imageryKind = kind || 'imagery';
+  if (Number.isFinite(maxZoom) && maxZoom > 0) imageryMaxZoom = maxZoom;
+}
 
-// Satellite image for tile (z,x,y) assembled from imagery tiles at zoom iz.
+// Satellite image for tile (z,x,y) assembled from imagery tiles at zoom iz (capped at the
+// source's max zoom; coarser than z, the covering tile is cropped and scaled up).
+// Returns {canvas, missing}: missing counts the imagery tiles that didn't come (plain fill).
 async function loadImagery(z, x, y, iz, prio, alive) {
-  const n = 2 ** (iz - z), size = Math.min(2048, 256 * n);
+  iz = Math.min(iz, imageryMaxZoom);
+  const up = Math.max(0, z - iz);            // zoom levels to scale up
+  const n = 2 ** Math.max(0, iz - z), size = Math.min(2048, 256 * n);
   const cell = size / n;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#5d6b4a';
   g.fillRect(0, 0, size, size);
+  let missing = 0;
   const jobs = [];
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+  if (up) {
+    const k = 2 ** up, s = 256 / k;
+    jobs.push(loadBitmap(`/tiles/${imageryKind}/${iz}/${x >> up}/${y >> up}`, prio, alive).then(b => {
+      if (b) g.drawImage(b, (x % k) * s, (y % k) * s, s, s, 0, 0, size, size); else missing++;
+    }));
+  } else for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     jobs.push(loadBitmap(`/tiles/${imageryKind}/${iz}/${x * n + i}/${y * n + j}`, prio, alive).then(b => {
-      if (b) g.drawImage(b, i * cell, j * cell, cell, cell);
+      if (b) g.drawImage(b, i * cell, j * cell, cell, cell); else missing++;
     }));
   }
   await Promise.all(jobs);
-  return c;
+  return { canvas: c, missing };
 }
+
+// Seconds before retrying a download that failed `n` times: 2, 4, 8 ... up to 2 minutes.
+const retryDelay = (n) => Math.min(120, 2 ** n) * (0.8 + Math.random() * 0.4);
 
 // rough left-hand-traffic regions: Australia/NZ, UK/Ireland, Japan, southern Africa, India...
 function keepsLeft(lat, lon) {
@@ -673,6 +690,7 @@ export class World {
     this.scene.add(this.rider);
 
     this.near = new Map(); this.far = new Map(); this.horizon = new Map();
+    this.tileFails = new Map(); this.retryAt = Infinity;   // failed downloads: "level:x,y" -> {n tries, at: next try}
     this.loading = 0;
     this.holeU = { value: new THREE.Vector4(0, 0, 0, 0) };      // where near tiles cover the far ones
     this.holeFarU = { value: new THREE.Vector4(0, 0, 0, 0) };   // where far tiles cover the horizon ring
@@ -704,6 +722,7 @@ export class World {
   clear() {
     for (const m of [this.near, this.far, this.horizon]) { for (const t of m.values()) this.disposeTile(t); m.clear(); }
     purgeQueue();
+    this.tileFails.clear(); this.retryAt = Infinity;
     for (const o of [this.road, this.shoulder, this.startArch, this.finishArch, ...(this.furniture || [])]) if (o) { this.scene.remove(o); }
     this.furniture = [];
     this.road = this.shoulder = null;
@@ -1195,8 +1214,20 @@ export class World {
     this.loading++; this.onProgress(this.loading);
     try {
       const alive = () => !t.dead;
-      const [dem, img] = await Promise.all([loadDem(z, x, y, prio, alive), loadImagery(z, x, y, iz, prio, alive)]);
-      if (t.dead || !dem) return;
+      const [dem, im] = await Promise.all([loadDem(z, x, y, prio, alive), loadImagery(z, x, y, iz, prio, alive)]);
+      if (t.dead) return;
+      const fk = `${level}:${key}`;
+      if (!dem) {   // the elevation didn't come (offline, server or upstream error): try again later
+        const f = this.tileFails.get(fk) || { n: 0 };
+        f.n++; f.at = performance.now() + retryDelay(f.n) * 1000;
+        this.tileFails.set(fk, f);
+        if (store.get(key) === t) store.delete(key);
+        t.dead = true;
+        this.retryAt = Math.min(this.retryAt, f.at);
+        return;
+      }
+      this.tileFails.delete(fk);
+      const img = im.canvas;
       const b = this.origin.tileBounds(z, x, y);
       // every level keeps clear of the road: coarse tiles show wherever near ones aren't loaded yet
       const geom = terrainGeometry(b, dem, segs, this.geo, [40, 60, 400][level], isNear);
@@ -1205,6 +1236,8 @@ export class World {
       tex.anisotropy = this.maxAniso;
       const mat = isNear ? this.nearMaterial(tex) : this.farMaterial(tex, level === 1 ? this.holeU : this.holeFarU);
       t.mesh = new THREE.Mesh(geom, mat);
+      t.tex = tex; t.iz = iz;
+      if (im.missing) { t.imgMissing = im.missing; t.imgTries = 1; t.imgRetryAt = performance.now() + retryDelay(1) * 1000; this.retryAt = Math.min(this.retryAt, t.imgRetryAt); }
       t.mesh.receiveShadow = isNear;
       if (!isNear) t.mesh.position.y = level === 1 ? -4 : -30;  // coarser rings sit just under the finer ones
       this.scene.add(t.mesh);
@@ -1212,6 +1245,25 @@ export class World {
       this.updateHole();
     } finally {
       this.loading--; this.onProgress(this.loading);
+    }
+  }
+
+  // Imagery that didn't all come: download it again and swap the texture's picture.
+  async refreshImagery(t) {
+    t.imgRetryAt = Infinity;   // in flight
+    const im = await loadImagery(t.z, t.x, t.y, t.iz, 6, () => !t.dead);
+    if (t.dead) return;
+    if (im.missing < t.imgMissing) {
+      t.tex.image = im.canvas; t.tex.needsUpdate = true;
+      if (t.img) {             // near tile: trees are read from the picture
+        t.img = im.canvas;
+        if (t.trees && !t.trees.length) { t.trees = null; this.maybeTrees(t); }
+      }
+      t.imgMissing = im.missing;
+    }
+    if (t.imgMissing) {
+      t.imgRetryAt = performance.now() + retryDelay(++t.imgTries) * 1000;
+      this.retryAt = Math.min(this.retryAt, t.imgRetryAt);
     }
   }
 
@@ -1296,8 +1348,11 @@ export class World {
     if (!this.geo || !this.renderer) return;   // no 3D view: no terrain to download
     const p = this.geo.at(this.viewDist ?? this.dist);   // around whoever the camera follows
     const [cx, cy] = this.origin.tileAt(p.x, p.z, NEAR_Z);
-    if (!force && this.riderTile && this.riderTile[0] === cx && this.riderTile[1] === cy) return;
+    const now = performance.now();
+    // same tile as before: nothing to do, unless a failed download is due for another try
+    if (!force && this.riderTile && this.riderTile[0] === cx && this.riderTile[1] === cy && now < this.retryAt) return;
     this.riderTile = [cx, cy];
+    let next = Infinity;   // the next retry that is due
     const want = (store, z, radius, segs, iz, level, tx, ty) => {
       const isNear = level === 0;
       const keep = new Set();
@@ -1310,7 +1365,15 @@ export class World {
         const izz = isNear && Math.abs(i) <= this.q.coreRadius && Math.abs(j) <= this.q.coreRadius ? CORE_IMG_Z : iz;
         // near tiles around the rider first, then the far ring, then the outer near ring
         const prio = [0, 1.5, 2.5][level] + Math.hypot(i, j);
-        if (!store.has(k)) this.loadTile(store, z, tx + i, ty + j, segs, izz, level, prio);
+        const t = store.get(k);
+        if (!t) {
+          const f = this.tileFails.get(`${level}:${k}`);
+          if (f && f.at > now) next = Math.min(next, f.at);
+          else this.loadTile(store, z, tx + i, ty + j, segs, izz, level, prio);
+        } else if (t.imgMissing && t.mesh) {
+          if (t.imgRetryAt <= now) this.refreshImagery(t);
+          else next = Math.min(next, t.imgRetryAt);
+        }
       }
       for (const [k, t] of store) {
         const [x, y] = k.split(',').map(Number);
@@ -1325,6 +1388,7 @@ export class World {
     }
     want(this.far, FAR_Z, this.q.farRadius, FAR_SEGS, FAR_IMG_Z, 1, fx, fy);
     want(this.near, NEAR_Z, this.q.nearRadius, this.q.nearSegs || NEAR_SEGS, this.q.nearImgZ || NEAR_IMG_Z, 0, cx, cy);
+    this.retryAt = next;
     purgeQueue();
     for (const t of this.near.values()) {
       if (t.trees && (Math.abs(t.x - cx) > this.q.treeRadius + 1 || Math.abs(t.y - cy) > this.q.treeRadius + 1)) {

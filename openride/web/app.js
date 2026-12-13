@@ -1213,7 +1213,7 @@ $('#g-leave').onclick = async () => { app.group = await (await fetch('/api/group
 }
 world.onProgress = (n) => $('#loading').classList.toggle('hidden', n === 0);
 const tileInfo = fetch('/api/tiles').then(r => r.json()).then(t => {
-  setImageryKind(t.imagery?.kind);
+  setImageryKind(t.imagery?.kind, Number(t.imagery?.max_zoom));
   $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');
 }).catch(() => {});
 const pacers = initPacers({ world, send, toast, app });
