@@ -9,6 +9,7 @@ import { mountRiderPreview } from './rider.js';
 import { initBuilder } from './builder.js';
 import { initWorkoutEditor } from './workout-editor.js';
 import { initCompanionSettings } from './companion-settings.js';
+import { initBackupSettings } from './backup-settings.js';
 import { initMotivation } from './motivation.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1116,8 +1117,9 @@ const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProf
   outAndBack, fmtTime });
 const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
+const backups = initBackupSettings({ toast });        // Rider tab → Backup & restore
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, race, pacers, builder, workoutEditor, motivation, companion, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();

@@ -1,0 +1,13 @@
+/* Rider tab → Backup & restore (backup-settings.js) */
+#backup-panel { margin-top: 26px; padding-top: 14px; border-top: 1px solid #2b3240; max-width: 900px; }
+#backup-panel h3 { margin: 0 0 6px; }
+#backup-panel h4 { margin: 16px 0 4px; }
+#backup-panel .bk-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+#backup-panel input[type=text], #backup-panel input[type=number], #backup-panel select { font: inherit; background: #1c222c;
+  color: var(--fg); border: 1px solid #3a4352; border-radius: 8px; padding: 6px 8px; }
+#backup-panel input[type=text] { min-width: 320px; flex: 1; }
+#backup-panel input[type=number] { width: 70px; }
+#backup-panel .bk-warn { color: var(--bad); }
+#backup-panel .bk-preview { background: #1c222c; border-radius: var(--radius); padding: 12px 14px; margin: 10px 0; }
+#backup-panel .bk-preview p { margin: 4px 0; }
+#backup-panel label.bk-choice { display: flex; gap: 8px; align-items: baseline; margin: 4px 0; }
