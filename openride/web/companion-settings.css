@@ -1,0 +1,15 @@
+/* Rider tab → Phone companion (companion-settings.js) */
+#companion-panel { margin-top: 26px; padding-top: 14px; border-top: 1px solid #2b3240; max-width: 900px; }
+#companion-panel h3 { margin: 0 0 6px; }
+#companion-panel .cp-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+#companion-panel code { color: var(--fg); background: #1c222c; padding: 1px 6px; border-radius: 6px; }
+#companion-panel .cp-error { color: var(--bad); }
+#companion-panel .cp-pairing { display: flex; gap: 22px; align-items: center; background: #1c222c; border-radius: var(--radius); padding: 14px; margin: 10px 0; flex-wrap: wrap; }
+#companion-panel .cp-qr { width: 200px; height: 200px; background: #fff; border-radius: 8px; flex: none; }
+#companion-panel .cp-qr svg { width: 100%; height: 100%; display: block; }
+#companion-panel .cp-code { font-size: 2.2rem; font-weight: 700; letter-spacing: .25em; font-variant-numeric: tabular-nums; margin: 4px 0 8px; }
+#companion-panel .cp-devices { border-collapse: collapse; margin: 10px 0; width: 100%; max-width: 640px; }
+#companion-panel .cp-devices th { text-align: left; color: var(--dim); font-weight: 500; font-size: .85rem; }
+#companion-panel .cp-devices td, #companion-panel .cp-devices th { padding: 6px 8px; border-bottom: 1px solid #2b3240; }
+#companion-panel .cp-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #555; margin-right: 8px; }
+#companion-panel .cp-dot.on { background: var(--ok); }
