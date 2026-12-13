@@ -25,6 +25,8 @@ contact the maintainers first.
   in `tests/test_i18n.py`): every new text needs a key in every language. See
   [Translations](#translations).
 - Keep changes focused, and describe what you changed and why.
+- Add a changelog entry: `changes/<branch>.md` (see [changes/README.md](changes/README.md)).
+  The tests fail on a branch that changes the app without one.
 - Don't commit secrets: no API keys or tokens.
 
 ## Translations
