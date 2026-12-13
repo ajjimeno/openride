@@ -27,3 +27,12 @@ openride/web/street.js :: Google Street View
 # builder.js: a BRouter profile name, and the map library's name in the attribution
 openride/web/builder.js :: placeholder="fastbike"
 openride/web/builder.js :: Leaflet
+# main UI (app.js): English names the server sends, matched to show them translated
+openride/web/app.js :: Sweet spot
+openride/web/app.js :: VO2 max
+openride/web/app.js :: Warm up
+openride/web/app.js :: Cool down
+openride/web/app.js :: Free ride
+openride/web/app.js :: Max effort
+openride/web/app.js :: placeholder="https://accounts.example.org"
+openride/web/app.js :: VAM

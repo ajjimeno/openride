@@ -4,12 +4,103 @@
     "saved": "Guardado",
     "cancel": "Cancelar",
     "delete": "Borrar",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "edit": "Editar",
+    "duplicate": "Duplicar"
   },
   "settings": {
     "language": {
       "label": "Idioma",
       "auto": "Automático (el del navegador)"
+    },
+    "field": {
+      "rider_weight_kg": "Peso del ciclista (kg)",
+      "bike_weight_kg": "Peso de la bici (kg)",
+      "ftp_w": "FTP (W)",
+      "trainer_difficulty": "Dificultad del rodillo (0–1, parte de la pendiente real)",
+      "max_trainer_grade": "Pendiente máx. enviada al rodillo (%)",
+      "min_trainer_grade": "Pendiente mín. enviada al rodillo (%)",
+      "cda_m2": "CdA (m²)",
+      "crr": "Resistencia a la rodadura Crr",
+      "physical_chainring": "Marcha real para el cambio virtual: plato (dientes)",
+      "physical_cog": "Marcha real para el cambio virtual: piñón (dientes)",
+      "virtual_shifting": "Cambio virtual en el rodillo",
+      "elevation_source": "Altitud de las rutas",
+      "imagery_provider": "Imágenes aéreas del terreno",
+      "cesium_ion_token": "Token de acceso de Cesium ion (para las imágenes de Bing)",
+      "street_provider": "Fotos a pie de calle",
+      "mapillary_token": "Token de cliente de Mapillary",
+      "google_maps_key": "Clave de API de Google Maps (Street View)",
+      "strava_client_id": "ID de cliente de la API de Strava",
+      "strava_client_secret": "Secreto de cliente de la API de Strava",
+      "intervals_api_key": "Clave de API de intervals.icu",
+      "auto_upload_strava": "Subir todas las salidas a Strava",
+      "auto_upload_intervals": "Subir todas las salidas a intervals.icu",
+      "scenery_from_osm": "Edificios, quitamiedos, puentes y anchos de carretera (OpenStreetMap)",
+      "accounts_url": "Dirección de cuentas de openride (vacía: sin cuenta en línea)",
+      "training_enabled": "Entrenamiento y progreso: pestaña Progreso, estimaciones de FTP y planes de entrenamiento",
+      "motivation_enabled": "Objetivos y logros: objetivos semanales / mensuales, logros y los aspectos que desbloquean"
+    },
+    "option": {
+      "virtual_shifting": {
+        "equivalent_grade": "equivalent_grade",
+        "scaled": "scaled"
+      },
+      "elevation_source": {
+        "auto": "automática",
+        "gpx": "gpx (del archivo)",
+        "dem": "dem (datos del terreno)"
+      },
+      "imagery_provider": {
+        "esri": "esri",
+        "bing": "bing"
+      },
+      "street_provider": {
+        "off": "desactivadas",
+        "mapillary": "mapillary",
+        "google": "google"
+      }
+    },
+    "quality": {
+      "label": "Calidad gráfica",
+      "tablet": "tableta",
+      "low": "baja",
+      "medium": "media",
+      "high": "alta"
+    },
+    "hint": {
+      "trainer": "Una dificultad de 0,5 hace que una subida del 10 % se note como un 5 % en el rodillo (como Zwift por defecto). Marchas virtuales (+/−): 24 marchas con los mismos desarrollos que el cambio virtual de Zwift (0,75 a 5,49). Deja la cadena en una marcha real e indícala en «Marcha real para el cambio virtual»; la marcha 12 se nota entonces como un 36×15. El cambio virtual <b>equivalent_grade</b> envía toda la fuerza de la marcha virtual como una pendiente, así que las marchas duras se notan más duras en cualquier rodillo; <b>scaled</b> es el modelo antiguo (pendiente, resistencia a la rodadura y resistencia del aire escaladas por la marcha; muchos rodillos ignoran las dos últimas). La dificultad solo escala la pendiente de la ruta, nunca la marcha. «Altitud de las rutas» se aplica a las rutas que importes a partir de ahora: automática usa la altitud del archivo si la tiene y, si no, los datos del terreno.",
+      "imagery": "Imágenes aéreas: <b>esri</b> no necesita nada. <b>bing</b> necesita un token de acceso gratuito de Cesium ion (ion.cesium.com → Access Tokens; uso no comercial) y suele ser más nítido, aunque algunos sitios se fotografiaron con el sol bajo y sombras largas. Cambiarlo recarga la página.",
+      "street": "Las fotos a pie de calle te acompañan por la ruta junto a la vista 3D. Mapillary es abierto y gratuito (token en mapillary.com/dashboard/developers). Google usa tu propia clave de la API Maps JavaScript; Google cobra las cargas de Street View que pasen de su cuota mensual gratuita. La cobertura en carreteras apartadas varía.",
+      "graphics": "Gráficos: <b>tableta</b> para Amazon Fire y otras tabletas económicas, <b>baja</b> para portátiles antiguos (sin sombras, menos área, menos árboles), <b>media</b> para gráficos integrados recientes, <b>alta</b> para tarjetas gráficas para juegos / Apple serie M (imágenes más nítidas, sombras más amplias). Cambiarla recarga la página.",
+      "uploads": "Subidas: para Strava, crea tu propia aplicación de API en strava.com/settings/api (cualquier nombre y web; dominio de retorno <code>localhost</code>), pega arriba su ID y secreto de cliente, guarda y pulsa Conectar. Para intervals.icu, copia la clave de API de intervals.icu → Settings → Developer. Las salidas se suben como TCX con potencia, cadencia, frecuencia cardiaca y subidas.",
+      "account": "Una cuenta de openride permite a los servidores de carreras que usan cuentas de openride saber que eres tú. Escribe arriba la dirección de cuentas, guarda y pulsa Iniciar sesión: el navegador abre el sitio de cuentas para que apruebes este openride. openride solo guarda un token de app en este ordenador; Cerrar sesión lo revoca."
+    },
+    "account": {
+      "title": "Cuenta de openride",
+      "signed_in_as": "Sesión iniciada como {name}",
+      "not_signed_in": "sin iniciar sesión",
+      "not_configured": "añade la dirección de cuentas y pulsa Guardar",
+      "sign_in": "Iniciar sesión",
+      "sign_out": "Cerrar sesión",
+      "return": {
+        "connected": "Has iniciado sesión en tu cuenta de openride",
+        "denied": "Se ha cancelado el inicio de sesión",
+        "failed": "No se ha podido iniciar sesión: revisa la dirección de cuentas y vuelve a intentarlo"
+      }
+    },
+    "strava": {
+      "connected": "conectado",
+      "connected_as": "conectado como {name}",
+      "not_connected": "sin conectar",
+      "not_configured": "añade tu ID y secreto de cliente de la API y pulsa Guardar",
+      "connect": "Conectar Strava",
+      "return": {
+        "connected": "Strava conectado",
+        "denied": "No se ha concedido el acceso a Strava",
+        "noscope": "Strava: permite «upload activities» para conectar",
+        "failed": "Ha fallado el inicio de sesión en Strava; revisa el ID y el secreto de cliente"
+      }
     }
   },
   "errors": {
@@ -1232,5 +1323,387 @@
     "no_mapillary": "No hay fotos de Mapillary aquí",
     "google_load": "No se ha podido cargar Google Maps (revisa la clave / la red)",
     "no_google": "No hay Street View aquí"
+  },
+  "menu": {
+    "routes": "Rutas",
+    "workouts": "Entrenos",
+    "devices": "Dispositivos",
+    "rider": "Ciclista",
+    "activities": "Actividades",
+    "progress": "Progreso",
+    "group": "Grupo",
+    "events": "Eventos"
+  },
+  "misc": {
+    "loading_terrain": "Cargando terreno…",
+    "drop": "Suelta archivos GPX, TCX o ZWO"
+  },
+  "routes": {
+    "empty": "Aún no hay rutas: importa un archivo GPX para empezar.",
+    "copies": "Copias de carreras y salidas en grupo",
+    "other_country": "Otros",
+    "copy_tag_title": "Descargada para rodar la misma carretera que una carrera o salida en grupo",
+    "loop": "circular",
+    "remove_copies": "Quitar copias",
+    "remove_copies_title": "Borra estas copias (no tus propias rutas, ni la de una carrera a la que te has apuntado y aún no se ha corrido)",
+    "remove_copies_confirm": "¿Quitar las copias de rutas de carreras y salidas en grupo? Tus propias rutas se conservan, igual que la carretera de una carrera a la que te has apuntado y aún no se ha corrido.",
+    "copies_removed": {
+      "one": "Quitada {count} copia de ruta",
+      "other": "Quitadas {count} copias de rutas"
+    },
+    "delete_confirm": "¿Borrar la ruta «{name}»?",
+    "osm_attribution": "Edificios y carreteras © colaboradores de OpenStreetMap",
+    "import": {
+      "button": "Importar GPX / TCX",
+      "hint": "…o suelta los archivos en cualquier sitio. Si el archivo no trae altitud, se toma de los datos del terreno.",
+      "importing": "Importando {name}…",
+      "importing_route": "Importando {name}… (descargando la altitud del terreno)",
+      "done": "Ruta importada: {name} — {km}, {ascent} m de desnivel"
+    }
+  },
+  "ride": {
+    "selection": {
+      "none": "Ninguna ruta elegida",
+      "one_climb": "subida {category} de {km} al {grade} %",
+      "climbs": {
+        "one": "{count} subida",
+        "other": "{count} subidas"
+      },
+      "up_and_back": "(subida y bajada)",
+      "workout": "entrenamiento <b>{name}</b>",
+      "free_ride": "rodada libre",
+      "pick_route": "Elige una ruta",
+      "pick_route_for": "Elige una ruta para el entrenamiento <b>{name}</b>"
+    },
+    "back_down": "Bajar de vuelta",
+    "back_down_title": "Al llegar arriba, da la vuelta y baja por la misma carretera",
+    "pacers": "Liebres",
+    "pacers_title": "Ciclistas del ordenador que mantienen un objetivo para que los sigas (desactivadas salvo que añadas alguna)",
+    "ghost": {
+      "label": "Fantasma",
+      "title": "Compite contra una salida anterior en esta ruta: rueda a tu lado como un fantasma",
+      "none": "Sin fantasma",
+      "best": "Mejor: {label}"
+    },
+    "ride": "Rodar"
+  },
+  "workouts": {
+    "new": "Nuevo entrenamiento",
+    "import_zwo": "Importar .zwo",
+    "import_zwift": "Importar de mi carpeta de Zwift",
+    "hint": "Elige un entrenamiento y luego una ruta. Sin ninguno elegido, es una rodada libre.",
+    "filter": {
+      "all": "Todos",
+      "mine": "Mis entrenamientos"
+    },
+    "free_ride": "Rodada libre",
+    "free_ride_meta": "El rodillo sigue la pendiente de la ruta",
+    "mine": "mío",
+    "imported_tag": "importado",
+    "delete_confirm": "¿Borrar el entrenamiento «{name}»?",
+    "imported": "Entrenamiento importado: {names}",
+    "zwift_none": "No hay archivos .zwo nuevos en Documents/Zwift/Workouts. También puedes soltar archivos .zwo aquí.",
+    "zwift_imported": {
+      "one": "Importado {count} entrenamiento de tu carpeta de Zwift",
+      "other": "Importados {count} entrenamientos de tu carpeta de Zwift"
+    },
+    "category": {
+      "recovery": "Recuperación",
+      "endurance": "Resistencia",
+      "tempo": "Tempo",
+      "sweet_spot": "Sweet spot",
+      "threshold": "Umbral",
+      "vo2_max": "VO2 máx",
+      "anaerobic": "Anaeróbico",
+      "sprint": "Sprint",
+      "climbing": "Escalada",
+      "technique": "Técnica",
+      "test": "Test"
+    },
+    "segment": {
+      "warmup": "Calentamiento",
+      "cooldown": "Vuelta a la calma",
+      "ramp": "Rampa",
+      "recover": "Recuperación",
+      "free": "Rodada libre",
+      "max": "Esfuerzo máximo",
+      "steady": "Constante",
+      "interval_n": "Intervalo {i}/{n}",
+      "surge_n": "Cambio de ritmo {i}/{n}"
+    }
+  },
+  "devices": {
+    "scan": "Buscar dispositivos",
+    "scan_hint": "Despierta el rodillo (da unas pedaladas) y cierra Zwift o cualquier otra app conectada a él.",
+    "scanning": "Buscando…",
+    "scan_pick": "Elige una función para cada dispositivo.",
+    "scan_none": "No se ha encontrado nada. Despierta el rodillo pedaleando y asegúrate de que Zwift u otras apps están cerradas.",
+    "role": {
+      "trainer": {
+        "title": "Rodillo inteligente",
+        "hint": "Rodillos FTMS: Zwift Hub, Wahoo KICKR, Tacx, Elite, Saris…"
+      },
+      "hr": {
+        "title": "Pulsómetro",
+        "hint": "Cualquier banda de pulso o reloj Bluetooth que emita la frecuencia cardiaca"
+      },
+      "power": {
+        "title": "Potenciómetro",
+        "hint": "Opcional: sustituye la potencia del rodillo"
+      },
+      "controls": {
+        "title": "Mando",
+        "hint": "Botones de Zwift Ride, Zwift Play o Zwift Click: cambiar, pausa, ERG…"
+      },
+      "controls2": {
+        "title": "Segundo mando"
+      }
+    },
+    "state": {
+      "disconnected": "desconectado",
+      "connecting": "conectando",
+      "connected": "conectado",
+      "error": "error"
+    },
+    "battery": "batería {pct} %",
+    "controllable": "(controlable)",
+    "read_only": "(solo lectura)",
+    "press_button": "Pulsa un botón para probarlo",
+    "disconnect": "Desconectar",
+    "forget": "Olvidar",
+    "use_sim": "Usar simulador",
+    "use_as": {
+      "trainer": "Usar como rodillo",
+      "power": "Usar como potenciómetro",
+      "hr": "Usar como pulsómetro",
+      "controls": "Usar como mando"
+    },
+    "connecting": "Conectando {name}…",
+    "not_mapped": "sin asignar"
+  },
+  "activities": {
+    "delete_confirm": {
+      "one": "¿Borrar esta salida? No se puede deshacer.",
+      "other": "¿Borrar {count} salidas? No se puede deshacer."
+    },
+    "delete_failed": {
+      "one": "No se ha podido borrar {count} salida",
+      "other": "No se han podido borrar {count} salidas"
+    },
+    "delete_selected": "Borrar las elegidas",
+    "delete_selected_n": "Borrar las elegidas ({count})",
+    "select_all": "Elegir todas",
+    "col": {
+      "date": "Fecha",
+      "route": "Ruta / entrenamiento",
+      "distance": "Distancia",
+      "time": "Tiempo",
+      "avg_w": "W medios",
+      "avg_hr": "FC media"
+    },
+    "delete_ride": "Borrar salida",
+    "hint": "Pulsa en una salida para ver gráficas y el detalle de los intervalos. Sube el TCX a Strava, intervals.icu, TrainingPeaks o Garmin Connect (los intervalos del entrenamiento se convierten en vueltas).",
+    "empty": "Aún no hay salidas."
+  },
+  "activity": {
+    "intervals": {
+      "title": "Intervalos",
+      "segment": "Tramo",
+      "target": "Objetivo",
+      "max_w": "W máx.",
+      "cad": "Cad.",
+      "free": "libre"
+    },
+    "climbs": {
+      "title": "Subidas",
+      "climb": "Subida",
+      "length": "Longitud",
+      "best_before": "Mejor anterior",
+      "pr": "RP",
+      "first_time": "primera vez",
+      "cat": "{n}ª cat.",
+      "uncategorised": "Sin categoría"
+    },
+    "stats": {
+      "distance": "Distancia",
+      "time": "Tiempo",
+      "avg_power": "Potencia media",
+      "np": "Potencia normalizada",
+      "max_power": "Potencia máx.",
+      "hr": "FC media / máx.",
+      "cadence": "Cadencia media",
+      "climbed": "Desnivel",
+      "energy": "Energía"
+    },
+    "chart": {
+      "power": "potencia",
+      "target": "objetivo",
+      "gear": "marcha",
+      "hr": "FC",
+      "elevation": "altitud"
+    },
+    "at_scale": "al {pct} %",
+    "download_tcx": "Descargar TCX",
+    "download_json": "Descargar JSON",
+    "upload": {
+      "to": "Subir a {service}",
+      "uploading": "Subiendo a {service}…",
+      "no_answer": "sin respuesta",
+      "failed": "Ha fallado la subida",
+      "already": "Ya está en {service}",
+      "done": "Subida a {service}"
+    }
+  },
+  "hud": {
+    "metric": {
+      "hr": "pulso",
+      "cadence": "cadencia",
+      "speed": "velocidad"
+    },
+    "to_go_empty": "-- restantes",
+    "to_go": "faltan {km}",
+    "avg_empty": "media 0 W",
+    "avg": "media {watts} W · {climbed} m ↑",
+    "trainer_empty": "rodillo 0 %",
+    "trainer_grade": "rodillo {grade} %",
+    "gear_initial": "Marcha 0",
+    "gear": "Marcha {gear}",
+    "gear_title": "Marcha virtual {gear} de {gears}: desarrollo {ratio}, {factor}× tu marcha real",
+    "gear_effort_harder": "a esta cadencia y pendiente, {effort}× los vatios (más dura)",
+    "gear_effort_easier": "a esta cadencia y pendiente, {effort}× los vatios (más suave)",
+    "ghost": {
+      "vs": "vs. fantasma",
+      "done": "hecho",
+      "beaten": "fantasma batido · sigue rodando",
+      "ahead": "fantasma {dist} por delante",
+      "behind": "fantasma {dist} por detrás"
+    },
+    "state": {
+      "idle": "Listo",
+      "ready": "Listo: pedalea o pulsa Empezar",
+      "riding": "Rodando",
+      "paused": "En pausa",
+      "finished": "Terminado"
+    },
+    "workout": {
+      "complete": "Entrenamiento completado 🎉",
+      "by_feel": "a sensaciones",
+      "next": "Siguiente: {label} {target} durante {time}",
+      "cadence": "cadencia {rpm} rpm",
+      "easier": "Entrenamiento más suave (tecla [)",
+      "harder": "Entrenamiento más duro (tecla ])",
+      "skip": "Saltar",
+      "skip_title": "Saltar este tramo (tecla S)",
+      "erg_title": "ERG sí/no (tecla E)"
+    },
+    "on": "sí",
+    "off": "no",
+    "climb": {
+      "starts_in": "empieza en {dist}",
+      "to_top": "{dist} a la cima",
+      "best": "mejor {time}"
+    },
+    "street_tools": "<kbd>V</kbd> ocultar · <kbd>F</kbd> o toca para ampliar",
+    "street_off": "Elige Mapillary o Google en Ciclista → Fotos a pie de calle",
+    "sound_on": "Sonido activado",
+    "sound_off": "Sonido desactivado",
+    "sim_effort_title": "Esfuerzo del ciclista simulado: unos {watts} W en llano, más en las subidas (100 % = 72 % del FTP)",
+    "message_not_sent": "Mensaje no enviado"
+  },
+  "controls": {
+    "start": "Empezar",
+    "pause": "Pausa",
+    "resume": "Seguir",
+    "space_key": "Espacio",
+    "end": "Terminar",
+    "end_confirm": "¿Terminar esta salida y guardarla?",
+    "abandon_confirm": "¿Abandonar la carrera (quedarás como DNF) y guardar la salida?",
+    "follow_title": "Seguir a un ciclista (← →, Esc: el líder)",
+    "leave": "Salir",
+    "gear_down": "Más suave (marcha virtual)",
+    "gear_up": "Más dura (marcha virtual)",
+    "erg_title": "Activar o desactivar el modo ERG",
+    "pacer": "Liebre",
+    "pacer_title": "Añade una liebre con la que rodar",
+    "camera": "Cámara",
+    "street": "Calle",
+    "street_title": "Fotos a pie de calle",
+    "sound": "Sonido",
+    "sound_title": "Sonidos del viento, las cubiertas y la rueda libre",
+    "sim_rider": "Ciclista simulado",
+    "easier": "más suave",
+    "harder": "más duro"
+  },
+  "summary": {
+    "race_complete": "Carrera terminada",
+    "ride_complete": "Salida terminada",
+    "saved": "Guardada.",
+    "charts": "Gráficas",
+    "nothing": "No se ha grabado nada.",
+    "back": "Volver al menú"
+  },
+  "group": {
+    "you": "Tú",
+    "you_tag": "(tú)",
+    "draft_title": "Resistencia del aire que te ahorras rodando a rueda",
+    "draft": "A rebufo: −{pct} % de resistencia del aire",
+    "online": {
+      "title": "Tu salida en línea",
+      "join_with": "Los demás se unen con el relé {relay} y el código {code}"
+    },
+    "host": {
+      "title": "Eres el anfitrión",
+      "join_with": "Los demás se unen con {addresses} y el código {code}",
+      "or": "o",
+      "this_computer": "la dirección de este ordenador",
+      "how": "Para organizar una salida en grupo en tu red, arranca openride con <code>openride serve --lan</code>."
+    },
+    "status": {
+      "joined": "Unido a {host}",
+      "connecting": "Conectando con {host}…"
+    },
+    "nobody": "Aún no hay nadie.",
+    "paused": "en pausa",
+    "in_menu": "en el menú",
+    "ride_with": "Rodar con {name}",
+    "route_failed": "No se ha podido obtener esa ruta",
+    "route_selected": "{route} elegida: pulsa Rodar para unirte a {name}",
+    "join_failed": "No se ha podido unir",
+    "start_failed": "No se ha podido empezar la salida",
+    "name_label": "Tu nombre en la carretera",
+    "name_placeholder": "Ciclista",
+    "internet": {
+      "title": "Rodar por internet",
+      "hint": "Empieza una salida en un relé (un servidor que ejecuta <code>openride relay</code>) y envía a los demás su dirección y el código que recibas.",
+      "relay_placeholder": "Relé, p. ej. relay.example.org",
+      "start": "Empezar salida en línea"
+    },
+    "join": {
+      "title": "Unirse a una salida en grupo",
+      "hint": "Cada ciclista usa openride en su propio ordenador con su propio rodillo. Escribe la dirección y el código que te ha dado el anfitrión: un ordenador de tu red, o un relé para una salida por internet.",
+      "addr_placeholder": "Anfitrión o relé, p. ej. 192.168.1.20:8765",
+      "code_placeholder": "Código",
+      "join": "Unirse"
+    },
+    "riders": "Ciclistas"
+  },
+  "events": {
+    "create": "Crear evento",
+    "refresh": "Actualizar",
+    "server_btn": "Servidor de carreras…",
+    "server_btn_title": "Carreras contra bots en este ordenador, o carreras en un servidor de carreras central",
+    "invite_placeholder": "Código de invitación",
+    "invite_title": "Únete a una salida privada con el código que te ha dado su organizador",
+    "invite_join": "Unirse",
+    "cfg": {
+      "server": "Servidor de carreras",
+      "server_placeholder": "vacío: este ordenador (tú y bots)",
+      "key": "Clave para crear",
+      "key_placeholder": "solo si el servidor la tiene",
+      "category": "Categoría preferida",
+      "category_placeholder": "vacío: según tus W/kg",
+      "hint": "Un servidor de carreras (<code>openride race-server</code>) acoge eventos para muchos ciclistas: escribe su dirección, como <code>races.example.org</code>. Déjalo vacío para competir contra bots en este ordenador, sin red. En un servidor de carreras solo sus organizadores añaden eventos al calendario; cualquiera puede crear una salida privada y compartir su código de invitación. Los servidores que usan cuentas de openride necesitan que hayas iniciado sesión (Ciclista)."
+    },
+    "loading": "Cargando el calendario de eventos…"
   }
 }
