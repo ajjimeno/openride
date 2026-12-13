@@ -1,0 +1,33 @@
+/* route builder, import from a link, famous climbs (builder.js) */
+#link-row input { font: inherit; background: #1c222c; color: var(--fg); border: 1px solid #3a4352; border-radius: 8px; padding: 8px; }
+#link-url { flex: 1 1 380px; min-width: 240px; }
+#link-name { width: 200px; }
+
+#builder { position: fixed; inset: 0; z-index: 30; display: flex; background: #0b0d10; }
+#bd-map { flex: 1; height: 100%; background: #1b2028; }
+#builder .bd-side { width: 340px; padding: 16px 18px; overflow-y: auto; background: #161b22; display: flex; flex-direction: column; gap: 10px; }
+#builder h2 { margin: 0; }
+#builder input:not([type=checkbox]) { font: inherit; background: #1c222c; color: var(--fg); border: 1px solid #3a4352; border-radius: 8px; padding: 8px; width: 100%; box-sizing: border-box; }
+#builder .bd-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; color: var(--dim); }
+#builder .bd-stats b { color: var(--fg); font-size: 1.4rem; }
+#bd-profile { width: 100%; height: 120px; background: rgba(255,255,255,.03); border-radius: 8px; cursor: crosshair; }
+#builder .bd-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+#builder .bd-tools button { padding: 6px 10px; font-size: .9rem; }
+#builder .bd-mode { display: flex; gap: 8px; align-items: center; }
+#builder details label { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+#builder .bd-actions { margin-top: auto; display: flex; gap: 10px; justify-content: flex-end; padding-top: 8px; }
+#bd-status:empty { display: none; }
+#bd-status { color: var(--warn); }
+.bd-pt { background: #2b3240; border: 2px solid #fff; border-radius: 50%; color: #fff; font: 600 11px/18px system-ui, sans-serif; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.bd-pt.start { background: var(--ok); }
+.bd-pt.end { background: var(--bad); }
+.bd-leg { cursor: copy; }
+#builder .leaflet-container { font: inherit; }
+
+#climbs-dialog .row input, #climbs-dialog .row select { font: inherit; background: #1c222c; color: var(--fg); border: 1px solid #3a4352; border-radius: 8px; padding: 8px; }
+#climbs-dialog .row .sep { flex: 1; }
+#climbs-dialog .cl-wrap { max-height: 60vh; overflow-y: auto; }
+table.climbs { width: 100%; border-collapse: collapse; }
+table.climbs td, table.climbs th { padding: 6px 8px; text-align: left; font-variant-numeric: tabular-nums; }
+table.climbs tbody tr:hover { background: rgba(255,255,255,.04); }
+table.climbs button { padding: 4px 12px; }

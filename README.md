@@ -731,6 +731,45 @@ The controller protocol was worked out by the open-source community
 [qdomyos-zwift](https://github.com/cagnulein/qdomyos-zwift)). openride's implementation is
 its own and has not yet been tested against real hardware.
 
+## Route builder, links and famous climbs
+
+Routes tab:
+
+- **Build a route**: a map (road map or aerial imagery). Click to add points; the route follows
+  the roads between them (untick *Follow roads* for straight lines). Drag a point to move it,
+  click the line to add a point there, right-click (long-press) a point to remove it. Undo / redo
+  (Ctrl+Z / Ctrl+Shift+Z), *Reverse*, *Out and back*, *Close loop*. Distance, climbing, the
+  steepest grade and the elevation profile update as you go, and the line is coloured by
+  gradient (hover the profile to find a spot on the map). *Save route* imports it exactly like a
+  GPX file: it rides in 3D, appears in the route list and has a route fingerprint like any other.
+- **Import from link**: paste a RideWithGPS route or ride (public, or with its privacy link), a
+  Strava route or activity (needs *Connect Strava*; reconnect once if you connected before this
+  version, so Strava asks to let openride read your routes and activities), a public Komoot tour,
+  or any link to a GPX / TCX file. Komoot tours that need a sign-in can't be fetched: on
+  komoot.com choose *Download → GPX file* and import the file.
+- **Famous climbs**: 43 climbs (Alpe d'Huez, Ventoux from all three sides, Stelvio, Tourmalet,
+  Angliru, Mortirolo, Zoncolan, Sa Calobra, the Flemish and Ardennes walls, Hardknott,
+  Haleakalā, Mt Washington, the Victorian Alps…), searchable and filtered by country, with their
+  published length, climbing and average grade. *Add* routes the climb from its start to the
+  summit and imports it. Each entry was checked against the road (`scripts/check_climbs.py`: the
+  routed length is within 15 % of the published one). Short, steep walls (Koppenberg, Mur de Huy)
+  ride a little gentler than published, because terrain elevation is smoothed over ~200 m.
+
+**Services contacted, and when** (always by openride on this computer, never by the browser):
+
+| When | Who | What is sent |
+| --- | --- | --- |
+| a leg is drawn with *Follow roads*, or a climb is added | the routing service in settings, by default [BRouter](https://brouter.de) (`routing_url`, `routing_profile`; any BRouter server or OSRM API works, or empty for straight lines only) | the two ends of that leg, nothing else. At most one request a second; every answer is cached in `cache/routing/`, so a leg is asked for once |
+| the builder map is open | Esri (road map and imagery tiles), as for the 3D view | tile coordinates; cached in `cache/tiles/` |
+| a route is saved / imported | the elevation tile server and Nominatim, as for any GPX import | tile coordinates; the start rounded to ~1 km |
+| *Import from link* | the site in the link (RideWithGPS, Komoot, the file's host), or Strava's API | the link. Your Strava token goes to `www.strava.com` only; no token or header is ever sent to any other site, including after a redirect |
+
+Link imports only fetch `http(s)` links, at most 10 MB in 30 s, and refuse addresses on this
+computer or your local network (also after redirects and DNS lookups), so a pasted link can't
+reach your router or a service on localhost. A user agent naming openride, with nothing about
+you, is sent to every service. Routes keep where they came from only as the site's name (no
+link, share token or privacy code is stored).
+
 ## Workouts
 
 - Built-in workouts are original sessions in the standard `.zwo` format.
@@ -865,6 +904,7 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `workouts/` | your workouts: imported or made in the editor (`.zwo` plus the parsed `.json`) |
 | `activities/` | each ride as `.json` (every second + intervals) and `.tcx` |
 | `cache/tiles/` | elevation and imagery cache: a route ridden once works offline |
+| `cache/routing/` | road routing answers for the route builder and climb library |
 | `profiles.json` | rider profiles (the JSON `profile_store`), including roster bots |
 | `race/` | the in-process race server: events, results and their routes |
 | `race_tokens.json` | your rider key, sign-up and event admin tokens and invite codes, per race server |
@@ -894,6 +934,9 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
   route's start, rounded to about a kilometre, is sent. Routes imported offline are listed
   under *Other* until the next time the list loads with a connection.
 - The sample routes' road geometry comes from OpenStreetMap (© OpenStreetMap contributors, ODbL).
+- Route builder: roads routed by [BRouter](https://brouter.de) from OpenStreetMap data
+  (© OpenStreetMap contributors, ODbL); the road map is Esri's World Topographic Map (same terms
+  as Esri's imagery). See *Route builder, links and famous climbs* for what is sent when.
 
 ## How it works
 
@@ -944,6 +987,10 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
   email confirmation, logging in and out, sessions, changing and resetting passwords, two-step
   login, the security log, and Google/Microsoft sign-in (with a stand-in for the provider),
   over real HTTP (in-memory outbox, no network).
+- `tests/test_builder.py`: the route builder: the routing client (fake service), waypoint
+  edits (node), link import limits (no private addresses, size, time, redirects), Strava /
+  Komoot / RideWithGPS parsing, the climb library's integrity, and a built route getting the same
+  points and fingerprint as the same road imported from a file.
 - `tests/test_core.py`: protocol parsing, physics, routes, workouts, recording and TCX.
 - `tests/test_workout_editor.py`: the workout editor: every built-in workout round-trips
   (`.zwo` → blocks → `.zwo` parses the same), validation messages, and the API (create, edit,
@@ -962,7 +1009,8 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
   every route, rides, ends the ride, races a ghost, makes a workout in the workout editor and
   rides it, turns training & progress on (Progress tab, a plan, today's workout) and off
   again, then rides a race against ~30 bots
-  (waiting room, gun, leaderboard, follow a rider, abandon, watch), and fails on any
+  (waiting room, gun, leaderboard, follow a rider, abandon, watch), builds a route on the map
+  (straight lines), saves and rides it, browses the famous climbs, and fails on any
   JavaScript error. Run it from pytest with
   `OPENRIDE_BROWSER_TEST=1`.
 - Run both locally before merging: `.venv/bin/python -m pytest -q`, then
@@ -976,4 +1024,5 @@ real trainer: `openride scan`, then a short ride.
 ## License
 
 MIT. Three.js (vendored in `openride/web/vendor`: the r170 build, Sky.js, and from the same
-release's examples `GLTFLoader.js` and `BufferGeometryUtils.js`) is MIT licensed.
+release's examples `GLTFLoader.js` and `BufferGeometryUtils.js`) is MIT licensed. Leaflet 1.9.4
+(vendored in `openride/web/vendor/leaflet`, for the route builder's map) is BSD-2-Clause licensed.

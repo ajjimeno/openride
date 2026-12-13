@@ -129,7 +129,7 @@ def test_strava_oauth_refresh_upload_and_duplicate(env, monkeypatch):
                 await up.upload_activity(s, AID, "strava")
             url = up.strava_authorize_url("123", "http://127.0.0.1:8765/api/strava/callback")
             q = parse_qs(urlparse(url).query)
-            assert q["scope"] == ["activity:write,read"] and q["client_id"] == ["123"]
+            assert q["scope"] == ["activity:write,read,read_all,activity:read_all"] and q["client_id"] == ["123"]
             assert up.check_state(q["state"][0]) and not up.check_state(q["state"][0])   # single use
             tok = await up.strava_exchange(s, "the-code")
             assert tok["athlete"] == "Ada L" and up.strava_token()["refresh_token"] == "ref1"

@@ -6,6 +6,7 @@ import { initPacers } from './pacer.js';
 import { initTraining } from './training.js';
 import { mountLookEditor, kitLook, normalizeLook } from './look.js';
 import { mountRiderPreview } from './rider.js';
+import { initBuilder } from './builder.js';
 import { initWorkoutEditor } from './workout-editor.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1103,8 +1104,9 @@ const pacers = initPacers({ world, send, toast, app });
 const training = initTraining({ app, toast, esc, fmtTime, startRide, showActivity, drawWorkout });
 const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, loadRoutes, selectRoute,
   outAndBack, fmtTime });
+const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, race, pacers, workoutEditor, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, race, pacers, builder, workoutEditor, mockRace: (o) => race.mockRace(o) };
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();
