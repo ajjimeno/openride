@@ -37,6 +37,7 @@ from .segments import find_climbs
 from .session import RideSession, update_race_summary
 from .tiles import BING_SOURCE, CesiumBing, DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
+from . import workout_editor
 
 log = logging.getLogger("openride.server")
 CORE = web.AppKey("core", object)
@@ -296,6 +297,8 @@ class App:
         return web.json_response(self.workouts.list())
 
     async def upload_workout(self, request):
+        if request.content_type == "application/json":   # made in the workout editor
+            return await workout_editor.save(self.workouts, request)
         reader = await request.multipart()
         added, errors = [], []
         async for part in reader:
@@ -1235,6 +1238,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/workouts", core.upload_workout)
     r.add_post("/api/workouts/import-zwift", core.import_zwift_workouts)
     r.add_delete("/api/workouts/{id}", core.delete_workout)
+    workout_editor.add_routes(r, core.workouts)
     r.add_get("/api/settings", core.get_settings)
     r.add_put("/api/settings", core.put_settings)
     r.add_get("/api/activities", core.list_activities)

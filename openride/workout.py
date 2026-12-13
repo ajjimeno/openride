@@ -177,11 +177,37 @@ class WorkoutStore:
         return self.dir / f"{wid}.json"
 
     def add(self, data: bytes | str, source: str = "") -> dict:
-        w = parse_zwo(data)
-        w["id"] = uuid.uuid4().hex[:10]
+        """Import a .zwo; its text is kept next to the parsed workout for the editor."""
+        return self.save(data, source=source)
+
+    def save(self, zwo: bytes | str, wid: Optional[str] = None, source: str = "") -> dict:
+        """Store a .zwo as a new user workout, or replace user workout ``wid``."""
+        w = parse_zwo(zwo)
+        if wid is not None and (wid.startswith("builtin-") or not self._path(wid).exists()):
+            raise KeyError(wid)
+        w["id"] = wid or uuid.uuid4().hex[:10]
         w["source"] = source
-        self._path(w["id"]).write_text(json.dumps(w))
+        raw = zwo.encode("utf-8") if isinstance(zwo, str) else bytes(zwo)
+        for path, payload in ((self._path(w["id"]).with_suffix(".zwo"), raw),
+                              (self._path(w["id"]), json.dumps(w).encode("utf-8"))):
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_bytes(payload)
+            os.replace(tmp, path)
         return w
+
+    def zwo(self, wid: str) -> Optional[bytes]:
+        """The .zwo text a workout was made from (None for imports saved by older versions)."""
+        if wid.startswith("builtin-"):
+            stem = wid[len("builtin-"):]
+            p = BUILTIN_DIR / f"{stem}.zwo"
+            if not _ID_RE.match(stem) or not p.is_file():
+                raise KeyError(wid)
+            return p.read_bytes()
+        p = self._path(wid)
+        if not p.exists():
+            raise KeyError(wid)
+        z = p.with_suffix(".zwo")
+        return z.read_bytes() if z.exists() else None
 
     def _builtin(self) -> list[dict]:
         out = []
@@ -208,8 +234,9 @@ class WorkoutStore:
         if wid.startswith("builtin-"):
             raise KeyError(wid)
         p = self._path(wid)
-        if p.exists():
-            p.unlink()
+        for f in (p, p.with_suffix(".zwo")):
+            if f.exists():
+                f.unlink()
 
     def list(self) -> list[dict]:
         user = []
