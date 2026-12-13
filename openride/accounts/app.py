@@ -39,10 +39,24 @@ What it takes care of:
 - A race server's admins sign in there through the same approval, to a callback listed in
   ``OPENRIDE_ACCOUNTS_SERVER_CALLBACKS``; such a code is exchanged for the account's id only
   (no app token), and only an account with two-step login and a recent login gets one.
-- Administrators (``OPENRIDE_ACCOUNTS_ADMINS``: account ids or emails, with two-step login on)
-  find accounts at ``/admin``, and, with a login fresher than 15 minutes, disable or enable
-  them, end their logins, revoke their apps and reset their two-step login. Every change is
-  written to the account's log (the rider sees "An administrator ...") and to the admin's.
+- Administrators need two-step login. The owners are named in ``OPENRIDE_ACCOUNTS_ADMINS``
+  (account ids or emails) and can't be demoted from the pages; they give other accounts the
+  administrator role there (kept in the database) and take it back. At ``/admin`` an
+  administrator lists accounts (filters: unconfirmed, disabled, administrators, two-step on
+  or off; newest, oldest or last login first; 50 a page) and searches them, and, with a login
+  fresher than 15 minutes, disables or enables them, ends their logins, revokes their apps,
+  resets their two-step login, sends a new confirmation link, marks the address confirmed,
+  moves the account to a new address (it moves when the new inbox confirms), deletes it (as
+  its owner would: everything about it goes), invites someone by email (they choose their
+  password from the link) and gives or takes the administrator role. Only an owner changes an
+  owner's account; nobody demotes, deletes or disables themselves. Every change is written to
+  the account's log (the rider sees "An administrator ...") and to the admin's; the emails
+  these changes send are limited per administrator and per address.
+- The mail server can be set at ``/admin/mail`` without a restart, by an owner. Field by
+  field, what was saved there wins over the environment (``OPENRIDE_SMTP_*``,
+  ``OPENRIDE_MAIL_FROM``), which wins over the local-test default (127.0.0.1:1025, which
+  ``/admin`` warns about). The SMTP password is sealed with the same key as authenticator
+  secrets and never shown again. A test email goes to the administrator's own address.
 """
 from __future__ import annotations
 
@@ -59,6 +73,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
+from email.utils import parseaddr
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 from aiohttp import web
@@ -67,7 +82,7 @@ from .. import config as core_config
 from . import pages, profile, passwords, providers as provider_mod, totp
 from .providers import ProviderError
 from .db import APP_TOKEN_TTL_S, SESSION_TTL_S, Store
-from .mail import SmtpMailer
+from .mail import MailError, SmtpMailer
 
 log = logging.getLogger("openride.accounts")
 
@@ -98,7 +113,11 @@ _LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 _STATE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 _BEARER = re.compile(r"^Bearer ([A-Za-z0-9_-]{20,128})$")
 ADMIN_FRESH_S = 900                      # admin changes and race server sign-ins need a login this recent
-_ADMIN_NEXT = re.compile(r"^/admin(/accounts/[0-9]{1,18})?$")
+_ADMIN_NEXT = re.compile(r"^/admin(/accounts/[0-9]{1,18}|/mail)?$")
+ADMIN_PAGE_SIZE = 50                     # accounts per page of /admin
+ADMIN_MAILS = (30, 3600.0)               # emails one administrator's changes send an hour
+MAIL_TESTS = (10, 3600.0)                # test emails one administrator sends an hour
+TOO_MANY_MAILS = "Too many emails sent. Wait an hour and try again."
 REAUTH_FRESH_S = 300                     # how long a fresh sign-in at the provider counts as proof it is the owner
 PURGE_EVERY_S = 600.0
 _EMAIL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
@@ -134,12 +153,19 @@ class Config:
     introspect_key: str = field(default="", repr=False)    # shared with race servers; "" = /api/introspect is off
     admins: list = field(default_factory=list)              # account ids (acct-12) or emails of administrators
     server_callbacks: list = field(default_factory=list)    # race servers' admin sign-in callbacks (exact URLs)
+    mail_env: set = field(default_factory=set)              # the smtp_* / mail_from settings the environment set
+
+    # the mail server's settings: (name on the admin page, Config field, environment variable)
+    MAIL_FIELDS = (("host", "smtp_host", "OPENRIDE_SMTP_HOST"), ("port", "smtp_port", "OPENRIDE_SMTP_PORT"),
+                   ("tls", "smtp_tls", "OPENRIDE_SMTP_TLS"), ("user", "smtp_user", "OPENRIDE_SMTP_USER"),
+                   ("password", "smtp_password", "OPENRIDE_SMTP_PASSWORD"), ("sender", "mail_from", "OPENRIDE_MAIL_FROM"))
 
     @classmethod
     def from_env(cls, env=os.environ, **over) -> "Config":
         """``OPENRIDE_ACCOUNTS_URL``, ``OPENRIDE_ACCOUNTS_DB``, ``OPENRIDE_ACCOUNTS_BREACH_CHECK`` (0 turns
         it off), ``OPENRIDE_SMTP_HOST`` / ``_PORT`` / ``_USER`` / ``_PASSWORD`` / ``_TLS`` and
-        ``OPENRIDE_MAIL_FROM``; and, to offer signing in with Google or Microsoft,
+        ``OPENRIDE_MAIL_FROM`` (the mail settings an administrator saves at ``/admin/mail`` win
+        over these, field by field: see ``Accounts.mail_settings``); and, to offer signing in with Google or Microsoft,
         ``OPENRIDE_GOOGLE_CLIENT_ID`` / ``_SECRET`` and ``OPENRIDE_MICROSOFT_CLIENT_ID`` / ``_SECRET``.
         The defaults suit a test on one computer with a local inbox."""
         c = cls(**over)
@@ -156,6 +182,7 @@ class Config:
         c.smtp_password = env.get("OPENRIDE_SMTP_PASSWORD", c.smtp_password)
         c.smtp_tls = env.get("OPENRIDE_SMTP_TLS", c.smtp_tls)
         c.mail_from = env.get("OPENRIDE_MAIL_FROM", c.mail_from)
+        c.mail_env = {f for _, f, var in cls.MAIL_FIELDS if var in env}
         c.google_client_id = env.get("OPENRIDE_GOOGLE_CLIENT_ID", c.google_client_id).strip()
         c.google_client_secret = env.get("OPENRIDE_GOOGLE_CLIENT_SECRET", c.google_client_secret).strip()
         c.microsoft_client_id = env.get("OPENRIDE_MICROSOFT_CLIENT_ID", c.microsoft_client_id).strip()
@@ -303,6 +330,33 @@ def app_redirect(raw: str) -> Optional[str]:
     return raw
 
 
+_HOST = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"
+                   r"|[0-9.]{7,15}|\[?[0-9A-Fa-f:.]{2,45}\]?)$")
+
+
+def parse_mail_form(form) -> tuple[dict, dict]:
+    """The mail server's settings from the admin form (all but the password), and what is wrong
+    with them. SmtpMailer checks the combination (encryption off a local machine) after."""
+    values = {k: " ".join(str(form.get(k, "")).split()) for k in ("host", "port", "tls", "user", "sender")}
+    errors = {}
+    values["host"] = values["host"].strip("[]")
+    if not values["host"] or len(values["host"]) > 253 or not _HOST.match(values["host"]):
+        errors["host"] = "Enter the mail server's name or address, e.g. smtp.example.org."
+    port = values["port"]
+    if port.isascii() and port.isdigit() and len(port) <= 5 and 1 <= int(port) <= 65535:
+        values["port"] = int(port)
+    else:
+        errors["port"] = "Enter a port from 1 to 65535 (usually 587, or 465 for ssl)."
+    if values["tls"] not in ("auto", "starttls", "ssl", "none"):
+        errors["tls"] = "Choose auto, starttls, ssl or none."
+    if len(values["user"]) > 254:
+        errors["user"] = "That login is too long."
+    name, addr = parseaddr(values["sender"])
+    if not clean_email(addr) or len(values["sender"]) > 254 or any(ch in values["sender"] for ch in "\r\n\0"):
+        errors["sender"] = "Enter an address, e.g. openride <no-reply@example.org>."
+    return values, errors
+
+
 def app_id(user) -> str:
     """The account's id as apps and race servers know it."""
     return f"acct-{user['id']}"
@@ -329,8 +383,10 @@ class Accounts:
         except (OSError, ValueError, InvalidTag):
             self.store.close()
             raise ConfigError("Cannot open authenticator secrets. Check OPENRIDE_TOTP_KEY or the database key file.") from None
-        self.mailer = mailer or SmtpMailer(cfg.smtp_host, cfg.smtp_port, cfg.mail_from, cfg.smtp_user,
-                                           cfg.smtp_password, cfg.smtp_tls)
+        self.mail_fixed = mailer is not None     # a mailer handed in (tests, the simulated host) is kept
+        self.mailer = mailer
+        if not self.mail_fixed:
+            self.reload_mail(startup=True)
         self.hasher = hasher or passwords.Hasher()
         self.breached = breached or (passwords.breached if cfg.breach_check else (lambda _p: False))
         self.limiter = limiter or Limiter(self.store)
@@ -341,6 +397,57 @@ class Accounts:
         self._tasks: set[asyncio.Task] = set()
         self.api_limiter = RateLimiter()  # the busy API limits: in memory, not a database write per call
         self._proxy_warned = False
+
+    # ---------------------------------------------------------------- mail --
+    # Precedence, field by field: what an administrator saved at /admin/mail, else the
+    # environment (OPENRIDE_SMTP_*, OPENRIDE_MAIL_FROM), else the local-test default.
+    def mail_settings(self) -> dict[str, tuple]:
+        """Each mail setting as ``(value, source)``; source is "saved", "env" or "default".
+        The password comes out of the vault here and must never reach a page."""
+        saved = self.store.settings("mail.")
+        out = {}
+        for name, attr, _var in Config.MAIL_FIELDS:
+            key = "mail." + name
+            if key in saved:
+                value = saved[key]
+                if name == "password":
+                    value = self.vault.open("settings:" + key, value) if value else ""
+                elif name == "port":
+                    value = int(value)
+                out[name] = (value, "saved")
+            else:
+                out[name] = (getattr(self.cfg, attr), "env" if attr in self.cfg.mail_env else "default")
+        return out
+
+    @staticmethod
+    def _smtp(values: dict) -> SmtpMailer:
+        """A mailer for these settings; MailError when SmtpMailer refuses them."""
+        return SmtpMailer(values["host"], int(values["port"]), values["sender"], values["user"],
+                          values["password"], values["tls"])
+
+    def reload_mail(self, startup: bool = False) -> None:
+        """Use the mail settings as they are now (after an administrator saved them)."""
+        if self.mail_fixed:
+            return
+        try:
+            self.mailer = self._smtp({k: v for k, (v, _src) in self.mail_settings().items()})
+        except (MailError, ValueError) as e:
+            if not startup:
+                raise
+            # saved settings that the environment no longer agrees with: start on the environment's
+            # own, so an administrator can still log in and fix them
+            log.error("the saved mail settings don't work (%s): using the environment's", e)
+            try:
+                c = self.cfg
+                self.mailer = SmtpMailer(c.smtp_host, c.smtp_port, c.mail_from, c.smtp_user, c.smtp_password, c.smtp_tls)
+            except MailError as e2:
+                self.store.close()
+                raise ConfigError(str(e2)) from None
+
+    def mail_is_local_test(self) -> bool:
+        """Mail still goes to the local test inbox (127.0.0.1:1025): nothing really goes out."""
+        m = self.mail_settings()
+        return m["host"][0] in ("127.0.0.1", "localhost", "::1") and int(m["port"][0]) == 1025
 
     # ------------------------------------------------------------- helpers --
     def _ip(self, request) -> str:
@@ -1479,13 +1586,21 @@ class Accounts:
         raise web.HTTPSeeOther("/account/security?app_off" if ended else "/account/security")
 
     # --------------------------------------------------------------- admin --
-    def _is_admin(self, user) -> bool:
+    def _is_owner(self, user) -> bool:
+        """Named in OPENRIDE_ACCOUNTS_ADMINS: an administrator the admin pages can't demote."""
         return bool(user) and (app_id(user) in self.cfg.admins or user["email"] in self.cfg.admins)
 
+    def _is_admin(self, user) -> bool:
+        """An owner, or given the administrator role on the admin pages."""
+        return self._is_owner(user) or bool(user and user["admin_granted_at"])
+
+    def _role(self, user) -> str:
+        return "owner" if self._is_owner(user) else ("admin" if user["admin_granted_at"] else "")
+
     def _admin(self, request, change: bool = False):
-        """The administrator making this request: logged in, listed in OPENRIDE_ACCOUNTS_ADMINS,
-        with two-step login on, and (for a change) a login from the last 15 minutes. Anyone
-        else gets a redirect or a 403 page."""
+        """The administrator making this request: logged in, an owner (OPENRIDE_ACCOUNTS_ADMINS)
+        or given the role, with two-step login on, and (for a change) a login from the last 15
+        minutes. Anyone else gets a redirect or a 403 page."""
         user = request[USER]
         if not user:
             resp = web.HTTPSeeOther("/login")
@@ -1505,17 +1620,71 @@ class Accounts:
             raise web.HTTPSeeOther("/admin/again?" + urlencode({"next": request.path.rsplit("/", 1)[0]}))
         return user
 
-    async def admin_home(self, request):
-        admin = self._admin(request)
+    async def _admin_form(self, request):
+        """A posted admin change: the form, and the administrator, after the form token and the
+        fresh-login check. Returns (form, admin) or a response to send instead."""
+        form = await request.post()
+        self._admin(request)
+        if not self._csrf_ok(request, form):
+            return None, self._expired_form(request)
+        return form, self._admin(request, change=True)
+
+    async def _admin_logged(self, request, admin, uid: Optional[int], target: str, kind: str, detail: str = "") -> None:
+        """Write an admin change down: the rider's log says what happened (not who or from where);
+        the admin's own log says to whom. ``uid`` None: nothing about the rider is kept (deleted)."""
+        ip, agent = self._where(request)
+        me = app_id(admin)
+        if uid is not None:
+            await asyncio.to_thread(self.store.log_event, uid, kind, "", "", detail, me)
+        await asyncio.to_thread(self.store.log_event, admin["id"], "admin_action", ip, agent,
+                                f"{kind.removeprefix('admin_')} {target}" + (f": {detail}" if detail else ""))
+        log.info("admin %s: %s on %s", me, kind, target)
+
+    async def _admin_mail_ok(self, admin, to: str) -> bool:
+        """An email an administrator's change sends: limited per administrator, and per address
+        like every other email."""
+        key = f"admin-mail:{admin['id']}"
+        if not await self._allow(key, *ADMIN_MAILS):
+            return False
+        if not await self._allow("mail:" + to, *MAILS_PER_ADDRESS):
+            await self._release(key)
+            return False
+        return True
+
+    ADMIN_LIST_NOTES = {"deleted": "The account was deleted."}
+
+    async def _admin_list_page(self, request, admin, errors: Optional[dict] = None, values: Optional[dict] = None,
+                               status: int = 200) -> web.Response:
         q = request.query.get("q", "")[:254]
-        rows = await asyncio.to_thread(self.store.find_users, q) if q.strip() else []
-        if len(rows) == 1 and re.fullmatch(r"(?:acct-)?[0-9]{1,18}", q.strip(), re.I):
+        only = request.query.get("only", "")
+        only = only if only == "admins" or only in Store.LIST_FILTERS else ""
+        sort = request.query.get("sort", "created")
+        sort = sort if sort in Store.LIST_SORTS else "created"
+        raw = request.query.get("page", "1")
+        page = int(raw) if raw.isascii() and raw.isdigit() and 0 < len(raw) <= 6 and int(raw) > 0 else 1
+        (rows, total), local = await asyncio.gather(
+            asyncio.to_thread(self.store.list_users, q, only, sort, page, ADMIN_PAGE_SIZE, tuple(self.cfg.admins)),
+            asyncio.to_thread(self.mail_is_local_test))
+        if q.strip() and total == 1 and re.fullmatch(r"(?:acct-)?[0-9]{1,18}", q.strip(), re.I):
             raise web.HTTPSeeOther(f"/admin/accounts/{int(rows[0]['id'])}")
-        return self._page(request, pages.admin_search(admin, q, rows))
+        roles = {r["id"]: self._role(r) for r in rows}
+        note = self.ADMIN_LIST_NOTES.get(request.query.get("ok", ""), "")
+        return self._page(request, pages.admin_list(
+            self._csrf(request)[0], admin, q, only, sort, page, total, ADMIN_PAGE_SIZE, rows, roles,
+            mail_warning=local, note=note, errors=errors, values=values), status)
+
+    async def admin_home(self, request):
+        return await self._admin_list_page(request, self._admin(request))
 
     ADMIN_NOTES = {"disabled": "The account is disabled: its logins ended and its apps were disconnected.",
                    "enabled": "The account is enabled again.", "logged_out": "The account was logged out everywhere.",
                    "apps": "Apps disconnected.", "two_step": "Two-step login is off for this account.",
+                   "invited": "Invitation sent: the link lets them choose a password, for a week.",
+                   "resent": "A new link was sent: it confirms the address and lets them choose a password, for a week.",
+                   "confirmed": "The email address is marked confirmed.",
+                   "email_sent": "A link was sent to the new address: the account moves there when it is opened.",
+                   "granted": "The account is an administrator now. It needs two-step login to use the admin pages.",
+                   "revoked": "The account is no longer an administrator.",
                    "nothing": "Nothing to change."}
 
     async def _admin_account_page(self, request, admin, uid: int, errors: Optional[dict] = None, status: int = 200):
@@ -1528,35 +1697,58 @@ class Accounts:
             asyncio.to_thread(s.identities, uid), asyncio.to_thread(s.recovery_codes_left, uid))
         note = self.ADMIN_NOTES.get(request.query.get("ok", ""), "")
         return self._page(request, pages.admin_account(self._csrf(request)[0], admin, user, sessions, apps, events,
-                                                       identities, left, note, errors), status)
+                                                       identities, left, note, errors, role=self._role(user),
+                                                       admin_is_owner=self._is_owner(admin)), status)
 
     async def admin_account(self, request):
         admin = self._admin(request)
         return await self._admin_account_page(request, admin, int(request.match_info["uid"]))
 
+    async def admin_invite(self, request):
+        form, admin = await self._admin_form(request)
+        if form is None:
+            return admin
+        shown = str(form.get("email", ""))[:254].strip()
+        email, name = clean_email(shown), clean_name(str(form.get("name", "")))
+        values = {"email": shown, "name": name}
+        if not email:
+            return await self._admin_list_page(request, admin, {"invite_email": "Enter a valid email address."}, values, 400)
+        if name and not 2 <= len(name) <= 40:
+            return await self._admin_list_page(request, admin, {"invite_name": "Enter a name of 2 to 40 characters."}, values, 400)
+        existing = await asyncio.to_thread(self.store.user_by_email, email)
+        if existing and existing["email_verified_at"]:
+            return await self._admin_list_page(request, admin, {
+                "invite_email": f"acct-{int(existing['id'])} already has this address."}, values, 400)
+        if not await self._admin_mail_ok(admin, email):
+            return await self._admin_list_page(request, admin, {"invite_email": TOO_MANY_MAILS}, values, 429)
+        local = email.partition("@")[0]
+        name = name or (clean_name(local)[:40] if len(local) >= 2 else "Rider")
+        _outcome, uid, token = await asyncio.to_thread(self.store.invite, email, name)
+        self._later(self._send(email, *pages.invitation(name, f"{self.cfg.base_url}/welcome?token={quote(token)}")))
+        await self._admin_logged(request, admin, uid, f"acct-{uid}", "admin_invited")
+        raise web.HTTPSeeOther(f"/admin/accounts/{uid}?ok=invited")
+
     async def admin_change(self, request):
-        form = await request.post()
-        admin = self._admin(request)
-        if not self._csrf_ok(request, form):
-            return self._expired_form(request)
-        self._admin(request, change=True)          # a recent login, or log in again first
+        form, admin = await self._admin_form(request)
+        if form is None:
+            return admin
         uid, action = int(request.match_info["uid"]), request.match_info["action"]
         user = await asyncio.to_thread(self.store.user, uid)
         if not user:
             raise web.HTTPNotFound()
-        me = app_id(admin)
-        if uid == admin["id"] and action in ("disable", "two-step"):
-            return await self._admin_account_page(request, admin, uid, {
-                "form": "Not on your own account: use your own account and security pages."}, 400)
-        ip, agent = self._where(request)
+
+        async def refuse(errors: dict, status: int = 400):
+            return await self._admin_account_page(request, admin, uid, errors, status)
+
+        if uid == admin["id"] and action in ("disable", "two-step", "delete", "email", "grant-admin", "revoke-admin"):
+            return await refuse({"form": "Not on your own account: use your own account and security pages."})
+        if self._is_owner(user) and not self._is_owner(admin) and uid != admin["id"]:
+            return await refuse({"form": "This account is one of the service's owners (OPENRIDE_ACCOUNTS_ADMINS): "
+                                         "only another owner can change it."}, 403)
         target = app_id(user)
 
         async def logged(kind: str, detail: str = "") -> None:
-            # the rider's log says what happened (not who or from where); the admin's own log says to whom
-            await asyncio.to_thread(self.store.log_event, uid, kind, "", "", detail, me)
-            await asyncio.to_thread(self.store.log_event, admin["id"], "admin_action", ip, agent,
-                                    f"{kind.removeprefix('admin_')} {target}" + (f": {detail}" if detail else ""))
-            log.info("admin %s: %s on %s", me, kind, target)
+            await self._admin_logged(request, admin, uid, target, kind, detail)
 
         ok = "nothing"
         if action == "disable":
@@ -1591,14 +1783,215 @@ class Accounts:
             if not user["totp_enabled_at"]:
                 ok = "nothing"
             elif clean_email(str(form.get("confirm_email", ""))) != user["email"]:
-                return await self._admin_account_page(request, admin, uid, {
-                    "confirm_email": "Type the account's email address exactly to confirm."}, 400)
+                return await refuse({"confirm_email": "Type the account's email address exactly to confirm."})
             else:
                 await asyncio.to_thread(self.store.disable_totp, uid)
                 await logged("admin_2fa_reset")
                 self._later(self._send(user["email"], *pages.two_step_changed(user["display_name"], False, self.cfg.base_url)))
                 ok = "two_step"
+        elif action == "resend":
+            # a sign-up whose mail never arrived: a new link, which also asks for a new password
+            # (whoever signed up with this address may not be whoever reads its inbox)
+            if user["email_verified_at"]:
+                ok = "nothing"
+            elif not await self._admin_mail_ok(admin, user["email"]):
+                return await refuse({"form": TOO_MANY_MAILS}, 429)
+            else:
+                _outcome, _uid, token = await asyncio.to_thread(self.store.invite, user["email"], user["display_name"])
+                if token:
+                    self._later(self._send(user["email"], *pages.invitation(
+                        user["display_name"], f"{self.cfg.base_url}/welcome?token={quote(token)}")))
+                    await logged("admin_confirm_sent")
+                    ok = "resent"
+        elif action == "confirm-email":
+            if await asyncio.to_thread(self.store.mark_confirmed, uid):
+                await logged("admin_email_confirmed")
+                ok = "confirmed"
+        elif action == "email":
+            email = clean_email(str(form.get("email", "")))
+            if not email or email == user["email"]:
+                return await refuse({"email": "Enter a different, valid email address."})
+            if not await self._admin_mail_ok(admin, email):
+                return await refuse({"email": TOO_MANY_MAILS}, 429)
+            token = await asyncio.to_thread(self.store.admin_request_email, uid, email)
+            if not token:
+                return await refuse({"email": "Another account has this address."})
+            self._later(self._send(email, *pages.admin_email_change(user["display_name"],
+                                                                    f"{self.cfg.base_url}/email/new?token={quote(token)}")))
+            await logged("admin_email_change")
+            ok = "email_sent"
+        elif action == "delete":
+            if clean_email(str(form.get("confirm_email", ""))) != user["email"]:
+                return await refuse({"delete_email": "Type the account's email address exactly to confirm."})
+            if await asyncio.to_thread(self.store.delete_user, uid):
+                # as when riders delete their own account: everything about it goes, its log
+                # included; the admin's own log keeps only the id
+                await self._admin_logged(request, admin, None, target, "admin_deleted")
+                if user["email_verified_at"]:
+                    self._later(self._send(user["email"], "Your openride account was deleted",
+                                           "An administrator has deleted your openride account. Local rides on your "
+                                           "computer are unchanged.\n\nIf you think this is a mistake, reply to this "
+                                           "email or contact the service's operator."))
+            raise web.HTTPSeeOther("/admin?ok=deleted")
+        elif action == "grant-admin":
+            if self._is_owner(user):
+                ok = "nothing"
+            elif user["disabled_at"] or not user["email_verified_at"]:
+                return await refuse({"form": "Only an enabled account with a confirmed address can be an administrator."})
+            elif await asyncio.to_thread(self.store.set_admin, uid, True, app_id(admin)):
+                await logged("admin_granted")
+                self._later(self._send(user["email"], *pages.admin_role_changed(user["display_name"], True, self.cfg.base_url)))
+                ok = "granted"
+        elif action == "revoke-admin":
+            if await asyncio.to_thread(self.store.set_admin, uid, False):
+                await logged("admin_revoked")
+                self._later(self._send(user["email"], *pages.admin_role_changed(user["display_name"], False, self.cfg.base_url)))
+                ok = "revoked"
         raise web.HTTPSeeOther(f"/admin/accounts/{uid}?ok={ok}")
+
+    # ------------------------------------------------------ the mail server --
+    MAIL_NOTES = {"saved": "Saved. New mail goes out with these settings.",
+                  "reset": "The saved settings are gone: mail uses the environment's settings again."}
+
+    async def _mail_page(self, request, admin, values: Optional[dict] = None, errors: Optional[dict] = None,
+                         note: str = "", status: int = 200) -> web.Response:
+        current = await asyncio.to_thread(self.mail_settings)
+        note = note or self.MAIL_NOTES.get(request.query.get("ok", ""), "")
+        return self._page(request, pages.admin_mail(
+            self._csrf(request)[0], admin, current, {name: var for name, _attr, var in Config.MAIL_FIELDS},
+            can_change=self._is_owner(admin), fixed=self.mail_fixed, local_test=self.mail_is_local_test(),
+            values=values, errors=errors, note=note), status)
+
+    async def admin_mail(self, request):
+        return await self._mail_page(request, self._admin(request))
+
+    def _owner_only(self, admin) -> None:
+        if not self._is_owner(admin):
+            raise web.HTTPForbidden(text=pages.admin_denied(
+                "Only the service's owners", "Only the administrators named in OPENRIDE_ACCOUNTS_ADMINS can change "
+                "the mail server: whoever controls it can read every sign-in link the service sends."),
+                content_type="text/html")
+
+    async def admin_mail_change(self, request):
+        form, admin = await self._admin_form(request)
+        if form is None:
+            return admin
+        action = request.match_info["action"]
+        if action == "test":
+            return await self._mail_test(request, admin)
+        self._owner_only(admin)
+        current = await asyncio.to_thread(self.mail_settings)
+        if action == "reset":
+            if await asyncio.to_thread(self.store.forget_settings, "mail."):
+                self.reload_mail()
+                await self._admin_logged(request, admin, None, "the mail server", "admin_mail_settings", "back to the environment's")
+            raise web.HTTPSeeOther("/admin/mail?ok=reset")
+        values, errors = parse_mail_form(form)
+        password, clear = str(form.get("password", "")), form.get("clear_password") == "yes"
+        if len(password) > 512 or any(ch in password for ch in "\r\n\0"):
+            errors["password"] = "That password can't be used."
+        new_password = "" if clear else (password or current["password"][0])
+        if not errors:
+            try:
+                self._smtp({**values, "password": new_password})       # SmtpMailer's own checks (no plain text off this machine)
+            except MailError as e:
+                errors["form"] = str(e)
+        if errors:
+            return await self._mail_page(request, admin, values, errors, status=400)
+        # a field is saved when it was saved before or is changed now: one left as the
+        # environment set it keeps following the environment
+        saved, changed = {}, []
+        for name in ("host", "port", "tls", "user", "sender"):
+            old, source = current[name]
+            if source == "saved" or str(values[name]) != str(old):
+                saved["mail." + name] = str(values[name])
+            if str(values[name]) != str(old):
+                changed.append(name)
+        if clear or password:
+            saved["mail.password"] = self.vault.seal("settings:mail.password", new_password) if new_password else ""
+            if new_password != current["password"][0]:
+                changed.append("password cleared" if clear else "password")
+        if saved:
+            await asyncio.to_thread(self.store.save_settings, saved, app_id(admin))
+            self.reload_mail()
+        if changed:
+            await self._admin_logged(request, admin, None, "the mail server", "admin_mail_settings", ", ".join(changed))
+        raise web.HTTPSeeOther("/admin/mail?ok=saved")
+
+    async def _mail_test(self, request, admin) -> web.Response:
+        """Send a test email to the administrator's own address, now, and say how it went."""
+        if not await self._allow(f"mail-test:{admin['id']}", *MAIL_TESTS):
+            return await self._mail_page(request, admin, errors={"test": TOO_MANY_MAILS}, status=429)
+        try:
+            await asyncio.to_thread(self.mailer.send, admin["email"], *pages.test_email(self.cfg.base_url))
+        except MailError as e:
+            await self._admin_logged(request, admin, None, "the mail server", "admin_mail_test", "failed")
+            return await self._mail_page(request, admin, errors={"test": f"Not sent: {e}"}, status=502)
+        except Exception as e:           # whatever the mailer raised: its type, never its text (it may echo the login)
+            await self._admin_logged(request, admin, None, "the mail server", "admin_mail_test", "failed")
+            return await self._mail_page(request, admin, errors={"test": f"Not sent ({type(e).__name__})."}, status=502)
+        await self._admin_logged(request, admin, None, "the mail server", "admin_mail_test", "sent")
+        return await self._mail_page(request, admin, note=f"Test email sent to {admin['email']}. Check that inbox (and its spam folder).")
+
+    # ------------------------------------------------- links an admin sends --
+    async def welcome_form(self, request):
+        token = request.query.get("token", "")
+        user = await asyncio.to_thread(self.store.token_user, token, "invite") if 0 < len(token) <= 128 else None
+        if not user or user["email_verified_at"]:
+            return self._page(request, pages.bad_link("invite"), 400)
+        csrf, new = self._csrf(request)
+        return self._page(request, pages.welcome(csrf, token, user["email"], {"name": user["display_name"]}), new_csrf=new)
+
+    async def welcome(self, request):
+        form = await request.post()
+        if not self._csrf_ok(request, form):
+            return self._expired_form(request, "Open the link in your email again.")
+        token = str(form.get("token", ""))
+        user = await asyncio.to_thread(self.store.token_user, token, "invite") if 0 < len(token) <= 128 else None
+        if not user or user["email_verified_at"]:
+            return self._page(request, pages.bad_link("invite"), 400)
+        name = clean_name(str(form.get("name", "")))
+        password, password2 = str(form.get("password", "")), str(form.get("password2", ""))
+        errors: dict[str, str] = {}
+        if not 2 <= len(name) <= 40:
+            errors["name"] = "Enter a name of 2 to 40 characters."
+        if form.get("terms") != "yes":
+            errors["terms"] = "You need to agree to the terms to create an account."
+        if not errors:
+            errors = await self._new_password_errors(password, password2, user["email"], name)
+        if errors:
+            return self._page(request, pages.welcome(str(form.get("csrf", "")), token, user["email"], {"name": name}, errors), 400)
+        done = await asyncio.to_thread(self.store.accept_invite, token, name, await self._hash(password), TERMS_VERSION)
+        if not done:
+            return self._page(request, pages.bad_link("invite"), 400)
+        await self._event(request, done["id"], "invite_accepted")
+        log.info("invitation accepted: user %s", done["id"])
+        return self._page(request, pages.verified(done["display_name"]))
+
+    async def new_email(self, request):
+        """An administrator's link to move an account to this address: a button to confirm (a
+        mail scanner opening the link changes nothing)."""
+        confirm = request.method == "POST"
+        fields = await request.post() if confirm else request.query
+        if confirm and not self._csrf_ok(request, fields):
+            return self._expired_form(request, "Open the link in your email again.")
+        token = str(fields.get("token", ""))[:128]
+        if not confirm:
+            email = await asyncio.to_thread(self.store.admin_email_pending, token) if token else None
+            if not email:
+                return self._page(request, pages.bad_link("email"), 400)
+            csrf, new = self._csrf(request)
+            return self._page(request, pages.confirm_new_email(csrf, token, email), new_csrf=new)
+        done = await asyncio.to_thread(self.store.admin_change_email, token) if token else None
+        if not done:
+            return self._page(request, pages.bad_link("email"), 400)
+        user, old = done
+        await self._event(request, user["id"], "email_changed")
+        self._later(self._send(old, "Your openride email changed",
+                               "The email address on your account has changed, at an administrator's request. "
+                               "Contact the service's operator if this was unexpected."))
+        return self._page(request, pages.message("Email address changed",
+                                                 "Your account uses this address now. Log in again on your devices."))
 
     async def admin_again(self, request):
         """A change needed a fresher login: say so, with the button that logs in again."""
@@ -1730,7 +2123,15 @@ class Accounts:
         r.add_get("/admin", self.admin_home)
         r.add_get("/admin/again", self.admin_again)
         r.add_get("/admin/accounts/{uid:[0-9]{1,18}}", self.admin_account)
-        r.add_post("/admin/accounts/{uid:[0-9]{1,18}}/{action:disable|enable|logout|apps|two-step}", self.admin_change)
+        r.add_post("/admin/accounts/{uid:[0-9]{1,18}}/{action:disable|enable|logout|apps|two-step|resend|confirm-email"
+                   "|email|delete|grant-admin|revoke-admin}", self.admin_change)
+        r.add_post("/admin/invite", self.admin_invite)
+        r.add_get("/admin/mail", self.admin_mail)
+        r.add_post("/admin/mail/{action:save|test|reset}", self.admin_mail_change)
+        r.add_get("/welcome", self.welcome_form)
+        r.add_post("/welcome", self.welcome)
+        r.add_get("/email/new", self.new_email)
+        r.add_post("/email/new", self.new_email)
         r.add_post("/login/again", self.login_again)
         r.add_get("/terms", self.terms)
         r.add_get("/privacy", self.privacy)
@@ -1765,5 +2166,9 @@ def run(host: str = "127.0.0.1", port: int = 8767, behind_proxy: bool = False) -
     if local and not behind_proxy and not is_loopback(urlsplit(cfg.base_url).hostname or ""):
         print("  only this machine can reach it: if an HTTPS proxy here forwards riders to it, start it with "
               "--behind-proxy, or every rider shares the proxy's address for the limits")
-    print(f"  mail goes through {cfg.smtp_host}:{cfg.smtp_port}; the database is schema {accounts.store.version()}")
+    m = accounts.mail_settings()
+    print(f"  mail goes through {m['host'][0]}:{m['port'][0]} ({m['host'][1]}); the database is schema {accounts.store.version()}")
+    if accounts.mail_is_local_test():
+        print("  that is the local test inbox: confirmation emails are not really going out. Set the mail server "
+              "at /admin/mail or with OPENRIDE_SMTP_HOST")
     web.run_app(accounts.app(), host=host, port=port, print=None)

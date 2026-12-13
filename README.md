@@ -487,7 +487,7 @@ Settings come from the environment:
 | Variable | What |
 | --- | --- |
 | `OPENRIDE_ACCOUNTS_URL` | the public address, e.g. `https://accounts.example.org`; it goes into the emailed links |
-| `OPENRIDE_SMTP_HOST`, `OPENRIDE_SMTP_PORT` | your mail provider's SMTP server (default: `127.0.0.1:1025`) |
+| `OPENRIDE_SMTP_HOST`, `OPENRIDE_SMTP_PORT` | your mail provider's SMTP server (default: `127.0.0.1:1025`). The mail settings can also be set at `/admin/mail` (see *Mail server* below); what is saved there wins |
 | `OPENRIDE_SMTP_USER`, `OPENRIDE_SMTP_PASSWORD` | its login |
 | `OPENRIDE_SMTP_TLS` | `starttls`, `ssl` or `none` (default: chosen from the port; `none` only works for a local server) |
 | `OPENRIDE_MAIL_FROM` | the sender, e.g. `openride <no-reply@example.org>` |
@@ -559,7 +559,8 @@ and race servers can call:
 
 They are rate-limited per network address, and unknown tokens or wrong keys are slowed down.
 
-**Admin pages.** The accounts listed in `OPENRIDE_ACCOUNTS_ADMINS` open `/admin` once they
+**Admin pages.** Administrators (the owners listed in `OPENRIDE_ACCOUNTS_ADMINS`, and accounts
+given the role on these pages) open `/admin` once they
 have two-step login on. They find an account by email (or its start), id (`acct-12`) or name,
 and see what its rider sees: profile summary, devices with their address, apps, the security
 log; never a password hash, an authenticator secret, a token or a recovery code. With a login
@@ -571,9 +572,45 @@ from the last 15 minutes (else *Log in again* first) an admin can:
 - log it out on every device, revoke one app or all of them;
 - reset its two-step login, after typing the account's email address to confirm.
 
+- send a new confirmation link to an account that never confirmed its address (the link
+  also asks for a new password, since whoever signed up may not be whoever reads the inbox),
+  or mark the address confirmed;
+- move an account to a new address: a link goes there, and the account moves (and its
+  logins end) only when it is opened; the old address gets a notice;
+- delete an account, after typing its email address: as when riders delete their own,
+  everything about it goes (profile, logins, apps, links, security log); the rider gets a notice;
+- invite someone: they get a link, valid for a week, to choose their name and password, which
+  confirms the address;
+- give an account the administrator role, or take it back.
+
+`/admin` lists every account, 50 a page, with filters (email not confirmed, disabled,
+administrators, two-step login on or off), sorted newest, oldest or by last login, and the
+search above it.
+
+*Owners and administrators.* The accounts in `OPENRIDE_ACCOUNTS_ADMINS` are the *owners*: the
+pages can't take that away. An owner (or another administrator) can give a confirmed account
+the administrator role from its admin page; it is kept in the database and still needs
+two-step login to use. Only an owner can change an owner's account or the mail server.
+Nobody can disable, delete, move or demote their own account from the admin pages.
+
 Each change is written to the account's security log, where the rider reads "An administrator
 …" (not who, nor from where), and to the admin's own log with the account's id. Disabling and
-resetting two-step login also email the rider. Admins can't disable or reset their own account.
+resetting two-step login also email the rider. The emails these changes send count towards
+the usual three an hour per address, and 30 an hour per administrator.
+
+**Mail server.** `/admin/mail` shows the mail settings (server, port, encryption, login,
+password, from address) and where each comes from: *saved here*, *from the environment*
+(`OPENRIDE_SMTP_HOST`, …) or *the built-in default*. An owner can change them there, with a
+login from the last 15 minutes; they apply at once, no restart. Precedence, field by field: a
+value saved on the page wins over the environment, which wins over the default. A field that
+was never changed on the page keeps following the environment, and *Forget the saved
+settings* goes back to the environment's entirely. The password is sealed with the same key as
+authenticator secrets (`OPENRIDE_TOTP_KEY` or the `.key` file) and never shown: leave the field
+empty to keep it, or tick *Clear the password*. Settings that would send mail unencrypted to
+another machine are refused. *Send test email* sends one to the admin's own address now and
+shows the mail server's error if it fails (ten an hour). While mail still goes to
+`127.0.0.1:1025`, the local test inbox, `/admin` warns that confirmation emails aren't
+really going out. Changes are written to the admin's own log (which fields, never values).
 Race servers cache introspection answers for up to a minute, so a disabled rider's races
 stop within a minute.
 
@@ -1335,6 +1372,10 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
   email confirmation, logging in and out, sessions, changing and resetting passwords, two-step
   login, the security log, and Google/Microsoft sign-in (with a stand-in for the provider),
   over real HTTP (in-memory outbox, no network).
+- `tests/test_accounts_manage.py`: managing the accounts service from `/admin`: the mail server
+  settings (sealed password, precedence over the environment, a test email through the outbox
+  and a stand-in SMTP server), the account list, invitations, confirmation links, moving and
+  deleting accounts, the administrator role, and the form token and fresh-login checks.
 - `tests/test_builder.py`: the route builder: the routing client (fake service), waypoint
   edits (node), link import limits (no private addresses, size, time, redirects), Strava /
   Komoot / RideWithGPS parsing, the climb library's integrity, and a built route getting the same
