@@ -24,6 +24,7 @@ from .ble.devices import EFFORT_MAX, EFFORT_MIN, DeviceManager, scan
 from . import ghost as ghosts
 from . import group as groups
 from . import osm
+from . import training_api
 from . import pacer as pacers
 from .race.client import RaceController, RaceError, make_client, result_block
 from .race.events import EVENT_ID, STATUSES
@@ -52,6 +53,7 @@ class App:
         self.settings = config.Settings.load()
         self.routes = RouteStore(config.routes_dir())
         self.workouts = WorkoutStore(config.workouts_dir())
+        self.training = None    # training_api.TrainingApi, set by make_app
         self.bing = CesiumBing(lambda: self.settings.cesium_ion_token)
         self.tiles = TileCache(config.cache_dir(), self.settings.tile_sources,
                                extra={"bing": {**BING_SOURCE, "url_fn": self.bing.url}})
@@ -323,6 +325,11 @@ class App:
         except KeyError:
             raise web.HTTPNotFound()
         return web.json_response({"ok": True})
+
+    def get_workout(self, wid: str) -> dict:
+        """A library workout, or a training plan's session (``plan-...``, training_api.py)."""
+        w = self.training.plan_workout(wid) if wid.startswith("plan-") and self.training else None
+        return w if w is not None else self.workouts.get(wid)
 
     async def get_settings(self, request):
         return web.json_response(self.settings.to_dict())
@@ -1006,7 +1013,7 @@ class App:
                 await self.race_ctl.leave()    # stop watching
             data = self.routes.get(c["route_id"])
             route = Route(out_and_back(data) if c.get("out_and_back") else data)
-            workout = Workout(self.workouts.get(c["workout_id"])) if c.get("workout_id") else None
+            workout = Workout(self.get_workout(c["workout_id"])) if c.get("workout_id") else None
             ghost = None
             gid = str(c.get("ghost_id") or "")
             if re.fullmatch(r"[0-9]{8}-[0-9]{6}", gid):
@@ -1277,6 +1284,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_get("/api/race/events/{id}/results", core.race_results)
     r.add_get("/api/race/invite/{code}", core.race_invite)
     r.add_post("/api/race/events/{id}/ban", core.race_ban)
+    core.training = training_api.add_routes(r, core)     # optional training & progress
     r.add_get("/api/account", core.account_status)
     r.add_get("/api/account/connect", core.account_connect)
     r.add_get("/api/account/callback", core.account_callback)

@@ -144,6 +144,10 @@ class Settings:
 
     tile_sources: dict = field(default_factory=lambda: json.loads(json.dumps(DEFAULT_TILE_SOURCES)))
 
+    # Training & progress (optional): the Progress tab (power curve, FTP estimates, fitness
+    # and form) and training plans. Off: nothing of it shows and nothing extra is computed.
+    training_enabled: bool = False
+
     # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
     # set (the app then fills it from the jersey colours it used to keep in the browser).
     look: dict = field(default_factory=dict)

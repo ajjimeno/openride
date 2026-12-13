@@ -13,6 +13,8 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * ends the ride and opens the saved activity
   * makes a workout in the workout editor, saves it, reopens it and rides it
   * races a ghost of that ride
+  * training & progress: turns it on, opens the Progress tab, starts a plan, finds today's
+    workout on the Workouts tab, quits the plan and turns it off again
   * rides a route with a 200 W pacer: it is drawn in 3D with its name tag, the HUD shows the
     gap and it changes, +5% on the fly, and the summary has the time against it
   * competitions: creates a road race with ~30 bots on a sample route (in-process race
@@ -283,6 +285,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         if shots:
             await b.shot(shots / "smoke-activity.png")
         await workout_editor_step(b, shots)
+        await training_step(b, shots)
         await pacer_step(b, shots)
         await race_step(b, ids, shots)
         return b.errors
@@ -391,6 +394,43 @@ async def workout_editor_step(b: Browser, shots: Path | None) -> None:
     await b.js("document.querySelector('#sum-close').click();")
     await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
     print("  rode the workout made in the editor")
+
+
+async def training_step(b: Browser, shots: Path | None) -> None:
+    """Training & progress: off by default; turned on in the Rider tab, the Progress tab with
+    the rides so far, a plan started, today's workout on the Workouts tab, then off again."""
+    assert await b.js("return document.querySelector('nav [data-tab=progress]').classList.contains('hidden');"), \
+        "Progress tab shown while training is off"
+    toggle = """document.querySelector('[data-tab=settings]').click();
+      const f = document.querySelector('#settings-form'); f.elements.training_enabled.checked = %s;
+      f.querySelector('button[type=submit]').click();"""
+    await b.js(toggle % "true")
+    await b.until("!document.querySelector('nav [data-tab=progress]').classList.contains('hidden')", 10, "Progress tab after turning it on")
+    await b.js("document.querySelector('nav [data-tab=progress]').click();")
+    await b.until("document.querySelector('#tr-curve') && document.querySelector('#tr-pmc') && document.querySelector('.tr-tiles')"
+                  " && document.querySelector('#tr-plan [data-tpl]')", 20, "the Progress tab")
+    rides = await b.js("return document.querySelector('#progress-body > p.hint:last-child').textContent;")
+    await b.js("document.querySelector('[data-unit=wkg]').click(); document.querySelector('[data-days=\"42\"]').click();")
+    await b.until("document.querySelector('[data-unit=wkg]').classList.contains('on')", 5, "W/kg toggle")
+    await b.js("document.querySelector('#tr-plan [data-tpl=ftp6]').click(); document.querySelector('#tr-days').value = '3';"
+               "document.querySelector('#tr-start').click();")
+    await b.until("document.querySelectorAll('#tr-plan table.tr-cal tr').length === 6 && document.querySelector('#tr-plan td.today.st-planned')",
+                  10, "the plan calendar")
+    if shots:
+        await b.shot(shots / "training-progress.png")
+    await b.js("document.querySelector('nav [data-tab=workouts]').click();")
+    await b.until("!document.querySelector('#today-workout').classList.contains('hidden') && document.querySelector('#tw-go')"
+                  " && !document.querySelector('#tw-go').disabled", 10, "today's workout on the Workouts tab")
+    print("  training & progress:", rides.strip(), "· plan started, today's workout:",
+          await b.js("return document.querySelector('#today-workout h3').textContent;"))
+    await b.js("document.querySelector('nav [data-tab=progress]').click();")
+    await b.until("document.querySelector('#tr-plan [data-plan=quit]')", 10, "plan controls")
+    await b.js("window.confirm = () => true; document.querySelector('#tr-plan [data-plan=quit]').click();")
+    await b.until("document.querySelector('#tr-plan [data-tpl]')", 10, "plan quit")
+    await b.js(toggle % "false")
+    await b.until("document.querySelector('nav [data-tab=progress]').classList.contains('hidden')"
+                  " && document.querySelector('#today-workout').classList.contains('hidden')", 10, "training off again")
+    await b.js("document.querySelector('[data-tab=routes]').click();")
 
 
 async def pacer_step(b: Browser, shots: Path | None) -> None:
