@@ -106,8 +106,8 @@ class TrainingApi:
         except (ValueError, TypeError) as e:
             return web.json_response({"error": str(e)}, status=400)
         async with self.lock:
-            plans.save(p)
-            return web.json_response(await asyncio.to_thread(self._plan_view))
+            plans.save(p)       # (a new plan has nothing to catch up with yet)
+            return web.json_response(await asyncio.to_thread(self._plan_view, False))
 
     async def plan_action(self, request):
         """{"action": "pause" | "resume" | "quit" | "skip", "entry": id}"""
