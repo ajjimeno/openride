@@ -358,7 +358,7 @@ def cmd_ride(a) -> None:
 
 
 def main(argv=None) -> None:
-    p = argparse.ArgumentParser(prog="openride", description="Open-source indoor cycling on any GPX route.")
+    p = argparse.ArgumentParser(prog="openride", description="Source-available indoor cycling on any GPX route (PolyForm Noncommercial).")
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd")

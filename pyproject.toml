@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "openride"
 version = "0.1.0"
-description = "Open-source indoor cycling: ride any GPX route in 3D on a smart trainer (FTMS / Zwift Hub) with heart-rate."
+description = "Source-available indoor cycling: ride any GPX route in 3D on a smart trainer (FTMS / Zwift Hub) with heart-rate."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = { text = "PolyForm-Noncommercial-1.0.0" }
 dependencies = [
     "bleak>=0.22",
     "aiohttp>=3.9",
