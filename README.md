@@ -1,6 +1,6 @@
 # openride
 
-Open-source indoor cycling on **any real-world route**. Import a GPX file and ride it in 3D.
+Source-available indoor cycling (free for non-commercial use) on **any real-world route**. Import a GPX file and ride it in 3D.
 The terrain comes from real elevation data, with satellite imagery on top. Your smart trainer
 (Zwift Hub, Wahoo KICKR, Tacx, Elite, Saris, or any **FTMS** trainer) follows the road's gradient,
 and your **heart-rate** strap is recorded. Structured **workouts** (Zwift `.zwo` format) run in ERG
@@ -1122,6 +1122,23 @@ real trainer: `openride scan`, then a short ride.
 
 ## License
 
-MIT. Three.js (vendored in `openride/web/vendor`: the r170 build, Sky.js, and from the same
-release's examples `GLTFLoader.js` and `BufferGeometryUtils.js`) is MIT licensed. Leaflet 1.9.4
-(vendored in `openride/web/vendor/leaflet`, for the route builder's map) is BSD-2-Clause licensed.
+openride is **source-available** under the [PolyForm Noncommercial License 1.0.0](LICENSE)
+(`PolyForm-Noncommercial-1.0.0`). Copyright (c) 2026 Antonio Jimeno Yepes and Maika Vicente Navarro.
+
+- **Free for non-commercial use:** personal riding, hobby projects, research, teaching, and use by
+  charities, schools, public bodies and other non-profit organisations. You may read, change and
+  share the code under the license's terms; keep the `Required Notice:` line and the license with
+  every copy.
+- **Commercial use needs a separate license.** See [COMMERCIAL.md](COMMERCIAL.md).
+- **Contributing:** pull requests are welcome; contributors sign the
+  [Contributor License Agreement](CONTRIBUTING.md) first, so the project can keep offering
+  commercial licenses.
+
+Because commercial use is restricted, this is not an OSI "open source" license.
+
+Third-party code keeps its own license: Three.js (vendored in `openride/web/vendor`: the r170 build,
+Sky.js, and from the same release's examples `GLTFLoader.js` and `BufferGeometryUtils.js`) is MIT
+licensed; Leaflet 1.9.4 (vendored in `openride/web/vendor/leaflet`, for the route builder's map) is
+BSD-2-Clause licensed; qrcode-generator (`openride/web/vendor/qrcode.js`) is MIT licensed. Map
+imagery, elevation data and routing services have their own terms of use (see the sections above);
+a commercial license for openride does not cover them.
