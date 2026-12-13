@@ -55,6 +55,8 @@ network), `segments.find_climbs` (auto KOMs).
 | `engine.py` | **done** | `RaceEngine` (pure simulation, scoring, results) |
 | `hub.py` | **done** | `RaceError`, `RaceHub` (methods + aiohttp app), `run_race_server` |
 | `client.py` | **done** | `RaceClient`, `LocalRaceClient`, `RemoteRaceClient`, `RaceFeed`, `RaceController`, `make_client` |
+| `auth.py`, `policy.py` | **done** | identities; limits, text rules, plausibility, no-shows, `Moderation`, `Reviews` (see *Access, limits and abuse*) |
+| `admin.py` | **done** | `RaceAdmin`: the `/admin` pages (see *Admin pages*) |
 | `web/race.js` | **done** | events calendar, create form, waiting room, leaderboard, follow, spectating, results |
 
 The module docstrings hold the exact signatures; they are part of this contract.
@@ -234,7 +236,9 @@ Order classes: finished → racing → waiting → dnf → dns.
 ```
 
 ResultRow: `{"pos", "cat_pos", "id", "name", "category", "is_bot", "country", "state",
-"time_s", "gap_s", "distance_m", "avg_power", "avg_wkg", "points", "kom"}`.
+"time_s", "gap_s", "distance_m", "avg_power", "avg_wkg", "points", "kom"}` (+ `"under_review"`,
+and `"disqualified": true` after an admin disqualified the rider: state `"dnf"`, ranked last,
+no time, points or KOM).
 `points`/`kom` maps are `{}` for a time trial. The engine sets `finished_at: null` and
 `provisional: true` while racing; the hub sets both when it stores them. `time_s` in
 crossings is since the rider's own start.
@@ -343,7 +347,7 @@ Errors are `{"error": "message"}` with the status. All bodies JSON.
 | `PATCH /api/events/{id}` | update body, `X-Openride-Admin: <admin_token>` | `{"event"}`; 400, 403, 404, 409 |
 | `DELETE /api/events/{id}` | `X-Openride-Admin` | 204 (cancel; delete if already finished/cancelled); 403, 404 |
 | `POST /api/events/{id}/hide` | `{"hidden": bool, "reason"}`, `X-Openride-Create-Key` | `{"hidden"}` (the server owner hides an event from everyone); 403 |
-| `POST /api/events/{id}/bans` | `{"rider_id", "reason"}`, `X-Openride-Admin` | `{"banned": [ids]}`: the organiser removes a rider (entry gone, or DNF) and bans them from the event; 403, 404 |
+| `POST /api/events/{id}/bans` | `{"rider_id", "reason", "ban": true}`, `X-Openride-Admin` | `{"banned": [ids]}`: the organiser removes a rider (entry gone, or DNF) and bans them from the event (`"ban": false`: only removes; 404 if not entered); 403, 404 |
 | `DELETE /api/events/{id}/bans/{rider_id}` | `X-Openride-Admin` | `{"banned"}` |
 | `POST /api/events/{id}/entries` | `{"profile": RiderProfile dict, "category": "B" \| null, "invite": code (private rides), "credential": optional}`, `Authorization: Bearer` (rider key or accounts token) | 201 `{"entry": EntrantPublic, "entry_token", "rider_id", "allowed_categories", "start_offset_s": n \| null}` (+ `"rider_key"` when it made the rider); 400, 401, 403, 404, 409, 429 |
 | `DELETE /api/events/{id}/entries/{rider_id}` | `X-Openride-Entry: <entry_token>` | 204; 403, 404 |
@@ -445,16 +449,66 @@ allowed once a day (429 otherwise).
 (`<data>/noshows.json`).
 
 **Moderation.** The organiser of an event removes and bans riders from it (`POST
-/api/events/{id}/bans`; banned riders can't sign up, subscribe or send messages). The
-server owner bans riders (by id) and addresses (or networks, `10.0.0.0/8`) from the whole
-server and hides events: `openride race-server ban|unban|hide|unhide TARGET [--reason
-...]` or by editing `<data>/moderation.json` (re-read when it changes). Every action, and
-every plausibility flag, is appended to `<data>/moderation.log.jsonl` (never rewritten).
+/api/events/{id}/bans`; banned riders can't sign up, subscribe or send messages; openride's
+Events tab: *Riders* on the event's card). The server owner bans riders (by id) and
+addresses (or networks, `10.0.0.0/8`) from the whole server and hides events: on the admin
+pages (below), with `openride race-server ban|unban|hide|unhide TARGET [--reason ...]`, or
+by editing `<data>/moderation.json` (re-read when it changes; `details` holds each ban's
+reason, author and optional `until`, a unix time after which it no longer counts;
+`organisers` adds to the policy's). Every action, and every plausibility flag, is appended
+to `<data>/moderation.log.jsonl` (never rewritten). A flag also goes to
+`<data>/reviews.json` with its evidence (reports, weight, peak power, best 5 s and 20 min
+W/kg, top speed, biggest distance jump) until an admin decides.
 An address that keeps failing (401/403, or 4xx on writes: 10 strikes in 10 minutes) is
 slowed down, then refused (429) after 60.
 
 **Policy file.** `openride race-server --config policy.json` overrides any of the
 defaults above (`policy.Policy` field names; unknown keys are an error).
+
+### Admin pages (`admin.py`)
+
+`/admin` on the race server: server-rendered HTML (no script; CSP `default-src 'none';
+style-src 'self'; form-action 'self'`, frame-ancestors none, no-store), every value escaped,
+a CSRF token (per admin session) in every form.
+
+| page | what |
+|---|---|
+| `/admin` | dashboard: live races / `max_live_races`, bots racing / `max_total_bots`, riders and spectators connected, waiting rooms, upcoming events (how many private), results under review, hidden events, bans; the last moderation lines |
+| `/admin/events?q=&status=` | every event, private and hidden ones too; `q` matches an id prefix, the name, the organiser's name or the owner id |
+| `/admin/events/{id}` | details and riders; POST `.../hide` (`hidden`, `reason`), `.../cancel` (`reason`, `confirm=yes`; cancel_reason "cancelled by the race server"), `.../entrants` (`rider_id`, `action` remove \| ban \| unban, `reason`) |
+| `/admin/reviews` | pending flags with reasons and evidence; POST `/admin/reviews/decide` (`event_id`, `rider_id`, `decision` clear \| disqualify, `note`): the stored results change (`under_review` off and the `review` entry gone; disqualified: see ResultRow) |
+| `/admin/bans` | server bans; POST (`target` rider id or address/network, `action` add \| remove, `reason`, `days` empty = no end). A new rider ban closes their connections at once |
+| `/admin/organisers` | the policy's organisers (read-only) and added ones; POST (`rider_id`, `action` add \| remove) |
+| `/admin/limits` | the effective Policy and the built-in limits, read-only (change `--config` and restart) |
+| `/admin/log?kind=&rider=&event=` | the moderation log, newest first (at most 300, from the last 4 MB) |
+
+Log actions: `ban`, `unban`, `hide`, `unhide`, `event_ban`, `event_unban`, `event_remove`,
+`event_cancel`, `review`, `review_clear`, `review_disqualify`, `organiser_add`,
+`organiser_remove`, `admin_login`, `admin_login_failed`, `admin_logout`; `by` is
+`admin <id>` (`admin-key` or `acct-<n>`), `organiser`, `command line` or `server owner`.
+
+**Who is an admin.** With rider keys: whoever has the admin key (`--admin-key` or
+`OPENRIDE_RACE_ADMIN_KEY`, at least 24 characters; compared in constant time as SHA-256
+digests). With `--auth accounts`: the accounts given with `--admin acct-<n>`, signing in
+through the accounts service's connect flow, which was the simplest secure option: the race
+server sends the browser to `{accounts}/connect/openride?redirect_uri={--public-url}/admin/callback&state=S`
+(state also in a Lax, HttpOnly cookie on `/admin`), the accounts service shows the callback
+only if it is listed in its `OPENRIDE_ACCOUNTS_SERVER_CALLBACKS` and only to an account with
+two-step login and a login from the last 15 minutes, and the race server trades the
+one-time code (2 minutes, once, bound to that callback) at `POST /api/connect/token` for
+`{"id", "name", "server": true, "two_step": true}`; for a server callback no app token is
+made (an answer with a token is revoked at once and refused). Introspection was the other
+option, but it needs a token in hand, i.e. a long-lived app token for the admin. The key is
+ignored on accounts servers.
+
+Either way the browser gets a random session cookie (`openride_race_admin`, `__Host-` over
+https, HttpOnly, SameSite=Strict, 30 minutes; kept in memory as a SHA-256, so a restart
+signs admins out). Since SameSite=Strict cookies don't come along on a redirect that
+started on the accounts site, the callback answers with a page that moves on to `/admin`
+itself (`Refresh: 0`). Sign-ins: 10 failures per address in 15 minutes block it (also the
+right key), 30 attempts of any kind likewise; each failure is logged with the address.
+Without a session a page redirects to `/admin/login` and a POST gets 403; a wrong or missing
+CSRF token gets 403. With neither a key nor admins the pages answer 404.
 
 **Privacy.** Public endpoints and race messages carry rider ids, names, categories, W/kg,
 kit colours and race positions, never weights, FTPs, entry/admin tokens, rider keys or
@@ -490,7 +544,7 @@ Tokens: `<home>/race_tokens.json`.
 |---|---|---|
 | `GET /api/race` | | `{"server": url \| "", "local": bool, "status", "error", "profile": RiderProfile dict, "joined": {event_id, role, category} \| null, "auth", "accounts_url", "account": {signed_in, name, url}, "me": {id, name, organiser} \| null}` |
 | `GET /api/race/invite/{code}` | | `{"event" + "me", "server_now"}` for a private ride's invite code |
-| `POST /api/race/events/{id}/ban` | `{"rider_id", "reason"}` | as the server's bans (uses the kept admin token) |
+| `POST /api/race/events/{id}/ban` | `{"rider_id", "reason", "ban"}` | as the server's bans (uses the kept admin token); the Events tab's *Riders* list (organisers) |
 | `GET /api/account` / `DELETE` | | `{"configured", "signed_in", "id", "name", "url"}` / sign out |
 | `GET /api/account/connect`, `/api/account/callback` | | the sign-in redirects; back to `/?account=connected\|denied\|failed` |
 | `GET /api/race/events?status=` | | `{"events": [EventSummary + "me": {"signed_up", "category", "admin"}], "server_now"}` |

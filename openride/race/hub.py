@@ -65,7 +65,7 @@ from ..route import Route, RouteStore, out_and_back
 from . import protocol as P
 from .auth import AuthUnavailable, Identity, RiderKeyAuth, bearer
 from .events import ROUTE_ID, STATUSES, Entrant, Event, EventError, EventStore, check_token
-from .policy import PRESETS, Moderation, NoShows, Plausibility, Policy, ProfileChanges, TextRules
+from .policy import PRESETS, Moderation, NoShows, Plausibility, Policy, ProfileChanges, Reviews, TextRules
 from .profiles import PROFILE_ID, ProfileStore, clean_profile
 
 log = logging.getLogger(__name__)
@@ -103,6 +103,48 @@ def _engine_factory(event, route, entrants, seed):
 def _field_factory(event, roster, seed):
     from .bots import make_field
     return make_field(event, roster, seed)
+
+
+def _apply_review(res: dict, rid: str, decision: str) -> None:
+    """Change stored results after a review: the rider's rows lose ``under_review`` and the
+    results' ``review`` entry; disqualified, their rows say ``disqualified`` (state "dnf"
+    for older openrides), go to the end, and the positions and points lists close up."""
+    review = res.get("review")
+    if isinstance(review, dict):
+        review.pop(rid, None)
+    tables = [res.get("overall")] + list((res.get("by_category") or {}).values())
+    for rows in tables:
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if isinstance(row, dict) and row.get("id") == rid:
+                row["under_review"] = False
+                if decision == "disqualify":
+                    row.update(disqualified=True, state="dnf", time_s=None, gap_s=None, points=0, kom=0)
+        if decision == "disqualify":
+            rows.sort(key=lambda r: bool(isinstance(r, dict) and r.get("disqualified")))
+            key = "pos" if rows is res.get("overall") else "cat_pos"
+            for i, row in enumerate(rows):
+                if isinstance(row, dict):
+                    row[key] = i + 1
+    if decision == "disqualify":
+        if isinstance(res.get("overall"), list):          # the category tables share pos with overall
+            pos = {r.get("id"): r.get("pos") for r in res["overall"] if isinstance(r, dict)}
+            for rows in (res.get("by_category") or {}).values():
+                for row in rows if isinstance(rows, list) else []:
+                    if isinstance(row, dict) and row.get("id") in pos:
+                        row["pos"] = pos[row["id"]]
+        for table in ("points", "kom"):
+            for cat, rows in (res.get(table) or {}).items():
+                if isinstance(rows, list):
+                    kept = [r for r in rows if not (isinstance(r, dict) and r.get("id") == rid)]
+                    for i, r in enumerate(kept):
+                        if isinstance(r, dict):
+                            r["pos"] = i + 1
+                    res[table][cat] = kept
+        for tp in res.get("timing_points") or []:
+            if isinstance(tp, dict) and isinstance(tp.get("crossings"), list):
+                tp["crossings"] = [c for c in tp["crossings"] if not (isinstance(c, dict) and c.get("id") == rid)]
 
 
 class _Sub:
@@ -162,6 +204,8 @@ class RaceHub:
         self.moderation = Moderation(self.dir, clock)
         self.noshows = NoShows(self.dir / "noshows.json", self.policy)
         self.changes = ProfileChanges(self.dir / "profile_changes.json", self.policy)
+        self.reviews = Reviews(self.dir / "reviews.json")
+        self.admin = None                    # admin.RaceAdmin, when the server has admin pages
         self._pending: dict = {}             # id -> Event, not finished / cancelled
         self._live: dict = {}                # id -> _Live
         self._subs: dict = {}                # id -> [_Sub]
@@ -323,7 +367,8 @@ class RaceHub:
         """Mark results of riders whose reports looked implausible "under review" (kept, not
         deleted: a person looks at them). Every row gets ``under_review``; the results get
         ``review``: {rider id: [reasons]} (policy.Plausibility)."""
-        flagged = {rid: sorted(p.reasons) for rid, p in self._plaus.pop(ev.id, {}).items() if p.reasons}
+        plaus = {rid: p for rid, p in self._plaus.pop(ev.id, {}).items() if p.reasons}
+        flagged = {rid: sorted(p.reasons) for rid, p in plaus.items()}
         res["review"] = flagged
         rows = list(res.get("overall") or [])
         for cat_rows in (res.get("by_category") or {}).values():
@@ -334,6 +379,11 @@ class RaceHub:
         if flagged:
             log.warning("race %s: results under review for %s", ev.id, flagged)
             self.moderation.log("review", event_id=ev.id, riders=flagged)
+            now = self.clock()
+            for rid, p in plaus.items():          # for the admin pages: what the flag rests on
+                e = ev.entrant(rid)
+                self.reviews.add(ev.id, rid, name=e.name if e else rid, event_name=ev.name, reasons=flagged[rid],
+                                 evidence=p.evidence(), at=round(now, 1))
 
     def _event(self, eid: str, hidden_ok: bool = False) -> Event:
         """An event by id (404 unknown, and hidden ones unless ``hidden_ok``)."""
@@ -441,7 +491,8 @@ class RaceHub:
         return {"id": identity.id, "name": identity.name, "organiser": self._organiser(identity)}
 
     def _organiser(self, identity: Optional[Identity]) -> bool:
-        return identity is not None and identity.id in self.policy.organisers
+        return identity is not None and (identity.id in self.policy.organisers
+                                         or identity.id in self.moderation.organisers())
 
     def _key_ok(self, key: str) -> bool:
         return bool(self.create_key) and hmac.compare_digest(str(key or "").encode(), self.create_key.encode())
@@ -784,10 +835,17 @@ class RaceHub:
             self._refresh_field(L)
         return {"event": ev.to_dict(now)}
 
-    def cancel_event(self, eid: str, admin_token: str) -> None:
+    def cancel_event(self, eid: str, admin_token: str, *, by: str = "", reason: str = "") -> None:
         """Cancel (before the start) or delete (finished/cancelled). 403 bad token; a live
-        race is stopped and nobody gets results."""
+        race is stopped and nobody gets results. ``by`` (the admin pages, who): no token
+        needed, only cancels (409 if over), logged with ``reason``."""
         ev, now = self._event(eid, hidden_ok=True), self.clock()
+        if by:
+            if ev.status(now) in ("finished", "cancelled"):
+                raise RaceError(409, "that event is over already")
+            self._cancel(ev, "cancelled by the race server")
+            self.moderation.log("event_cancel", by=by, event_id=ev.id, reason=str(reason or "")[:200])
+            return
         if not ev.check_admin(admin_token):
             raise RaceError(403, "wrong admin token")
         if ev.status(now) in ("finished", "cancelled"):
@@ -797,26 +855,33 @@ class RaceHub:
             return
         self._cancel(ev, "cancelled by the organiser")
 
-    def hide_event(self, eid: str, hidden: bool, key: str = "", trusted: bool = False, reason: str = "") -> dict:
+    def hide_event(self, eid: str, hidden: bool, key: str = "", trusted: bool = False, reason: str = "",
+                   by: str = "") -> dict:
         """The server owner (create key) hides an event from everyone (or shows it again).
-        Also ``openride race-server hide|unhide``. {"hidden": bool}."""
+        Also ``openride race-server hide|unhide`` and the admin pages (``trusted``, ``by``).
+        {"hidden": bool}."""
         if not trusted and not self._key_ok(key):
             raise RaceError(403, "only the race server's owner can hide events")
         ev = self._event(eid, hidden_ok=True)
-        self.moderation.change("hidden_events", ev.id, bool(hidden), "create key" if not trusted else "", reason)
+        self.moderation.change("hidden_events", ev.id, bool(hidden), by or ("create key" if not trusted else ""), reason)
         return {"hidden": self.moderation.hidden(ev.id)}
 
-    def ban_rider(self, eid: str, rider_id: Any, admin_token: str, reason: str = "") -> dict:
+    def ban_rider(self, eid: str, rider_id: Any, admin_token: str, reason: str = "", *, ban: bool = True,
+                  by: str = "") -> dict:
         """The organiser removes a rider from their event and bans them from it: the entry
         goes (before the start) or the rider is withdrawn (DNF), their connection is closed,
-        and they can't sign up again. Logged. 403 bad token, 404 bad id."""
+        and they can't sign up again. With ``ban`` False the rider is only removed (they may
+        sign up again). Logged. 403 bad token, 404 bad id. ``by`` (the admin pages, who):
+        no token needed."""
         ev = self._event(eid, hidden_ok=True)
-        if not ev.check_admin(admin_token):
+        if not by and not ev.check_admin(admin_token):
             raise RaceError(403, "wrong admin token")
         rid = str(rider_id or "")
         if not PROFILE_ID.match(rid) or rid.startswith(BOT_PREFIX):
             raise RaceError(404, "no such rider")
-        if rid not in ev.banned:
+        if not ban and ev.entrant(rid) is None:
+            raise RaceError(404, "that rider is not in this event")
+        if ban and rid not in ev.banned:
             ev.banned.append(rid)
         if ev.entrant(rid) is not None:
             try:
@@ -832,18 +897,88 @@ class RaceHub:
                     sub.on_replaced()
                 except Exception:
                     pass
-        self.moderation.log("event_ban", by="organiser", event_id=ev.id, rider_id=rid, reason=str(reason or "")[:200])
+        self.moderation.log("event_ban" if ban else "event_remove", by=by or "organiser", event_id=ev.id, rider_id=rid,
+                            reason=str(reason or "")[:200])
         return {"banned": list(ev.banned)}
 
-    def unban_rider(self, eid: str, rider_id: str, admin_token: str) -> dict:
+    def kick(self, rider_id: str, message: str) -> None:
+        """Close every live connection of a rider (a server ban takes effect at once)."""
+        for eid, subs in list(self._subs.items()):
+            for sub in [x for x in subs if x.rider_id == rider_id]:
+                self._deliver(eid, sub, {"type": "error", "message": message})
+                self._drop(eid, sub)
+                if sub.on_replaced is not None:
+                    try:
+                        sub.on_replaced()
+                    except Exception:
+                        pass
+
+    def unban_rider(self, eid: str, rider_id: str, admin_token: str, *, by: str = "") -> dict:
         ev = self._event(eid, hidden_ok=True)
-        if not ev.check_admin(admin_token):
+        if not by and not ev.check_admin(admin_token):
             raise RaceError(403, "wrong admin token")
         if rider_id in ev.banned:
             ev.banned.remove(rider_id)
             self.store.update(ev)
-            self.moderation.log("event_unban", by="organiser", event_id=ev.id, rider_id=rider_id)
+            self.moderation.log("event_unban", by=by or "organiser", event_id=ev.id, rider_id=rider_id)
         return {"banned": list(ev.banned)}
+
+    # ---- the admin pages (admin.py) ---------------------------------------------------------
+    def admin_stats(self) -> dict:
+        """What the dashboard shows: races, waiting rooms, connections, bots vs the caps."""
+        now = self.clock()
+        racing = [L for L in self._live.values() if L.engine is not None and L.finished_at is None]
+        riders = sum(1 for subs in self._subs.values() for x in subs if x.rider_id)
+        watchers = sum(1 for subs in self._subs.values() for x in subs if not x.rider_id)
+        upcoming = [e for e in self._pending.values() if e.status(now) == "upcoming"]
+        return {"live_races": len(racing), "max_live_races": self.policy.max_live_races,
+                "waiting_rooms": sum(1 for L in self._live.values() if L.engine is None),
+                "bots": sum(len(L.bots) for L in racing), "max_total_bots": self.policy.max_total_bots,
+                "riders_connected": riders, "spectators": watchers, "sockets": len(self._sockets),
+                "upcoming": len(upcoming), "upcoming_private": sum(1 for e in upcoming if e.visibility == "private"),
+                "hidden": len(self.moderation.data()["hidden_events"]),
+                "reviews_pending": len(self.reviews.items("pending")),
+                "banned_riders": len(self.moderation.data()["riders"]),
+                "banned_addresses": len(self.moderation.data()["addresses"]),
+                "server_now": round(now, 3)}
+
+    def admin_events(self, q: str = "", status: Optional[str] = None, limit: int = 300) -> list:
+        """Every event (private and hidden ones too), newest start first, matching ``q``
+        (id prefix, or words in the name, organiser name or owner id)."""
+        now, q = self.clock(), " ".join(str(q or "").split()).casefold()[:80]
+        out = []
+        for ev in self.store.list(status or None, now):
+            ev = self._pending.get(ev.id, ev)
+            if q and not (ev.id.startswith(q) or q in ev.name.casefold() or q in ev.created_by.casefold()
+                          or q == ev.owner_id.casefold()):
+                continue
+            out.append(ev)
+        out.sort(key=lambda e: -e.start_at)
+        return out[:limit]
+
+    def admin_event(self, eid: str) -> Event:
+        return self._event(eid, hidden_ok=True)
+
+    def decide_review(self, eid: str, rider_id: str, decision: str, by: str, note: str = "") -> dict:
+        """A person looked at a flagged result: ``"clear"`` (accepted: the flag goes) or
+        ``"disqualify"`` (the rider is marked disqualified, ranked last, scores dropped).
+        The stored results change; logged. 404 unknown, 409 decided already."""
+        if decision not in ("clear", "disqualify"):
+            raise RaceError(400, "decision: clear or disqualify")
+        rec = self.reviews.get(str(eid), str(rider_id))
+        if rec is None:
+            raise RaceError(404, "no such result under review")
+        if rec.get("status") != "pending":
+            raise RaceError(409, f"already {rec.get('status')}")
+        res = self.store.results(eid)
+        if res is not None:
+            _apply_review(res, rider_id, decision)
+            self.store.save_results(eid, res)
+        status = "cleared" if decision == "clear" else "disqualified"
+        out = self.reviews.decide(eid, rider_id, status, by, note, self.clock())
+        self.moderation.log("review_clear" if decision == "clear" else "review_disqualify", by=by, event_id=eid,
+                            rider_id=rider_id, reason=str(note or "")[:200])
+        return out
 
     def signup(self, eid: str, profile: Any, category: Optional[str] = None, credential: Any = None,
                trusted: bool = False, identity: Optional[Identity] = None, invite: Any = None) -> dict:
@@ -1232,7 +1367,8 @@ class RaceHub:
             if not isinstance(b, dict):
                 raise RaceError(400, "send {rider_id, reason}")
             return web.json_response(self.ban_rider(request.match_info["eid"], b.get("rider_id"),
-                                                    request.headers.get(P.ADMIN_HEADER, ""), str(b.get("reason") or "")))
+                                                    request.headers.get(P.ADMIN_HEADER, ""), str(b.get("reason") or ""),
+                                                    ban=b.get("ban", True) is not False))
 
         async def unban(request):
             return web.json_response(self.unban_rider(request.match_info["eid"], request.match_info["rid"],
@@ -1304,6 +1440,8 @@ class RaceHub:
         app.router.add_get(f"/api/events/{eid}/live", api(live))
         app.router.add_get(f"/api/events/{eid}/results", api(results))
         app.router.add_get(r"/api/routes/{rid:[a-f0-9]{6,32}}", api(route))
+        if self.admin is not None:
+            self.admin.add_routes(app)
         app.on_startup.append(on_startup)
         app.on_cleanup.append(on_cleanup)
         return app
@@ -1418,11 +1556,14 @@ class RaceHub:
 def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[Path] = None,
                     profile_store: str = "json", create_key: str = "", trust_proxy: bool = False,
                     auth: str = "rider-key", accounts_url: str = "", introspect_key: str = "",
-                    config_path: Optional[Path] = None, organisers: Optional[list] = None) -> None:
+                    config_path: Optional[Path] = None, organisers: Optional[list] = None,
+                    admin_key: str = "", admins: Optional[list] = None, public_url: str = "") -> None:
     """``openride race-server``: data_dir defaults to config.home()/"race-server";
     profile_store as profiles.load_store (with home = data_dir). ``auth``: "rider-key" or
     "accounts" (with ``accounts_url`` and ``introspect_key``). ``config_path``: a JSON file
-    of policy.Policy settings; ``organisers`` are added to its list."""
+    of policy.Policy settings; ``organisers`` are added to its list. The admin pages
+    (admin.py): ``admin_key`` (rider-key servers) or ``admins`` (account ids, accounts
+    servers, with ``public_url``)."""
     from aiohttp import web
     from .. import config
     from .auth import make_authenticator
@@ -1434,9 +1575,15 @@ def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[
     authn = make_authenticator(auth, data_dir, accounts_url, introspect_key)
     hub = RaceHub(data_dir, load_store(profile_store, home=data_dir), create_key=create_key,
                   trust_proxy=trust_proxy, auth=authn, policy=policy, accounts_url=accounts_url)
+    from .admin import RaceAdmin
+    admin = RaceAdmin(hub, key=admin_key if auth != "accounts" else "", admins=admins or [], public_url=public_url)
     print(f"openride race server on {host}:{port}, data in {data_dir}  (put it behind HTTPS: see the README)")
     print(f"  riders identify with {'openride accounts at ' + accounts_url if auth == 'accounts' else 'rider keys'}")
     if not create_key and not policy.organisers:
         print("  nobody can add public calendar events: pass --create-key or --organiser (riders can still "
               "make private rides)")
+    if admin.enabled:
+        print(f"  admin pages at /admin ({'admin key' if admin.mode == 'key' else 'accounts ' + ', '.join(admin.admins)})")
+    elif auth == "accounts" and admin_key:
+        print("  the admin key is not used with --auth accounts: list admins with --admin ACCOUNT_ID")
     web.run_app(hub.app(), host=host, port=port, print=None)

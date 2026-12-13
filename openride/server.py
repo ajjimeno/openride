@@ -700,7 +700,8 @@ class App:
     async def race_ban(self, request):
         body = await self._body(request)
         return web.json_response(await (await self.race()).ban(self._eid(request), str(body.get("rider_id") or ""),
-                                                               str(body.get("reason") or "")[:200]))
+                                                               str(body.get("reason") or "")[:200],
+                                                               ban=body.get("ban", True) is not False))
 
     async def race_withdraw(self, request):
         eid = self._eid(request)

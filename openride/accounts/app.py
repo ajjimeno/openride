@@ -33,6 +33,13 @@ What it takes care of:
   the email address) and ``/api/introspect`` lets a race server holding the shared
   introspection key check a token without it counting as a use. Logging out everywhere
   leaves apps connected; changing or resetting the password disconnects them.
+- A race server's admins sign in there through the same approval, to a callback listed in
+  ``OPENRIDE_ACCOUNTS_SERVER_CALLBACKS``; such a code is exchanged for the account's id only
+  (no app token), and only an account with two-step login and a recent login gets one.
+- Administrators (``OPENRIDE_ACCOUNTS_ADMINS``: account ids or emails, with two-step login on)
+  find accounts at ``/admin``, and, with a login fresher than 15 minutes, disable or enable
+  them, end their logins, revoke their apps and reset their two-step login. Every change is
+  written to the account's log (the rider sees "An administrator ...") and to the admin's.
 """
 from __future__ import annotations
 
@@ -87,6 +94,8 @@ APP_CALLBACK_PATH = "/api/account/callback"   # the path openride listens on for
 _LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 _STATE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 _BEARER = re.compile(r"^Bearer ([A-Za-z0-9_-]{20,128})$")
+ADMIN_FRESH_S = 900                      # admin changes and race server sign-ins need a login this recent
+_ADMIN_NEXT = re.compile(r"^/admin(/accounts/[0-9]{1,18})?$")
 REAUTH_FRESH_S = 300                     # how long a fresh sign-in at the provider counts as proof it is the owner
 PURGE_EVERY_S = 600.0
 _EMAIL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
@@ -120,6 +129,8 @@ class Config:
     microsoft_client_id: str = ""
     microsoft_client_secret: str = field(default="", repr=False)
     introspect_key: str = field(default="", repr=False)    # shared with race servers; "" = /api/introspect is off
+    admins: list = field(default_factory=list)              # account ids (acct-12) or emails of administrators
+    server_callbacks: list = field(default_factory=list)    # race servers' admin sign-in callbacks (exact URLs)
 
     @classmethod
     def from_env(cls, env=os.environ, **over) -> "Config":
@@ -147,6 +158,10 @@ class Config:
         c.microsoft_client_id = env.get("OPENRIDE_MICROSOFT_CLIENT_ID", c.microsoft_client_id).strip()
         c.microsoft_client_secret = env.get("OPENRIDE_MICROSOFT_CLIENT_SECRET", c.microsoft_client_secret).strip()
         c.introspect_key = env.get("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", c.introspect_key).strip()
+        if "OPENRIDE_ACCOUNTS_ADMINS" in env:
+            c.admins = [x for x in re.split(r"[\s,]+", env["OPENRIDE_ACCOUNTS_ADMINS"]) if x]
+        if "OPENRIDE_ACCOUNTS_SERVER_CALLBACKS" in env:
+            c.server_callbacks = [x for x in re.split(r"[\s,]+", env["OPENRIDE_ACCOUNTS_SERVER_CALLBACKS"]) if x]
         return c
 
     def check(self, public: bool = False) -> None:
@@ -159,6 +174,26 @@ class Config:
         if (public or self.behind_proxy) and u.scheme != "https":
             raise ConfigError("set OPENRIDE_ACCOUNTS_URL to the service's public https:// address: "
                               "it goes into the links sent by email, and passwords must not travel over plain http")
+        admins = []
+        for a in self.admins:
+            a = str(a).strip()
+            if re.fullmatch(r"acct-[0-9]{1,18}", a):
+                admins.append(a)
+            elif clean_email(a):
+                admins.append(clean_email(a))
+            else:
+                raise ConfigError(f"OPENRIDE_ACCOUNTS_ADMINS: an account id (acct-12) or an email address, not {a!r}")
+        self.admins = admins
+        for cb in self.server_callbacks:
+            try:
+                v = urlsplit(cb)
+                local = v.hostname in ("127.0.0.1", "localhost", "::1")
+            except ValueError:
+                v, local = None, False
+            if (v is None or v.scheme not in ("https",) + (("http",) if local else ()) or not v.netloc
+                    or "@" in v.netloc or v.query or v.fragment or not v.path.startswith("/")):
+                raise ConfigError(f"OPENRIDE_ACCOUNTS_SERVER_CALLBACKS: an https:// address like "
+                                  f"https://race.example.org/admin/callback, not {cb!r}")
 
     @property
     def secure(self) -> bool:
@@ -438,8 +473,17 @@ class Accounts:
         except Exception:
             log.exception("breach re-check failed")
 
+    def _refuse_disabled(self, request, user) -> None:
+        """A disabled account goes no further (only whoever passed the first step learns it)."""
+        if user["disabled_at"]:
+            raise web.HTTPForbidden(text=pages.message("This account is disabled",
+                                                       "An administrator has disabled this account. Contact the "
+                                                       "service's operator if you think this is a mistake."),
+                                    content_type="text/html")
+
     async def _continue_login(self, request, user, how: str) -> None:
         """The first step (password or provider) is done. Ask for the second, if the account has one."""
+        self._refuse_disabled(request, user)
         if user["totp_enabled_at"]:
             token = await asyncio.to_thread(self.store.start_mfa, user["id"])
             resp = web.HTTPSeeOther("/login/code")
@@ -449,6 +493,7 @@ class Accounts:
         await self._complete_login(request, user, how)
 
     async def _complete_login(self, request, user, how: str) -> None:
+        self._refuse_disabled(request, user)
         ip, agent = self._where(request)
         device = request.cookies.get(DEVICE_COOKIE, "")
         if not _CSRF.match(device):
@@ -471,18 +516,33 @@ class Accounts:
         resp.set_cookie(self._csrf_cookie, "", max_age=0, httponly=True, samesite="Strict", secure=self.cfg.secure, path="/")
         raise resp
 
-    @staticmethod
-    def _connect_params(redirect_uri: str, state: str) -> Optional[tuple[str, str]]:
-        r = app_redirect(redirect_uri)
+    def _server_callback(self, redirect_uri) -> bool:
+        """A race server's admin sign-in callback from the settings (exactly)."""
+        return isinstance(redirect_uri, str) and redirect_uri in self.cfg.server_callbacks
+
+    def _connect_params(self, redirect_uri: str, state: str) -> Optional[tuple[str, str]]:
+        r = app_redirect(redirect_uri) or (redirect_uri if self._server_callback(redirect_uri) else None)
         return (r, state) if r and _STATE.match(state or "") else None
 
+    def _fresh(self, user) -> bool:
+        """This login was made in the last ADMIN_FRESH_S."""
+        created = user["session_created"] if "session_created" in user.keys() else None
+        return created is not None and self.store.now() - created < ADMIN_FRESH_S
+
     def _next(self, request) -> Optional[str]:
-        """The page to go back to after logging in: only ever a valid /connect/openride."""
-        raw = request.cookies.get(NEXT_COOKIE, "")
+        """The page to go back to after logging in: only ever a valid /connect/openride, or an
+        admin page."""
+        return self._clean_next(request.cookies.get(NEXT_COOKIE, ""))
+
+    def _clean_next(self, raw: str) -> Optional[str]:
         if not raw or len(raw) > 600:
             return None
         u = urlsplit(raw)
-        if u.scheme or u.netloc or u.path != "/connect/openride" or u.fragment:
+        if u.scheme or u.netloc or u.fragment:
+            return None
+        if _ADMIN_NEXT.match(u.path) and not u.query:
+            return u.path
+        if u.path != "/connect/openride":
             return None
         q = dict(parse_qsl(u.query))
         ok = self._connect_params(q.get("redirect_uri", ""), q.get("state", ""))
@@ -1195,13 +1255,28 @@ class Accounts:
         return resp
 
     # ------------------------------------------------------ apps (openride) --
-    def _connect_csp(self, resp: web.Response) -> web.Response:
-        # the approval form's answer redirects to openride on this computer: browsers check
-        # that redirect against form-action, so this page alone also allows the loopback
+    def _connect_csp(self, resp: web.Response, server: str = "") -> web.Response:
+        # the approval form's answer redirects to openride on this computer (or to the race
+        # server named): browsers check that redirect against form-action, so this page alone
+        # also allows it
+        target = server or "http://127.0.0.1:* http://localhost:* http://[::1]:*"
         resp.headers["Content-Security-Policy"] = (
             "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
-            "form-action 'self' http://127.0.0.1:* http://localhost:* http://[::1]:*; frame-ancestors 'none'; base-uri 'none'")
+            f"form-action 'self' {target}; frame-ancestors 'none'; base-uri 'none'")
         return resp
+
+    def _server_ready(self, request, user, next_path: str) -> Optional[web.Response]:
+        """A race server sign-in needs two-step login and a recent login: the page that says
+        so, or None when the account is ready."""
+        if not user["totp_enabled_at"]:
+            return self._page(request, pages.admin_denied(
+                "Two-step login needed", "Signing in to a race server's admin pages needs two-step login on your "
+                "account: turn it on from your security page, then try again."), 403)
+        if not self._fresh(user):
+            return self._page(request, pages.log_in_again(
+                self._csrf(request)[0], next_path, "Signing in to a race server's admin pages needs a login from the "
+                "last 15 minutes."), 403)
+        return None
 
     async def connect_form(self, request):
         """openride on the rider's computer asks to act for them: show what it gets, and ask."""
@@ -1214,6 +1289,14 @@ class Accounts:
             self._cookie(resp, NEXT_COOKIE, "/connect/openride?" + urlencode({"redirect_uri": ok[0], "state": ok[1]}), 600)
             raise resp
         user = self._member(request)
+        if self._server_callback(ok[0]):
+            again = "/connect/openride?" + urlencode({"redirect_uri": ok[0], "state": ok[1]})
+            refused = self._server_ready(request, user, again)
+            if refused is not None:
+                return refused
+            u = urlsplit(ok[0])
+            return self._connect_csp(self._page(request, pages.connect_server(
+                self._csrf(request)[0], user, ok[0], ok[1], u.netloc)), f"{u.scheme}://{u.netloc}")
         port = urlsplit(ok[0]).port
         return self._connect_csp(self._page(request, pages.connect_app(self._csrf(request)[0], user, ok[0], ok[1], port)))
 
@@ -1229,9 +1312,17 @@ class Accounts:
         redirect, state = ok
         if form.get("decision") != "allow":
             raise web.HTTPSeeOther(redirect + "?" + urlencode({"error": "access_denied", "state": state}))
-        label = f"openride ({pages.browser(request.headers.get('User-Agent', ''))})"
+        server = self._server_callback(redirect)
+        if server:
+            refused = self._server_ready(request, user, "/connect/openride?" + urlencode({"redirect_uri": redirect,
+                                                                                          "state": state}))
+            if refused is not None:
+                return refused
+            label = urlsplit(redirect).netloc
+        else:
+            label = f"openride ({pages.browser(request.headers.get('User-Agent', ''))})"
         code = await asyncio.to_thread(self.store.create_app_code, user["id"], redirect, label)
-        await self._event(request, user["id"], "app_connected", label)
+        await self._event(request, user["id"], "server_signin" if server else "app_connected", label)
         log.info("app connected: user %s", user["id"])
         raise web.HTTPSeeOther(redirect + "?" + urlencode({"code": code, "state": state}))
 
@@ -1253,11 +1344,15 @@ class Accounts:
         d = await self._json_body(request)
         code, redirect = str(d.get("code") or ""), str(d.get("redirect_uri") or "")
         row = None
-        if 20 <= len(code) <= 128 and app_redirect(redirect):
+        if 20 <= len(code) <= 128 and (app_redirect(redirect) or self._server_callback(redirect)):
             row = await asyncio.to_thread(self.store.take_app_code_row, code, redirect)
         user = await asyncio.to_thread(self.store.user, row["user_id"]) if row else None
-        if not user or not user["email_verified_at"]:
+        if not user or not user["email_verified_at"] or user["disabled_at"]:
             return self._json_error(400, "that code is unknown, used or expired: sign in again")
+        if self._server_callback(redirect):
+            # a race server's admin sign-in: who it is, and nothing that lasts (no app token)
+            return web.json_response({"id": app_id(user), "name": user["display_name"], "server": True,
+                                      "two_step": bool(user["totp_enabled_at"])})
         token = await asyncio.to_thread(self.store.create_app_token, user["id"], "openride", row["label"])
         return web.json_response({"token": token, "id": app_id(user), "name": user["display_name"],
                                   "expires_at": int(self.store.now()) + APP_TOKEN_TTL_S})
@@ -1328,6 +1423,152 @@ class Accounts:
         if ended:
             await self._event(request, user["id"], "app_revoked")
         raise web.HTTPSeeOther("/account/security?app_off" if ended else "/account/security")
+
+    # --------------------------------------------------------------- admin --
+    def _is_admin(self, user) -> bool:
+        return bool(user) and (app_id(user) in self.cfg.admins or user["email"] in self.cfg.admins)
+
+    def _admin(self, request, change: bool = False):
+        """The administrator making this request: logged in, listed in OPENRIDE_ACCOUNTS_ADMINS,
+        with two-step login on, and (for a change) a login from the last 15 minutes. Anyone
+        else gets a redirect or a 403 page."""
+        user = request[USER]
+        if not user:
+            resp = web.HTTPSeeOther("/login")
+            path = self._clean_next(request.path) if request.method == "GET" else None
+            if path:
+                self._cookie(resp, NEXT_COOKIE, path, 600)
+            raise resp
+        if not self._is_admin(user):
+            raise web.HTTPForbidden(text=pages.admin_denied("Not an administrator",
+                                                            "Only this service's administrators can open these pages."),
+                                    content_type="text/html")
+        if not user["totp_enabled_at"]:
+            raise web.HTTPForbidden(text=pages.admin_denied("Two-step login needed",
+                                                            "Administrators need two-step login: turn it on from your "
+                                                            "security page first."), content_type="text/html")
+        if change and not self._fresh(user):
+            raise web.HTTPSeeOther("/admin/again?" + urlencode({"next": request.path.rsplit("/", 1)[0]}))
+        return user
+
+    async def admin_home(self, request):
+        admin = self._admin(request)
+        q = request.query.get("q", "")[:254]
+        rows = await asyncio.to_thread(self.store.find_users, q) if q.strip() else []
+        if len(rows) == 1 and re.fullmatch(r"(?:acct-)?[0-9]{1,18}", q.strip(), re.I):
+            raise web.HTTPSeeOther(f"/admin/accounts/{int(rows[0]['id'])}")
+        return self._page(request, pages.admin_search(admin, q, rows))
+
+    ADMIN_NOTES = {"disabled": "The account is disabled: its logins ended and its apps were disconnected.",
+                   "enabled": "The account is enabled again.", "logged_out": "The account was logged out everywhere.",
+                   "apps": "Apps disconnected.", "two_step": "Two-step login is off for this account.",
+                   "nothing": "Nothing to change."}
+
+    async def _admin_account_page(self, request, admin, uid: int, errors: Optional[dict] = None, status: int = 200):
+        s = self.store
+        user = await asyncio.to_thread(s.user, uid)
+        if not user:
+            raise web.HTTPNotFound()
+        sessions, apps, events, identities, left = await asyncio.gather(
+            asyncio.to_thread(s.sessions, uid), asyncio.to_thread(s.app_tokens, uid), asyncio.to_thread(s.events, uid, 50),
+            asyncio.to_thread(s.identities, uid), asyncio.to_thread(s.recovery_codes_left, uid))
+        note = self.ADMIN_NOTES.get(request.query.get("ok", ""), "")
+        return self._page(request, pages.admin_account(self._csrf(request)[0], admin, user, sessions, apps, events,
+                                                       identities, left, note, errors), status)
+
+    async def admin_account(self, request):
+        admin = self._admin(request)
+        return await self._admin_account_page(request, admin, int(request.match_info["uid"]))
+
+    async def admin_change(self, request):
+        form = await request.post()
+        admin = self._admin(request)
+        if not self._csrf_ok(request, form):
+            return self._expired_form(request)
+        self._admin(request, change=True)          # a recent login, or log in again first
+        uid, action = int(request.match_info["uid"]), request.match_info["action"]
+        user = await asyncio.to_thread(self.store.user, uid)
+        if not user:
+            raise web.HTTPNotFound()
+        me = app_id(admin)
+        if uid == admin["id"] and action in ("disable", "two-step"):
+            return await self._admin_account_page(request, admin, uid, {
+                "form": "Not on your own account: use your own account and security pages."}, 400)
+        ip, agent = self._where(request)
+        target = app_id(user)
+
+        async def logged(kind: str, detail: str = "") -> None:
+            # the rider's log says what happened (not who or from where); the admin's own log says to whom
+            await asyncio.to_thread(self.store.log_event, uid, kind, "", "", detail, me)
+            await asyncio.to_thread(self.store.log_event, admin["id"], "admin_action", ip, agent,
+                                    f"{kind.removeprefix('admin_')} {target}" + (f": {detail}" if detail else ""))
+            log.info("admin %s: %s on %s", me, kind, target)
+
+        ok = "nothing"
+        if action == "disable":
+            reason = " ".join(str(form.get("reason", "")).split())[:200]
+            if await asyncio.to_thread(self.store.set_disabled, uid, True, reason):
+                await logged("admin_disabled", reason)
+                self._later(self._send(user["email"], "Your openride account was disabled",
+                                       "An administrator has disabled your openride account: you can't log in, and "
+                                       "apps signed in as you were disconnected.\n\nIf you think this is a mistake, "
+                                       "reply to this email or contact the service's operator."))
+                ok = "disabled"
+        elif action == "enable":
+            if await asyncio.to_thread(self.store.set_disabled, uid, False):
+                await logged("admin_enabled")
+                ok = "enabled"
+        elif action == "logout":
+            n = await asyncio.to_thread(self.store.delete_sessions, uid)
+            if n:
+                await logged("admin_logout_all", f"{n} device{'s' if n != 1 else ''}")
+                ok = "logged_out"
+        elif action == "apps":
+            raw = str(form.get("id", ""))
+            if raw == "all":
+                n = await asyncio.to_thread(self.store.revoke_app_tokens, uid)
+            else:
+                n = int(raw.isascii() and raw.isdigit() and len(raw) <= 15
+                        and await asyncio.to_thread(self.store.revoke_app_token_id, uid, int(raw)))
+            if n:
+                await logged("admin_app_revoked", f"{n} app{'s' if n != 1 else ''}")
+                ok = "apps"
+        elif action == "two-step":
+            if not user["totp_enabled_at"]:
+                ok = "nothing"
+            elif clean_email(str(form.get("confirm_email", ""))) != user["email"]:
+                return await self._admin_account_page(request, admin, uid, {
+                    "confirm_email": "Type the account's email address exactly to confirm."}, 400)
+            else:
+                await asyncio.to_thread(self.store.disable_totp, uid)
+                await logged("admin_2fa_reset")
+                self._later(self._send(user["email"], *pages.two_step_changed(user["display_name"], False, self.cfg.base_url)))
+                ok = "two_step"
+        raise web.HTTPSeeOther(f"/admin/accounts/{uid}?ok={ok}")
+
+    async def admin_again(self, request):
+        """A change needed a fresher login: say so, with the button that logs in again."""
+        self._admin(request)
+        nxt = self._clean_next(request.query.get("next", "")) or "/admin"
+        return self._page(request, pages.log_in_again(self._csrf(request)[0], nxt,
+                                                      "Administrator changes need a login from the last 15 minutes."))
+
+    async def login_again(self, request):
+        """End this login and log in again, then go back to ``next`` (an admin page or a
+        race server sign-in)."""
+        form = await request.post()
+        if not request[USER]:
+            raise web.HTTPSeeOther("/login")
+        if not self._csrf_ok(request, form):
+            return self._expired_form(request)
+        await asyncio.to_thread(self.store.delete_session, request[SESSION])
+        await self._event(request, request[USER]["id"], "logout")
+        resp = web.HTTPSeeOther("/login")
+        self._log_out(resp)
+        nxt = self._clean_next(str(form.get("next", "")))
+        if nxt:
+            self._cookie(resp, NEXT_COOKIE, nxt, 600)
+        raise resp
 
     async def terms(self, request):
         return self._page(request, pages.legal("Terms"))
@@ -1431,6 +1672,11 @@ class Accounts:
         r.add_get("/api/me", self.api_me)
         r.add_post("/api/token/revoke", self.api_revoke)
         r.add_post("/api/introspect", self.api_introspect)
+        r.add_get("/admin", self.admin_home)
+        r.add_get("/admin/again", self.admin_again)
+        r.add_get("/admin/accounts/{uid:[0-9]{1,18}}", self.admin_account)
+        r.add_post("/admin/accounts/{uid:[0-9]{1,18}}/{action:disable|enable|logout|apps|two-step}", self.admin_change)
+        r.add_post("/login/again", self.login_again)
         r.add_get("/terms", self.terms)
         r.add_get("/privacy", self.privacy)
         r.add_get("/static/accounts.css", self.stylesheet)

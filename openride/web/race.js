@@ -268,6 +268,7 @@ export function initRace(ctx) {
       me.signed_up && st === 'upcoming' ? btn('withdraw', 'Withdraw') : '',
       st === 'live' || ev.waiting_open ? btn('watch', 'Watch') : '',
       st === 'finished' ? btn('results', 'Results', 'primary') : '',
+      me.admin && (st === 'upcoming' || st === 'live') && ev.entrant_count ? btn('riders', 'Riders') : '',
       me.admin && st === 'upcoming' ? btn('edit', 'Edit') + btn('cancel', 'Cancel event', 'danger') : '',
       me.admin && (st === 'finished' || st === 'cancelled') ? btn('delete', 'Delete') : '',
     ].join('');
@@ -332,6 +333,7 @@ export function initRace(ctx) {
       else if (b.dataset.act === 'watch') { b.disabled = true; await join(id, 'spectator'); return; }
       else if (b.dataset.act === 'results') { await showResults(id); return; }
       else if (b.dataset.act === 'edit') { await openForm(id); return; }
+      else if (b.dataset.act === 'riders') { await entrants(id); return; }
       else if (b.dataset.act === 'cancel') {
         if (!confirm(`Cancel "${ev ? ev.name : id}"? Everyone signed up loses their place.`)) return;
         await api('DELETE', `/api/race/events/${id}`); toast('Event cancelled');
@@ -369,6 +371,38 @@ export function initRace(ctx) {
         resolve();
       };
     });
+  }
+
+  // The organiser's list of riders in their event: take one out (they may sign up again) or
+  // ban them from it (taken out, and refused from then on). The race server logs both.
+  async function entrants(id) {
+    const d = await api('GET', `/api/race/events/${id}`);
+    const ev = d.event, myId = (S.info && S.info.me && S.info.me.id) || (S.info && S.info.profile && S.info.profile.id);
+    const riders = (ev.entrants || []).filter(e => !e.is_bot);
+    const m = $('#summary');
+    m.classList.remove('hidden');
+    const render = (list) => {
+      m.innerHTML = `<div class="box"><h2>Riders: ${esc(ev.name)}</h2>
+        <p class="hint">Remove takes a rider out of this event (they may sign up again). Ban also keeps them out of it.</p>
+        ${list.length ? `<table class="iv ev-riders"><tr><th>Rider</th><th>Cat</th><th>W/kg</th><th></th></tr>
+        ${list.map(e => `<tr data-rid="${esc(e.id)}"><td>${esc(e.name)}${e.id === myId ? ' <small class="hint">you</small>' : ''}</td><td>${esc(e.category)}</td>
+          <td>${(Number(e.wkg) || 0).toFixed(1)}</td><td>${e.id === myId ? '' : `<button data-er="remove" data-rid="${esc(e.id)}">Remove</button>
+          <button data-er="ban" data-rid="${esc(e.id)}" class="danger">Ban</button>`}</td></tr>`).join('')}</table>`
+          : '<p class="hint">Nobody has signed up.</p>'}
+        <div class="row"><button id="er-close">Close</button></div></div>`;
+      $('#er-close').onclick = () => m.classList.add('hidden');
+      $$('#summary [data-er]').forEach(b => b.onclick = async () => {
+        const rid = b.dataset.rid, who = (list.find(e => e.id === rid) || {}).name || rid, ban = b.dataset.er === 'ban';
+        if (!confirm(ban ? `Remove ${who} and ban them from this event?` : `Remove ${who} from this event?`)) return;
+        try {
+          await api('POST', `/api/race/events/${id}/ban`, { rider_id: rid, reason: ban ? 'banned by the organiser' : 'removed by the organiser', ban });
+          toast(ban ? `${who} is banned from this event` : `${who} was removed`);
+          render(list.filter(e => e.id !== rid));
+          loadEvents();
+        } catch (e) { fail(e); }
+      });
+    };
+    render(riders);
   }
 
   // A private ride: found by its invite code, then signed up for with it.
@@ -745,7 +779,7 @@ export function initRace(ctx) {
     const myId = (S.info && S.info.me && S.info.me.id) || (S.info && S.info.profile && S.info.profile.id);
     const review = res.review || {};
     const table = (rows, catPos) => `<table class="iv res"><tr><th>#</th><th>Rider</th><th>Cat</th><th>Time</th><th>Gap</th><th>Avg W</th><th>W/kg</th>${road ? '<th>Pts</th><th>KOM</th>' : ''}</tr>
-      ${rows.map(r => `<tr class="${r.id === myId ? 'me' : ''}${r.under_review ? ' review' : ''}"><td>${r.state === 'finished' ? int(catPos ? r.cat_pos : r.pos) : esc(String(r.state).toUpperCase())}</td>
+      ${rows.map(r => `<tr class="${r.id === myId ? 'me' : ''}${r.under_review ? ' review' : ''}"><td>${r.disqualified ? 'DQ' : r.state === 'finished' ? int(catPos ? r.cat_pos : r.pos) : esc(String(r.state).toUpperCase())}</td>
       <td>${esc(r.name)}${r.is_bot ? ' <small class="hint">bot</small>' : ''}${r.under_review ? ` <small class="review" title="${esc(reviewText(review[r.id]))}">under review</small>` : ''}</td><td><i class="dot" style="background:${colour(r.category)}"></i>${esc(r.category)}</td>
       <td>${r.state === 'finished' ? fmtClock(r.time_s) : fmtKm(r.distance_m)}</td><td>${r.gap_s ? fmtGap(r.gap_s) : ''}</td>
       <td>${r.avg_power != null ? int(r.avg_power) : ''}</td><td>${r.avg_wkg != null ? (Number(r.avg_wkg) || 0).toFixed(1) : ''}</td>${road ? `<td>${int(r.points) || ''}</td><td>${int(r.kom) || ''}</td>` : ''}</tr>`).join('')}</table>`;

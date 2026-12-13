@@ -12,8 +12,10 @@ hub (hub.RaceHub):
   jumps. Implausible power is capped; anything implausible flags the result "under review".
 - ``NoShows``: riders who sign up and don't start 3 times in 30 days sit out 7 days.
 - ``ProfileChanges``: weight and FTP may change by a lot only once a day.
-- ``Moderation``: the server owner's ban list (rider ids and addresses) and hidden events in
-  ``<data>/moderation.json``, and the append-only ``<data>/moderation.log.jsonl``.
+- ``Moderation``: the server owner's ban list (rider ids and addresses, each with a reason
+  and an optional expiry), hidden events and added organisers in ``<data>/moderation.json``,
+  and the append-only ``<data>/moderation.log.jsonl``.
+- ``Reviews``: flagged results and their evidence until an admin decides (``reviews.json``).
 
 Everything is pure Python with explicit clocks so the tests can drive it.
 """
@@ -217,6 +219,13 @@ class Plausibility:
         self.last_p = 0.0
         self.last_d: Optional[float] = None
         self.first_t: Optional[float] = None
+        # the evidence a person reviewing a flag looks at (policy.Reviews, the admin pages)
+        self.reports = 0
+        self.peak_power = 0.0          # the highest single report, W
+        self.peak_5s = 0.0             # the highest 5 s average, W
+        self.peak_20min = 0.0          # the highest 20 min average, W
+        self.top_speed = 0.0           # km/h, as reported
+        self.max_jump = 0.0            # m: the biggest distance jump beyond what the top speed allows
 
     @staticmethod
     def _f(v: Any) -> Optional[float]:
@@ -265,11 +274,17 @@ class Plausibility:
         p = max(0.0, p) if p is not None else 0.0
         v = self._f(state.get("speed_kmh"))
         d = self._f(state.get("distance"))
+        self.reports += 1
+        self.peak_power = max(self.peak_power, p)
+        if v is not None:
+            self.top_speed = max(self.top_speed, v)
         if v is not None and v > self.vmax * 3.6 + 0.05:
             self.reasons.add("speed")
         if d is not None and self.last_d is not None and self.last_t is not None:
-            if d - self.last_d > self.vmax * (max(0.0, t - self.last_t) + 2.0) + 25.0:
+            allowed = self.vmax * (max(0.0, t - self.last_t) + 2.0) + 25.0
+            if d - self.last_d > allowed:
                 self.reasons.add("distance")
+                self.max_jump = max(self.max_jump, d - self.last_d - allowed)
         if self.last_t is not None:
             # the last power held until now (a long silence counts as 5 s at most)
             self._add_energy(max(self.last_t, t - self.W5), t, self.last_p)
@@ -280,15 +295,30 @@ class Plausibility:
         while len(self.short) > 1 and self.short[1][0] <= t - self.W5:
             self.short.popleft()
         a5 = self.avg_5s(t)
+        if a5 is not None:
+            self.peak_5s = max(self.peak_5s, a5)
         if (a5 is not None and a5 > cap) or p > 2 * cap:      # held for 5 s, or absurd at once
             self.reasons.add("power_5s")
         a20 = self.avg_20min(t)
+        if a20 is not None:
+            self.peak_20min = max(self.peak_20min, a20)
         if a20 is not None and a20 > self.policy.max_wkg_20min * self.weight:
             self.reasons.add("power_20min")
         self.last_t, self.last_p = t, min(p, cap)
         if d is not None:
             self.last_d = d if self.last_d is None else max(self.last_d, d)
         return min(p, cap)
+
+
+    def evidence(self) -> dict:
+        """What the flag rests on, for the person reviewing it (never public)."""
+        w = self.weight
+        return {"reports": self.reports, "weight_kg": round(w, 1),
+                "peak_power_w": round(self.peak_power), "peak_wkg": round(self.peak_power / w, 1),
+                "peak_5s_wkg": round(self.peak_5s / w, 1), "peak_20min_wkg": round(self.peak_20min / w, 1),
+                "top_speed_kmh": round(self.top_speed, 1), "max_jump_m": round(self.max_jump),
+                "limits": {"max_wkg_5s": self.policy.max_wkg_5s, "max_wkg_20min": self.policy.max_wkg_20min,
+                           "max_speed_kmh": round(self.vmax * 3.6)}}
 
 
 REVIEW_TEXT = {"power_5s": "power over 5 s", "power_20min": "power over 20 min",
@@ -400,11 +430,16 @@ class ProfileChanges(_Book):
 
 
 class Moderation(_Book):
-    """The server owner's list: ``{"riders": [...], "addresses": [...], "hidden_events": [...]}``
-    (``<data>/moderation.json``; addresses may be networks like ``203.0.113.0/24``) and the
-    append-only log ``<data>/moderation.log.jsonl`` (one JSON object a line)."""
+    """The server owner's list: ``{"riders": [...], "addresses": [...], "hidden_events": [...],
+    "organisers": [...], "details": {"riders:ID": {"reason", "by", "at", "until"}}}``
+    (``<data>/moderation.json``; addresses may be networks like ``203.0.113.0/24``; a ban
+    with ``until`` stops counting at that unix time; ``organisers`` add to the policy's) and
+    the append-only log ``<data>/moderation.log.jsonl`` (one JSON object a line)."""
 
-    KEYS = ("riders", "addresses", "hidden_events")
+    KEYS = ("riders", "addresses", "hidden_events", "organisers")
+    ACTIONS = {"riders": ("ban", "unban"), "addresses": ("ban", "unban"), "hidden_events": ("hide", "unhide"),
+               "organisers": ("organiser_add", "organiser_remove")}
+    LOG_TAIL_BYTES = 4 * 1024 * 1024        # the log viewer reads this much of the end of the file
 
     def __init__(self, data_dir: Path, clock=time.time):
         super().__init__(Path(data_dir) / "moderation.json", {k: [] for k in self.KEYS})
@@ -417,10 +452,23 @@ class Moderation(_Book):
         for k in self.KEYS:
             if not isinstance(d.get(k), list):
                 d[k] = []
+        if not isinstance(d.get("details"), dict):
+            d["details"] = {}
         return d
 
+    def detail(self, key: str, value: str) -> dict:
+        got = self.data()["details"].get(f"{key}:{value}")
+        return got if isinstance(got, dict) else {}
+
+    def expired(self, key: str, value: str) -> bool:
+        until = self.detail(key, value).get("until")
+        return isinstance(until, (int, float)) and until <= self.clock()
+
+    def _active(self, key: str) -> list:
+        return [v for v in self.data()[key] if not self.expired(key, v)]
+
     def _networks(self) -> list:
-        addrs = self.data()["addresses"]
+        addrs = self._active("addresses")
         if self._nets[0] != addrs:
             nets = []
             for a in addrs:
@@ -432,7 +480,7 @@ class Moderation(_Book):
         return self._nets[1]
 
     def rider_banned(self, rid: Optional[str]) -> bool:
-        return bool(rid) and rid in self.data()["riders"]
+        return bool(rid) and rid in self.data()["riders"] and not self.expired("riders", rid)
 
     def address_banned(self, ip: Optional[str]) -> bool:
         try:
@@ -444,6 +492,9 @@ class Moderation(_Book):
     def hidden(self, eid: str) -> bool:
         return eid in self.data()["hidden_events"]
 
+    def organisers(self) -> list:
+        return list(self.data()["organisers"])
+
     def log(self, action: str, **kw) -> None:
         """Append one line to the moderation log (never rewritten)."""
         rec = {"at": round(self.clock(), 3), "action": action,
@@ -452,22 +503,95 @@ class Moderation(_Book):
         with open(self.log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-    def change(self, key: str, value: str, add: bool, by: str = "", reason: str = "") -> bool:
-        """Add to or remove from a list; logged. Returns whether anything changed."""
+    def read_log(self, limit: int = 300, action: str = "", rider: str = "", event: str = "") -> list:
+        """The newest entries first (from the end of the file), filtered: ``action`` exactly,
+        ``rider`` / ``event`` as the entry's rider_id (or one of its flagged riders) / event_id."""
+        try:
+            with open(self.log_path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - self.LOG_TAIL_BYTES))
+                raw = f.read()
+        except OSError:
+            return []
+        lines = raw.split(b"\n")
+        if size > self.LOG_TAIL_BYTES:
+            lines = lines[1:]                 # the first one is cut
+        out = []
+        for line in reversed(lines):
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            if action and rec.get("action") != action:
+                continue
+            if event and rec.get("event_id") != event:
+                continue
+            if rider and rec.get("rider_id") != rider and not (isinstance(rec.get("riders"), dict) and rider in rec["riders"]):
+                continue
+            out.append(rec)
+            if len(out) >= limit:
+                break
+        return out
+
+    def change(self, key: str, value: str, add: bool, by: str = "", reason: str = "",
+               until: Optional[float] = None) -> bool:
+        """Add to or remove from a list; logged. Returns whether anything changed. Adding
+        what is there already updates its reason and expiry (a ban made longer or shorter)."""
         d = self.data()
         have = value in d[key]
-        if add == have:
-            return False
+        dkey = f"{key}:{value}"
         if add:
-            d[key].append(value)
+            new = {"reason": str(reason or "")[:200], "by": by or "server owner", "at": round(self.clock(), 1)}
+            if until is not None:
+                new["until"] = round(float(until), 1)
+            if have and {k: v for k, v in (d["details"].get(dkey) or {}).items() if k != "at"} == \
+                    {k: v for k, v in new.items() if k != "at"}:
+                return False
+            if not have:
+                d[key].append(value)
+            d["details"][dkey] = new
         else:
+            if not have:
+                return False
             d[key].remove(value)
+            d["details"].pop(dkey, None)
         self.save()
-        action = {"riders": "ban", "addresses": "ban", "hidden_events": "hide"}[key]
-        self.log(action if add else "un" + action, by=by or "server owner", reason=reason,
-                 **({"event_id": value} if key == "hidden_events" else
-                    {"address": value} if key == "addresses" else {"rider_id": value}))
+        action = self.ACTIONS[key][0 if add else 1]
+        target = ({"event_id": value} if key == "hidden_events" else {"address": value} if key == "addresses"
+                  else {"rider_id": value})
+        self.log(action, by=by or "server owner", reason=str(reason or "")[:200], until=until, **target)
         return True
+
+
+class Reviews(_Book):
+    """Results flagged "under review" (Plausibility) and what a person decided
+    (``<data>/reviews.json``): ``{"<event>|<rider>": {"event_id", "rider_id", "name",
+    "event_name", "reasons", "evidence", "at", "status": "pending" | "cleared" |
+    "disqualified", "by", "decided_at", "note"}}``. Never public."""
+
+    def __init__(self, path: Path):
+        super().__init__(path, {})
+
+    def add(self, eid: str, rid: str, **kw) -> None:
+        self.data()[f"{eid}|{rid}"] = {"event_id": eid, "rider_id": rid, "status": "pending", **kw}
+        self.save()
+
+    def get(self, eid: str, rid: str) -> Optional[dict]:
+        got = self.data().get(f"{eid}|{rid}")
+        return got if isinstance(got, dict) else None
+
+    def items(self, status: Optional[str] = None) -> list:
+        out = [v for v in self.data().values() if isinstance(v, dict) and (status is None or v.get("status") == status)]
+        return sorted(out, key=lambda v: -float(v.get("at") or 0))
+
+    def decide(self, eid: str, rid: str, status: str, by: str, note: str, at: float) -> dict:
+        rec = self.data()[f"{eid}|{rid}"]
+        rec.update(status=status, by=by, note=str(note or "")[:300], decided_at=round(at, 1))
+        self.save()
+        return rec
 
 
 def is_address(s: str) -> bool:

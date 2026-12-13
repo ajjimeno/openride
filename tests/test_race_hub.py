@@ -518,12 +518,16 @@ def test_cli_race_server(monkeypatch, tmp_path):
     monkeypatch.setattr(hubmod, "run_race_server", lambda *a, **k: seen.setdefault("args", (a, k)))
     monkeypatch.setenv("OPENRIDE_RACE_CREATE_KEY", "envkey")
     monkeypatch.setenv("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", "ik")
+    monkeypatch.setenv("OPENRIDE_RACE_ADMIN_KEY", "")
+    monkeypatch.setenv("OPENRIDE_RACE_PUBLIC_URL", "")
     cli.main(["race-server", "--port", "9000", "--data", str(tmp_path), "--behind-proxy", "--auth", "accounts",
-              "--accounts-url", "https://acc.example", "--organiser", "acct-1", "--organiser", "acct-2"])
+              "--accounts-url", "https://acc.example", "--organiser", "acct-1", "--organiser", "acct-2",
+              "--admin", "acct-1", "--public-url", "https://race.example"])
     a, k = seen["args"]
     assert a == ("0.0.0.0", 9000, tmp_path, "json", "envkey", True)
     assert k == {"auth": "accounts", "accounts_url": "https://acc.example", "introspect_key": "ik",
-                 "config_path": None, "organisers": ["acct-1", "acct-2"]}
+                 "config_path": None, "organisers": ["acct-1", "acct-2"], "admin_key": "", "admins": ["acct-1"],
+                 "public_url": "https://race.example"}
 
 
 # -------------------------------------------------------------- review fixes --

@@ -106,7 +106,8 @@ def _clean_result_row(d: Any) -> Optional[dict]:
             "time_s": _n(d.get("time_s"), 0, 1e6, 2, None), "gap_s": _n(d.get("gap_s"), 0, 1e6, 1, None),
             "distance_m": _n(d.get("distance_m"), 0, 5e6), "avg_power": _int(d.get("avg_power"), 3000),
             "avg_wkg": _n(d.get("avg_wkg"), 0, 40, 2), "points": _int(d.get("points"), 10000),
-            "kom": _int(d.get("kom"), 10000), "under_review": bool(d.get("under_review"))}
+            "kom": _int(d.get("kom"), 10000), "under_review": bool(d.get("under_review")),
+            "disqualified": bool(d.get("disqualified"))}
 
 
 def _clean_ranking(v: Any, key: str) -> dict:
@@ -520,7 +521,9 @@ class RaceClient:
         raise NotImplementedError
     async def withdraw(self, eid: str, rider_id: str, entry_token: str) -> None: raise NotImplementedError
     async def find_invite(self, code: str) -> dict: raise NotImplementedError
-    async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "") -> dict: raise NotImplementedError
+    async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "", ban: bool = True) -> dict:
+        """Remove a rider from the event, and (``ban``) ban them from it."""
+        raise NotImplementedError
     async def register(self) -> dict:
         """A rider id and key from a rider-key server: {"rider_id", "rider_key"}."""
         raise NotImplementedError
@@ -588,8 +591,8 @@ class LocalRaceClient(RaceClient):
     async def find_invite(self, code: str) -> dict:
         return _hub_call(self.hub.find_invite, code)
 
-    async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "") -> dict:
-        return _hub_call(self.hub.ban_rider, eid, rider_id, admin_token, reason)
+    async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "", ban: bool = True) -> dict:
+        return _hub_call(self.hub.ban_rider, eid, rider_id, admin_token, reason, ban=ban)
 
     async def register(self) -> dict:
         raise RaceError(404, "the in-process race server knows this rider already")
@@ -742,11 +745,11 @@ class RemoteRaceClient(RaceClient):
         d = await self._req("GET", f"/api/invites/{code}")
         return {"event": self._event(d.get("event")), "server_now": _n(d.get("server_now"), 0, 1e11, 3)}
 
-    async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "") -> dict:
+    async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "", ban: bool = True) -> dict:
         if not PROFILE_ID.match(str(rider_id)):
             raise RaceError(404, "no such rider")
-        d = await self._req("POST", f"/api/events/{self._eid(eid)}/bans", {"rider_id": rider_id, "reason": reason},
-                            {ADMIN_HEADER: admin_token})
+        d = await self._req("POST", f"/api/events/{self._eid(eid)}/bans",
+                            {"rider_id": rider_id, "reason": reason, "ban": bool(ban)}, {ADMIN_HEADER: admin_token})
         return {"banned": [x for x in _list(d.get("banned"))[:1000] if isinstance(x, str) and PROFILE_ID.match(x)]}
 
     async def register(self) -> dict:
@@ -1005,9 +1008,9 @@ class RaceController:
         d = await self.client.find_invite(code)
         return {"event": d["event"], "me": self._me_info(d["event"]), "invite": str(code).strip().upper()}
 
-    async def ban(self, eid: str, rider_id: str, reason: str = "") -> dict:
-        """Remove a rider from our event and ban them from it (organisers only)."""
-        return await self.client.ban(eid, rider_id, self._admin(eid), reason)
+    async def ban(self, eid: str, rider_id: str, reason: str = "", ban: bool = True) -> dict:
+        """Remove a rider from our event and (``ban``) ban them from it (organisers only)."""
+        return await self.client.ban(eid, rider_id, self._admin(eid), reason, ban)
 
     async def say(self, preset: str) -> None:
         """A preset message to the event we are riding (RaceError when not in one)."""
