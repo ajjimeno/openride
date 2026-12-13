@@ -325,7 +325,7 @@ sends; bots come from the store (`is_bot`) or are generated. Data folder: `<data
 route counts even when it fails; the route is only written once the event is valid),
 SIGNUPS_PER_HOUR (120) per address and SIGNUPS_PER_EVENT (20) per address and event,
 SOCKETS_PER_ADDRESS,
-MAX_SUBSCRIBERS per event, ws `max_msg_size` 64 KB, HTTP body 16 MB (routes), state
+MAX_SPECTATORS per event (entrants always get in), ws `max_msg_size` 64 KB, HTTP body 16 MB (routes), state
 messages over 10/s from one rider dropped (per rider, not per socket). One connection per
 rider and event: a second rider hello for the same rider closes the older socket with 4409. `trust_proxy`: take the address from
 X-Forwarded-For (last), like `group.Relay`.
@@ -454,8 +454,10 @@ chosen with `openride race-server --auth rider-key|accounts`:
   `OPENRIDE_ACCOUNTS_INTROSPECT_KEY`) who it is. Answers are cached 30 s (valid) / 10 s
   (invalid); the accounts service down = 503. A disabled account answers inactive, and
   the cache is skipped where it matters: a rider's websocket hello carries their token
-  (`auth`) and is checked afresh (another account's or an inactive one closes 4401;
-  openrides that send none are let in and logged), and at the gun every connected
+  (`auth`) and is checked afresh (another account's or an inactive one closes 4401, and
+  so does a hello without one). The entry token is checked first, so the accounts service
+  is only asked for an entrant's hello, at most SIGN_IN_CHECKS_PER_MIN per address (then
+  1013); refused hellos count as failed requests (strikes). At the gun every connected
   rider's token is checked again, an inactive account withdrawn (DNF) and dropped. The rider id is `acct-<n>` and the name the
   account's. A ProfileStore keyed by `acct-<n>` gives those riders their stored numbers.
   openride only sends its token to a race server whose `accounts_url` matches its own

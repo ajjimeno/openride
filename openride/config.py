@@ -104,10 +104,13 @@ class Settings:
     routing_url: str = "https://brouter.de/brouter"
     routing_profile: str = "fastbike"
 
-    # Remembered devices (BLE addresses / ids)
+    # Remembered devices (BLE addresses / ids; ANT+ devices as ant:<profile>:<device number>)
     trainer_address: str = ""
     hr_address: str = ""
-    power_address: str = ""   # optional separate power meter (Cycling Power Service)
+    power_address: str = ""   # optional separate power meter (Cycling Power Service / ANT+ power)
+    cadence_address: str = ""   # optional ANT+ speed / cadence sensor
+    # recorded power: "auto" (the power meter while it reports, else the trainer), "power", "trainer"
+    power_source: str = "auto"
     controls_address: str = ""    # Zwift Ride / Play / Click controller(s)
     controls2_address: str = ""
     # remap controller buttons, e.g. {"y": "skip"}; see openride/controls.py
@@ -163,6 +166,11 @@ class Settings:
     # Goals & achievements (motivation.py): weekly / monthly goals, achievements and the looks
     # they unlock. Off: none of it shows and nothing of it is computed.
     motivation_enabled: bool = True
+
+    # Automatic weekly backups (backup.py): a full path to a folder ("" = off) and how many
+    # to keep there. They never include API keys or tokens.
+    auto_backup_dir: str = ""
+    auto_backup_keep: int = 4
 
     # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
     # set (the app then fills it from the jersey colours it used to keep in the browser).

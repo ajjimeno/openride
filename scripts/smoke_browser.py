@@ -31,6 +31,8 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * phone companion: turns it on in the Rider tab (listening on 127.0.0.1 only here, so no
     firewall prompt), pairs a second, phone-sized page through the QR code's URL, shifts a gear
     and pauses / resumes from the phone and sees it on the desktop HUD, ends the ride from the phone
+  * backup & restore: downloads a backup from the Rider tab, starts a second openride on a fresh
+    data folder, restores the file there through its Rider tab and finds the routes and rides
 Any uncaught exception or console.error (other than missing map tiles) fails the run.
 Needs Google Chrome / Chromium. Map tiles need internet, but missing tiles don't fail it.
 """
@@ -357,6 +359,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await race_step(b, ids, shots)
         await builder_step(b, shots)
         await companion_step(b, shots)
+        await backup_step(b, workdir, shots, len(samples))
         return b.errors
     except Exception:
         if b:
@@ -865,6 +868,81 @@ async def companion_step(b: Browser, shots: Path | None) -> None:
         print("  phone companion: ended the ride from the phone, removed it, turned the companion off")
     finally:
         await phone.close()
+
+
+async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: int) -> None:
+    """Download a backup in the UI, restore it into a fresh openride, see the rides and routes."""
+    downloads = workdir / "downloads"
+    downloads.mkdir(exist_ok=True)
+    try:
+        await b.cmd("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(downloads))
+    except RuntimeError:
+        await b.cmd("Page.setDownloadBehavior", behavior="allow", downloadPath=str(downloads))
+    n_routes = await b.js("return (await (await fetch('/api/routes')).json()).length;")
+    n_acts = await b.js("return (await (await fetch('/api/activities')).json()).length;")
+    await b.js("document.querySelector('[data-tab=settings]').click();")
+    await b.until("document.querySelector('#bk-download')", 10, "the backup panel")
+    await b.js("document.querySelector('#bk-download').click();")
+    t0 = time.time()
+    while time.time() - t0 < 60:
+        got = [p for p in downloads.glob("openride-backup-*.zip")]
+        if got and not list(downloads.glob("*.crdownload")):
+            break
+        await asyncio.sleep(0.25)
+    else:
+        raise AssertionError("no backup downloaded")
+    zipf = got[0]
+    print(f"  backup downloaded: {zipf.name}, {zipf.stat().st_size // 1024} KB")
+    # a second openride with an empty data folder
+    home2 = workdir / "home2"
+    home2.mkdir()
+    (home2 / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}))
+    port = free_port()
+    logf = open(workdir / "server2.log", "w+", encoding="utf-8")
+    srv = subprocess.Popen([sys.executable, "-m", "openride", "serve", "--sim", "--no-browser", "--port", str(port)],
+                           env=dict(os.environ, OPENRIDE_HOME=str(home2), OPENRIDE_COMPANION_BIND="127.0.0.1"),
+                           cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, text=True)
+    tab = None
+    try:
+        wait_http(f"http://127.0.0.1:{port}/")
+        tab = Tab(b)
+        await tab.start(1600, 900)
+        await tab.cmd("Emulation.setDeviceMetricsOverride", width=1600, height=900, deviceScaleFactor=1, mobile=False)
+        await tab.cmd("Page.navigate", url=f"http://127.0.0.1:{port}/")
+        await tab.until("window.openride && window.openride.backups && document.querySelector('#bk-file')", 60, "the fresh app")
+        assert await tab.js("return window.openride.app.routes.length;") == 0
+        await tab.js("document.querySelector('[data-tab=settings]').click();")
+        doc = await tab.cmd("DOM.getDocument")
+        node = await tab.cmd("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector="#bk-file")
+        await tab.cmd("DOM.setFileInputFiles", files=[str(zipf)], nodeId=node["nodeId"])
+        await tab.until("document.querySelector('#bk-preview')", 30, "the restore preview",
+                        diag="document.querySelector('#backup-panel').innerText.slice(0, 300)")
+        text = await tab.js("return document.querySelector('#bk-preview').innerText;")
+        assert f"{n_acts} activities" in text and f"{n_routes} routes" in text, text
+        if shots:
+            await tab.js("document.querySelector('#backup-panel').scrollIntoView();")
+            await tab.shot(shots / "backup-restore-preview.png")
+        await tab.js("document.querySelector('#bk-restore').click();")
+        # the page reloads with the restored data
+        await tab.until(f"window.openride && window.openride.app.routes.length === {n_routes}", 60, "the restored routes")
+        await tab.js("document.querySelector('[data-tab=activities]').click();")
+        await tab.until(f"document.querySelectorAll('#activity-list tr[data-id]').length === {n_acts}", 30, "the restored rides")
+        print(f"  restored into a fresh openride: {n_routes} routes, {n_acts} rides, from the Rider tab")
+    finally:
+        if tab:
+            await tab.close()
+        srv.terminate()
+        try:
+            srv.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            srv.kill()
+            srv.wait()
+        logf.seek(0)
+        out = logf.read()
+        logf.close()
+        if "Traceback" in out:
+            print(out)
+            raise AssertionError("the second server raised an exception (see log above)")
 
 
 def main() -> int:

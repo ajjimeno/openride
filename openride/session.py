@@ -30,6 +30,9 @@ WRITE_WAIT_S = 0.1   # longest a trainer write may hold up a tick (the rest runs
 RELEASE_WAIT_S = 3.0  # longest pause / end waits to take the resistance off the trainer
 # rolling resistance relative to smooth tarmac
 SURFACE_CRR = {"paved": 1.0, "gravel": 2.6, "cobbles": 2.0}
+# races: everyone on the same rolling resistance (the race bots' race.bots.CRR), whatever their
+# settings or OpenStreetMap cache say about the road: a race is the same physics for all
+RACE_CRR = 0.004
 # Virtual gears: 24 ratios (chainring/cog), the same table as Zwift's virtual shifting
 # (Mixed Terrain range). A gear scales the force the trainer resists with by its ratio
 # relative to the real gear on the bike, like shifting a real drivetrain.
@@ -327,7 +330,7 @@ class RideSession:
 
     def crr_factor(self, d: float) -> float:
         """Rolling resistance at `d` relative to smooth tarmac (pacers ride the same road)."""
-        return SURFACE_CRR.get(self.surface(d), 1.0) if self.scenery else 1.0
+        return SURFACE_CRR.get(self.surface(d), 1.0) if self.scenery and not self.race_event_id else 1.0
 
     def trainer_grade(self, grade: float) -> float:
         return self.trainer_params(grade)[0]
@@ -338,7 +341,7 @@ class RideSession:
         # the shelter builds and fades over about a second, not in steps
         self.draft += (self.draft_target - self.draft) * min(1.0, dt * 1.5)
         self.bike.cda = self.base_cda * (1.0 - self.draft)
-        self.bike.crr = self.base_crr * SURFACE_CRR.get(self.surface(), 1.0)
+        self.bike.crr = RACE_CRR if self.race_event_id else self.base_crr * self.crr_factor(self.distance)
         pos = self.route.at(self.distance)
         tr = self.devices.trainer
         if tr is not None:   # the simulated rider rides this road in this gear (real trainers: no-op)
