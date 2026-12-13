@@ -33,6 +33,8 @@ WS_NO_EVENT = 4404
 WS_REPLACED = 4409        # the same rider connected again (from another openride): this one is closed
 CREDENTIAL = re.compile(r"^[A-Za-z0-9_.~+/=-]{16,256}$")   # a rider's sign-up credential
 WS_BAD_HELLO = 4400
+WS_ROUTE_MISMATCH = 4412  # a rider's route fingerprint is not the event's (or the event's route changed)
+ROUTE_HASH = re.compile(r"^sha256:[0-9a-f]{64}$")   # = route.ROUTE_HASH
 
 RIDER_STATES = ("waiting", "racing", "finished", "dnf", "dns")
 PHASES = ("waiting", "racing", "finished")
@@ -68,7 +70,9 @@ def _id(v: Any) -> Optional[str]:
 
 # ------------------------------------------------------------ rider -> hub --
 def clean_hello(d: Any) -> Optional[dict]:
-    """{"type": "hello", "event_id", "role": "rider"|"spectator", "rider_id", "token", "proto"}"""
+    """{"type": "hello", "event_id", "role": "rider"|"spectator", "rider_id", "token", "proto",
+    "route_hash"}. ``route_hash`` (riders): route.route_fingerprint of the road they ride,
+    None when missing (older openrides); a malformed one makes the hello bad."""
     if not isinstance(d, dict) or d.get("type") != "hello":
         return None
     eid, role = str(d.get("event_id") or ""), d.get("role")
@@ -81,6 +85,12 @@ def clean_hello(d: Any) -> Optional[dict]:
         if rid is None or not 8 <= len(tok) <= 128:
             return None
         out.update(rider_id=rid, token=tok)
+        h = d.get("route_hash")
+        if h not in (None, ""):
+            if not ROUTE_HASH.match(str(h)):
+                return None
+            out["route_hash"] = str(h)
+    out.setdefault("route_hash", None)
     return out
 
 

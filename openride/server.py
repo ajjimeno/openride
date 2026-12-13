@@ -678,7 +678,15 @@ class App:
         return web.json_response(await (await self.race()).get_event(self._eid(request)))
 
     async def race_update(self, request):
-        return web.json_response(await (await self.race()).update_event(self._eid(request), await self._body(request)))
+        body = await self._body(request)
+        body.pop("route", None)            # the route comes from our own store, not the page
+        route = None
+        if body.get("route_id"):
+            try:
+                route = self.routes.get(str(body["route_id"]))
+            except KeyError:
+                pass                       # not ours: the race server may know it (else 400 there)
+        return web.json_response(await (await self.race()).update_event(self._eid(request), body, route))
 
     async def race_cancel(self, request):
         await (await self.race()).cancel_event(self._eid(request))
