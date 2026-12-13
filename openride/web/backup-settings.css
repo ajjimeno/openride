@@ -10,4 +10,5 @@
 #backup-panel .bk-warn { color: var(--bad); }
 #backup-panel .bk-preview { background: #1c222c; border-radius: var(--radius); padding: 12px 14px; margin: 10px 0; }
 #backup-panel .bk-preview p { margin: 4px 0; }
-#backup-panel label.bk-choice { display: flex; gap: 8px; align-items: baseline; margin: 4px 0; }
+#backup-panel label.bk-choice { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+#backup-panel label.bk-choice input[type=checkbox], #backup-panel label.bk-choice input[type=radio] { margin: 0; flex: none; }
