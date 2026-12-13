@@ -29,7 +29,7 @@ from . import config
 # the durations of the power curve, in seconds
 CURVE_DURATIONS = [1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600,
                    900, 1200, 1800, 2400, 3600]
-INDEX_VERSION = 1
+INDEX_VERSION = 2          # 2: route, race, pacer and workout-completion fields (motivation.py)
 CTL_DAYS, ATL_DAYS = 42, 7
 RECENT_DAYS = 42           # "last 6 weeks" on the power curve, and the FTP estimate's window
 CP_DURATIONS = [180, 240, 300, 420, 600, 900, 1200]   # the 3-20 min bests the CP fit uses
@@ -107,7 +107,40 @@ def ride_record(aid: str, doc: dict) -> dict:
         "tss": round(ride_tss(s, secs), 1), "np": s.get("np"), "ftp": s.get("ftp"),
         "weight_kg": float(s.get("weight_kg") or 0) or None,
         "curve": best_efforts(powers),
+        # what goals & achievements (motivation.py) need besides the numbers above
+        "route_id": s.get("route_id"), "workout_done": _workout_done(doc),
+        "race": _race_brief(s.get("race")), "pacers": _pacer_brief(s.get("pacers")),
     }
+
+
+def _workout_done(doc: dict) -> bool:
+    """A workout ridden to its end (at least 90 % of its planned time)."""
+    w = doc.get("workout") if isinstance(doc.get("workout"), dict) else None
+    if not w:
+        return False
+    try:
+        planned = sum(float(seg.get("duration") or 0) for seg in w.get("segments") or [])
+        done = sum(float(iv.get("duration_s") or 0) for iv in doc.get("intervals") or [])
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return planned > 0 and done >= 0.9 * planned
+
+
+def _race_brief(r) -> Optional[dict]:
+    """A race ride: finished (has a time), place and field size."""
+    if not isinstance(r, dict):
+        return None
+    pos, of = r.get("pos"), r.get("of")
+    return {"finished": r.get("time_s") is not None, "pos": pos if isinstance(pos, int) else None,
+            "of": of if isinstance(of, int) else 0}
+
+
+def _pacer_brief(p) -> Optional[dict]:
+    """Rode with pacers: how many, and how many you were ahead of at the end (vs_s < 0)."""
+    if not isinstance(p, list) or not p:
+        return None
+    beat = sum(1 for x in p if isinstance(x, dict) and isinstance(x.get("vs_s"), (int, float)) and x["vs_s"] < 0)
+    return {"n": len(p), "beat": beat}
 
 
 # -------------------------------------------------------------- the index --

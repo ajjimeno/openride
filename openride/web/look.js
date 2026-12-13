@@ -13,14 +13,19 @@
 //   body: { height: 1.78, build: 'regular' },         // metres 1.50-2.05; slim | regular | strong
 //   bike: { frame: '#d11f2f', wheels: 'deep', tape: '#111111' },   // wheels: shallow | deep | disc
 // }
+// Optional extras, unlocked by achievements (openride/motivation.py) and only present when not
+// plain: helmet.design, bike.finish and badge (a label next to your name in group rides).
 
-export const PATTERNS = ['plain', 'sash', 'hoops', 'chevron', 'panels', 'gradient'];
+export const PATTERNS = ['plain', 'sash', 'hoops', 'chevron', 'panels', 'gradient', 'polka', 'pinstripe', 'split', 'stars', 'rainbow'];
 export const SHORTS = ['black', 'matched', 'bib'];
 export const HELMETS = ['road', 'aero'];
 export const GLASSES = ['dark', 'mirror', 'gold', 'clear', 'none'];
 export const SOCKS = ['low', 'mid', 'high'];
 export const BUILDS = ['slim', 'regular', 'strong'];
-export const WHEELS = ['shallow', 'deep', 'disc'];
+export const WHEELS = ['shallow', 'deep', 'disc', 'ultradeep'];
+export const HELMET_DESIGNS = ['classic', 'stripe', 'checker', 'dots', 'gold'];
+export const FINISHES = ['gloss', 'matte', 'pearl', 'chrome', 'gold'];
+export const BADGES = ['', 'first', 'century', 'everest', 'climber', 'podium', 'winner', 'streak', 'power', 'globe'];
 export const SKIN_TONES = { light: '#f1c9a8', fair: '#e2ae8a', medium: '#d39a76', tan: '#b07a52', brown: '#8a5a3a', dark: '#5a3a26' };
 export const HEIGHT_MIN = 1.5, HEIGHT_MAX = 2.05;
 
@@ -50,7 +55,7 @@ export function normalizeLook(l) {
   let height = Number(b.height);
   if (!isFinite(height)) height = D.body.height;
   const number = Math.round(Math.min(999, Math.max(0, Number(j.number) || 0)));
-  return {
+  const out = {
     jersey: {
       pattern: pick(j.pattern, PATTERNS, D.jersey.pattern),
       colors: [0, 1, 2].map(i => col(colors[i], D.jersey.colors[i])),
@@ -67,6 +72,12 @@ export function normalizeLook(l) {
     body: { height: Math.round(Math.min(HEIGHT_MAX, Math.max(HEIGHT_MIN, height)) * 100) / 100, build: pick(b.build, BUILDS, D.body.build) },
     bike: { frame: col(k.frame, D.bike.frame), wheels: pick(k.wheels, WHEELS, D.bike.wheels), tape: col(k.tape, D.bike.tape) },
   };
+  // the optional extras: only when not plain
+  const design = pick(h.design, HELMET_DESIGNS, 'classic'), finish = pick(k.finish, FINISHES, 'gloss'), badge = pick(L.badge, BADGES, '');
+  if (design !== 'classic') out.helmet.design = design;
+  if (finish !== 'gloss') out.bike.finish = finish;
+  if (badge) out.badge = badge;
+  return out;
 }
 
 // The old two jersey colours (setKit) as a look.
@@ -79,6 +90,13 @@ export function kitLook(primary, secondary, base = DEFAULT_LOOK) {
 // ------------------------------------------------------------------ editor --
 // A compact "Your look" form for the Rider tab. Inputs carry no `name`, so they stay out of
 // the settings form's own fields; onChange gets the whole normalised look on every edit.
+// Until goals & achievements say what is unlocked (or with them off), the unlockables are hidden.
+const hideAll = (list, free) => Object.fromEntries(list.filter(v => !free.includes(v)).map(v => [v, false]));
+export const EXTRAS_HIDDEN = {
+  'jersey.pattern': hideAll(PATTERNS, ['plain', 'sash', 'hoops', 'chevron', 'panels', 'gradient']),
+  'bike.wheels': hideAll(WHEELS, ['shallow', 'deep', 'disc']),
+  'helmet.design': hideAll(HELMET_DESIGNS, ['classic']), 'bike.finish': hideAll(FINISHES, ['gloss']), badge: hideAll(BADGES, ['']),
+};
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const opts = (list, v) => list.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('');
 
@@ -103,7 +121,11 @@ export function mountLookEditor(el, look, onChange, makePreview) {
       <label>Frame<input type="color" data-k="bike.frame" value="${L.bike.frame}"></label>
       <label>Wheels<select data-k="bike.wheels">${opts(WHEELS, L.bike.wheels)}</select></label>
       <label>Bar tape<input type="color" data-k="bike.tape" value="${L.bike.tape}"></label>
+      <label class="extra">Helmet design<select data-k="helmet.design">${opts(HELMET_DESIGNS, L.helmet.design || 'classic')}</select></label>
+      <label class="extra">Frame finish<select data-k="bike.finish">${opts(FINISHES, L.bike.finish || 'gloss')}</select></label>
+      <label class="extra">Name badge<select data-k="badge">${BADGES.map(b => `<option value="${b}" ${b === (L.badge || '') ? 'selected' : ''}>${b || 'none'}</option>`).join('')}</select></label>
     </div>
+    <p class="look-locks hint"></p>
     <div class="look-preview"></div>`;
   const read = () => {
     const raw = JSON.parse(JSON.stringify(L));
@@ -120,5 +142,24 @@ export function mountLookEditor(el, look, onChange, makePreview) {
   if (makePreview) preview = makePreview(el.querySelector('.look-preview'), L);
   el.addEventListener('input', () => { L = read(); if (preview) preview.setLook(L); onChange(L); });
   el.addEventListener('change', () => { L = read(); if (preview) preview.setLook(L); onChange(L); });
-  return { get: () => L, dispose: () => preview && preview.dispose() };
+  // Unlockables: locks[key][value] = 'what unlocks it' greys that choice out ("Unlock: ..."),
+  // false hides it; a value without an entry is free. What the rider wears now always stays.
+  const setLocks = (locks) => {
+    let nLocked = 0;
+    for (const sel of el.querySelectorAll('select[data-k]')) {
+      const lk = (locks || {})[sel.dataset.k] || {};
+      for (const o of sel.options) {
+        const why = lk[o.value], current = o.value === sel.value;
+        o.hidden = why === false && !current;
+        o.disabled = typeof why === 'string' && !current;
+        o.textContent = (o.value || 'none') + (o.disabled ? ` (Unlock: ${why})` : '');
+        if (o.disabled) nLocked++;
+      }
+      const lab = sel.closest('label.extra');
+      if (lab) lab.hidden = [...sel.options].filter(o => !o.hidden).length <= 1;   // nothing to choose yet
+    }
+    el.querySelector('.look-locks').textContent = nLocked ? `${nLocked} more looks unlock with achievements (Rider tab → Goals & achievements).` : '';
+  };
+  setLocks(EXTRAS_HIDDEN);
+  return { get: () => L, setLocks, dispose: () => preview && preview.dispose() };
 }
