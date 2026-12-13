@@ -19,6 +19,7 @@ import aiohttp
 from aiohttp import WSMsgType, web
 
 from . import account as accounts
+from . import builder
 from . import config, places
 from .ble.devices import EFFORT_MAX, EFFORT_MIN, DeviceManager, scan
 from . import ghost as ghosts
@@ -1277,6 +1278,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_get("/api/account/connect", core.account_connect)
     r.add_get("/api/account/callback", core.account_callback)
     r.add_delete("/api/account", core.account_sign_out)
+    builder.register(r, core)      # route builder, link import, climb library (builder.py)
     r.add_static("/static", WEB)
 
     async def lag_probe():   # debug aid: report event-loop stalls with the blocking stack
