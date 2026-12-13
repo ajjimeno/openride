@@ -400,3 +400,103 @@ def test_concurrent_index_updates_dont_collide(tmp_path):
     assert not errors
     assert len(training.TrainingIndex(acts, tmp_path / "index.json").update()) == 10
     assert not list(tmp_path.glob("*.part"))
+
+
+# -------------------------------------------------------------- importers ---
+
+from openride.route import RouteError, parse_track, resample  # noqa: E402
+from openride.workout import WorkoutError, import_zwift_folder, parse_zwo  # noqa: E402
+
+
+@pytest.mark.parametrize("attrs", ['Duration="inf" Power="0.7"', 'Duration="NaN" Power="0.7"',
+                                   'Duration="1e308" Power="1e308"'])
+def test_zwo_with_absurd_numbers_is_a_workout_error(attrs):
+    zwo = f'<workout_file><name>x</name><workout><SteadyState {attrs}/></workout></workout_file>'
+    with pytest.raises(WorkoutError):
+        parse_zwo(zwo)
+
+
+def test_zwo_nan_power_reads_as_missing():
+    w = parse_zwo('<workout_file><name>x</name><workout><SteadyState Duration="600" Power="NaN"/></workout></workout_file>')
+    assert w["segments"][0]["start"] == parse_zwo(
+        '<workout_file><name>x</name><workout><SteadyState Duration="600"/></workout></workout_file>')["segments"][0]["start"]
+    assert isinstance(w["tss"], int)
+
+
+def test_one_bad_zwo_doesnt_stop_the_folder_import(tmp_path, monkeypatch):
+    import openride.workout as wmod
+    monkeypatch.setattr(wmod, "zwift_workout_dirs", lambda: [])
+    folder = tmp_path / "zwift"
+    folder.mkdir()
+    (folder / "a-bad.zwo").write_text('<workout_file><name>bad</name><workout>'
+                                      '<SteadyState Duration="inf" Power="0.7"/></workout></workout_file>')
+    (folder / "b-good.zwo").write_text('<workout_file><name>good</name><sportType>bike</sportType><workout>'
+                                       '<SteadyState Duration="600" Power="0.7"/></workout></workout_file>')
+    store = WorkoutStore(tmp_path / "workouts")
+    (tmp_path / "workouts").mkdir(exist_ok=True)
+    res = dict(import_zwift_folder(store, folder))
+    assert len(res) == 2
+    assert res[str(folder / "b-good.zwo")].startswith("imported")
+    assert res[str(folder / "a-bad.zwo")].startswith("skipped")
+
+
+def test_zwo_upload_with_nan_is_a_400(home):
+    async def go():
+        import aiohttp
+        c = TestClient(TestServer(server.make_app(sim=True)))
+        await c.start_server()
+        try:
+            form = aiohttp.FormData()
+            form.add_field("file", b'<workout_file><name>x</name><workout><SteadyState Duration="inf" Power="0.7"/>'
+                                   b'</workout></workout_file>', filename="x.zwo")
+            r = await c.post("/api/workouts", data=form)
+            assert r.status == 400 and (await r.json())["error"]
+        finally:
+            await c.close()
+    asyncio.run(go())
+
+
+TCX = """<?xml version="1.0"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+<Activities><Activity><Lap><Track>
+<Trackpoint><Position><LatitudeDegrees>-36.80</LatitudeDegrees><LongitudeDegrees>147.0</LongitudeDegrees></Position><AltitudeMeters/></Trackpoint>
+<Trackpoint><Position><LatitudeDegrees>-36.79</LatitudeDegrees><LongitudeDegrees>147.0</LongitudeDegrees></Position><AltitudeMeters>abc</AltitudeMeters></Trackpoint>
+<Trackpoint><Position><LatitudeDegrees></LatitudeDegrees><LongitudeDegrees>147.0</LongitudeDegrees></Position></Trackpoint>
+<Trackpoint><Position><LatitudeDegrees>-36.78</LatitudeDegrees><LongitudeDegrees>147.0</LongitudeDegrees></Position><AltitudeMeters>200</AltitudeMeters></Trackpoint>
+</Track></Lap></Activity></Activities></TrainingCenterDatabase>"""
+
+
+def test_tcx_with_empty_values_imports():
+    _, pts = parse_track(TCX)
+    assert pts == [(-36.80, 147.0, None), (-36.79, 147.0, None), (-36.78, 147.0, 200.0)]
+    with pytest.raises(RouteError):
+        parse_track(TCX.replace("<LatitudeDegrees>-36.78", "<LatitudeDegrees>x").replace(
+            "<LatitudeDegrees>-36.79", "<LatitudeDegrees>").replace("<LatitudeDegrees>-36.80", "<LatitudeDegrees>"))
+
+
+def test_tcx_upload_with_empty_altitude_is_not_a_500(home, monkeypatch):
+    monkeypatch.setattr(server, "DemSampler", lambda *a, **k: (lambda lats, lons: [100.0] * len(lats)))
+
+    async def go():
+        import aiohttp
+        c = TestClient(TestServer(server.make_app(sim=True)))
+        await c.start_server()
+        try:
+            form = aiohttp.FormData()
+            form.add_field("file", TCX.encode(), filename="r.tcx")
+            r = await c.post("/api/routes", data=form)
+            assert r.status in (200, 400), r.status
+        finally:
+            await c.close()
+    asyncio.run(go())
+
+
+def test_one_gpx_point_without_elevation_keeps_the_profile():
+    pts = [(-36.80 + i * 0.0005, 147.0, 100.0 + i) for i in range(200)]
+    pts[2] = (pts[2][0], pts[2][1], None)
+    pts[0] = (pts[0][0], pts[0][1], None)
+    _, _, ele, _ = resample(pts)
+    assert ele is not None and all(e is not None for e in ele)
+    assert ele[0] == pytest.approx(101.0, abs=0.5) and max(ele) == pytest.approx(299.0, abs=0.5)
+    # mostly without elevation: no profile from the file
+    sparse = [(a, b, e if i % 3 == 0 else None) for i, (a, b, e) in enumerate(pts)]
+    assert resample(sparse)[2] is None
