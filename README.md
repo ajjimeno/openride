@@ -604,6 +604,34 @@ this computer never does. Touch screens get bigger buttons and on-screen version
 keyboard shortcut. Touch-only devices start on the **tablet** graphics preset, the lightest one,
 meant for Amazon Fire and other budget tablets. Connect Strava from the computer, not the tablet.
 
+Wrong PINs are limited: 5 from one address, and 30 from all addresses together, lock the PIN
+page for five minutes (group codes count too). Each attempt counts as soon as it arrives, so
+sending many at once doesn't get more guesses. openride answers to this computer's IP
+addresses under `--lan`; if you open it by a DNS name of your own, list that name in the
+`OPENRIDE_ALLOWED_HOSTS` environment variable (comma separated).
+
+### Security of the local server
+
+openride trusts this computer without a sign-in, so it makes sure requests come from its own
+page and not from another web site open in the same browser:
+
+- It answers only to `127.0.0.1`, `localhost`, `[::1]` and this computer's own name (plus its
+  network addresses under `--lan`): a site that re-points its own name at 127.0.0.1 (DNS
+  rebinding) gets *421 Misdirected Request*.
+- The ride WebSocket (`/ws`) and every request that changes something (POST, PUT, DELETE) must
+  come from openride's own page, opened as `http://127.0.0.1:8765` or `http://localhost:8765`
+  (or the network address under `--lan`). Browsers say where a request comes from (`Origin`,
+  `Sec-Fetch-Site`); anything from another site, even another port on this computer, gets
+  *403*. Programs that are not browsers (another rider's openride, scripts) send neither and
+  are let through.
+- Request bodies must be JSON (`Content-Type: application/json`) or a file upload; only the PIN
+  page posts a form.
+- `profile_store` (it can load Python code), `network_pin` and `network_secret` can't be
+  changed from the browser: edit `settings.json` for those. The settings page never gets
+  `network_secret`.
+- `settings.json` holds your API keys, so it is written readable by you only (0600) and the
+  `~/.openride` folder is 0700; openride fixes both when it starts.
+
 ### Phone companion
 
 Use your phone as a remote and a second screen while you ride. In **Rider → Phone companion**
@@ -1188,7 +1216,7 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 
 | Path | What |
 | --- | --- |
-| `settings.json` | rider, trainer, devices, street-view and map-tile settings |
+| `settings.json` | rider, trainer, devices, street-view and map-tile settings, API keys (readable by you only) |
 | `routes/` | imported routes |
 | `workouts/` | your workouts: imported or made in the editor (`.zwo` plus the parsed `.json`) |
 | `activities/` | each ride as `.json` (every second + intervals) and `.tcx` |
