@@ -9,15 +9,19 @@
 //                                       switches by distance: call obj.userData.lod(camera)
 //   makeRider({ look, model: true })    a look (see look.js); model: use ~/.openride/models/rider.glb
 //                                       for the body if there is one
+//   makeRider({ fade: 0.45 })           see-through (the ghost), every detail level, no shadow
+//
+// The other riders on the road get their detail from world.js (lod.js: by camera distance, per
+// graphics quality) through setDetail / setShadow; every level draws the same look.
 //
 // obj.userData: update(speed m/s, cadence rpm, dt s, grade, w/kg), setKit(primary, secondary),
 // setLook(look), getLook(), posture(), force(posture|null), gesture('lookback'|'glance'),
-// setDetail(detail), lod(camera|distance), detail.
+// setDetail(detail), setShadow(on), lod(camera|distance), detail.
 import * as THREE from 'three';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, SKIN_TONES, normalizeLook, kitLook } from './look.js';
 import { bodyGeometry, hairGeometry, BONE_NAMES, BIND, B as BONE, REST, LUMBAR } from './rider-body.js';
-import { drawJerseyExtra, drawHelmetDesign, applyFinish } from './look-extras.js';   // unlockables
+import { drawJerseyExtra, drawHelmetDesign, applyFinish, flatColors } from './look-extras.js';   // unlockables
 
 const V3 = THREE.Vector3;
 export const DETAILS = ['high', 'medium', 'low'];
@@ -166,6 +170,7 @@ function merge(list) {
 
 const GEO = new Map();     // geometry shared by every rider (never disposed)
 const cached = (key, make) => { let g = GEO.get(key); if (!g) { g = make(); GEO.set(key, g); } return g; };
+const shared = (m) => { m.userData.shared = true; return m; };     // used by many riders: never change in place
 
 // ------------------------------------------------------------- dimensions --
 function dims(look) {
@@ -854,7 +859,7 @@ function materials(detail, L) {
     M.frame.color.set(L.bike.frame); M.tape.color.set(L.bike.tape); applyFinish(M.frame, L);
     const lens = LENS[L.glasses] || LENS.dark;
     M.lens.color.setHex(lens.color); M.lens.metalness = lens.metalness; M.lens.roughness = lens.roughness;
-    M.lens.transparent = !!lens.transparent || M.lens.userData.faded; M.lens.opacity = lens.opacity ?? 1;
+    M.lens.transparent = !!lens.transparent || !!M.lens.userData.faded; M.lens.opacity = (lens.opacity ?? 1) * (M.lens.userData.faded || 1);
   };
   recolor(L);
   const owned = [atlas, sheenTex, roughTex, helmetTex, shoeTex, chainTex].filter(Boolean);
@@ -954,7 +959,7 @@ function buildFull(detail, L, D) {
   // shadows: the body, helmet, frame and wheels; small parts would only cost a depth pass (the
   // game's shadow map has texels several centimetres across)
   const SMALL = new Set([M.spoke, M.metal, M.darkMetal, M.rubber, M.bottle, M.chain, M.lens, M.hair, M.shoe]);
-  group.traverse(o => { if (o.isMesh && !SMALL.has(o.material)) o.castShadow = true; });
+  group.traverse(o => { if (o.isMesh && !SMALL.has(o.material)) o.castShadow = o.userData.caster = true; });
   const sh = new THREE.Mesh(cached('blob', () => new THREE.CircleGeometry(0.7, 24)), M.shadow);
   sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.02, -0.09); sh.scale.set(0.45, 1.45, 1);
   group.add(sh);
@@ -989,8 +994,9 @@ const cell = (name) => { const i = PAL.indexOf(name); return [((i % 4) + 0.5) / 
 const paintCell = (g, name) => { const [u, v] = cell(name); return paint(g, u, v); };
 const LOW_MATS = new Map();
 function lowMaterial(L) {
+  const flat = flatColors(L);
   const cols = { jersey: L.jersey.colors[0], jersey2: L.jersey.colors[1], shorts: L.shorts === 'matched' ? L.jersey.colors[0] : SHORTS_BLACK,
-    skin: SKIN_TONES[L.skin], helmet: L.helmet.color, frame: L.bike.frame, dark: '#16171a', grey: '#8d9299', sock: L.socks.color, shoe: L.shoes, tape: L.bike.tape };
+    skin: SKIN_TONES[L.skin], helmet: flat.helmet, frame: flat.frame, dark: '#16171a', grey: '#8d9299', sock: L.socks.color, shoe: L.shoes, tape: L.bike.tape };
   const key = PAL.map(k => cols[k]).join('');
   let m = LOW_MATS.get(key);
   if (!m) {
@@ -999,7 +1005,7 @@ function lowMaterial(L) {
     PAL.forEach((k, i) => { g.fillStyle = cols[k]; g.fillRect((i % 4) * 4, Math.floor(i / 4) * 4, 4, 4); });
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
-    m = new THREE.MeshLambertMaterial({ map: t });
+    m = shared(new THREE.MeshLambertMaterial({ map: t }));
     LOW_MATS.set(key, m);
     if (LOW_MATS.size > 64) LOW_MATS.delete(LOW_MATS.keys().next().value);   // the evicted one stays alive while used
   }
@@ -1039,7 +1045,7 @@ function buildLow(L, D) {
   skin.bind(new THREE.Skeleton(bones, BIND.map(o => new THREE.Matrix4().makeTranslation(-o.x, -o.y, -o.z))), new THREE.Matrix4());
   skin.boundingSphere = new THREE.Sphere(new V3(0, 0.85, -0.1), 1.25);
   body.add(skin);
-  const sh = new THREE.Mesh(cached('blob', () => new THREE.CircleGeometry(0.7, 24)), cached('blobMat', () => new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })));
+  const sh = new THREE.Mesh(cached('blob', () => new THREE.CircleGeometry(0.7, 24)), cached('blobMat', () => shared(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }))));
   sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.02, -0.09); sh.scale.set(0.45, 1.45, 1);
   group.add(sh);
   const rel = anchors(D);
@@ -1184,11 +1190,31 @@ export function makeRider(opts = {}) {
   let detail = lod ? lod.near : (DETAILS.includes(opts.detail) ? opts.detail : 'high');
   const variants = {};
   let active = null, model = null, modelApply = null;
+  const fade = opts.fade > 0 && opts.fade < 1 ? opts.fade : 0;
+  let shadow = !fade;
 
   const build = (d) => (d === 'low' ? buildLow(look, D) : buildFull(d, look, D));
+  // shadow-map casting on the parts that cast one (the blob underneath is always there)
+  const castShadows = (v) => v.group.traverse(o => { if (o.isMesh) o.castShadow = shadow && !!o.userData.caster; });
+  // see-through: a rider's own materials fade in place (once); shared ones get a faded copy
+  const fadedCopies = new Map();
+  const fadeVariant = (v) => v.group.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    let m = o.material;
+    if (m.userData.shared) {
+      if (!fadedCopies.has(m)) { const c = m.clone(); c.userData = {}; fadedCopies.set(m, c); }
+      m = o.material = fadedCopies.get(m);
+    }
+    if (m.userData.faded) return;
+    m.userData.faded = fade;                         // the factor (rider.js materials() keeps it on a new look)
+    m.transparent = true; m.depthWrite = false;
+    m.opacity = (m.opacity ?? 1) * fade;
+  });
   function variant(d) {
     if (!variants[d]) {
       variants[d] = build(d);
+      castShadows(variants[d]);
+      if (fade) fadeVariant(variants[d]);
       root.add(variants[d].group);
       if (d !== 'low' && model && d === detail) modelApply = attachModel(variants[d], model, D);
     }
@@ -1221,7 +1247,7 @@ export function makeRider(opts = {}) {
     const structural = STRUCT(next) !== STRUCT(look);
     look = next;
     if (structural) { D = dims(look); motion.setDims(D); motion.step(0, 0, 0); rebuild(); }
-    else for (const v of Object.values(variants)) v.setLook(look);
+    else for (const v of Object.values(variants)) { v.setLook(look); if (fade) fadeVariant(v); }
   };
   U.getLook = () => JSON.parse(JSON.stringify(look));
   U.setKit = (primary, secondary) => U.setLook(kitLook(primary, secondary, look));   // the old two jersey colours
@@ -1230,6 +1256,7 @@ export function makeRider(opts = {}) {
   U.force = (p) => motion.force(p);                 // for screenshots and tests
   U.gesture = (g) => motion.gesture(g);
   U.setDetail = (d) => { if (DETAILS.includes(d) && d !== detail) show(d); };
+  U.setShadow = (on) => { on = !!on && !fade; if (on !== shadow) { shadow = on; for (const v of Object.values(variants)) castShadows(v); } };
   // pick the detail by distance (pass the camera or a distance in metres); with hysteresis
   U.lod = (cam) => {
     if (!lod) return detail;
