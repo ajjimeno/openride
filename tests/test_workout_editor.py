@@ -1,6 +1,8 @@
 """Workout editor: the block model, .zwo round trips, validation and the HTTP API."""
 import asyncio
 import copy
+import shutil
+import subprocess
 import json
 from pathlib import Path
 
@@ -303,3 +305,41 @@ def test_api_multipart_upload_still_works_and_is_editable(env):
         r = await c.put(f"/api/workouts/{wid}", json=m)
         assert r.status == 200 and (await r.json())["source"] == "editor"
     api(test)
+
+
+def test_editor_assets_are_served(env):
+    async def test(c):
+        for url in ("/static/workout-editor.js", "/static/workout-editor.css"):
+            assert (await c.get(url)).status == 200, url
+        page = await (await c.get("/")).text()
+        assert "workout-editor.css" in page and 'id="btn-new-workout"' in page
+    api(test)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_browser_preview_matches_the_server(tmp_path):
+    """The editor's chart segments, TSS and validation agree with the server for every built-in."""
+    models = {p.stem: we.from_zwo(p.read_bytes()) for p in BUILTIN}
+    script = tmp_path / "check.mjs"
+    script.write_text(f"""
+      import {{ segmentsOf, stress, validate, parseDur, fmtDur }} from {json.dumps((ROOT / 'openride/web/workout-editor.js').as_uri())};
+      const models = {json.dumps(models)};
+      const out = {{}};
+      for (const [k, m] of Object.entries(models)) {{
+        const segs = segmentsOf(m.blocks);
+        out[k] = {{ segs: segs.map(s => [s.kind, s.duration, s.start, s.end, s.label]), tss: stress(segs).tss, errs: validate(m) }};
+      }}
+      out.dur = ['5', '1:30', '1:02:03', '90s', '1h30m', '2m30s', '1:75', '', 'abc'].map(parseDur);
+      out.fmt = [0, 59, 90, 3600, 3723.4].map(fmtDur);
+      console.log(JSON.stringify(out));""")
+    r = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    for p in BUILTIN:
+        w = parse_zwo(p.read_bytes())
+        assert got[p.stem]["errs"] == [], p.name
+        assert got[p.stem]["tss"] == w["tss"], p.name
+        assert got[p.stem]["segs"] == [[s["kind"], s["duration"], s["start"], s["end"], s["label"].replace("Warm up", "Warm-up").replace("Cool down", "Cool-down")]
+                                       for s in w["segments"]], p.name
+    assert got["dur"] == [300, 90, 3723, 90, 5400, 150, None, None, None]
+    assert got["fmt"] == ["0:00", "0:59", "1:30", "1:00:00", "1:02:03"]
