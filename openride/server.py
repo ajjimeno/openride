@@ -348,17 +348,29 @@ class App:
         w = self.training.plan_workout(wid) if wid.startswith("plan-") and self.training else None
         return w if w is not None else self.workouts.get(wid)
 
+    # never through the API: the --lan sign-in secret, and what loads code or opens files
+    # (profile_store is a python import or a file path): edit settings.json for those
+    SETTINGS_FILE_ONLY = ("tile_sources", "profile_store", "network_pin", "network_secret")
+
+    def settings_view(self) -> dict:
+        d = self.settings.to_dict()
+        d.pop("network_secret", None)     # with the PIN it makes the --lan sign-in cookie
+        return d
+
     async def get_settings(self, request):
-        return web.json_response(self.settings.to_dict())
+        return web.json_response(self.settings_view())
 
     async def put_settings(self, request):
         data = await request.json()
-        data.pop("tile_sources", None)  # edit settings.json by hand for those
+        if not isinstance(data, dict):
+            return web.json_response({"error": "send the settings to change as a JSON object"}, status=400)
+        for k in self.SETTINGS_FILE_ONLY:
+            data.pop(k, None)
         if isinstance(data.get("look"), dict) and self.motivation is not None:   # no locked unlockables
             data["look"] = self.motivation.enforce_look(data["look"], self.settings.look)
         self.settings.update(data)
         self.settings.save()
-        return web.json_response(self.settings.to_dict())
+        return web.json_response(self.settings_view())
 
     async def list_activities(self, request):
         out = []
