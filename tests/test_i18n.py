@@ -198,3 +198,85 @@ def test_real_server_locales_have_the_same_keys():
     en = i18n_check.flatten(json.loads((ROOT / "openride/locales/en.json").read_text(encoding="utf-8")))
     es = i18n_check.flatten(json.loads((ROOT / "openride/locales/es.json").read_text(encoding="utf-8")))
     assert set(en) == set(es)
+
+
+# ------------------------------------------------------- server pages --
+def test_accounts_pages_follow_the_browser_language(tmp_path):
+    """The accounts site in Spanish for a Spanish browser (and ?lang=), English otherwise; the
+    confirmation email in the language of the sign-up."""
+    import asyncio
+    import re
+
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from openride.accounts import mail, passwords
+    from openride.accounts.app import Accounts, Config
+    from openride.accounts.db import Store
+
+    async def go():
+        cfg = Config(db_path=str(tmp_path / "accounts.db"))
+        outbox = mail.Outbox()
+        acc = Accounts(cfg, store=Store(cfg.db_path), mailer=outbox,
+                       hasher=passwords.Hasher(time_cost=1, memory_cost=8, parallelism=1), breached=lambda p: False)
+        c = TestClient(TestServer(acc.app()))
+        await c.start_server()
+        try:
+            en = await (await c.get("/signup")).text()
+            assert '<html lang="en">' in en and "Create your account" in en
+            es = await (await c.get("/signup", headers={"Accept-Language": "es-ES,es;q=0.9,en;q=0.5"})).text()
+            assert '<html lang="es">' in es and "Crea tu cuenta" in es and "Create your account" not in es
+            assert 'data-show-password="Mostrar contraseña"' in es
+            login = await (await c.get("/login?lang=es")).text()
+            assert "Iniciar sesión" in login
+            again = await (await c.get("/login")).text()            # the ?lang= choice is remembered
+            assert "Iniciar sesión" in again
+            missing = await (await c.get("/nothing-here", headers={"Accept-Language": "es"})).text()
+            assert "Página no encontrada" in missing
+            # a sign-up in Spanish: form errors and the email in Spanish
+            csrf = re.search(r'name="csrf" value="([^"]+)"', es).group(1)
+            r = await c.post("/signup", data={"csrf": csrf, "name": "A", "email": "x", "password": "short",
+                                              "password2": "short"}, headers={"Accept-Language": "es"})
+            body = await r.text()
+            assert r.status == 400 and "Escribe un nombre de 2 a 40 caracteres." in body
+            r = await c.post("/signup", data={"csrf": csrf, "name": "Ana Ciclista", "email": "ana@example.com",
+                                              "password": "plum-tractor-ninety-kite", "password2": "plum-tractor-ninety-kite",
+                                              "terms": "yes"}, headers={"Accept-Language": "es"}, allow_redirects=False)
+            assert r.status == 303
+            await acc.idle()
+            assert outbox.sent and outbox.sent[-1]["subject"] == "Confirma tu cuenta de openride"
+            assert outbox.sent[-1]["text"].startswith("Hola, Ana Ciclista:")
+        finally:
+            await c.close()
+
+    asyncio.run(go())
+
+
+def test_api_errors_carry_a_code_the_browser_translates():
+    import asyncio
+
+    from openride.i18n import CodedError, api_error, error_response
+
+    async def go():
+        r = api_error("race_max_bots", "at most 30 bots in an event", 400, n=30)
+        body = json.loads(r.body)
+        assert r.status == 400 and body == {"error": "at most 30 bots in an event", "code": "race_max_bots", "params": {"n": 30}}
+        r = error_response(CodedError("The route is too short", "route_too_short"), 400)
+        assert json.loads(r.body)["code"] == "route_too_short"
+        r = error_response(ValueError("plain"), 502)
+        assert r.status == 502 and json.loads(r.body) == {"error": "plain"}
+
+    asyncio.run(go())
+    # every code has a translation in the browser's locale files (the checker also enforces it)
+    en = i18n_check.flatten(json.loads((ROOT / "openride/web/locales/en.json").read_text(encoding="utf-8")))
+    es = i18n_check.flatten(json.loads((ROOT / "openride/web/locales/es.json").read_text(encoding="utf-8")))
+    for code in ("no_file", "race_max_bots", "route_too_short", "workout_name_taken", "link_strava_denied_route"):
+        assert f"errors.{code}" in en and f"errors.{code}" in es
+
+
+def test_race_errors_keep_their_code_through_the_race_server(tmp_path):
+    """A remote race server's {"error", "code", "params"} reaches the browser with its code."""
+    from openride.race.hub import RaceError
+
+    e = RaceError(400, "at most 5 bots in a private ride", "race_max_bots_private", n=5)
+    assert (e.status, e.message, e.code, e.params) == (400, "at most 5 bots in a private ride", "race_max_bots_private", {"n": 5})
+    assert RaceError(404, "no such event").code == ""
