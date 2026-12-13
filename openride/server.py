@@ -458,6 +458,9 @@ class App:
             return web.json_response({"error": str(e)}, status=400)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             return web.json_response({"error": f"Couldn't reach {service}: {e or 'timeout'}"}, status=502)
+        except Exception as e:      # anything unexpected from the service: a message, not a bare 500
+            log.exception("upload to %s failed", service)
+            return web.json_response({"error": f"Upload to {service} failed: {e or type(e).__name__}"}, status=502)
         return web.json_response(res)
 
     async def auto_upload(self, aid: str) -> None:
@@ -470,8 +473,11 @@ class App:
                 res = await uploads.upload_activity(self.settings, aid, service)
                 await self.broadcast({"type": "uploaded", "service": service, "activity_id": aid, **res,
                                       "message": f"Uploaded to {label}" + (" (already there)" if res.get("duplicate") else "")})
-            except (uploads.UploadError, aiohttp.ClientError, asyncio.TimeoutError) as e:
-                log.warning("auto upload to %s failed: %s", service, e)
+            except Exception as e:     # one service failing (however) must not skip the next one
+                if isinstance(e, (uploads.UploadError, aiohttp.ClientError, asyncio.TimeoutError)):
+                    log.warning("auto upload to %s failed: %s", service, e)
+                else:
+                    log.exception("auto upload to %s failed", service)
                 await self.broadcast({"type": "uploaded", "service": service, "activity_id": aid, "error": True,
                                       "message": f"{label} upload failed: {e or 'timeout'}"})
 
