@@ -74,7 +74,7 @@ function onMessage(m) {
     case 'session': if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000); break;
     case 'group': app.group = m; renderGroup(); break;
     case 'live': renderLive(m); break;
-    case 'devices': app.devices = m.devices; renderDevices(); break;
+    case 'devices': app.devices = m.devices; app.ant = m.ant; renderDevices(); break;
     case 'scan': renderScan(m); break;
     case 'control': onControl(m); break;
     case 'finished': showSummary(m); break;
@@ -364,12 +364,13 @@ $('#btn-import-zwift').onclick = async () => {
 const ROLES = [['trainer', 'Smart trainer', 'FTMS trainers: Zwift Hub, Wahoo KICKR, Tacx, Elite, Saris…'],
   ['hr', 'Heart rate', 'Any Bluetooth HR strap or watch broadcasting HR'],
   ['power', 'Power meter', 'Optional: overrides trainer power'],
+  ['cadence', 'Speed / cadence', ''],
   ['controls', 'Controller', 'Zwift Ride, Zwift Play or Zwift Click buttons: shift, pause, ERG…'],
   ['controls2', 'Second controller', '']];
 
 function renderDevices() {
   const by = Object.fromEntries(app.devices.map(d => [d.role, d]));
-  $('#dev-slots').innerHTML = ROLES.filter(([role]) => role !== 'controls2' || by[role]).map(([role, title, hint]) => {
+  $('#dev-slots').innerHTML = ROLES.filter(([role]) => (role !== 'controls2' && role !== 'cadence') || by[role]).map(([role, title, hint]) => {
     const d = by[role];
     const ctrl = role.startsWith('controls');
     const extra = d && ctrl ? [d.battery != null ? `battery ${d.battery}%` : '', d.firmware ? `fw ${esc(d.firmware)}` : ''].filter(Boolean).join(' · ') : '';
@@ -393,6 +394,9 @@ function renderDevices() {
     $('#eff-val').title = `Simulated rider effort: about ${Math.round((tr.ftp || 200) * 0.72 * tr.effort)} W on the flat, more on climbs (100% = 72% of FTP)`;
   }
   $('#devstat').textContent = app.devices.map(d => `${d.role}: ${d.state}`).join(' · ');
+  const ant = app.ant || {};   // the ANT+ USB stick
+  $('#ant-status').textContent = ant.state === 'ready' ? `ANT+ stick: ${ant.channels_used}/${ant.channels} channels in use`
+    : ant.message || '';
 }
 
 $('#btn-scan').onclick = () => {
@@ -402,12 +406,13 @@ $('#btn-scan').onclick = () => {
 
 function renderScan(m) {
   $('#btn-scan').disabled = false;
-  $('#scan-hint').textContent = m.error || (m.devices.length ? 'Pick a role for each device.' : 'Nothing found. Wake the trainer by pedalling and make sure Zwift/other apps are closed.');
+  $('#scan-hint').textContent = [m.error, m.ant].filter(Boolean).join(' · ')
+    || (m.devices.length ? 'Pick a role for each device.' : 'Nothing found. Wake the trainer by pedalling and make sure Zwift/other apps are closed.');
   $('#scan-list').innerHTML = m.devices.map(d => `
-    <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.rssi} dBm</div>
+    <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.ant ? 'ANT+' : `${d.rssi} dBm`}</div>
       <div class="row">${(d.kinds.includes('trainer') || d.kinds.includes('zwift') || d.kinds.includes('power') ? ['trainer'] : [])
     .concat(d.kinds.includes('power') ? ['power'] : []).concat(d.kinds.includes('hr') ? ['hr'] : [])
-    .concat(d.kinds.includes('controls') ? ['controls'] : [])
+    .concat(d.kinds.includes('cadence') ? ['cadence'] : []).concat(d.kinds.includes('controls') ? ['controls'] : [])
     .map(role => `<button data-role="${role}" data-addr="${esc(d.address)}" data-name="${esc(d.name)}">Use as ${role === 'controls' ? 'controller' : role}</button>`).join('')}</div></div>`).join('');
   $$('#scan-list button').forEach(b => b.onclick = () => {
     send({ cmd: 'connect', role: b.dataset.role, address: b.dataset.addr, name: b.dataset.name });
@@ -443,9 +448,14 @@ const FIELDS = [
   ['ftp_w', 'FTP (W)', 'number', 1], ['trainer_difficulty', 'Trainer difficulty (0–1, share of real grade)', 'number', 0.05],
   ['max_trainer_grade', 'Max grade sent to trainer (%)', 'number', 0.5], ['min_trainer_grade', 'Min grade sent to trainer (%)', 'number', 0.5],
   ['cda_m2', 'CdA (m²)', 'number', 0.01], ['crr', 'Rolling resistance Crr', 'number', 0.0005],
+  ['erg_ease', 'ERG: ease the target when cadence drops (no stall)', 'check'],
+  ['erg_low_cadence_rpm', 'ERG: low cadence below (rpm)', 'number', 1],
+  ['erg_ramp_s', 'ERG: ramp back to the target over (s)', 'number', 0.5],
+  ['erg_step_ramp_s', 'ERG: spread workout step-ups over (s, 0 = at once)', 'number', 0.5],
   ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1],
   ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1],
   ['virtual_shifting', 'Virtual shifting on the trainer', 'select', ['equivalent_grade', 'scaled']],
+  ['power_source', 'Recorded power (with a power meter)', 'select', ['auto', 'power', 'trainer']],
   ['elevation_source', 'Route elevation', 'select', ['auto', 'gpx', 'dem']],
   ['imagery_provider', 'Aerial imagery on the terrain', 'select', ['esri', 'bing']],
   ['cesium_ion_token', 'Cesium ion access token (for Bing imagery)', 'text'],
@@ -488,6 +498,9 @@ async function loadSettings() {
      <b>scaled</b> is the old model (grade, rolling resistance and air drag scaled by the gear; many trainers ignore the last two).
      Difficulty only scales the route's grade, never the gear.
      "Route elevation" applies to newly imported routes: auto uses the file's elevation if present, otherwise terrain data.</p>
+    <p class="hint full">ERG at low cadence: when your cadence stays under the threshold for 2 s (or falls fast while the watts fall short),
+     openride lowers the ERG target so the trainer stops dragging your legs down, then ramps back to the full target once you spin up.
+     Stop pedalling and the resistance is released. Rides record when ERG was eased.</p>
     <p class="hint full">Aerial imagery: <b>esri</b> needs nothing. <b>bing</b> needs a free Cesium ion access token
      (ion.cesium.com → Access Tokens; non-commercial use) and is often sharper, but some places were photographed
      in low sun with long shadows. Changing it reloads the page.</p>
@@ -856,6 +869,15 @@ function drawMinimap(s, dots = null) {
   g.strokeStyle = '#ff6a13'; g.lineWidth = 2; g.stroke();
 }
 
+// the HUD hint while ERG is eased (s.erg_eased.why: low | stopped | ramp | step)
+const ERG_HINT = { low: 'Cadence low: easing ERG', stopped: 'Spin up', ramp: 'ERG back to' };
+function updateErgHint(e) {
+  const el = $('#erg-hint'), text = e && ERG_HINT[e.why];
+  el.className = `rider-only ${text ? e.why : 'hidden'}`;
+  if (!text) return;
+  el.textContent = e.why === 'ramp' ? `${text} ${e.target_w} W` : `${text} · ${e.cmd_w} / ${e.target_w} W`;
+}
+
 let lastProfileDraw = 0;
 function updateHud(s) {
   $('#m-power').textContent = s.power;
@@ -871,7 +893,8 @@ function updateHud(s) {
   const ge = $('#m-grade'); ge.textContent = s.grade.toFixed(1);
   ge.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
   $('#m-tgrade').textContent = s.mode === 'erg' || (s.workout && s.workout.erg && !s.workout.done && s.workout.kind !== 'free')
-    ? 'ERG' : `trainer ${s.trainer_grade.toFixed(1)}%`;
+    ? (s.erg_eased ? `ERG ${s.erg_eased.cmd_w} W` : 'ERG') : `trainer ${s.trainer_grade.toFixed(1)}%`;
+  updateErgHint(s.erg_eased);
   $('#gear').textContent = `Gear ${s.gear}`;
   // the ratio, then what it does to your legs: at the same cadence, speed × gear_factor and
   // watts × gear_effort (air drag makes that grow faster than the ratio)

@@ -578,10 +578,9 @@ def test_disabled_account_is_refused_on_hello_and_at_the_gun(tmp_path, monkeypat
             disabled.add("acct-43")
             w, m = await hello("bob", "acct-43", "bob-token-0123456789x")
             assert m["type"] == "error" and (await w.receive()).data == P.WS_BAD_TOKEN
-            # an older openride (no sign-in in the hello) still connects
-            old, m = await hello("bob", "acct-43")
-            assert m["type"] == "welcome"
-            await old.close()
+            # leaving the sign-in out of the hello doesn't get round it
+            w, m = await hello("bob", "acct-43")
+            assert m["type"] == "error" and (await w.receive()).data == P.WS_BAD_TOKEN
             # the gun: connected riders are checked again (Bob, enabled again, connects; the
             # refusal was kept 10 s); then he is disabled while waiting for the start
             disabled.discard("acct-43")

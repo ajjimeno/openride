@@ -40,7 +40,7 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 - **Ride sounds**: wind that grows with speed, tyre hum, the freewheel buzzing when you coast,
   a click on every gear change. All synthesised in the browser; `M` or the Sound button mutes.
 - **Road surface**: gravel and cobbles (from OpenStreetMap) roll slower, on screen and on the
-  trainer.
+  trainer. Not in races: there everyone rolls on the same tyres and tarmac.
 - **Street-level photos** (optional): Mapillary or Google Street View pictures that follow your
   position beside the 3D view, or full screen.
 - **Race your ghost**: pick an earlier ride on the same route (your best time is preselected)
@@ -59,13 +59,16 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   **race server** (`openride race-server`). See [Competitions](#competitions).
 - **Smart trainer control (FTMS)**: simulation mode sends the real gradient, scaled by a
   difficulty slider like Zwift's, plus **24 virtual gears** (`+`/`−`) with the same ratios as
-  Zwift's virtual shifting (0.75 to 5.49). ERG mode holds a target wattage.
+  Zwift's virtual shifting (0.75 to 5.49). ERG mode holds a target wattage, and eases off
+  when your cadence drops so you don't stall against the trainer (see [ERG mode](#erg-mode)).
 - **Climb segments**: climbs are found automatically on any route and categorised (Cat 4 to HC).
   The HUD shows the climb you're on, the distance to the top, and your time against your best
   on it, metre by metre. After the ride every completed climb gets its time, watts and VAM, with
   🏆 for a personal record.
 - **Heart rate** from any Bluetooth strap or watch that broadcasts HR. An optional separate
   **power meter** (Cycling Power Service) is supported too.
+- **ANT+** (optional, with a USB ANT+ stick): FE-C smart trainers, power meters, heart-rate
+  straps and speed / cadence sensors, mixed freely with Bluetooth ones (see [ANT+](#ant)).
 - **Workouts**: 27 built-in sessions, from a 30-minute recovery spin and 2 hours of zone 2 to
   tempo, sweet spot, threshold, VO2max (30/15, 40/20, 5×3, 6×2), anaerobic, sprints, cadence
   drills, a ramp test and a 20-minute FTP test. They can be filtered by category and show their
@@ -146,12 +149,13 @@ console says why). Your look's kit colours don't apply to a model's own textures
 - No Web Bluetooth is needed: openride's Python side talks to the trainer and sensors, so the
   browser only draws the ride.
 
-**Trainers and sensors (Bluetooth LE only; ANT+ is not supported):**
+**Trainers and sensors (Bluetooth LE; ANT+ too with a USB stick, see [ANT+](#ant)):**
 
 - **Smart trainer with FTMS**, so openride can control resistance: Zwift Hub / Hub One, Wahoo KICKR
   family (recent firmware), Tacx Neo / Flux / Flow Smart, Elite Suito / Direto / Justo, Saris H3,
   JetBlack, Van Rysel D500, Magene, ThinkRider, and most trainers sold since ~2020. Check that
-  the spec sheet says "Bluetooth FTMS" (FE-C alone is ANT+, which isn't supported).
+  the spec sheet says "Bluetooth FTMS". A trainer with only ANT+ FE-C works through an
+  [ANT+ USB stick](#ant).
 - **Any Bluetooth power meter or classic trainer** that broadcasts the Cycling Power Service
   (read-only: you get power and speed in the game, but the resistance isn't controlled).
 - **Heart rate:** any Bluetooth LE strap (Polar H9/H10, Garmin HRM-Dual/Pro, Wahoo TICKR, Coospo…)
@@ -660,6 +664,9 @@ virtual gear: its cadence follows the road speed and the gear, it holds about 72
 flat rising to 95% on steep climbs, loses power grinding below ~60 rpm and spins out past
 ~110 rpm, so shift as you would on a bike. The *easier / harder* buttons change its effort
 (50–150%, in 10% steps). Its heart rate follows the power with a lag, up to 190 bpm.
+In ERG it spins at ~88 rpm whatever the gear, and its legs hold a limited torque: ask for more
+watts than they can push (a high target, or *easier* a few times) and the cadence sinks under
+the trainer's growing resistance until it stalls, as on a real trainer, unless ERG easing is on.
 
 ## First ride
 
@@ -695,6 +702,84 @@ flat rising to 95% on steep climbs, loses power grinding below ~60 rpm and spins
 When you end the ride you get a summary with an interval table, and the ride is saved under
 **Activities** with charts and a TCX download. Rides are also checkpointed every minute, so
 nothing is lost if the computer crashes.
+
+## ANT+
+
+ANT+ is optional: Bluetooth needs nothing extra, and without ANT+ installed the Devices tab
+simply says so. To use ANT+ devices you need a **USB ANT+ stick** (Garmin USB-m / USB2 ANT stick,
+CYCPLUS, Anself, any stick with USB id `0fcf:1008` or `0fcf:1009`) and the `ant` extra:
+
+```sh
+pip install "openride[ant]"          # or, in a checkout: .venv/bin/pip install -e ".[ant]"
+```
+
+It adds [openant](https://github.com/Tigge/openant) (MIT) and pyusb (BSD-3-Clause), which talk to
+the stick through **libusb**.
+
+**Supported devices** (the same roles as Bluetooth ones; mix them as you like):
+
+| ANT+ profile | Role in openride | What it does |
+| --- | --- | --- |
+| **FE-C** (fitness equipment: Tacx, Wahoo, Elite, Saris, Zwift Hub...) | Smart trainer | power, cadence, speed (and HR if the trainer relays it); simulation mode (grade, rolling resistance, wind resistance), ERG target power, rider and bike weight |
+| **Bicycle Power** (crank, pedal, hub meters) | Power meter, or a read-only trainer | power (page 16, or from wheel / crank torque), cadence |
+| **Heart Rate** | Heart rate | bpm |
+| **Speed & Cadence**, Cadence, Speed sensors | Speed / cadence | cadence (used before the power meter's or trainer's); wheel speed when the trainer reports none |
+
+Pair them in **Devices → Scan**: ANT+ devices are listed next to Bluetooth ones with their
+device number (*ANT+ trainer (FE-C) 12345*), and are remembered by it (`ant:fec:12345`). From
+the command line: `openride scan --ant`, then e.g. `openride pair trainer ant:fec:12345`
+(profiles: `fec`, `pwr`, `hr`, `spdcad`, `cad`, `spd`; roles `trainer`, `power`, `hr`, `cadence`).
+One stick serves every ANT+ device (8 channels on usual sticks; a scan borrows the free ones for
+a few seconds). Paired devices keep searching for their device number, so a sensor that sleeps
+or drops out comes back by itself, and if the stick is unplugged openride picks it up again
+when it is plugged back in.
+
+With an FE-C trainer and a separate power meter, **Rider → Recorded power** picks which one
+records your ride: *auto* and *power* use the power meter while it reports, *trainer* the trainer.
+The trainer is controlled either way.
+
+A scan's wildcard search finds **one device of each kind** (the first it hears). With two power
+meters or HR straps in the room, wake only yours, or pair by number (`openride pair power
+ant:pwr:NUMBER`; the number is on the device's packaging, or in its app).
+
+### Setup per system
+
+- **Linux:** install libusb (`sudo apt install libusb-1.0-0`, or your distribution's package)
+  and let your user open the stick with a udev rule, then unplug and replug it:
+
+  ```sh
+  echo 'SUBSYSTEM=="usb", ATTRS{idVendor}=="0fcf", ATTRS{idProduct}=="100[89]", MODE="0666"' \
+    | sudo tee /etc/udev/rules.d/42-ant-usb-stick.rules
+  sudo udevadm control --reload-rules
+  ```
+
+  If a kernel module (`usb_serial_simple`) grabs the stick, openant detaches it.
+- **macOS:** `brew install libusb`. No driver is needed. Quit Garmin Express and other ANT+ apps
+  (only one program can use the stick).
+- **Windows:** the stick needs the **WinUSB** driver: run [Zadig](https://zadig.akeo.ie/), pick
+  *Options → List All Devices*, choose the ANT stick (`ANT USB-m Stick` / `ANT USBStick2`, USB id
+  `0FCF 1009`/`1008`), select **WinUSB** and *Replace Driver*. pyusb also needs `libusb-1.0.dll` (from
+  [libusb.info](https://libusb.info), the `VS2019/MS64/dll` one for 64-bit Python) next to
+  `python.exe` or in `C:\Windows\System32`. Note that Garmin Express, Zwift and
+  TrainerRoad on Windows expect Garmin's own driver: with WinUSB on the stick they won't see it
+  (Zadig can put the original driver back).
+
+### Troubleshooting
+
+- **"ANT+ needs the optional extra"**: install `openride[ant]` (see above) and restart openride.
+- **"ANT+ needs libusb"**: install libusb for your system (see above).
+- **"no ANT+ USB stick found"**: plug it in (openride keeps looking every few seconds); on Windows
+  check the WinUSB driver with Zadig.
+- **"permission denied"** (Linux): add the udev rule above, then unplug and replug the stick.
+- **"in use by another program"**: close Garmin Express, Zwift, TrainerRoad, GoldenCheetah...
+- **A device stays at *connecting***: it isn't transmitting (pedal, wet the HR strap's contacts),
+  it is too far from the stick (use a USB extension cable to put the stick near the trainer:
+  USB 3 ports also disturb the 2.4 GHz radio), or another app on another computer holds the trainer.
+- **"all 8 ANT+ channels are in use"**: forget a device you don't use.
+
+What has been tested: the page decoding / encoding and the channel management, reconnects and
+error paths are covered by automated tests against a simulated ANT node; real-hardware testing of
+ANT+ is still to be done, so please report how your stick and devices behave.
 
 ## Zwift hardware notes
 
@@ -842,6 +927,35 @@ link, share token or privacy code is stored).
   (clear message on what is wrong, nothing saved), stored as `.zwo`, and can be edited and
   exported. At most 1 MB per file.
 - Zwift's own built-in workout library is Zwift's content and is not bundled.
+
+### ERG mode
+
+In ERG the trainer holds the watts whatever your cadence, so it brakes harder as your legs slow
+down: at 40 rpm a 250 W target takes twice the torque it does at 80 rpm, the legs slow further and
+you grind to a halt (the "spiral of death"; some trainers also drop out of ERG then). openride
+watches the cadence and eases the target before that happens (Settings, the *ERG* fields next to
+the trainer ones):
+
+- **Low cadence**: below the threshold (default 55 rpm) for 2 s at a target of half your FTP or
+  more, or cadence falling fast while the watts fall short, the target sent to the trainer drops
+  with the cadence (target × (cadence / 90)², never below 25% of FTP). The HUD shows
+  *Cadence low: easing ERG* with what the trainer is asked for and the full target.
+- **Ramp back**: once you spin above the threshold + 5 rpm for a second, the target climbs back
+  over the ramp time (default 5 s; never faster than 100 W/s), with *ERG back to …* on the HUD.
+- **Full stop**: no cadence and no power for a second releases the resistance (25% of FTP) and
+  shows *Spin up*; pedal again and it ramps back from there.
+- **Workout step-ups** are spread over a few seconds (default 3 s, 0 = at once); drops go out at
+  once. Small rises (ramps, +10 W) are not touched.
+- A trainer that reports no cadence is only released on a full stop (no watts). Turn easing
+  off to get the plain ERG of before.
+- **Pause / end**: the trainer is set to a flat road with no ERG, and the target goes back on
+  when you resume. ERG is also sent again every 5 s and after the trainer reconnects, so a
+  trainer that dropped out of ERG picks it up again.
+
+Rides record when ERG was eased: each second's sample keeps the planned `target` and adds
+`eased` (`low`, `stopped`, `ramp` or `step`) and `erg_w` (what the trainer was asked for); the
+summary has `erg_eased_s` and each interval `eased_s`, so a missed interval reads as eased, not
+as a weak one.
 
 ### Workout editor
 
@@ -1159,6 +1273,9 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/openride serve --sim
 ```
 
+- `tests/test_erg.py`: ERG at low cadence: easing after 2 s or a fast fall, full stops,
+  rate-limited ramps back, workout step-ups, easing off = plain ERG, the simulated trainer
+  stalling without easing and recovering with it, and what the ride records.
 - `tests/test_controls.py`: Zwift controller messages, the handshake (fake BLE client),
   button actions, and presses reaching the ride over the WebSocket.
 - `tests/test_accounts.py`: the accounts service: migrations, password rules, sign-up with
@@ -1223,6 +1340,8 @@ Because commercial use is restricted, this is not an OSI "open source" license.
 Third-party code keeps its own license: Three.js (vendored in `openride/web/vendor`: the r170 build,
 Sky.js, and from the same release's examples `GLTFLoader.js` and `BufferGeometryUtils.js`) is MIT
 licensed; Leaflet 1.9.4 (vendored in `openride/web/vendor/leaflet`, for the route builder's map) is
-BSD-2-Clause licensed; qrcode-generator (`openride/web/vendor/qrcode.js`) is MIT licensed. Map
+BSD-2-Clause licensed; qrcode-generator (`openride/web/vendor/qrcode.js`) is MIT licensed. The optional ANT+
+support (`openride[ant]`) uses openant (MIT) and pyusb (BSD-3-Clause), installed separately, not
+bundled. Map
 imagery, elevation data and routing services have their own terms of use (see the sections above);
 a commercial license for openride does not cover them.

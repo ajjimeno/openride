@@ -13,6 +13,7 @@ from xml.sax.saxutils import escape
 from . import config, osm, segments, zones
 from .ble.devices import DeviceManager
 from .config import Settings
+from .erg import ErgEase
 from .ble.protocol import SIM_GRADE_MAX, SIM_GRADE_MIN
 from .physics import G, BikeModel
 from .route import Route
@@ -26,8 +27,12 @@ log = logging.getLogger("openride.session")
 
 TICK_S = 0.25
 WRITE_WAIT_S = 0.1   # longest a trainer write may hold up a tick (the rest runs in the background)
+RELEASE_WAIT_S = 3.0  # longest pause / end waits to take the resistance off the trainer
 # rolling resistance relative to smooth tarmac
 SURFACE_CRR = {"paved": 1.0, "gravel": 2.6, "cobbles": 2.0}
+# races: everyone on the same rolling resistance (the race bots' race.bots.CRR), whatever their
+# settings or OpenStreetMap cache say about the road: a race is the same physics for all
+RACE_CRR = 0.004
 # Virtual gears: 24 ratios (chainring/cog), the same table as Zwift's virtual shifting
 # (Mixed Terrain range). A gear scales the force the trainer resists with by its ratio
 # relative to the real gear on the bike, like shifting a real drivetrain.
@@ -95,11 +100,15 @@ class RideSession:
         self.pacers: Optional["PacerGroup"] = None
         self._task: Optional[asyncio.Task] = None
         self._trainer_write: Optional[asyncio.Task] = None   # the trainer command in flight
+        self._release_task: Optional[asyncio.Task] = None    # taking the resistance off (pause)
         self._last_sample = 0.0
         self._last_ele = route.at(0).ele
         self._sent_grade: Optional[tuple[float, int, float]] = None   # (grade, gear, cw) last sent
         self._sent_at = 0.0
         self._sent_erg: Optional[float] = None
+        self._trainer_key: Optional[tuple[int, int]] = None   # (which trainer, its connection)
+        self.erg_ease = ErgEase()   # eases ERG when cadence drops (see erg.py)
+        self.clock: Callable[[], float] = time.monotonic   # trainer timing (tests step it)
 
     # ------------------------------------------------------------ control --
     async def start(self) -> None:
@@ -114,10 +123,37 @@ class RideSession:
     def pause(self) -> None:
         if self.state == "riding":
             self.state = "paused"
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            self._release_task = asyncio.create_task(self.release_trainer())
+
+    async def release_trainer(self) -> None:
+        """Paused or done: take the resistance off (flat road, no ERG), so a rider who stops
+        pedalling isn't left against the last ERG target or climb. Resuming sends it again."""
+        tr = self.devices.trainer
+        if self._trainer_write is not None and not self._trainer_write.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(self._trainer_write), RELEASE_WAIT_S)
+            except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                self._trainer_write.cancel()
+        self._sent_grade = self._sent_erg = None
+        self.erg_ease.reset()
+        if tr is None or not tr.controllable or tr.state != "connected":
+            return
+        # as the command in flight, so a quick resume's command waits for it and goes out after
+        self._trainer_write = task = asyncio.create_task(tr.set_grade(0.0, TRAINER_CRR, self.trainer_cw()))
+        try:
+            await asyncio.wait_for(asyncio.shield(task), RELEASE_WAIT_S)
+        except Exception:
+            log.warning("could not release the trainer", exc_info=True)
 
     async def stop(self) -> Optional[str]:
         if self._trainer_write is not None and not self._trainer_write.done():
             self._trainer_write.cancel()
+        if self.state != "finished":
+            await self.release_trainer()
         if self._task:
             self._task.cancel()
             try:
@@ -193,6 +229,7 @@ class RideSession:
             except Exception:
                 log.exception("tick failed")
             if self.state == "finished":
+                await self.release_trainer()
                 self.save()
                 self.on_finish(self)
                 return
@@ -293,7 +330,7 @@ class RideSession:
 
     def crr_factor(self, d: float) -> float:
         """Rolling resistance at `d` relative to smooth tarmac (pacers ride the same road)."""
-        return SURFACE_CRR.get(self.surface(d), 1.0) if self.scenery else 1.0
+        return SURFACE_CRR.get(self.surface(d), 1.0) if self.scenery and not self.race_event_id else 1.0
 
     def trainer_grade(self, grade: float) -> float:
         return self.trainer_params(grade)[0]
@@ -304,7 +341,7 @@ class RideSession:
         # the shelter builds and fades over about a second, not in steps
         self.draft += (self.draft_target - self.draft) * min(1.0, dt * 1.5)
         self.bike.cda = self.base_cda * (1.0 - self.draft)
-        self.bike.crr = self.base_crr * SURFACE_CRR.get(self.surface(), 1.0)
+        self.bike.crr = RACE_CRR if self.race_event_id else self.base_crr * self.crr_factor(self.distance)
         pos = self.route.at(self.distance)
         tr = self.devices.trainer
         if tr is not None:   # the simulated rider rides this road in this gear (real trainers: no-op)
@@ -345,13 +382,17 @@ class RideSession:
                 seg = info.get("index", -1)
             elif self.mode == "erg":
                 target = round(self.erg_watts)
-            self.samples.append({
+            sample = {
                 "t": round(time.time(), 1), "el": round(self.elapsed, 1),
                 "lat": round(new.lat, 7), "lon": round(new.lon, 7),
                 "ele": round(new.ele, 1), "dist": round(self.distance, 1), "speed": round(self.speed, 2),
                 "power": round(power), "cadence": round(r["cadence"]), "hr": round(r["hr"] or 0),
                 "grade": round(new.grade, 1), "target": target, "seg": seg, "gear": self.gear,
-            })
+            }
+            eased = self.erg_eased()
+            if eased:   # the trainer held less than "target": why, and what it was asked for
+                sample["eased"], sample["erg_w"] = eased["why"], eased["cmd_w"]
+            self.samples.append(sample)
             if len(self.samples) % 60 == 0:   # checkpoint every minute: survives a crash
                 try:
                     self.save()
@@ -362,16 +403,22 @@ class RideSession:
         tr = self.devices.trainer
         if tr is None or not tr.controllable or tr.state != "connected" or self.state != "riding":
             return
-        now = time.monotonic()
+        now = self.clock()
+        key = (id(tr), getattr(tr, "epoch", 0))
+        if key != self._trainer_key:    # another trainer, or this one reconnected: it knows nothing
+            self._trainer_key, self._sent_grade, self._sent_erg = key, None, None
         erg = self.erg_watts if self.mode == "erg" else None
         if self.workout is not None:
             target, info = self.workout_target()
             if not info.get("done"):
                 erg = target if self.workout_erg else None
+        r = self.devices.readings()
+        erg = self.erg_ease.update(erg, r.get("cadence", 0.0), r.get("power", 0.0), now, self.settings)
         if erg is not None:
-            if (self._sent_erg is None or abs(self._sent_erg - erg) >= 2) \
+            # on a change, and every 5 s anyway (a trainer may have dropped ERG)
+            if (self._sent_erg is None or abs(self._sent_erg - erg) >= 2 or now - self._sent_at > 5.0) \
                     and await self._write(lambda: tr.set_target_power(erg)):
-                self._sent_erg, self._sent_grade = erg, None
+                self._sent_erg, self._sent_grade, self._sent_at = erg, None, now
             return
         g, crr, cw = self.trainer_params(self.route.at(self.distance).grade)
         g = round(g, 2)                      # FTMS carries 0.01 %
@@ -385,22 +432,36 @@ class RideSession:
             if await self._write(lambda: tr.set_grade(g, crr, cw)):
                 self._sent_grade, self._sent_at, self._sent_erg = (g, self.gear, cw), now, None
 
+    def erg_eased(self) -> Optional[dict]:
+        """While ERG is eased below its target: why ("low" cadence, "stopped", "ramp" back,
+        "step" spread out), the target and what the trainer is asked for; else None."""
+        e = self.erg_ease
+        why = e.eased
+        if why is None or self.state != "riding":
+            return None
+        return {"why": why, "target_w": round(e.target), "cmd_w": round(e.cmd)}
+
     async def _write(self, command) -> bool:
         """Send one trainer command without holding up the ride. A trainer can take up to
         3 s to confirm a write; the ride loop waits at most WRITE_WAIT_S and the write carries on
         in the background. While one is in flight no other is started (False: try again on a
-        later tick, with whatever is wanted by then)."""
+        later tick, with whatever is wanted by then). A command that fails (or returns False)
+        forgets what was sent, so it is sent again."""
         if self._trainer_write is not None and not self._trainer_write.done():
             return False
 
         async def run():
             try:
-                await command()
+                ok = await command()
             except Exception:
                 log.exception("trainer write failed")
-        self._trainer_write = asyncio.create_task(run())
-        await asyncio.wait({self._trainer_write}, timeout=WRITE_WAIT_S)
-        return True
+                ok = False
+            if ok is False:     # not taken: whatever is wanted goes out again on the next tick
+                self._sent_grade = self._sent_erg = None
+            return ok is not False
+        self._trainer_write = task = asyncio.create_task(run())
+        await asyncio.wait({task}, timeout=WRITE_WAIT_S)
+        return not task.done() or task.result()
 
     # --------------------------------------------------------- reporting --
     def snapshot(self) -> dict:
@@ -429,6 +490,7 @@ class RideSession:
             "surface": self.surface(),
             "pacers": self.pacers.state(self.elapsed, self.distance) if self.pacers else None,
             "markers": len(self.markers),
+            "erg_eased": self.erg_eased(),
         }
 
     def summary(self) -> dict:
@@ -455,6 +517,7 @@ class RideSession:
             "workout": self.workout.name if self.workout else None,
             "workout_id": self.workout.id if self.workout else None,
             "workout_scale": self.workout_scale if self.workout else None,
+            "erg_eased_s": sum(1 for x in self.samples if x.get("eased") in ("low", "stopped", "ramp")),
             **({"race": self.race} if self.race else {}),
             **({"markers": self.markers} if self.markers else {}),
             **({"pacers": self.pacers.summary(self.elapsed, self.distance, self._at_finish())}
@@ -490,6 +553,7 @@ class RideSession:
                 "avg_hr": round(sum(hrs) / len(hrs)) if hrs else 0, "max_hr": max(hrs) if hrs else 0,
                 "avg_cadence": round(sum(cads) / len(cads)) if cads else 0,
                 "distance_m": round(ss[-1]["dist"] - ss[0]["dist"], 1),
+                "eased_s": sum(1 for x in ss if x.get("eased") in ("low", "stopped", "ramp")),
             })
         return out
 
