@@ -414,6 +414,12 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
                   " && !document.querySelector('#summary').classList.contains('hidden')", 20, "sign-up dialog")
     await b.js("document.querySelector('#su-ok').click();")
     await b.until(f"document.querySelector('{card} button[data-act=ride]')", 20, "Ride button after signing up")
+    # the organiser's Riders list (we made this event): our own row, without Remove / Ban
+    await b.until(f"document.querySelector('{card} button[data-act=riders]')", 20, "the organiser's Riders button")
+    await b.js(f"document.querySelector('{card} button[data-act=riders]').click();")
+    await b.until("document.querySelector('#summary .ev-riders tr[data-rid]') && document.querySelector('#er-close')"
+                  " && !document.querySelector('#summary .ev-riders [data-er]')", 20, "the organiser's Riders list")
+    await b.js("document.querySelector('#er-close').click();")
     if shots:
         await b.shot(shots / "race-calendar.png")
     await b.js(f"document.querySelector('{card} button[data-act=ride]').click();")
