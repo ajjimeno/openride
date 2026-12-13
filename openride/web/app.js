@@ -10,6 +10,7 @@ import { initBuilder } from './builder.js';
 import { initWorkoutEditor } from './workout-editor.js';
 import { initCompanionSettings } from './companion-settings.js';
 import { initMotivation } from './motivation.js';
+import { initRideAssist } from './ride-assist.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -31,6 +32,7 @@ applyLook(kitLook(...oldKit()));
 let lookEditor = null;
 const street = new StreetView($('#street'));
 const sound = new RideSound();
+const rideAssist = initRideAssist({ sound, esc });   // dropout warnings, auto-pause, workout cues
 const app = {
   routes: [], workouts: [], settings: {}, devices: [],
   routeId: null, workoutId: null, route: null, riding: false, last: null, ftp: 200,
@@ -458,6 +460,9 @@ const FIELDS = [
   ['auto_upload_intervals', 'Upload every ride to intervals.icu', 'check'],
   ['scenery_from_osm', 'Buildings, guardrails, bridges and road widths (OpenStreetMap)', 'check'],
   ['accounts_url', 'openride accounts address (empty: no online account)', 'url'],
+  ['auto_pause', 'Auto-pause: stop the ride clock when you stop pedalling (never in races or group rides)', 'check'],
+  ['auto_pause_s', 'Auto-pause after stopped for (s)', 'number', 0.5],
+  ['dropout_warn_s', 'Warn when a sensor sends nothing for (s)', 'number', 1],
   ['training_enabled', 'Training & progress: Progress tab, FTP estimates and training plans', 'check'],
   ['motivation_enabled', 'Goals & achievements: weekly / monthly goals, achievements and the looks they unlock', 'check'],
 ];
@@ -492,6 +497,7 @@ async function loadSettings() {
     <p class="hint full">Street-level photos follow you along the route next to the 3D view. Mapillary is open and free
      (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills
      Street View loads beyond its free monthly quota. Coverage on remote roads varies.</p>
+     <div id="ra-settings" class="full"></div>
      <div id="look-editor" class="full"></div>
      <label>Graphics quality<select id="quality">${['tablet', 'low', 'medium', 'high'].map(q => `<option ${q === quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
      <p class="hint full">Graphics: <b>tablet</b> for Amazon Fire and other budget tablets, <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent
@@ -507,6 +513,7 @@ async function loadSettings() {
      <div class="full"><button class="primary" type="submit">Save</button></div>`;
   if (lookEditor) lookEditor.dispose();
   lookEditor = mountLookEditor($('#look-editor'), app.look, (l) => { app.look = l; applyLook(l); }, touchOnly ? null : mountRiderPreview);
+  rideAssist.mountSettings($('#ra-settings'));
   refreshStrava();
   refreshAccount();
   training.configure(app.settings);
@@ -700,6 +707,7 @@ async function showActivity(id) {
   m.innerHTML = `<div class="box wide"><h2>${esc(s.route_name)}</h2>
     <div class="hint">${new Date(s.start * 1000).toLocaleString()}${s.workout ? ` · workout <b>${esc(s.workout)}</b>${s.workout_scale && s.workout_scale !== 1 ? ` at ${Math.round(s.workout_scale * 100)}%` : ''}` : ''} · FTP ${s.ftp ?? '--'} W</div>
     ${statsGrid(s)}
+    ${rideAssist.summaryBlock(s)}
     <canvas id="act-chart" style="width:100%;height:180px"></canvas>
     ${segmentTable(s.segments)}
     ${intervalTable(a.intervals)}
@@ -743,6 +751,7 @@ function enterHud(rideRoute, { workout = null, spectator = false, racing = false
   $('#street').classList.toggle('hidden', !street.enabled || spectator);
   if (racing) { world.setGhost(false); $('#m-ghost-box').classList.add('hidden'); }
   pacers.enter(racing || spectator);
+  rideAssist.enter({ racing, workout });
   world.setPreview(false);
   world.dist = 0; world.targetDist = 0;
   setTimeout(drawHudProfile, 50);
@@ -848,7 +857,7 @@ function updateHud(s) {
   $('#m-speed').textContent = s.speed_kmh.toFixed(1);
   $('#m-dist').textContent = (s.distance / 1000).toFixed(2);
   $('#m-remain').textContent = `${Math.max(0, (s.route_length - s.distance) / 1000).toFixed(1)} km to go`;
-  $('#m-time').textContent = fmtTime(s.elapsed);
+  $('#m-time').textContent = fmtTime(s.clock ?? s.elapsed);   // stops while auto-paused
   $('#m-avg').textContent = `avg ${s.avg_power} W · ${s.climbed} m ↑`;
   const ge = $('#m-grade'); ge.textContent = s.grade.toFixed(1);
   ge.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
@@ -875,7 +884,8 @@ function updateHud(s) {
     }
   }
   const labels = { ready: 'Ready — pedal or press Start', riding: 'Riding', paused: 'Paused', finished: 'Finished' };
-  $('#ride-state').textContent = labels[s.state] || s.state;
+  $('#ride-state').textContent = s.auto_pause && s.auto_pause.paused && s.state === 'riding' ? 'Auto-paused' : labels[s.state] || s.state;
+  rideAssist.onState(s);
   $('#btn-go').innerHTML = s.state === 'riding' ? 'Pause <kbd>Space</kbd>' : (s.state === 'ready' ? 'Start' : 'Resume') + ' <kbd>Space</kbd>';
   $('#erg-box').classList.toggle('hidden', s.mode !== 'erg' || !!s.workout);
   $('#erg-w').textContent = `${Math.round(s.erg_watts)} W`;
@@ -968,7 +978,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'v') toggleStreet();
   else if (k === 'f') $('#street').classList.toggle('big');
   else if (k === 'm') toggleSound();
-  sound.start();   // any key counts as the user gesture audio needs
+  sound.start(); rideAssist.cues.prime();   // any key counts as the user gesture audio needs
 });
 
 function showSummary(m) {
@@ -984,6 +994,7 @@ function showSummary(m) {
     ${training.summaryBlock(s, m.activity_id)}
     ${motivation.summaryBlock(s, m.activity_id)}
     ${statsGrid(s)}
+    ${rideAssist.summaryBlock(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
     <div class="row">${m.activity_id ? `<span class="hint">Saved.</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">Download TCX</a> <button id="sum-detail">Charts</button> ${uploadButtons(m.activity_id, s)}` : '<p class="hint">Nothing was recorded.</p>'}
@@ -1117,7 +1128,7 @@ const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProf
 const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, race, pacers, builder, workoutEditor, motivation, companion, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, rideAssist, race, pacers, builder, workoutEditor, motivation, companion, mockRace: (o) => race.mockRace(o) };
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();
