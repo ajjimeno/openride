@@ -703,9 +703,9 @@ async def motivation_step(b: Browser, shots: Path | None) -> None:
     unlocked = await b.js("return [...document.querySelectorAll('#look-editor select[data-k=badge] option')]"
                           ".filter(o => !o.disabled && !o.hidden).map(o => o.value);")
     assert "first" in unlocked, f"the First ride badge should be unlocked: {unlocked}"
-    n = await b.js("return [document.querySelectorAll('#mot-box .mot-ach.earned').length / 2,"
+    n = await b.js("return [document.querySelector('#mot-box .mot-head .hint').textContent,"
                    " document.querySelectorAll('#look-editor option[disabled]').length];")
-    print(f"  goals & achievements: ~{n[0]:.0f} earned, goal rings drawn, {n[1]} looks locked in the editor")
+    print(f"  goals & achievements: {n[0]}, goal rings drawn, {n[1]} looks locked in the editor")
     if shots:
         await b.js("document.querySelector('#mot-box details').open = true;")
         await b.shot(shots / "motivation-rider-tab.png")
