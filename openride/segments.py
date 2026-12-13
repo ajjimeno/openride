@@ -107,14 +107,31 @@ def _track(samples: list[dict]) -> tuple[list[float], list[float]]:
     return t, d
 
 
-def time_segments(samples: list[dict], climbs: list[dict]) -> list[dict]:
-    """Times for each climb this ride completed, with average power / HR on it."""
+def _best_crossing(t: list[float], d: list[float], c: dict, lap_m: Optional[float]):
+    """(t0, t1) of the fastest time up climb `c`: on a loop route (lap_m) every lap's
+    crossing counts, otherwise the first one."""
+    best = None
+    laps = int(d[-1] // lap_m) + 1 if lap_m and lap_m > 0 and d else 1
+    for k in range(laps):
+        off = k * lap_m if lap_m else 0.0
+        t0, t1 = _time_at(t, d, c["start_m"] + off), _time_at(t, d, c["end_m"] + off)
+        if t0 is None or t1 is None or t1 <= t0:
+            continue
+        if best is None or t1 - t0 < best[1] - best[0]:
+            best = (t0, t1)
+    return best
+
+
+def time_segments(samples: list[dict], climbs: list[dict], lap_m: Optional[float] = None) -> list[dict]:
+    """Times for each climb this ride completed, with average power / HR on it. On a loop
+    route (lap_m = its length) each climb is timed on every lap and the best lap is kept."""
     t, d = _track(samples)
     out = []
     for c in climbs:
-        t0, t1 = _time_at(t, d, c["start_m"]), _time_at(t, d, c["end_m"])
-        if t0 is None or t1 is None or t1 <= t0:
+        crossing = _best_crossing(t, d, c, lap_m)
+        if crossing is None:
             continue
+        t0, t1 = crossing
         on = [x for x in samples if t0 <= x.get("el", -1) <= t1]
         pw = [x["power"] for x in on if "power" in x]
         hr = [x["hr"] for x in on if x.get("hr")]
@@ -154,12 +171,14 @@ class SegmentTracker:
     """Live climb info during a ride: which climb you're on or heading to, and how your
     time on it compares with your best, metre by metre."""
 
-    def __init__(self, climbs: list[dict], bests: dict[str, dict], load_track):
+    def __init__(self, climbs: list[dict], bests: dict[str, dict], load_track,
+                 lap_m: Optional[float] = None):
         self.climbs = climbs
+        self.lap_m = lap_m if lap_m and lap_m > 0 else None    # loop routes: climbs come round again
         self.bests = bests
         self._load_track = load_track     # activity id -> (t, d) track, or None
         self._tracks: dict[str, Optional[tuple]] = {}
-        self._entered: dict[str, float] = {}   # climb id -> your elapsed time at its start
+        self._entered: dict[tuple, float] = {}   # (climb id, lap) -> your elapsed time at its start
 
     def _pb_track(self, aid: str):
         if aid not in self._tracks:
@@ -169,18 +188,24 @@ class SegmentTracker:
     def state(self, elapsed: float, distance: float) -> Optional[dict]:
         if not self.climbs:
             return None
+        lap = 0
+        if self.lap_m:
+            lap, distance = divmod(distance, self.lap_m)
         cur = next((c for c in self.climbs if c["start_m"] <= distance < c["end_m"]), None)
         if cur is None:
             nxt = next((c for c in self.climbs if c["start_m"] > distance), None)
+            ahead = None if nxt is None else nxt["start_m"] - distance
+            if nxt is None and self.lap_m:           # the first climb of the next lap
+                nxt = self.climbs[0]
+                ahead = nxt["start_m"] + self.lap_m - distance
             if nxt is None:
                 return None
             return {"phase": "next", "id": nxt["id"], "name": nxt["name"], "category": nxt["category"],
                     "length_m": nxt["length_m"], "avg_grade": nxt["avg_grade"],
-                    "in_m": round(nxt["start_m"] - distance), "index": self.climbs.index(nxt) + 1,
+                    "in_m": round(ahead), "index": self.climbs.index(nxt) + 1,
                     "count": len(self.climbs),
                     "pb_s": self.bests.get(nxt["id"], {}).get("time_s")}
-        self._entered.setdefault(cur["id"], elapsed)
-        t_in = elapsed - self._entered[cur["id"]]
+        t_in = elapsed - self._entered.setdefault((cur["id"], lap), elapsed)
         out = {"phase": "on", "id": cur["id"], "name": cur["name"], "category": cur["category"],
                "length_m": cur["length_m"], "avg_grade": cur["avg_grade"],
                "to_top_m": round(cur["end_m"] - distance), "time_s": round(t_in, 1),
