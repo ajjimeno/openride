@@ -7,7 +7,9 @@ Strava: OAuth with the rider's own API application (strava.com/settings/api; any
 "Authorization Callback Domain" works because localhost / 127.0.0.1 are always allowed).
 Tokens live in strava_token.json next to settings.json, are refreshed when they expire, and
 the newest refresh token is always kept (Strava rotates them). Uploads are processed
-asynchronously by Strava, so we poll until the activity exists.
+asynchronously by Strava, so we poll until the activity exists. Connecting also asks to
+read your routes and activities (all optional on Strava's page): Routes → Import from link
+uses that to fetch a Strava route or ride (linkimport.py), with the token sent to Strava only.
 """
 from __future__ import annotations
 
@@ -73,7 +75,7 @@ def strava_authorize_url(client_id: str, redirect_uri: str) -> str:
     _pending_states[state] = time.time()
     return STRAVA_AUTH + "?" + urlencode({
         "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code",
-        "approval_prompt": "auto", "scope": "activity:write,read", "state": state})
+        "approval_prompt": "auto", "scope": "activity:write,read,read_all,activity:read_all", "state": state})
 
 
 def check_state(state: str) -> bool:
