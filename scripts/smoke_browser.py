@@ -19,6 +19,8 @@ sample GPX and workout through the HTTP API, then in Chrome:
     it from the waiting room through the gun, checks the leaderboard and the competitors in
     3D, sends a preset message, follows a bot, abandons, then watches the race as a
     spectator and leaves
+  * route builder: draws a route with three points (straight lines: no routing service is
+    contacted), undo / redo, saves it, rides it; then browses the famous-climb library
 Any uncaught exception or console.error (other than missing map tiles) fails the run.
 Needs Google Chrome / Chromium. Map tiles need internet, but missing tiles don't fail it.
 """
@@ -283,6 +285,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
             await b.shot(shots / "smoke-activity.png")
         await pacer_step(b, shots)
         await race_step(b, ids, shots)
+        await builder_step(b, shots)
         return b.errors
     except Exception:
         if b:
@@ -478,6 +481,63 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
     await b.js("document.querySelector('#race-leave').click();")
     await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.openride.race.active", 20, "left the race")
     print("  watched the race as a spectator")
+
+
+async def builder_step(b: Browser, shots: Path | None) -> None:
+    """Build a route on the map in straight-line mode, save it, ride it; browse the climbs."""
+    await b.js("document.querySelector('[data-tab=routes]').click(); document.querySelector('#btn-build').click();")
+    await b.until("window.L && window.openride.builder.map && !document.querySelector('#builder').classList.contains('hidden')",
+                  30, "the builder map")
+    # three clicks beside a sample route (its terrain tiles are cached), drawn as straight lines
+    await b.js("""const B = window.openride.builder, r = window.openride.app.route.points;
+      B.setMode('straight'); B.map.setView([r[0][0], r[0][1]], 14);
+      for (const i of [0, 60, 120]) B.map.fire('click', { latlng: L.latLng(r[i][0] + 0.0005, r[i][1]) });""")
+    await b.until("window.openride.builder.state.wps.length === 3 && window.openride.builder.idle()", 40, "the builder's preview")
+    await b.js("window.openride.builder.undo();")
+    await b.until("window.openride.builder.state.wps.length === 2", 10, "undo")
+    await b.js("window.openride.builder.redo();")
+    await b.until("window.openride.builder.state.wps.length === 3 && window.openride.builder.idle()", 30, "redo")
+    stats = await b.js("return [document.querySelector('#bd-dist').textContent, document.querySelector('#bd-gain').textContent,"
+                       " document.querySelectorAll('#bd-map .bd-pt').length, document.querySelectorAll('#bd-map path').length];")
+    assert float(stats[0]) > 0.5 and stats[2] == 3 and stats[3] >= 2, f"builder not drawn: {stats}"
+    print(f"  built a route: {stats[0]} km, {stats[1]} m climbing, {stats[2]} points")
+    await asyncio.sleep(2)
+    if shots:
+        await b.shot(shots / "builder.png")
+    await b.js("document.querySelector('#bd-name').value = 'Smoke built route'; document.querySelector('#bd-save').click();")
+    await b.until("document.querySelector('#builder').classList.contains('hidden') && window.openride.app.route"
+                  " && window.openride.app.route.name === 'Smoke built route' && window.openride.world.routeId === window.openride.app.route.id"
+                  " && window.openride.world.geo", 60, "the built route saved and selected")
+    built = await b.js("return window.openride.app.route.built.waypoints.length;")
+    assert built == 3, f"waypoints not kept: {built}"
+    await b.js("window.openride.app.workoutId = null; document.querySelector('#ghost').value = ''; document.querySelector('#btn-ride').click();")
+    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "built route ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 5", 40, "riding the built route")
+    await asyncio.sleep(2)
+    if shots:
+        await b.shot(shots / "builder-ride.png")
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 60, "built route summary")
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+    print("  rode the built route")
+    # the famous-climb library: browse and search (adding one needs the routing service)
+    await b.js("document.querySelector('#btn-climbs').click();")
+    await b.until("document.querySelectorAll('#climbs-dialog tbody tr[data-id]').length >= 30", 20, "the climb list")
+    await b.js("const q = document.querySelector('#cl-q'); q.value = 'ventoux'; q.dispatchEvent(new Event('input'));")
+    await b.until("document.querySelectorAll('#climbs-dialog tbody tr[data-id]').length === 3", 10, "climb search")
+    await b.js("const q = document.querySelector('#cl-q'); q.value = ''; q.dispatchEvent(new Event('input'));"
+               "const c = document.querySelector('#cl-country'); c.value = 'Belgium'; c.dispatchEvent(new Event('change'));")
+    await b.until("document.querySelectorAll('#climbs-dialog tbody tr[data-id]').length >= 3", 10, "climb country filter")
+    if shots:
+        await b.js("const c = document.querySelector('#cl-country'); c.value = ''; c.dispatchEvent(new Event('change'));")
+        await b.shot(shots / "climbs.png")
+    await b.js("document.querySelector('#cl-close').click(); document.querySelector('#btn-link').click();")
+    await b.until("!document.querySelector('#link-row').classList.contains('hidden')", 10, "the link import row")
+    if shots:
+        await b.shot(shots / "link-import.png")
+    print("  browsed the famous climbs and opened the link import")
 
 
 def main() -> int:
