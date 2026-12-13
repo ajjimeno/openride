@@ -563,13 +563,18 @@ const RINGS = {
 };
 
 // The body is one skinned mesh (rider-body.js); the shoes are separate (their own texture).
+// Its regions map onto the atlas: the jersey artwork round the torso, a column per limb.
+const ATLAS_UV = {
+  uv: (region, v, f) => (region === 'jersey' ? [f * JW / AW, v] : [colU(COL[region]), v]),
+  key: (region) => region,
+};
 function bodyGeos(detail) {
   return cached('body:' + detail, () => {
     const hi = detail === 'high';
     const shoe = loft(RINGS.shoe, hi ? 16 : 10);
     shoe.rotateX(-Math.PI / 2); shoe.translate(0, -0.003, 0);
     return {
-      body: bodyGeometry(detail, { col: (name) => colU(COL[name]), jerseyU: JW / AW }),
+      body: bodyGeometry(detail, ATLAS_UV),
       hair: hairGeometry(detail), shoe,
     };
   });
@@ -839,6 +844,8 @@ function poseBones(O, D, bn, rel) {
     bone(bn['upper' + k], A.sh, A.el, gs, gs, REST.upper);
     bone(bn['fore' + k], A.el, A.wrist, gs, gs, REST.fore);
     bone(bn['hand' + k], A.wrist, A.tip, s, s, REST.hand, HAND_HINT);
+    const ft = bn['foot' + k];
+    ft.position.copy(J.pedal); ft.rotation.set(J.pitch, 0, O.roll); ft.scale.setScalar(s);
     if (!rel) continue;
     const lr = bn['legRoot' + k], ar = bn['armRoot' + k];
     lr.position.copy(J.hip); lr.quaternion.copy(bn.pelvis.quaternion).multiply(rel.leg[i]); lr.scale.set(gs, s, gs);
@@ -961,7 +968,7 @@ function lowGeos(D, kind) {
     const r = 6, { seatTop, headTop, headBot, saddle, front } = D;
     const cyl = (a, b, ra, name) => paintCell(placed(unitCyl(ra, ra, r, true), a, b), name);
     const wheel = (p) => paintCell(at(new THREE.TorusGeometry(WHEEL_R - 0.018, 0.02, 4, 20), p, [0, Math.PI / 2, 0]), 'dark');
-    const bike = merge([
+    return merge([
       cyl(BB, seatTop, 0.02, 'frame'), cyl(seatTop, headTop, 0.019, 'frame'), cyl(BB, headBot, 0.026, 'frame'), cyl(headBot, headTop, 0.024, 'frame'),
       cyl(headBot, front, 0.014, 'frame'), cyl(BB, REAR_AXLE, 0.013, 'frame'), cyl(seatTop, REAR_AXLE, 0.011, 'frame'),
       wheel(REAR_AXLE), wheel(front),
@@ -969,41 +976,40 @@ function lowGeos(D, kind) {
       cyl(headTop, D.stemEnd, 0.016, 'dark'), cyl(new V3(-D.barX, D.stemEnd.y, D.stemEnd.z), new V3(D.barX, D.stemEnd.y, D.stemEnd.z), 0.014, 'tape'),
       ...[-1, 1].map(s => cyl(new V3(s * D.barX, D.stemEnd.y, D.stemEnd.z), new V3(s * D.barX, D.stemEnd.y - 0.12, D.stemEnd.z - 0.1), 0.013, 'tape')),
     ]);
-    // the body from the pelvis up, head included, in metres for the nominal posture (y along the back)
-    const torso = paintCell(loft([[0, 0.13, 0.11], [0.25, 0.135, 0.1], [0.45, 0.155, 0.1], [0.5, 0.12, 0.08], [0.52, 0.05, 0.05]], 8), 'jersey');
-    const pelvis = paintCell(new THREE.SphereGeometry(0.15, 8, 6).scale(1.05, 0.78, 1), 'shorts');
-    const head = paintCell(at(new THREE.SphereGeometry(0.105, 8, 6), new V3(0, 0.62, -0.06), null, [0.95, 0.95, 1.2]), 'helmet');
-    const face = paintCell(at(new THREE.SphereGeometry(0.09, 8, 6), new V3(0, 0.6, -0.09)), 'skin');
-    const limb = (rr, name, r2 = rr) => paintCell(new THREE.CylinderGeometry(r2, rr, 1, 6, 1, false).translate(0, 0.5, 0), name);
-    return { bike, body: merge([torso, pelvis, head, face]), thigh: limb(0.075, 'shorts', 0.05), shin: limb(0.045, 'skin', 0.034),
-      arm: limb(0.036, 'jersey', 0.026), foot: paintCell(new THREE.BoxGeometry(0.08, 0.06, 0.24), 'shoe') };
   });
 }
+// the low-detail body: the same skinned body with fewer rings, one palette colour per region
+function lowBody(sock) {
+  const name = (region, v) => ({
+    jersey: v < 0.2 ? 'shorts' : 'jersey', thigh: v < 0.84 ? 'shorts' : 'skin', shin: v < SOCK_TOP[sock] ? 'skin' : 'sock',
+    upper: v < 0.68 ? 'jersey' : 'skin', fore: v < 0.9 ? 'skin' : 'dark', hand: 'dark',
+  }[region] || region);
+  return cached('lowbody:' + sock, () => bodyGeometry('low', { uv: (region, v) => cell(name(region, v)), key: name }));
+}
 function buildLow(L, D) {
-  const group = new THREE.Group(), G = lowGeos(D, L.bike.wheels);
+  const group = new THREE.Group();
   let mat = lowMaterial(L);
-  const all = [];
-  const mk = (g) => { const m = new THREE.Mesh(g, mat); group.add(m); all.push(m); return m; };
-  const bike = mk(G.bike), body = mk(G.body);
-  const legs = [0, 1].map(() => ({ thigh: mk(G.thigh), shin: mk(G.shin), foot: mk(G.foot) }));
-  const arms = [0, 1].map(() => mk(G.arm));
+  const bike = new THREE.Mesh(lowGeos(D, L.bike.wheels), mat); group.add(bike);
+  const body = new THREE.Group(); group.add(body);
+  const bones = BONE_NAMES.map((n) => { const b = new THREE.Bone(); b.name = n; body.add(b); return b; });
+  const bn = Object.fromEntries(BONE_NAMES.map((n, i) => [n, bones[i]]));
+  const skin = new THREE.SkinnedMesh(lowBody(L.socks.height), mat);
+  skin.bind(new THREE.Skeleton(bones, BIND.map(o => new THREE.Matrix4().makeTranslation(-o.x, -o.y, -o.z))), new THREE.Matrix4());
+  skin.boundingSphere = new THREE.Sphere(new V3(0, 0.85, -0.1), 1.25);
+  body.add(skin);
   const sh = new THREE.Mesh(cached('blob', () => new THREE.CircleGeometry(0.7, 24)), cached('blobMat', () => new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })));
   sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.02, -0.09); sh.scale.set(0.45, 1.45, 1);
   group.add(sh);
-  const s = D.s, g = D.g;
+  const rel = anchors(D);
   function apply(O) {
     bike.rotation.z = O.roll;
-    orient(body, O.hip, O.top, g * s, g * s, null);
-    body.scale.y = s;
-    for (let i = 0; i < 2; i++) {
-      const J = O.legs[i], A = O.arms[i];
-      orient(legs[i].thigh, J.hip, J.knee, g * s, g * s);
-      orient(legs[i].shin, J.knee, J.ankle, g * s, g * s);
-      legs[i].foot.position.copy(J.pedal); legs[i].foot.position.y += 0.035; legs[i].foot.rotation.set(J.pitch, 0, O.roll);
-      orient(arms[i], A.sh, A.wrist, g * s, g * s);
-    }
+    poseBones(O, D, bn, rel);
   }
-  return { group, apply, setLook: (L2) => { mat = lowMaterial(L2); for (const m of all) m.material = mat; }, dispose: () => {} };
+  return {
+    group, apply, body,
+    setLook: (L2) => { mat = lowMaterial(L2); bike.material = mat; skin.material = mat; if (L2.socks.height !== L.socks.height) { skin.geometry = lowBody(L2.socks.height); } L = L2; },
+    dispose: () => {},
+  };
 }
 
 // --------------------------------------------------------- glTF rider body --

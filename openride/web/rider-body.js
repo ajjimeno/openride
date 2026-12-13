@@ -17,7 +17,7 @@ const gauss = (x, s) => Math.exp(-(x / s) * (x / s));
 // bone indices
 export const BONE_NAMES = ['pelvis', 'chest', 'neck', 'head',
   'legRootL', 'thighL', 'shinL', 'legRootR', 'thighR', 'shinR',
-  'armRootL', 'upperL', 'foreL', 'handL', 'armRootR', 'upperR', 'foreR', 'handR'];
+  'armRootL', 'upperL', 'foreL', 'handL', 'armRootR', 'upperR', 'foreR', 'handR', 'footL', 'footR'];
 export const B = Object.fromEntries(BONE_NAMES.map((n, i) => [n, i]));
 
 // rest lengths (m) of the bones that stretch between two joints; LUMBAR is where the pelvis bone
@@ -42,6 +42,7 @@ export const BIND = (() => {
     o[B['upper' + s]] = new V3(ARM_X[i], 0, 0);
     o[B['fore' + s]] = new V3(ARM_X[i], REST.upper, 0);
     o[B['hand' + s]] = new V3(ARM_X[i], REST.upper + REST.fore, 0);
+    o[B['foot' + s]] = new V3(LEG_X[i], -2, 0);
   }
   return o;
 })();
@@ -78,19 +79,20 @@ const ARM = [
 ];
 
 // ------------------------------------------------------------------ builders --
-// A loft of rings along y. `col(y)` gives the atlas column (or null for the jersey artwork), v(y)
-// the texture v, w(y, x, z) the bone weights [[bone, w], ...], c(y, th) a colour multiplier.
-// Where the column changes the ring is doubled, so the texture doesn't smear between columns.
+// A loft of rings along y. uv(y, f, yr) gives the texture coordinates at height y, f round the
+// ring, for the region (texture column or colour) at height yr; uv.key(y) names that region.
+// w(y, x, z) gives the bone weights [[bone, w], ...], c(y, th) a colour multiplier. Where the
+// region changes the ring is doubled, so the texture doesn't smear from one to the next.
 function loftPart(rings, radial, { side = 1, uv, w, c = null }) {
   const pos = [], uvs = [], idx = [], sk = [], sw = [], col = [], n = radial + 1;
-  let count = 0, prevKey = null;
-  const emit = (ring, key) => {
+  let count = 0, prevKey = null, prevY = 0;
+  const emit = (ring, yr) => {
     const [y, rx, zp, zn, ox = 0, oz = 0, e = 2] = ring;
     for (let j = 0; j <= radial; j++) {
       const th = j / radial * Math.PI * 2, s = Math.sin(th), co = Math.cos(th), p = 2 / e;
       const x = side * ox + rx * Math.sign(s) * Math.abs(s) ** p, z = oz + (co >= 0 ? zp : zn) * Math.sign(co) * Math.abs(co) ** p;
       pos.push(x, y, z);
-      const [u, v] = uv(y, j / radial, key);
+      const [u, v] = uv(y, j / radial, yr);
       uvs.push(u, v);
       const ws = w(y, x * side, z);
       sk.push(ws[0][0], ws[1] ? ws[1][0] : 0, 0, 0); sw.push(ws[0][1], ws[1] ? ws[1][1] : 0, 0, 0);
@@ -101,9 +103,9 @@ function loftPart(rings, radial, { side = 1, uv, w, c = null }) {
   };
   for (const ring of rings) {
     const key = uv.key ? uv.key(ring[0]) : 0;
-    if (prevKey !== null && key !== prevKey) emit(ring, prevKey);
-    emit(ring, key);
-    prevKey = key;
+    if (prevKey !== null && key !== prevKey) emit(ring, prevY);
+    emit(ring, ring[0]);
+    prevKey = key; prevY = ring[0];
   }
   for (let r = 0; r < count - 1; r++)
     for (let j = 0; j < radial; j++) {
@@ -173,6 +175,7 @@ function tubePart(points, r, radial, segs, { uvAt, bone, c = null }) {
 
 // a rigid geometry (three.js primitive) on one bone, painted one texel and tinted
 function rigid(geo, bone, u, v, tint = 1) {
+  if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
   const n = geo.attributes.position.count;
   const uv = geo.attributes.uv;
   for (let i = 0; i < n; i++) uv.setXY(i, u, v);
@@ -225,13 +228,20 @@ function faceTint(P) {
   return k;
 }
 
-function headPart(detail, u, v) {
+function headPart(detail, [u, v], helmet) {
   const hi = detail === 'high';
+  if (detail === 'low') {
+    const g = new THREE.SphereGeometry(1, 10, 7), p = g.attributes.position, d = new V3();
+    for (let i = 0; i < p.count; i++) { d.fromBufferAttribute(p, i).normalize(); const P = skull(d, false); p.setXYZ(i, P.x, P.y, P.z); }
+    g.computeVertexNormals();
+    const h = new THREE.SphereGeometry(0.125, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(0.98, 0.9, 1.22).translate(0, 0.03, 0.012);
+    return mergeGeometries([rigid(g, B.head, u, v), rigid(h, B.head, ...helmet)].map(clean), false);
+  }
   const g = new THREE.SphereGeometry(1, hi ? 40 : 24, hi ? 30 : 16);
   const p = g.attributes.position, d = new V3();
   for (let i = 0; i < p.count; i++) { d.fromBufferAttribute(p, i).normalize(); const P = skull(d); p.setXYZ(i, P.x, P.y, P.z); }
   g.computeVertexNormals();
-  const parts = [rigid(g, B.head, u, v, faceTint)];
+  const parts = [rigid(g, B.head, u, v, faceTint)];   // eyes, brows, lips
   for (const s of [-1, 1]) {
     const ear = new THREE.SphereGeometry(1, hi ? 10 : 6, hi ? 8 : 5);
     ear.scale(0.0085, 0.029, 0.019); ear.rotateX(0.2); ear.rotateY(s * 0.25); ear.translate(s * 0.077, -0.016, 0.014);
@@ -260,6 +270,7 @@ export function hairGeometry(detail) {
 // the fingers curl round a bar across x, under the palm. thumb: -1 or 1, the side it's on.
 function handPart(detail, bone, thumb, glove, skin) {
   const hi = detail === 'high', radial = hi ? 6 : 4, segs = hi ? 6 : 4;
+  if (detail === 'low') return rigid(new THREE.SphereGeometry(1, 6, 4).scale(0.04, 0.055, 0.03).translate(0, 0.05, -0.012), bone, ...glove);
   const parts = [];
   // the cuff, back of the hand and the palm
   parts.push(loftPart([[-0.022, 0.026, 0.02, 0.02], [-0.02, 0.031, 0.025, 0.024], [0.0, 0.032, 0.024, 0.023], [0.012, 0.029, 0.018, 0.02],
@@ -290,19 +301,28 @@ function clean(g) {
 }
 
 // ------------------------------------------------------------------ the body --
-// at: { col(name) -> u of an atlas column, jerseyU: width of the jersey artwork in u,
-// sockTop, ... } from rider.js. Returns the bind-pose geometry (one draw call).
+// at.uv(region, v, f) -> [u, v] and at.key(region, v) -> a name, from rider.js: the regions are
+// the atlas columns (thigh, shin, upper, fore, hand, skin), 'jersey' (the torso: v from the hips
+// to the collar, f round from the back), 'helmet' and 'shoe' (low detail only). Returns the
+// bind-pose geometry, one draw call. Low detail: fewer rings, mittens, a helmet and the shoes.
 export function bodyGeometry(detail, at) {
-  const hi = detail === 'high';
+  const hi = detail === 'high', low = detail === 'low';
   const T = REST.torso, P0 = T * LUMBAR;
   const blend = (y, y0, y1, a, b) => { const t = smooth(y0, y1, y); return t <= 0 ? [[a, 1]] : t >= 1 ? [[b, 1]] : [[a, 1 - t], [b, t]]; };
+  const thin = (r) => (low ? r.filter((_, i) => i % 2 === 0 || i === r.length - 1) : r);
+  // region(y) -> [name, v] along a chain: a up to y0, then b (v from 0 to 1 over each); a
+  // doubled ring takes the texture of the ring before it
+  const mapping = (region) => {
+    const f = (y, fr, yr = y) => at.uv(...region(yr), fr);
+    f.key = (y) => at.key(...region(y));
+    return f;
+  };
+  const chain = (a, b, y0, len) => mapping((y) => (y > y0 + 0.001 ? [b, clamp((y - y0) / len, 0, 1)] : [a, clamp(y / y0, 0, 1)]));
   const parts = [];
   // spine: pelvis -> chest -> neck; the jersey artwork wraps the torso (u around, v up)
-  const sp = [...TORSO, ...NECK.slice(1).map(([y, ...r]) => [T + y, ...r])];
-  const spineUV = (y, f, key) => (key ? [at.col('skin'), 0.5] : [f * at.jerseyU, clamp(y / T, 0, 1)]);
-  spineUV.key = (y) => (y > T + 0.001 ? 1 : 0);
-  parts.push(loftPart(sp, hi ? 26 : 16, {
-    uv: spineUV,
+  const sp = thin([...TORSO, ...NECK.slice(1).map(([y, ...r]) => [T + y, ...r])]);
+  parts.push(loftPart(sp, hi ? 26 : low ? 8 : 16, {
+    uv: chain('jersey', 'skin', T, 1),
     w: (y) => (y < T - 0.06 ? blend(y, P0 - 0.07, P0 + 0.07, B.pelvis, B.chest) : blend(y, T - 0.045, T + 0.01, B.chest, B.neck)),
     // a touch of shade low on the shorts (the saddle) and under the chin
     c: (y, th) => 1 - 0.12 * smooth(-0.07, -0.13, y) - 0.12 * smooth(T + 0.03, T + 0.09, y) * smooth(0.3, 1, -Math.cos(th)),
@@ -310,26 +330,23 @@ export function bodyGeometry(detail, at) {
   // legs: hip -> knee -> ankle, the top held by the pelvis
   for (let i = 0; i < 2; i++) {
     const s = i ? 'R' : 'L', side = i ? 1 : -1, root = B['legRoot' + s], th = B['thigh' + s], sh = B['shin' + s];
-    const uv = (y, f, key) => (key ? [at.col('shin'), clamp((y - REST.thigh) / REST.shin, 0, 1)] : [at.col('thigh'), clamp(y / REST.thigh, 0, 1)]);
-    uv.key = (y) => (y > REST.thigh + 0.001 ? 1 : 0);
-    parts.push(loftPart(LEG, hi ? 16 : 10, {
-      side, uv,
+    parts.push(loftPart(thin(LEG), hi ? 16 : low ? 6 : 10, {
+      side, uv: chain('thigh', 'shin', REST.thigh, REST.shin),
       w: (y) => (y < 0.2 ? blend(y, -0.04, 0.07, root, th) : blend(y, REST.thigh - 0.035, REST.thigh + 0.035, th, sh)),
       c: (y, a, x) => 1 - 0.18 * smooth(0.06, -0.05, y) * smooth(0, -0.07, x),       // inner thigh, up by the saddle
     }).translate(...BIND[th].toArray()));
+    if (low) parts.push(rigid(new THREE.BoxGeometry(0.08, 0.06, 0.24).translate(0, 0.035, 0), B['foot' + s], ...at.uv('shoe', 0.5, 0)).translate(...BIND[B['foot' + s]].toArray()));
   }
   // arms: shoulder -> elbow -> wrist, the shoulder held by the chest; gloved hands
   for (let i = 0; i < 2; i++) {
     const s = i ? 'R' : 'L', side = i ? 1 : -1, root = B['armRoot' + s], up = B['upper' + s], fo = B['fore' + s], hd = B['hand' + s];
-    const uv = (y, f, key) => (key ? [at.col('fore'), clamp((y - REST.upper) / REST.fore, 0, 1)] : [at.col('upper'), clamp(y / REST.upper, 0, 1)]);
-    uv.key = (y) => (y > REST.upper + 0.001 ? 1 : 0);
-    parts.push(loftPart(ARM, hi ? 14 : 9, {
-      side, uv,
+    parts.push(loftPart(thin(ARM), hi ? 14 : low ? 6 : 9, {
+      side, uv: chain('upper', 'fore', REST.upper, REST.fore),
       w: (y) => (y < 0.15 ? blend(y, -0.05, 0.05, root, up) : blend(y, REST.upper - 0.03, REST.upper + 0.03, up, fo)),
       c: (y, a, x) => 1 - 0.15 * smooth(0.03, -0.05, y) * smooth(0, -0.05, x),       // the armpit
     }).translate(...BIND[up].toArray()));
-    parts.push(handPart(detail, hd, -side, [at.col('hand'), 0.5], [at.col('skin'), 0.5]).translate(...BIND[hd].toArray()));
+    parts.push(handPart(detail, hd, -side, at.uv('hand', 0.5, 0), at.uv('skin', 0.5, 0)).translate(...BIND[hd].toArray()));
   }
-  parts.push(headPart(detail, at.col('skin'), 0.5).translate(...BIND[B.head].toArray()));
+  parts.push(headPart(detail, at.uv('skin', 0.5, 0), low ? at.uv('helmet', 0.5, 0) : null).translate(...BIND[B.head].toArray()));
   return mergeGeometries(parts.map(clean), false);
 }
