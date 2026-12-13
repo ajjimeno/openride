@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 from xml.sax.saxutils import escape
 
-from . import config, osm, segments
+from . import config, osm, segments, zones
 from .ble.devices import DeviceManager
 from .config import Settings
 from .erg import ErgEase
@@ -513,6 +513,7 @@ class RideSession:
             "climbed_m": snap["climbed"], "kj": snap["kj"],
             "np": round(np_), "if": round(np_ / ftp, 2), "tss": round(dur * np_ * (np_ / ftp) / (ftp * 3600) * 100),
             "ftp": ftp, "weight_kg": self.settings.rider_weight_kg,
+            "zones": zones.compute(self.samples, self.settings, ftp),
             "workout": self.workout.name if self.workout else None,
             "workout_id": self.workout.id if self.workout else None,
             "workout_scale": self.workout_scale if self.workout else None,

@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .look import clean_look
+from .zones import HR_DEFAULT, HR_RANGE, POWER_DEFAULT, POWER_RANGE, clean_edges
 
 
 def home() -> Path:
@@ -71,6 +72,15 @@ class Settings:
     cda_m2: float = 0.32
     crr: float = 0.004
     drivetrain_efficiency: float = 0.97
+
+    # Training zones (openride/zones.py): upper edges of each power zone but the last as
+    # fractions of FTP (default Coggan's 7), and of the heart-rate zones as fractions of max
+    # HR or threshold HR (hr_zone_basis "max" | "lthr"); max_hr / lthr 0 = not set
+    power_zones: list = field(default_factory=lambda: list(POWER_DEFAULT))
+    hr_zone_basis: str = "max"
+    hr_zones: list = field(default_factory=lambda: list(HR_DEFAULT["max"]))
+    max_hr: int = 0
+    lthr: int = 0
 
     # Trainer behaviour
     trainer_difficulty: float = 0.5   # like Zwift's slider: fraction of the route grade felt
@@ -210,6 +220,10 @@ class Settings:
                 v = float(v)
             elif isinstance(cur, str):
                 v = str(v)
+            elif k == "power_zones":
+                v = clean_edges(v, POWER_DEFAULT, *POWER_RANGE)
+            elif k == "hr_zones":
+                v = clean_edges(v, HR_DEFAULT["max"], *HR_RANGE)
             elif k == "look":
                 v = clean_look(v) if isinstance(v, dict) and v else {}
             elif isinstance(cur, dict):

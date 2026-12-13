@@ -72,8 +72,8 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 - **Workouts**: 27 built-in sessions, from a 30-minute recovery spin and 2 hours of zone 2 to
   tempo, sweet spot, threshold, VO2max (30/15, 40/20, 5×3, 6×2), anaerobic, sprints, cadence
   drills, a ramp test and a 20-minute FTP test. They can be filtered by category and show their
-  length and estimated TSS. Make your own in the **workout editor**, or import any `.zwo` file,
-  or the custom workouts in your Zwift folder in one click. Intensity `[` `]`, skip segment `S`,
+  length and estimated TSS. Make your own in the **workout editor**, or import any `.zwo`,
+  `.erg`, `.mrc` or FIT workout file, or the custom workouts in your Zwift folder in one click. Intensity `[` `]`, skip segment `S`,
   ERG on/off `E`.
 - **Training & progress (optional)**: power curve, FTP estimates from hard efforts (you
   accept them, or not), fitness / fatigue / form and weekly totals, and adaptive multi-week
@@ -912,6 +912,20 @@ link, share token or privacy code is stored).
 - **Any `.zwo` file**: drag and drop it into the app, or `openride workout add file.zwo`.
   Free `.zwo` files are easy to find online, and TrainerRoad / intervals.icu / WhatsOnZwift can
   export them.
+- **`.erg` and `.mrc` files** (TrainerRoad, Golden Cheetah, PerfPRO, ...) import the same way.
+  `.erg` powers are watts, turned into % FTP with the file's `FTP =` line (or your FTP when it has
+  none); `.mrc` powers are % FTP. Between two points the target goes linearly from one to the
+  other (a ramp), two points at the same minute are a step. Course text (on-screen messages) is
+  ignored.
+- **FIT workout files** (Garmin Connect, TrainingPeaks, intervals.icu exports): timed steps with
+  a power target in % FTP or watts, power zones (ridden at the middle of the zone) or a range
+  (ridden at its middle), warm-up / cool-down steps and repeats (an on/off repeat becomes an
+  intervals block). Steps that end on distance, heart rate, calories or the lap button have no
+  time to ride and are left out; steps without a power target become free rides. openride reads
+  FIT itself (no extra package).
+- Every imported file becomes an ordinary workout: it is checked like one made in the editor
+  (clear message on what is wrong, nothing saved), stored as `.zwo`, and can be edited and
+  exported. At most 1 MB per file.
 - Zwift's own built-in workout library is Zwift's content and is not bundled.
 
 ### ERG mode
@@ -959,12 +973,34 @@ read-only: *Duplicate* one to make it yours).
   field with a message, and the server checks everything again.
 - **Save** writes a standard `.zwo` to `~/.openride/workouts/` (with the parsed copy openride
   rides from), selects it, and it is ready to ride. **Export .zwo** downloads it for Zwift,
-  TrainerRoad, intervals.icu and friends.
+  TrainerRoad, intervals.icu and friends; **.erg** (watts at your FTP) and **.mrc** (% FTP)
+  download it for ERG apps and head units. `.erg` / `.mrc` have no free ride or max effort, so
+  a workout with those blocks exports as `.zwo` only.
 - Opening and saving a workout keeps everything openride reads from a `.zwo` (name, author,
   description, tags, every block's powers and cadences). Text events are not kept.
 - API: `POST /api/workouts` (JSON) creates, `PUT /api/workouts/{id}` updates,
   `GET /api/workouts/{id}/edit` returns the blocks, `GET /api/workouts/{id}.zwo` downloads and
-  `POST /api/workouts/zwo` turns blocks into a `.zwo` without saving.
+  `POST /api/workouts/zwo` (or `/erg`, `/mrc`) turns blocks into a file without saving.
+
+## Zones
+
+Rider tab → **Training zones**.
+
+- **Power zones** are % of FTP. The default is Coggan's 7: Z1 up to 55 %, Z2 to 75 %, Z3 to
+  90 %, Z4 to 105 %, Z5 to 120 %, Z6 to 150 %, Z7 above. Each number is the top of its zone (a
+  value right on it belongs to the lower zone); 2 to 7 zones, each top higher than the one before.
+- **Heart-rate zones** are % of your **max HR** (default 60 / 70 / 80 / 90 %) or of your
+  **threshold HR** (LTHR, default Friel's 81 / 90 / 94 / 100 %): pick the basis and enter the
+  number. With neither set there are no HR zones.
+- Each zone has one colour everywhere: the zone chip next to W/kg on the HUD, workout charts
+  and the editor, and the power line of activity charts. The 7 colours were checked with a
+  colour-vision-deficiency palette validator (neighbouring zones stay apart for protan, deutan
+  and tritan vision) and every bar is labelled Z1…Z7, so colour is never the only cue.
+- **Time in zone** (power, and heart rate when you wore a strap) is shown after each ride, in
+  each ride's details under Activities, as a small bar in the Activities list and, with Training
+  & progress on, week by week on the Progress tab. It is worked out once when the ride is saved,
+  with the zones you had then; rides saved before this feature get theirs (with the FTP they
+  were ridden at) the first time the Activities list is opened.
 
 ## Training & progress (optional)
 
@@ -1085,7 +1121,7 @@ openride scan                     list nearby trainers / power meters / HR strap
 openride pair trainer ADDRESS     remember a device (roles: trainer, hr, power, controls, controls2)
 openride controller [ADDRESS]     test a Zwift Ride / Play / Click: print every button message
 openride route add FILE.gpx ...   import routes   (route list | route rm ID)
-openride workout list             (workout add FILE.zwo | rm ID | import-zwift [DIR])
+openride workout list             (workout add FILE.zwo|.erg|.mrc|.fit | rm ID | import-zwift [DIR])
 openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID]
                                   ride headless with a live terminal dashboard
 openride activities               list saved rides   (activities rm ID... deletes them)
@@ -1254,6 +1290,11 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - `tests/test_workout_editor.py`: the workout editor: every built-in workout round-trips
   (`.zwo` → blocks → `.zwo` parses the same), validation messages, and the API (create, edit,
   update, export, read-only built-ins, path traversal, oversized and invalid input).
+- `tests/test_workout_formats.py`: `.erg` / `.mrc` / FIT workouts: round trips against the
+  editor model (every built-in, random workouts, several FTPs), FIT repeats, zones and watts,
+  malformed and fuzzed files (a clear error, never a crash), size limits and the HTTP API.
+- `tests/test_zones.py`: power / HR zones: defaults, edge cases, settings validation, time in
+  zone, the lazy backfill of old rides, weekly totals, and zones.js agreeing with the server.
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
   simulated devices, then checks the saved activity and TCX.
