@@ -113,10 +113,13 @@ class Settings:
     routing_url: str = "https://brouter.de/brouter"
     routing_profile: str = "fastbike"
 
-    # Remembered devices (BLE addresses / ids)
+    # Remembered devices (BLE addresses / ids; ANT+ devices as ant:<profile>:<device number>)
     trainer_address: str = ""
     hr_address: str = ""
-    power_address: str = ""   # optional separate power meter (Cycling Power Service)
+    power_address: str = ""   # optional separate power meter (Cycling Power Service / ANT+ power)
+    cadence_address: str = ""   # optional ANT+ speed / cadence sensor
+    # recorded power: "auto" (the power meter while it reports, else the trainer), "power", "trainer"
+    power_source: str = "auto"
     controls_address: str = ""    # Zwift Ride / Play / Click controller(s)
     controls2_address: str = ""
     # remap controller buttons, e.g. {"y": "skip"}; see openride/controls.py
