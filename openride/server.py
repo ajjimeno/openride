@@ -42,7 +42,8 @@ from .segments import find_climbs
 from .session import RideSession, update_race_summary
 from .tiles import BING_SOURCE, CesiumBing, DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
-from . import workout_editor
+from . import workout_editor, workout_formats
+from . import zones
 
 log = logging.getLogger("openride.server")
 CORE = web.AppKey("core", object)
@@ -331,9 +332,15 @@ class App:
         async for part in reader:
             if part.name != "file":
                 continue
-            data = await part.read(decode=False)
+            data = bytearray()
+            while len(data) <= workout_formats.FILE_MAX:
+                chunk = await part.read_chunk(65536)
+                if not chunk:
+                    break
+                data += chunk
             try:
-                w = self.workouts.add(data, source=f"upload:{part.filename or ''}")
+                zwo = workout_formats.to_zwo_bytes(part.filename or "", bytes(data), self.settings.ftp_w)
+                w = self.workouts.add(zwo, source=f"upload:{part.filename or ''}")
                 added.append({"id": w["id"], "name": w["name"]})
             except WorkoutError as e:
                 errors.append(f"{part.filename}: {e}")
@@ -367,6 +374,12 @@ class App:
         if not isinstance(data, dict):
             return web.json_response({"error": "settings must be a JSON object"}, status=400)
         data.pop("tile_sources", None)  # edit settings.json by hand for those
+        for k in ("max_hr", "lthr"):
+            if data.get(k) in ("", None) and k in data:
+                data[k] = 0
+        bad = zones.check_settings(data)
+        if bad:
+            return web.json_response({"error": bad}, status=400)
         if isinstance(data.get("look"), dict) and self.motivation is not None:   # no locked unlockables
             data["look"] = self.motivation.enforce_look(data["look"], self.settings.look)
         try:
@@ -378,13 +391,21 @@ class App:
         return web.json_response(self.settings.to_dict())
 
     async def list_activities(self, request):
+        return web.json_response(await asyncio.to_thread(self._activity_summaries))
+
+    def _activity_summaries(self) -> list[dict]:
         out = []
         for p in sorted(config.activities_dir().glob("*.json"), reverse=True):
             try:
-                out.append(json.loads(p.read_text())["summary"])
-            except (ValueError, KeyError):
+                doc = json.loads(p.read_text())
+                if zones.backfill(doc, self.settings):   # rides saved before zones: once, then kept
+                    tmp = p.with_suffix(".json.part")
+                    tmp.write_text(json.dumps(doc, separators=(",", ":")))
+                    tmp.replace(p)
+                out.append(doc["summary"])
+            except (OSError, ValueError, KeyError, TypeError):
                 continue
-        return web.json_response(out)
+        return out
 
     # ------------------------------------------------------------ uploads --
     async def strava_status(self, request):
@@ -1296,7 +1317,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/workouts", core.upload_workout)
     r.add_post("/api/workouts/import-zwift", core.import_zwift_workouts)
     r.add_delete("/api/workouts/{id}", core.delete_workout)
-    workout_editor.add_routes(r, core.workouts)
+    workout_editor.add_routes(r, core.workouts, lambda: core.settings.ftp_w)
     r.add_get("/api/settings", core.get_settings)
     r.add_put("/api/settings", core.put_settings)
     r.add_get("/api/activities", core.list_activities)

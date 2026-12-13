@@ -47,6 +47,7 @@
   <div id="race-panel" class="hidden"></div>
   </div>
   <div id="race-wait" class="hidden"></div>
+  <div id="erg-hint" class="hidden rider-only"></div>
 
   <canvas id="minimap" width="220" height="220"></canvas>
   <div id="climb-panel" class="hidden"></div>
@@ -111,7 +112,7 @@
   <section id="tab-workouts" class="tab hidden">
     <div class="row">
       <button id="btn-new-workout" class="primary">New workout</button>
-      <label class="upload">Import .zwo<input type="file" id="workout-file" accept=".zwo,application/xml,text/xml" multiple hidden></label>
+      <label class="upload" title=".zwo, .erg, .mrc or FIT workout files">Import workout<input type="file" id="workout-file" accept=".zwo,.erg,.mrc,.fit,application/xml,text/xml" multiple hidden></label>
       <button id="btn-import-zwift">Import from my Zwift folder</button>
       <span class="hint">Pick a workout, then a route. Leave none selected for a free ride.</span>
     </div>

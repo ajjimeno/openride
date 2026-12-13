@@ -59,7 +59,8 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   **race server** (`openride race-server`). See [Competitions](#competitions).
 - **Smart trainer control (FTMS)**: simulation mode sends the real gradient, scaled by a
   difficulty slider like Zwift's, plus **24 virtual gears** (`+`/`−`) with the same ratios as
-  Zwift's virtual shifting (0.75 to 5.49). ERG mode holds a target wattage.
+  Zwift's virtual shifting (0.75 to 5.49). ERG mode holds a target wattage, and eases off
+  when your cadence drops so you don't stall against the trainer (see [ERG mode](#erg-mode)).
 - **Climb segments**: climbs are found automatically on any route and categorised (Cat 4 to HC).
   The HUD shows the climb you're on, the distance to the top, and your time against your best
   on it, metre by metre. After the ride every completed climb gets its time, watts and VAM, with
@@ -71,8 +72,8 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 - **Workouts**: 27 built-in sessions, from a 30-minute recovery spin and 2 hours of zone 2 to
   tempo, sweet spot, threshold, VO2max (30/15, 40/20, 5×3, 6×2), anaerobic, sprints, cadence
   drills, a ramp test and a 20-minute FTP test. They can be filtered by category and show their
-  length and estimated TSS. Make your own in the **workout editor**, or import any `.zwo` file,
-  or the custom workouts in your Zwift folder in one click. Intensity `[` `]`, skip segment `S`,
+  length and estimated TSS. Make your own in the **workout editor**, or import any `.zwo`,
+  `.erg`, `.mrc` or FIT workout file, or the custom workouts in your Zwift folder in one click. Intensity `[` `]`, skip segment `S`,
   ERG on/off `E`.
 - **Training & progress (optional)**: power curve, FTP estimates from hard efforts (you
   accept them, or not), fitness / fatigue / form and weekly totals, and adaptive multi-week
@@ -663,6 +664,9 @@ virtual gear: its cadence follows the road speed and the gear, it holds about 72
 flat rising to 95% on steep climbs, loses power grinding below ~60 rpm and spins out past
 ~110 rpm, so shift as you would on a bike. The *easier / harder* buttons change its effort
 (50–150%, in 10% steps). Its heart rate follows the power with a lag, up to 190 bpm.
+In ERG it spins at ~88 rpm whatever the gear, and its legs hold a limited torque: ask for more
+watts than they can push (a high target, or *easier* a few times) and the cadence sinks under
+the trainer's growing resistance until it stalls, as on a real trainer, unless ERG easing is on.
 
 ## First ride
 
@@ -908,7 +912,50 @@ link, share token or privacy code is stored).
 - **Any `.zwo` file**: drag and drop it into the app, or `openride workout add file.zwo`.
   Free `.zwo` files are easy to find online, and TrainerRoad / intervals.icu / WhatsOnZwift can
   export them.
+- **`.erg` and `.mrc` files** (TrainerRoad, Golden Cheetah, PerfPRO, ...) import the same way.
+  `.erg` powers are watts, turned into % FTP with the file's `FTP =` line (or your FTP when it has
+  none); `.mrc` powers are % FTP. Between two points the target goes linearly from one to the
+  other (a ramp), two points at the same minute are a step. Course text (on-screen messages) is
+  ignored.
+- **FIT workout files** (Garmin Connect, TrainingPeaks, intervals.icu exports): timed steps with
+  a power target in % FTP or watts, power zones (ridden at the middle of the zone) or a range
+  (ridden at its middle), warm-up / cool-down steps and repeats (an on/off repeat becomes an
+  intervals block). Steps that end on distance, heart rate, calories or the lap button have no
+  time to ride and are left out; steps without a power target become free rides. openride reads
+  FIT itself (no extra package).
+- Every imported file becomes an ordinary workout: it is checked like one made in the editor
+  (clear message on what is wrong, nothing saved), stored as `.zwo`, and can be edited and
+  exported. At most 1 MB per file.
 - Zwift's own built-in workout library is Zwift's content and is not bundled.
+
+### ERG mode
+
+In ERG the trainer holds the watts whatever your cadence, so it brakes harder as your legs slow
+down: at 40 rpm a 250 W target takes twice the torque it does at 80 rpm, the legs slow further and
+you grind to a halt (the "spiral of death"; some trainers also drop out of ERG then). openride
+watches the cadence and eases the target before that happens (Settings, the *ERG* fields next to
+the trainer ones):
+
+- **Low cadence**: below the threshold (default 55 rpm) for 2 s at a target of half your FTP or
+  more, or cadence falling fast while the watts fall short, the target sent to the trainer drops
+  with the cadence (target × (cadence / 90)², never below 25% of FTP). The HUD shows
+  *Cadence low: easing ERG* with what the trainer is asked for and the full target.
+- **Ramp back**: once you spin above the threshold + 5 rpm for a second, the target climbs back
+  over the ramp time (default 5 s; never faster than 100 W/s), with *ERG back to …* on the HUD.
+- **Full stop**: no cadence and no power for a second releases the resistance (25% of FTP) and
+  shows *Spin up*; pedal again and it ramps back from there.
+- **Workout step-ups** are spread over a few seconds (default 3 s, 0 = at once); drops go out at
+  once. Small rises (ramps, +10 W) are not touched.
+- A trainer that reports no cadence is only released on a full stop (no watts). Turn easing
+  off to get the plain ERG of before.
+- **Pause / end**: the trainer is set to a flat road with no ERG, and the target goes back on
+  when you resume. ERG is also sent again every 5 s and after the trainer reconnects, so a
+  trainer that dropped out of ERG picks it up again.
+
+Rides record when ERG was eased: each second's sample keeps the planned `target` and adds
+`eased` (`low`, `stopped`, `ramp` or `step`) and `erg_w` (what the trainer was asked for); the
+summary has `erg_eased_s` and each interval `eased_s`, so a missed interval reads as eased, not
+as a weak one.
 
 ### Workout editor
 
@@ -926,12 +973,34 @@ read-only: *Duplicate* one to make it yours).
   field with a message, and the server checks everything again.
 - **Save** writes a standard `.zwo` to `~/.openride/workouts/` (with the parsed copy openride
   rides from), selects it, and it is ready to ride. **Export .zwo** downloads it for Zwift,
-  TrainerRoad, intervals.icu and friends.
+  TrainerRoad, intervals.icu and friends; **.erg** (watts at your FTP) and **.mrc** (% FTP)
+  download it for ERG apps and head units. `.erg` / `.mrc` have no free ride or max effort, so
+  a workout with those blocks exports as `.zwo` only.
 - Opening and saving a workout keeps everything openride reads from a `.zwo` (name, author,
   description, tags, every block's powers and cadences). Text events are not kept.
 - API: `POST /api/workouts` (JSON) creates, `PUT /api/workouts/{id}` updates,
   `GET /api/workouts/{id}/edit` returns the blocks, `GET /api/workouts/{id}.zwo` downloads and
-  `POST /api/workouts/zwo` turns blocks into a `.zwo` without saving.
+  `POST /api/workouts/zwo` (or `/erg`, `/mrc`) turns blocks into a file without saving.
+
+## Zones
+
+Rider tab → **Training zones**.
+
+- **Power zones** are % of FTP. The default is Coggan's 7: Z1 up to 55 %, Z2 to 75 %, Z3 to
+  90 %, Z4 to 105 %, Z5 to 120 %, Z6 to 150 %, Z7 above. Each number is the top of its zone (a
+  value right on it belongs to the lower zone); 2 to 7 zones, each top higher than the one before.
+- **Heart-rate zones** are % of your **max HR** (default 60 / 70 / 80 / 90 %) or of your
+  **threshold HR** (LTHR, default Friel's 81 / 90 / 94 / 100 %): pick the basis and enter the
+  number. With neither set there are no HR zones.
+- Each zone has one colour everywhere: the zone chip next to W/kg on the HUD, workout charts
+  and the editor, and the power line of activity charts. The 7 colours were checked with a
+  colour-vision-deficiency palette validator (neighbouring zones stay apart for protan, deutan
+  and tritan vision) and every bar is labelled Z1…Z7, so colour is never the only cue.
+- **Time in zone** (power, and heart rate when you wore a strap) is shown after each ride, in
+  each ride's details under Activities, as a small bar in the Activities list and, with Training
+  & progress on, week by week on the Progress tab. It is worked out once when the ride is saved,
+  with the zones you had then; rides saved before this feature get theirs (with the FTP they
+  were ridden at) the first time the Activities list is opened.
 
 ## Training & progress (optional)
 
@@ -1052,7 +1121,7 @@ openride scan                     list nearby trainers / power meters / HR strap
 openride pair trainer ADDRESS     remember a device (roles: trainer, hr, power, controls, controls2)
 openride controller [ADDRESS]     test a Zwift Ride / Play / Click: print every button message
 openride route add FILE.gpx ...   import routes   (route list | route rm ID)
-openride workout list             (workout add FILE.zwo | rm ID | import-zwift [DIR])
+openride workout list             (workout add FILE.zwo|.erg|.mrc|.fit | rm ID | import-zwift [DIR])
 openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID]
                                   ride headless with a live terminal dashboard
 openride activities               list saved rides   (activities rm ID... deletes them)
@@ -1204,6 +1273,9 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/openride serve --sim
 ```
 
+- `tests/test_erg.py`: ERG at low cadence: easing after 2 s or a fast fall, full stops,
+  rate-limited ramps back, workout step-ups, easing off = plain ERG, the simulated trainer
+  stalling without easing and recovering with it, and what the ride records.
 - `tests/test_controls.py`: Zwift controller messages, the handshake (fake BLE client),
   button actions, and presses reaching the ride over the WebSocket.
 - `tests/test_accounts.py`: the accounts service: migrations, password rules, sign-up with
@@ -1218,6 +1290,11 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - `tests/test_workout_editor.py`: the workout editor: every built-in workout round-trips
   (`.zwo` → blocks → `.zwo` parses the same), validation messages, and the API (create, edit,
   update, export, read-only built-ins, path traversal, oversized and invalid input).
+- `tests/test_workout_formats.py`: `.erg` / `.mrc` / FIT workouts: round trips against the
+  editor model (every built-in, random workouts, several FTPs), FIT repeats, zones and watts,
+  malformed and fuzzed files (a clear error, never a crash), size limits and the HTTP API.
+- `tests/test_zones.py`: power / HR zones: defaults, edge cases, settings validation, time in
+  zone, the lazy backfill of old rides, weekly totals, and zones.js agreeing with the server.
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
   simulated devices, then checks the saved activity and TCX.

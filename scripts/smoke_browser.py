@@ -19,7 +19,8 @@ sample GPX and workout through the HTTP API, then in Chrome:
     the achievements, a weekly goal drawn as rings, "Your look" greys out locked items
     ("Unlock: ..."); turned off, all of it disappears
   * rides a route with a 200 W pacer: it is drawn in 3D with its name tag, the HUD shows the
-    gap and it changes, +5% on the fly, and the summary has the time against it
+    gap and it changes, +5% on the fly, and the summary has the time against it; on that ride
+    ERG at 450 W stalls the simulated legs and the HUD shows ERG easing off
   * competitions: creates a road race with ~30 bots on a sample route (in-process race
     server), joins a private ride with its invite code, signs up from the Events tab, rides
     it from the waiting room through the gun, checks the leaderboard and the competitors in
@@ -229,6 +230,14 @@ class Tab(Browser):
                 pass
 
 
+async def ws_command(base: str, cmd: dict) -> None:
+    """Send one command to the ride over the server's WebSocket (not through the page)."""
+    async with aiohttp.ClientSession() as http:
+        async with http.ws_connect(base.replace("http", "ws", 1) + "/ws") as w:
+            await w.send_json(cmd)
+            await asyncio.sleep(0.3)
+
+
 async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "medium", max_fps: int = 0,
                 window: str = "1600,900") -> list[str]:
     port = free_port()
@@ -308,6 +317,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
           w.send(JSON.stringify({ cmd: 'button', button: 'shift_up_right' }));
           await new Promise(r => setTimeout(r, 300)); w.close();""")
         await b.until("document.querySelector('#gear').textContent.includes('13')", 30, "controller shift on the HUD")
+        await b.until("/Z\\d/.test(document.querySelector('#m-wkg').textContent) && document.querySelector('#m-wkg .zsw')", 10, "power zone on the HUD")
         await b.until("(window.openride.app.lastButton || '').startsWith('shift_up_right')", 30, "controller press in the UI")
         await asyncio.sleep(4)
         if shots:
@@ -321,6 +331,8 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         print("  summary:", await b.js("return document.querySelector('#mot-sum h3').textContent;"))
         await b.js("document.querySelector('#sum-detail').click();")
         await b.until("document.querySelector('#act-chart') && document.querySelectorAll('table.iv tr').length > 1", 20, "activity view")
+        await b.until("document.querySelectorAll('#summary .zones-sum .zrow').length >= 7", 10, "time in zone in the activity view")
+        await b.until("document.querySelector('#activity-list .zstrip i')", 10, "time in zone in the Activities list")
         await b.until("document.querySelector('#summary [data-upload=strava]') && document.querySelector('#summary [data-upload=intervals]')", 10, "upload buttons")
         await b.until("/not connected|add your API/.test(document.querySelector('#strava-state').textContent)", 10, "Strava status in settings")
         print("  ride recorded and activity view rendered")
@@ -467,11 +479,21 @@ async def training_step(b: Browser, shots: Path | None) -> None:
     toggle = """document.querySelector('[data-tab=settings]').click();
       const f = document.querySelector('#settings-form'); f.elements.training_enabled.checked = %s;
       f.querySelector('button[type=submit]').click();"""
+    # zones in the Rider tab: a boundary lower than the one before is refused with a message
+    await b.js("""document.querySelector('[data-tab=settings]').click();
+      document.querySelector('[data-zone=power]').value = '200';
+      document.querySelector('#settings-form button[type=submit]').click();""")
+    await b.until("/higher than the one before/.test(document.querySelector('#zones-err').textContent)", 10, "zone validation")
+    await b.js("document.querySelector('[data-zact=power-reset]').click(); document.querySelector('[data-zact=hr-del]').click();"
+               "document.querySelector('.zones-ed [name=max_hr]').value = '190';")
     await b.js(toggle % "true")
     await b.until("!document.querySelector('nav [data-tab=progress]').classList.contains('hidden')", 10, "Progress tab after turning it on")
+    zs = await b.js("return [window.openride.app.settings.power_zones.length, window.openride.app.settings.hr_zones.length, window.openride.app.settings.max_hr];")
+    assert zs == [6, 3, 190], f"zone settings not saved: {zs}"
     await b.js("document.querySelector('nav [data-tab=progress]').click();")
     await b.until("document.querySelector('#tr-curve') && document.querySelector('#tr-pmc') && document.querySelector('.tr-tiles')"
                   " && document.querySelector('#tr-plan [data-tpl]')", 20, "the Progress tab")
+    await b.until("document.querySelector('.tr-zones .zstrip i')", 10, "weekly time in zone on the Progress tab")
     rides = await b.js("return document.querySelector('#progress-body > p.hint:last-child').textContent;")
     await b.js("document.querySelector('[data-unit=wkg]').click(); document.querySelector('[data-days=\"42\"]').click();")
     await b.until("document.querySelector('[data-unit=wkg]').classList.contains('on')", 5, "W/kg toggle")
@@ -534,6 +556,14 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
     await b.until("window.openride.app.last.pacers[0].target === '200 W +5%' && /\\+5%/.test(document.querySelector('#pacer-panel').textContent)",
                   10, "pacer +5%")
     print("  rode with pacers:", await b.js("return window.openride.app.last.pacers.map(p => `${p.name} ${p.target} ${p.power} W gap ${p.gap_m} m`).join(' | ');"))
+    # ERG far above what the simulated legs can push: the cadence sinks, ERG eases (HUD hint)
+    base = "http://" + await b.js("return location.host;")
+    await ws_command(base, {"cmd": "mode", "mode": "erg", "watts": 450})
+    await b.until("!document.querySelector('#erg-hint').classList.contains('hidden')"
+              " && /Cadence low|Spin up/.test(document.querySelector('#erg-hint').textContent)", 30, "ERG easing hint")
+    print("  ERG eased at low cadence:", await b.js("return document.querySelector('#erg-hint').textContent;"))
+    await ws_command(base, {"cmd": "mode", "mode": "sim"})
+    await b.until("document.querySelector('#erg-hint').classList.contains('hidden')", 10, "ERG hint gone in sim mode")
     await b.js("window.openride.world.cameraMode = 0;")
     await asyncio.sleep(3)
     if shots:

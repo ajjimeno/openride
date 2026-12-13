@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .look import clean_look
+from .zones import HR_DEFAULT, HR_RANGE, POWER_DEFAULT, POWER_RANGE, clean_edges
 
 
 def home() -> Path:
@@ -88,6 +89,15 @@ class Settings:
     crr: float = 0.004
     drivetrain_efficiency: float = 0.97
 
+    # Training zones (openride/zones.py): upper edges of each power zone but the last as
+    # fractions of FTP (default Coggan's 7), and of the heart-rate zones as fractions of max
+    # HR or threshold HR (hr_zone_basis "max" | "lthr"); max_hr / lthr 0 = not set
+    power_zones: list = field(default_factory=lambda: list(POWER_DEFAULT))
+    hr_zone_basis: str = "max"
+    hr_zones: list = field(default_factory=lambda: list(HR_DEFAULT["max"]))
+    max_hr: int = 0
+    lthr: int = 0
+
     # Trainer behaviour
     trainer_difficulty: float = 0.5   # like Zwift's slider: fraction of the route grade felt
     # Virtual gears on a smart trainer: "equivalent_grade" sends the whole force of the
@@ -103,6 +113,13 @@ class Settings:
     # Virtual gear ratios are felt relative to it; 36x15 = 2.40 makes gear 12 neutral.
     physical_chainring: int = 36
     physical_cog: int = 15
+    # ERG at low cadence (openride/erg.py): ease the target when cadence drops below the
+    # threshold so the rider doesn't stall against the trainer, then ramp back over
+    # erg_ramp_s; workout step-ups are spread over erg_step_ramp_s (0 = at once)
+    erg_ease: bool = True
+    erg_low_cadence_rpm: float = 55.0
+    erg_ramp_s: float = 5.0
+    erg_step_ramp_s: float = 3.0
 
     # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
     elevation_source: str = "auto"
@@ -212,6 +229,10 @@ class Settings:
     def _convert(self, k: str, v):
         """`v` as the type of field `k`; ValueError/TypeError when it can't be."""
         cur = getattr(self, k)
+        if k == "power_zones":
+            return clean_edges(v, POWER_DEFAULT, *POWER_RANGE)
+        if k == "hr_zones":
+            return clean_edges(v, HR_DEFAULT["max"], *HR_RANGE)
         if isinstance(cur, bool):
             if isinstance(v, str):
                 return v.strip().lower() in ("1", "true", "on", "yes")

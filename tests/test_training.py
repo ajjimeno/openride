@@ -153,7 +153,8 @@ def test_weekly_totals():
              {"date": "2026-12-06", "seconds": 600, "distance_m": 1000, "tss": 5, "climbed_m": 0}]       # the week before
     w = training.weekly_totals(rides, TODAY, weeks=2)
     assert [x["week"] for x in w] == ["2026-11-30", "2026-12-07"]
-    assert w[1] == {"week": "2026-12-07", "rides": 2, "seconds": 5400, "distance_m": 45000, "tss": 100, "climbed_m": 400}
+    assert w[1] == {"week": "2026-12-07", "rides": 2, "seconds": 5400, "distance_m": 45000, "tss": 100, "climbed_m": 400,
+                    "power_zones": [], "hr_zones": []}
     assert w[0]["rides"] == 1
 
 

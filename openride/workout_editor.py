@@ -319,7 +319,8 @@ def check(data: Any) -> dict:
 # ---------------------------------------------------------------- HTTP API --
 # POST /api/workouts (JSON)   create          PUT    /api/workouts/{id}   update a user workout
 # GET  /api/workouts/{id}/edit  editor model  GET    /api/workouts/{id}.zwo  download
-# POST /api/workouts/zwo        model -> .zwo (export what is in the editor, saved or not)
+# POST /api/workouts/zwo        model -> .zwo (export what is in the editor, saved or not);
+#      /api/workouts/erg, /mrc  the same as .erg (watts at the rider's FTP) or .mrc (% FTP)
 
 def model_of(store, wid: str) -> dict:
     """Editor model of a stored workout (KeyError if there is none)."""
@@ -332,8 +333,8 @@ def model_of(store, wid: str) -> dict:
     return from_segments(store.get(wid))
 
 
-def file_name(name: str) -> str:
-    return (re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.")[:60] or "workout") + ".zwo"
+def file_name(name: str, ext: str = "zwo") -> str:
+    return (re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.")[:60] or "workout") + "." + ext
 
 
 async def _read_model(request):
@@ -392,7 +393,8 @@ async def save(store, request, wid: Optional[str] = None):
     return web.json_response(w, status=200 if wid else 201)
 
 
-def add_routes(router, store) -> None:
+def add_routes(router, store, ftp=lambda: 200) -> None:
+    """``ftp``: the rider's FTP now (an .erg export is in watts)."""
     async def edit(request):
         wid = request.match_info["id"]
         try:
@@ -421,11 +423,21 @@ def add_routes(router, store) -> None:
         model, bad = await _read_model(request)
         if bad is not None:
             return bad
-        return web.Response(text=to_zwo(model), content_type="application/xml",
-                            headers={"Content-Disposition": f'attachment; filename="{file_name(model["name"])}"'})
+        fmt = request.match_info.get("fmt", "zwo")
+        if fmt == "zwo":
+            text, ctype = to_zwo(model), "application/xml"
+        else:
+            from . import workout_formats   # imports this module
+            try:
+                text = workout_formats.to_erg(model, ftp()) if fmt == "erg" else workout_formats.to_mrc(model)
+            except WorkoutError as e:
+                return web.json_response({"error": str(e)}, status=400)
+            ctype = "text/plain"
+        return web.Response(text=text, content_type=ctype,
+                            headers={"Content-Disposition": f'attachment; filename="{file_name(model["name"], fmt)}"'})
 
     router.add_get("/api/workouts/{id}/edit", edit)
     router.add_put("/api/workouts/{id}", update)
     router.add_get("/api/workouts/{id}.zwo", download)
-    router.add_post("/api/workouts/zwo", export)
+    router.add_post("/api/workouts/{fmt:zwo|erg|mrc}", export)
 
