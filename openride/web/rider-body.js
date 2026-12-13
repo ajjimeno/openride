@@ -196,7 +196,7 @@ function skull(d, face = true) {
   const P = new V3(d.x * 0.078, d.y * 0.098, d.z * (d.z > 0 ? 0.103 : 0.091));
   const down = smooth(0.05, -0.75, d.y), front = smooth(0.1, -0.85, d.z);
   P.y -= 0.03 * down * (0.3 + 0.7 * front);                 // the face is long
-  P.x *= 1 - 0.3 * down * (0.35 + 0.65 * front);            // the jaw is narrower than the cheeks
+  P.x *= 1 - 0.36 * down * (0.35 + 0.65 * front);            // the jaw is narrower than the cheeks
   P.z -= 0.01 * down * front;
   const nape = smooth(-0.35, -0.9, d.y) * smooth(-0.1, 0.5, d.z);
   P.y += 0.018 * nape; P.z -= 0.012 * nape;                // the underside of the skull, where the neck goes in
@@ -228,7 +228,10 @@ function faceTint(P) {
   return k;
 }
 
-function headPart(detail, [u, v], helmet) {
+// the point of the face in a direction from the middle of the skull
+const onFace = (x, y) => skull(new V3(x / 0.078, y / 0.098, -1).normalize());
+
+function headPart(detail, [u, v], helmet, dark) {
   const hi = detail === 'high';
   if (detail === 'low') {
     const g = new THREE.SphereGeometry(1, 10, 7), p = g.attributes.position, d = new V3();
@@ -246,7 +249,17 @@ function headPart(detail, [u, v], helmet) {
     const ear = new THREE.SphereGeometry(1, hi ? 10 : 6, hi ? 8 : 5);
     ear.scale(0.0085, 0.029, 0.019); ear.rotateX(0.2); ear.rotateY(s * 0.25); ear.translate(s * 0.077, -0.016, 0.014);
     parts.push(rigid(ear, B.head, u, v, (q) => 0.78 + 0.22 * smooth(0.07, 0.085, Math.abs(q.x))));
+    // eyes and brows (too small for the vertex colours to draw), in the glove's dark texel
+    const e = onFace(s * 0.031, 0.0);
+    const eye = new THREE.SphereGeometry(1, 8, 5).scale(0.0105, 0.0052, 0.004).rotateZ(s * -0.08).translate(e.x, e.y, e.z + 0.0012);
+    const b = onFace(s * 0.032, 0.017);
+    const brow = new THREE.SphereGeometry(1, 8, 4).scale(0.014, 0.0026, 0.004).rotateZ(s * 0.12).translate(b.x, b.y, b.z - 0.0005);
+    parts.push(rigid(eye, B.head, ...dark, 0.7), rigid(brow, B.head, ...dark, 0.85));
   }
+  // the nose: a wedge on the ridge the skull already has
+  const n = onFace(0, -0.03);
+  const nose = new THREE.SphereGeometry(1, 10, 8).scale(0.0085, 0.02, 0.0085).rotateX(-0.3).translate(0, n.y - 0.002, n.z + 0.0045);
+  parts.push(rigid(nose, B.head, u, v, (q) => 1 - 0.3 * smooth(-0.035, -0.05, q.y)));
   return mergeGeometries(parts.map(clean), false);
 }
 
@@ -347,6 +360,6 @@ export function bodyGeometry(detail, at) {
     }).translate(...BIND[up].toArray()));
     parts.push(handPart(detail, hd, -side, at.uv('hand', 0.5, 0), at.uv('skin', 0.5, 0)).translate(...BIND[hd].toArray()));
   }
-  parts.push(headPart(detail, at.uv('skin', 0.5, 0), low ? at.uv('helmet', 0.5, 0) : null).translate(...BIND[B.head].toArray()));
+  parts.push(headPart(detail, at.uv('skin', 0.5, 0), low ? at.uv('helmet', 0.5, 0) : null, at.uv('hand', 0.5, 0)).translate(...BIND[B.head].toArray()));
   return mergeGeometries(parts.map(clean), false);
 }
