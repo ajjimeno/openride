@@ -5,12 +5,17 @@
 // Off: nothing here shows, the server's /api/motivation endpoints answer 404 and nothing is asked.
 import { EXTRAS_HIDDEN } from './look.js';
 import { badgeHtml } from './look-extras.js';
+import { lookValue } from './look.js';
+import { t, tOr, fmt, errorText, onLanguageChange } from './i18n.js';
 
-const TIER = { bronze: 'Bronze', silver: 'Silver', gold: 'Gold' };
-const LABEL = { 'jersey.pattern': 'jersey pattern', 'helmet.design': 'helmet design', 'bike.finish': 'frame finish',
-  'bike.wheels': 'wheels', badge: 'name badge' };
-const fmtDate = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-const num = (v) => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : String(Math.round(v * 10) / 10));
+// What the server sends in English is shown in the user's language by its stable id.
+const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+const achName = (id, name) => tOr(`achievements.list.${id}.name`, name);
+const achDesc = (id, desc) => tOr(`achievements.list.${id}.desc`, desc);
+const unlockKind = (key) => t(`goals.unlock_kind.${slug(key)}`);
+const metricLabel = (k, label) => tOr(`goals.metric.${k}`, label);
+const fmtDate = (iso) => fmt.date(iso + 'T12:00:00', { day: 'numeric', month: 'short', year: 'numeric' });
+const num = (v) => (Math.abs(v) >= 100 ? fmt.int(v) : fmt.dec(v, 1));
 
 // a progress ring (SVG), pct 0..100
 function ring(pct, label, sub, size = 64) {
@@ -29,7 +34,7 @@ export function initMotivation({ app, toast, esc }) {
   const send = async (method, url, body) => {
     const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || r.statusText);
+    if (!r.ok) throw new Error(errorText(j, r.statusText));
     return j;
   };
 
@@ -65,41 +70,44 @@ export function initMotivation({ app, toast, esc }) {
     if (!editor || !editor.setLocks) return;
     if (!on || !data) { editor.setLocks(EXTRAS_HIDDEN); return; }
     const locks = {};
-    for (const u of data.unlocks) if (!u.unlocked) (locks[u.key] ||= {})[u.value] = u.name;
+    for (const u of data.unlocks) if (!u.unlocked) (locks[u.key] ||= {})[u.value] = achName(u.achievement, u.name);
     editor.setLocks(locks);
   }
   const badge = (look) => (on ? badgeHtml(look) : '');
 
   // ------------------------------------------------------------------ the box --
+  const goalRing = (i, size) => ring(i.pct, esc(metricLabel(i.metric, i.label)), `${num(i.value)} / ${num(i.target)} ${i.unit}`, size);
+  const unlockText = (u) => `${esc(lookValue(u.key, u.value))} (${unlockKind(u.key)})`;
   function goalsHtml() {
     const g = data.goals, pr = data.progress, M = data.metrics;
     const period = (k, title) => {
       const p = pr[k];
       if (!p) return '';
       return `<div class="mot-period"><h4>${title} <small class="hint">${fmtDate(p.start)} – ${fmtDate(p.end)}</small></h4>
-        <div class="mot-rings">${p.items.map(i => ring(i.pct, i.label, `${num(i.value)} / ${num(i.target)} ${i.unit}`)).join('')}</div></div>`;
+        <div class="mot-rings">${p.items.map(goalRing).join('')}</div></div>`;
     };
     const st = data.streak || {};
     const streak = g.week && Object.keys(g.week).length
-      ? `<p class="mot-streak">Weekly goal streak: <b>${st.current || 0} week${st.current === 1 ? '' : 's'}</b>${st.best ? ` · best ${st.best}` : ''}
-         · rest week this month: ${st.token_left === false ? 'used' : 'available'}
-         <span class="hint" title="One missed week a month doesn't break the streak">(one rest week a month keeps the streak going)</span></p>` : '';
+      ? `<p class="mot-streak">${t('goals.streak', { count: st.current || 0 })}${st.best ? ` · ${t('goals.streak_best', { n: st.best })}` : ''}
+         · ${st.token_left === false ? t('goals.rest_used') : t('goals.rest_available')}
+         <span class="hint" title="${t('goals.rest_title')}">${t('goals.rest_hint')}</span></p>` : '';
     const has = Object.keys(g.week).length || Object.keys(g.month).length;
     const form = editing ? `<form class="mot-goals-form form">
-        ${['week', 'month'].map(per => `<fieldset><legend>${per === 'week' ? 'Each week (Monday to Sunday)' : 'Each month'}</legend>
-          ${Object.entries(M).map(([k, m]) => `<label>${m.label}${m.unit ? ` (${m.unit})` : ''}<input type="number" min="0" step="any" name="${per}.${k}" value="${g[per][k] ?? ''}" placeholder="—"></label>`).join('')}
+        ${['week', 'month'].map(per => `<fieldset><legend>${per === 'week' ? t('goals.each_week') : t('goals.each_month')}</legend>
+          ${Object.entries(M).map(([k, m]) => `<label>${esc(metricLabel(k, m.label))}${m.unit ? ` (${m.unit})` : ''}<input type="number" min="0" step="any" name="${per}.${k}" value="${g[per][k] ?? ''}" placeholder="—"></label>`).join('')}
         </fieldset>`).join('')}
-        <div class="row full"><button class="primary" type="submit">Save goals</button><button type="button" data-mot="cancel">Cancel</button>
-        <span class="hint">Leave a box empty for no target.</span></div></form>` : '';
-    return `<div class="mot-goals">${has ? period('week', 'This week') + period('month', 'This month') : '<p class="hint">No goals set. Weekly or monthly targets (distance, time, climbing, rides or TSS) show as rings here and after each ride.</p>'}
-      ${streak}${editing ? form : `<button type="button" data-mot="edit">${has ? 'Edit goals' : 'Set goals'}</button>`}</div>`;
+        <div class="row full"><button class="primary" type="submit">${t('goals.save')}</button><button type="button" data-mot="cancel">${t('goals.cancel')}</button>
+        <span class="hint">${t('goals.empty_hint')}</span></div></form>` : '';
+    return `<div class="mot-goals">${has ? period('week', t('goals.this_week')) + period('month', t('goals.this_month')) : `<p class="hint">${t('goals.none')}</p>`}
+      ${streak}${editing ? form : `<button type="button" data-mot="edit">${has ? t('goals.edit') : t('goals.set')}</button>`}</div>`;
   }
 
   function achHtml(a) {
     const p = a.progress;
-    return `<div class="mot-ach ${a.earned ? 'earned' : 'locked'} t-${a.tier}" title="${esc(a.desc)}">
-      <i class="medal"></i><div><b>${esc(a.name)}</b><small>${esc(a.desc)}</small>
-      ${a.earned ? `<em>${TIER[a.tier]} · ${fmtDate(a.earned.date)}</em>`
+    const desc = esc(achDesc(a.id, a.desc));
+    return `<div class="mot-ach ${a.earned ? 'earned' : 'locked'} t-${a.tier}" title="${desc}">
+      <i class="medal"></i><div><b>${esc(achName(a.id, a.name))}</b><small>${desc}</small>
+      ${a.earned ? `<em>${t(`achievements.tier.${a.tier}`)} · ${fmtDate(a.earned.date)}</em>`
         : p ? `<span class="bar"><span style="width:${p.pct}%"></span></span><em>${num(p.value)} / ${num(p.target)} ${esc(p.unit)}</em>` : ''}</div></div>`;
   }
 
@@ -107,13 +115,14 @@ export function initMotivation({ app, toast, esc }) {
     const d = data, el = box();
     const groups = [...new Set(d.achievements.map(a => a.group))];
     const recent = d.achievements.filter(a => a.earned).sort((a, b) => (b.earned.date > a.earned.date ? 1 : -1)).slice(0, 4);
-    el.innerHTML = `<div class="mot-head"><h3>Goals & achievements</h3><span class="hint">${d.earned_count} of ${d.total} achievements</span></div>
-      ${d.intro ? `<p class="mot-intro">You already earned <b>${d.intro}</b> achievement${d.intro === 1 ? '' : 's'} with your past rides. <button type="button" data-mot="seen">OK</button></p>` : ''}
+    const wasOpen = el.querySelector('details.mot-all')?.open;
+    el.innerHTML = `<div class="mot-head"><h3>${t('goals.title')}</h3><span class="hint">${t('achievements.count', { n: d.earned_count, total: d.total })}</span></div>
+      ${d.intro ? `<p class="mot-intro">${t('achievements.intro', { count: d.intro })} <button type="button" data-mot="seen">${t('achievements.ok')}</button></p>` : ''}
       ${goalsHtml()}
       ${recent.length ? `<div class="mot-recent">${recent.map(achHtml).join('')}</div>` : ''}
-      <details class="mot-all"><summary>All achievements</summary>
-        ${groups.map(g => `<h4>${esc(g)}</h4><div class="mot-grid">${d.achievements.filter(a => a.group === g).map(achHtml).join('')}</div>`).join('')}
-        <h4>Looks they unlock</h4><div class="mot-unlocks">${d.unlocks.map(u => `<span class="${u.unlocked ? 'on' : ''}">${esc(u.value)} ${LABEL[u.key]}: ${u.unlocked ? 'unlocked' : `<i>${esc(u.name)}</i>`}</span>`).join('')}</div>
+      <details class="mot-all"${wasOpen ? ' open' : ''}><summary>${t('achievements.all')}</summary>
+        ${groups.map(g => `<h4>${esc(tOr(`achievements.group.${slug(g)}`, g))}</h4><div class="mot-grid">${d.achievements.filter(a => a.group === g).map(achHtml).join('')}</div>`).join('')}
+        <h4>${t('achievements.looks')}</h4><div class="mot-unlocks">${d.unlocks.map(u => `<span class="${u.unlocked ? 'on' : ''}">${unlockText(u)}: ${u.unlocked ? t('achievements.unlocked') : `<i>${esc(achName(u.achievement, u.name))}</i>`}</span>`).join('')}</div>
       </details>`;
   }
 
@@ -133,7 +142,7 @@ export function initMotivation({ app, toast, esc }) {
       const [per, k] = inp.name.split('.');
       if (inp.value !== '' && Number(inp.value) > 0) goals[per][k] = Number(inp.value);
     }
-    try { data = await send('PUT', '/api/motivation/goals', goals); editing = false; render(); toast('Goals saved'); }
+    try { data = await send('PUT', '/api/motivation/goals', goals); editing = false; render(); toast(t('goals.saved')); }
     catch (err) { toast(err.message); }
   }
 
@@ -149,13 +158,13 @@ export function initMotivation({ app, toast, esc }) {
     let r;
     try { r = await send('GET', `/api/motivation/ride/${encodeURIComponent(aid)}`); } catch { return; }
     const el = $('#mot-sum'); if (!el) return;
-    const rings = r.progress.week ? r.progress.week.items.map(i => ring(i.pct, i.label, `${num(i.value)} / ${num(i.target)} ${i.unit}`, 52)).join('') : '';
+    const rings = r.progress.week ? r.progress.week.items.map(i => goalRing(i, 52)).join('') : '';
     const parts = [];
     if (r.earned.length) {
-      parts.push(`<h3>Earned on this ride</h3><div class="mot-grid">${r.earned.map(achHtml).join('')}</div>`);
-      if (r.unlocked.length) parts.push(`<p class="hint">Unlocked for your look: ${r.unlocked.map(u => `${esc(u.value)} ${LABEL[u.key]}`).join(', ')} (Rider → Your look).</p>`);
+      parts.push(`<h3>${t('achievements.earned_ride')}</h3><div class="mot-grid">${r.earned.map(achHtml).join('')}</div>`);
+      if (r.unlocked.length) parts.push(`<p class="hint">${t('achievements.unlocked_look', { list: fmt.list(r.unlocked.map(unlockText)) })}</p>`);
     }
-    if (rings) parts.push(`<div class="mot-sum-goals"><span>This week's goal${r.streak && r.streak.current ? ` · streak ${r.streak.current} wk` : ''}</span><div class="mot-rings">${rings}</div></div>`);
+    if (rings) parts.push(`<div class="mot-sum-goals"><span>${t('goals.week_goal')}${r.streak && r.streak.current ? ` · ${t('goals.streak_short', { n: r.streak.current })}` : ''}</span><div class="mot-rings">${rings}</div></div>`);
     el.innerHTML = parts.join('');
     data = null;           // the Rider tab reloads it
   }
@@ -179,13 +188,15 @@ export function initMotivation({ app, toast, esc }) {
   }
 
   function show(x) {
-    let t = $('#mot-toast');
-    if (!t) { t = document.createElement('div'); t.id = 'mot-toast'; document.body.append(t); }
-    t.className = `t-${x.tier}`;
-    t.innerHTML = `<i class="medal"></i> Achievement: <b>${esc(x.name)}</b>`;
-    requestAnimationFrame(() => t.classList.add('show'));
-    clearTimeout(show._t); show._t = setTimeout(() => t.classList.remove('show'), 4500);
+    let el = $('#mot-toast');
+    if (!el) { el = document.createElement('div'); el.id = 'mot-toast'; document.body.append(el); }
+    el.className = `t-${x.tier}`;
+    el.innerHTML = `<i class="medal"></i> ${t('achievements.toast', { name: esc(achName(x.id, x.name)) })}`;
+    requestAnimationFrame(() => el.classList.add('show'));
+    clearTimeout(show._t); show._t = setTimeout(() => el.classList.remove('show'), 4500);
   }
+
+  onLanguageChange(() => { if (on && data) { render(); applyLocks(); } });
 
   return { configure, open, attachEditor, badge, summaryBlock, onState, get on() { return on; } };
 }

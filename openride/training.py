@@ -281,6 +281,7 @@ def estimate_ftp(rides: list[dict], ftp: float, today: date, window_days: int = 
         if v:
             methods.append({"method": "test", "ftp": round(v * k),
                             "label": f"{'Ramp test: 75% of the best minute' if kind == 'ramp' else 'FTP test: 95% of the 20 min'} ({round(v)} W)",
+                            "params": {"test": "ramp" if kind == "ramp" else "ftp", "w": round(v)},   # for translations
                             "rides": [_src(r)]})
 
     curve = power_curve(recent)
@@ -288,7 +289,7 @@ def estimate_ftp(rides: list[dict], ftp: float, today: date, window_days: int = 
     if b20["w"] and b20["w"] >= 0.88 * ftp:
         src = next(r for r in recent if r["id"] == b20["id"])
         methods.append({"method": "20min", "ftp": round(b20["w"] * 0.95),
-                        "label": f"95% of your best 20 min ({b20['w']} W)", "rides": [_src(src)]})
+                        "label": f"95% of your best 20 min ({b20['w']} W)", "params": {"w": b20["w"]}, "rides": [_src(src)]})
 
     pts = [(c["s"], c["w"]) for c in curve if c["s"] in CP_DURATIONS and c["w"]]
     short = [w for s, w in pts if s <= 300]
@@ -299,6 +300,7 @@ def estimate_ftp(rides: list[dict], ftp: float, today: date, window_days: int = 
             ids = list(dict.fromkeys(c["id"] for c in curve if c["s"] in CP_DURATIONS and c["w"]))
             methods.append({"method": "cp", "ftp": round(cp), "cp": round(cp), "w_prime_kj": round(wp / 1000, 1),
                             "label": f"Critical power fit of your 3–20 min bests (CP {round(cp)} W, W′ {wp / 1000:.1f} kJ)",
+                            "params": {"cp": round(cp), "wkj": round(wp / 1000, 1)},
                             "rides": [_src(r) for r in recent if r["id"] in ids]})
 
     suggested = None

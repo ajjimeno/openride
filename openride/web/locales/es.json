@@ -14,5 +14,598 @@
   },
   "errors": {
     "unknown": "Algo ha fallado"
+  },
+  "progress": {
+    "reading": "Leyendo tus salidas…",
+    "off": "Entrenamiento y progreso está desactivado.",
+    "form": {
+      "fresh": "fresco",
+      "tired": "cansado: descansa pronto",
+      "hard": "entrenando duro",
+      "balanced": "equilibrado"
+    },
+    "tiles": {
+      "ctl": "Forma física (CTL)",
+      "ctl_sub": "carga de 42 días",
+      "atl": "Fatiga (ATL)",
+      "atl_sub": "carga de 7 días",
+      "tsb": "Frescura (TSB)"
+    },
+    "curve": {
+      "title": "Curva de potencia",
+      "watts": "Vatios",
+      "all_time": "Histórico",
+      "last_weeks": {
+        "one": "Última semana",
+        "other": "Últimas {count} semanas"
+      },
+      "last_6_weeks": "Últimas 6 semanas",
+      "empty": "Aún no hay salidas con potencia",
+      "tip_all": "histórico {v}",
+      "tip_recent": "6 semanas {v}"
+    },
+    "pmc": {
+      "title": "Forma física, fatiga y frescura",
+      "range": {
+        "weeks6": "6 semanas",
+        "months4": "4 meses",
+        "year1": "1 año"
+      },
+      "daily_tss": "TSS diario",
+      "hint": "La forma física y la fatiga son medias ponderadas de 42 y 7 días de la carga de entrenamiento diaria (TSS); la frescura es la forma física menos la fatiga al empezar el día.",
+      "empty": "Aún no hay salidas",
+      "tip_ctl": "forma física {v}",
+      "tip_atl": "fatiga {v}",
+      "tip_tsb": "frescura {v}"
+    },
+    "weeks": {
+      "title": "Totales semanales",
+      "week_of": "Semana del {date}",
+      "tip_rides": {
+        "one": "{count} salida, {time} h",
+        "other": "{count} salidas, {time} h"
+      },
+      "tip_dist": "{km} km, {m} m de desnivel",
+      "col_week": "Semana del",
+      "col_rides": "Salidas",
+      "col_time": "Tiempo",
+      "col_distance": "Distancia",
+      "col_climbing": "Desnivel"
+    },
+    "ftp_history": {
+      "title": "Historial de FTP",
+      "date": "Fecha",
+      "from": "Origen"
+    },
+    "footer": {
+      "one": "{count} salida · calculado en {ms} ms",
+      "other": "{count} salidas · calculado en {ms} ms"
+    },
+    "footer_read": "({n} leídas)",
+    "method": {
+      "min20": "95 % de los mejores 20 min",
+      "cp": "ajuste de potencia crítica",
+      "test": "test de FTP",
+      "manual": "puesto a mano"
+    },
+    "estimate": {
+      "ramp": "Test de rampa: 75 % del mejor minuto ({w} W)",
+      "ftp_test": "Test de FTP: 95 % de los 20 min ({w} W)",
+      "min20": "95 % de tus mejores 20 min ({w} W)",
+      "cp": "Ajuste de potencia crítica de tus mejores marcas de 3 a 20 min (CP {cp} W, W′ {wkj} kJ)"
+    },
+    "ftp": {
+      "other": "Otras estimaciones",
+      "estimates": "Estimaciones de las últimas 6 semanas",
+      "no_change": "Ningún cambio que sugerir.",
+      "no_efforts": "No hay esfuerzos intensos en las últimas 6 semanas para estimar el FTP (un esfuerzo de 20 min cerca del FTP, esfuerzos de 3 a 20 min o un test de FTP).",
+      "suggest": "Tus salidas sugieren un FTP de <b class=\"big-num\">{w} W</b>",
+      "now": "(ahora {w} W, {diff} W)",
+      "use": "Usar {w} W",
+      "ignore": "Ignorar",
+      "from": "{label}, a partir de {rides}. Los objetivos de los entrenamientos siguen al FTP.",
+      "set": "FTP fijado en {w} W",
+      "ignored": "Ignorado: solo se volverá a sugerir si cambia"
+    }
+  },
+  "plans": {
+    "title": "Plan de entrenamiento",
+    "intro": "Un plan reparte entrenamientos de la biblioteca en un calendario y se adapta: las semanas que te saltas se repiten, el «¿qué tal fue?» tras cada salida ajusta la intensidad y, al aceptar un FTP nuevo, se reescalan todos los objetivos.",
+    "weeks": {
+      "one": "{count} semana",
+      "other": "{count} semanas"
+    },
+    "per_week": "Salidas por semana",
+    "start": "Empezar el plan hoy",
+    "status": {
+      "paused": "en pausa desde el {date}",
+      "done": "terminado",
+      "active": "activo"
+    },
+    "rides_a_week": {
+      "one": "{count} salida por semana",
+      "other": "{count} salidas por semana"
+    },
+    "intensity": "intensidad {pct} %",
+    "pause": "Pausar",
+    "resume": "Reanudar",
+    "close": "Cerrar",
+    "quit": "Dejar el plan",
+    "quit_confirm": "¿Dejar este plan? Tus salidas se quedan; el calendario del plan se borra.",
+    "started": "Plan iniciado: el entrenamiento de hoy está en la pestaña Entrenamientos",
+    "cal": {
+      "swapped": "cambiado",
+      "again": "(repetida)",
+      "week_short": "S{n}",
+      "done": "hecho",
+      "missed": "perdido",
+      "skipped": "saltado",
+      "planned": "previsto"
+    },
+    "feel": {
+      "easy": "fácil",
+      "right": "lo justo",
+      "hard": "duro",
+      "easy_button": "Fácil",
+      "right_button": "Lo justo",
+      "hard_button": "Duro",
+      "question": "¿Qué tal fue?",
+      "hint": "Tu plan adapta los próximos entrenamientos.",
+      "thanks": "Gracias: próximos entrenamientos al {pct} % de intensidad."
+    },
+    "today": {
+      "none": "Sin plan de entrenamiento. Elige uno en la pestaña <a href=\"#\" data-goto=\"progress\">Progreso</a>.",
+      "paused": "{name} está en pausa.",
+      "resume": "Reanudarlo",
+      "finished": "{name} terminado. ¡Bien rodado!",
+      "label": "Entrenamiento de hoy · semana {week} de {name}",
+      "at": "al {pct} %",
+      "ride": "Rodarlo",
+      "ride_on": "Rodarlo en {route}",
+      "import_route": "Importa antes una ruta.",
+      "done": "Entrenamiento de hoy <b>{name}</b> hecho ✓",
+      "next": "Siguiente: {date}, {name}",
+      "next_long": "Siguiente: {date}, <b>{name}</b> ({min} min)",
+      "rest": "Día de descanso."
+    },
+    "templates": {
+      "ftp6": {
+        "name": "Subir el FTP, 6 semanas",
+        "description": "Bloques de sweet spot y umbral con una sesión de VO2 máx cada semana, una cuarta semana suave y un test de FTP al final."
+      },
+      "base8": {
+        "name": "Base, 8 semanas",
+        "description": "Sobre todo resistencia, con salidas largas cada vez más largas, tempo y algo de sweet spot; semanas 4 y 8 más suaves."
+      },
+      "climb6": {
+        "name": "Escalada, 6 semanas",
+        "description": "Esfuerzos largos a baja cadencia, repeticiones en subida y over-unders para ir cuesta arriba; una cuarta semana suave."
+      }
+    },
+    "week_kinds": {
+      "build": "Construcción",
+      "base": "Base",
+      "recovery": "Recuperación",
+      "test": "Test"
+    },
+    "log": {
+      "started": {
+        "one": "Empezado {name}, {count} sesión por semana",
+        "other": "Empezado {name}, {count} sesiones por semana"
+      },
+      "finished": "Plan terminado",
+      "repeat_week": "La semana {week} se quedó casi sin hacer: se repite antes de seguir",
+      "felt": "Sensación: {feel}; próximos entrenamientos al {pct} % de intensidad",
+      "swapped": "Dos sesiones duras seguidas: el {date} pasa a ser una salida de resistencia",
+      "ftp": "FTP {old} → {new} W: los objetivos de los entrenamientos lo siguen",
+      "ftp_scaled": "FTP {old} → {new} W: los objetivos de los entrenamientos lo siguen, intensidad {from_pct} % → {to_pct} %",
+      "paused": "En pausa",
+      "resumed": {
+        "one": "Reanudado tras {count} día: el resto del plan se ha retrasado lo mismo",
+        "other": "Reanudado tras {count} días: el resto del plan se ha retrasado lo mismo"
+      },
+      "skipped": "Saltada la sesión del {date}"
+    }
+  },
+  "goals": {
+    "title": "Objetivos y logros",
+    "this_week": "Esta semana",
+    "this_month": "Este mes",
+    "streak": {
+      "one": "Racha de objetivos semanales: <b>{count} semana</b>",
+      "other": "Racha de objetivos semanales: <b>{count} semanas</b>"
+    },
+    "streak_best": "mejor {n}",
+    "rest_used": "semana de descanso este mes: usada",
+    "rest_available": "semana de descanso este mes: disponible",
+    "rest_title": "Fallar una semana al mes no rompe la racha",
+    "rest_hint": "(una semana de descanso al mes mantiene la racha)",
+    "each_week": "Cada semana (de lunes a domingo)",
+    "each_month": "Cada mes",
+    "save": "Guardar objetivos",
+    "cancel": "Cancelar",
+    "empty_hint": "Deja una casilla vacía para no tener objetivo.",
+    "none": "Sin objetivos. Los objetivos semanales o mensuales (distancia, tiempo, desnivel, salidas o TSS) aparecen como anillos aquí y después de cada salida.",
+    "edit": "Editar objetivos",
+    "set": "Poner objetivos",
+    "saved": "Objetivos guardados",
+    "week_goal": "Objetivo de esta semana",
+    "streak_short": "racha de {n} sem.",
+    "metric": {
+      "distance_km": "Distancia",
+      "hours": "Tiempo",
+      "climb_m": "Desnivel",
+      "rides": "Salidas",
+      "tss": "TSS"
+    },
+    "unlock_kind": {
+      "jersey_pattern": "diseño de maillot",
+      "helmet_design": "diseño de casco",
+      "bike_finish": "acabado del cuadro",
+      "bike_wheels": "ruedas",
+      "badge": "insignia"
+    }
+  },
+  "achievements": {
+    "count": "{n} de {total} logros",
+    "intro": {
+      "one": "Ya has conseguido <b>{count}</b> logro con tus salidas anteriores.",
+      "other": "Ya has conseguido <b>{count}</b> logros con tus salidas anteriores."
+    },
+    "ok": "Vale",
+    "all": "Todos los logros",
+    "looks": "Aspectos que desbloquean",
+    "unlocked": "desbloqueado",
+    "earned_ride": "Conseguido en esta salida",
+    "unlocked_look": "Desbloqueado para tu aspecto: {list} (Ciclista → Tu aspecto).",
+    "toast": "Logro: <b>{name}</b>",
+    "tier": {
+      "bronze": "Bronce",
+      "silver": "Plata",
+      "gold": "Oro"
+    },
+    "group": {
+      "rides": "Salidas",
+      "distance": "Distancia",
+      "climbing": "Escalada",
+      "time": "Tiempo",
+      "famous_climbs": "Puertos míticos",
+      "power": "Potencia",
+      "consistency": "Constancia",
+      "workouts": "Entrenamientos",
+      "racing": "Carreras",
+      "habits": "Costumbres"
+    },
+    "list": {
+      "first-ride": {
+        "name": "Primeras pedaladas",
+        "desc": "Termina tu primera salida"
+      },
+      "rides-10": {
+        "name": "Habitual",
+        "desc": "10 salidas"
+      },
+      "rides-50": {
+        "name": "Comprometido",
+        "desc": "50 salidas"
+      },
+      "rides-250": {
+        "name": "De por vida",
+        "desc": "250 salidas"
+      },
+      "dist-100": {
+        "name": "Primeros 100 km",
+        "desc": "Rueda 100 km en total"
+      },
+      "dist-1000": {
+        "name": "1000 km",
+        "desc": "Rueda 1000 km en total"
+      },
+      "dist-5000": {
+        "name": "5000 km",
+        "desc": "Rueda 5000 km en total"
+      },
+      "dist-10000": {
+        "name": "10.000 km",
+        "desc": "Rueda 10.000 km en total"
+      },
+      "dist-40075": {
+        "name": "La vuelta al mundo",
+        "desc": "Rueda la longitud del ecuador, 40.075 km, en total"
+      },
+      "ride-50k": {
+        "name": "Media centena",
+        "desc": "50 km en una salida"
+      },
+      "century": {
+        "name": "Centena",
+        "desc": "100 km en una salida"
+      },
+      "ride-200k": {
+        "name": "Doble centena",
+        "desc": "200 km en una salida"
+      },
+      "climb-1k": {
+        "name": "Primeros 1000 m",
+        "desc": "Sube 1000 m de desnivel en total"
+      },
+      "climb-10k": {
+        "name": "Escalador",
+        "desc": "Sube 10.000 m de desnivel en total"
+      },
+      "climb-100k": {
+        "name": "Cabra montesa",
+        "desc": "Sube 100.000 m de desnivel en total"
+      },
+      "ride-climb-1000": {
+        "name": "Día de subidas",
+        "desc": "1000 m de desnivel en una salida"
+      },
+      "ride-climb-2500": {
+        "name": "Jornada alpina",
+        "desc": "2500 m de desnivel en una salida"
+      },
+      "everesting": {
+        "name": "Everesting",
+        "desc": "Sube 8848 m, la altura del Everest, en una salida"
+      },
+      "hours-10": {
+        "name": "10 horas",
+        "desc": "10 horas sobre la bici"
+      },
+      "hours-100": {
+        "name": "100 horas",
+        "desc": "100 horas sobre la bici"
+      },
+      "ride-3h": {
+        "name": "Salida larga",
+        "desc": "3 horas en una salida"
+      },
+      "epic-tss": {
+        "name": "Día épico",
+        "desc": "Una salida de 250 TSS o más"
+      },
+      "famous-climb": {
+        "name": "Puerto mítico",
+        "desc": "Corona un puerto de la biblioteca de puertos míticos"
+      },
+      "famous-climbs-5": {
+        "name": "Coleccionista de puertos",
+        "desc": "5 puertos míticos distintos"
+      },
+      "famous-climbs-15": {
+        "name": "Gran vuelta",
+        "desc": "15 puertos míticos distintos"
+      },
+      "alpe-dhuez": {
+        "name": "21 curvas",
+        "desc": "Alpe d'Huez"
+      },
+      "ventoux": {
+        "name": "Gigante de la Provenza",
+        "desc": "Mont Ventoux, por cualquier vertiente"
+      },
+      "ventoux-3": {
+        "name": "Cinglé",
+        "desc": "Las tres vertientes del Mont Ventoux"
+      },
+      "stelvio": {
+        "name": "Stelvio",
+        "desc": "Passo dello Stelvio, por cualquiera de sus vertientes"
+      },
+      "sprint-1000": {
+        "name": "Sprint de 1000 W",
+        "desc": "1000 W durante 5 segundos"
+      },
+      "wkg20-3": {
+        "name": "3 W/kg durante 20 min",
+        "desc": "Aguanta 3 W/kg durante 20 minutos"
+      },
+      "wkg20-4": {
+        "name": "4 W/kg durante 20 min",
+        "desc": "Aguanta 4 W/kg durante 20 minutos"
+      },
+      "wkg20-5": {
+        "name": "5 W/kg durante 20 min",
+        "desc": "Aguanta 5 W/kg durante 20 minutos"
+      },
+      "ftp-test": {
+        "name": "Conoce tus números",
+        "desc": "Completa un test de FTP"
+      },
+      "weeks-4": {
+        "name": "Cuatro semanas seguidas",
+        "desc": "Sal a rodar 4 semanas seguidas (se permite una semana de descanso al mes)"
+      },
+      "weeks-12": {
+        "name": "Temporada",
+        "desc": "Sal a rodar 12 semanas seguidas (se permite una semana de descanso al mes)"
+      },
+      "weeks-52": {
+        "name": "Todo el año",
+        "desc": "Sal a rodar 52 semanas seguidas (se permite una semana de descanso al mes)"
+      },
+      "goal-week": {
+        "name": "Objetivo cumplido",
+        "desc": "Cumple tu objetivo semanal"
+      },
+      "goal-streak-4": {
+        "name": "En racha",
+        "desc": "Cumple tu objetivo semanal 4 semanas seguidas"
+      },
+      "goal-streak-12": {
+        "name": "Imparable",
+        "desc": "Cumple tu objetivo semanal 12 semanas seguidas"
+      },
+      "goal-month": {
+        "name": "Mes cumplido",
+        "desc": "Cumple tu objetivo mensual"
+      },
+      "workout-1": {
+        "name": "Primer entrenamiento",
+        "desc": "Completa un entrenamiento"
+      },
+      "workouts-10": {
+        "name": "Metódico",
+        "desc": "Completa 10 entrenamientos"
+      },
+      "workouts-50": {
+        "name": "Disciplinado",
+        "desc": "Completa 50 entrenamientos"
+      },
+      "race-1": {
+        "name": "Finisher",
+        "desc": "Termina una carrera"
+      },
+      "races-10": {
+        "name": "Corredor",
+        "desc": "Termina 10 carreras"
+      },
+      "race-podium": {
+        "name": "Podio",
+        "desc": "Termina entre los 3 primeros de una carrera de 3 o más"
+      },
+      "race-win": {
+        "name": "Ganador",
+        "desc": "Gana una carrera contra al menos otro ciclista"
+      },
+      "pacer": {
+        "name": "Trabajo en grupo",
+        "desc": "Rueda con una liebre"
+      },
+      "pacer-beat": {
+        "name": "Liebre descolgada",
+        "desc": "Termina una salida por delante de una liebre"
+      },
+      "early-bird": {
+        "name": "Madrugador",
+        "desc": "Empieza una salida antes de las 7:00"
+      },
+      "night-owl": {
+        "name": "Ave nocturna",
+        "desc": "Empieza una salida a las 21:00 o más tarde"
+      }
+    }
+  },
+  "look": {
+    "title": "Tu aspecto",
+    "jersey": "Maillot",
+    "colours": "Colores",
+    "number": "Dorsal",
+    "number_none": "ninguno",
+    "name_on_back": "Nombre en la espalda",
+    "shorts": "Culotte",
+    "helmet": "Casco",
+    "glasses": "Gafas",
+    "socks": "Calcetines",
+    "shoes": "Zapatillas",
+    "skin": "Piel",
+    "ponytail": "Coleta",
+    "height": "Altura (m)",
+    "build": "Complexión",
+    "frame": "Cuadro",
+    "wheels": "Ruedas",
+    "bar_tape": "Cinta del manillar",
+    "helmet_design": "Diseño del casco",
+    "frame_finish": "Acabado del cuadro",
+    "name_badge": "Insignia",
+    "none": "ninguno",
+    "unlock": "Se desbloquea con: {why}",
+    "more_locked": {
+      "one": "{count} aspecto más se desbloquea con logros (pestaña Ciclista → Objetivos y logros).",
+      "other": "{count} aspectos más se desbloquean con logros (pestaña Ciclista → Objetivos y logros)."
+    },
+    "values": {
+      "jersey_pattern": {
+        "plain": "liso",
+        "sash": "banda",
+        "hoops": "franjas",
+        "chevron": "galones",
+        "panels": "paneles",
+        "gradient": "degradado",
+        "polka": "lunares",
+        "pinstripe": "raya diplomática",
+        "split": "partido",
+        "stars": "estrellas",
+        "rainbow": "arcoíris"
+      },
+      "shorts": {
+        "black": "negro",
+        "matched": "a juego",
+        "bib": "con tirantes"
+      },
+      "helmet_shape": {
+        "road": "carretera",
+        "aero": "aero"
+      },
+      "glasses": {
+        "dark": "oscuras",
+        "mirror": "espejo",
+        "gold": "doradas",
+        "clear": "transparentes",
+        "none": "sin gafas"
+      },
+      "socks_height": {
+        "low": "bajos",
+        "mid": "medios",
+        "high": "altos"
+      },
+      "skin": {
+        "light": "muy clara",
+        "fair": "clara",
+        "medium": "media",
+        "tan": "morena",
+        "brown": "oscura",
+        "dark": "muy oscura"
+      },
+      "body_build": {
+        "slim": "delgada",
+        "regular": "normal",
+        "strong": "fuerte"
+      },
+      "bike_wheels": {
+        "shallow": "perfil bajo",
+        "deep": "perfil alto",
+        "disc": "lenticular",
+        "ultradeep": "perfil extra alto"
+      },
+      "helmet_design": {
+        "classic": "clásico",
+        "stripe": "raya",
+        "checker": "a cuadros",
+        "dots": "puntos",
+        "gold": "dorado"
+      },
+      "bike_finish": {
+        "gloss": "brillo",
+        "matte": "mate",
+        "pearl": "perlado",
+        "chrome": "cromado",
+        "gold": "dorado"
+      },
+      "badge": {
+        "none": "ninguna",
+        "first": "1.ª",
+        "century": "centena",
+        "everest": "Everest",
+        "climber": "escalador",
+        "podium": "podio",
+        "winner": "ganador",
+        "streak": "racha",
+        "power": "potencia",
+        "globe": "mundo"
+      }
+    },
+    "badges": {
+      "first": "Primeras pedaladas",
+      "century": "Centena: 100 km en una salida",
+      "everest": "Everesting",
+      "climber": "Coleccionista de puertos: 5 puertos míticos",
+      "podium": "Podio en carrera",
+      "winner": "Ganador de carrera",
+      "streak": "12 semanas seguidas rodando",
+      "power": "4 W/kg durante 20 minutos",
+      "globe": "La vuelta al mundo: 40.075 km"
+    }
   }
 }

@@ -14,5 +14,598 @@
   },
   "errors": {
     "unknown": "Something went wrong"
+  },
+  "progress": {
+    "reading": "Reading your rides…",
+    "off": "Training & progress is off.",
+    "form": {
+      "fresh": "fresh",
+      "tired": "tired: rest soon",
+      "hard": "training hard",
+      "balanced": "balanced"
+    },
+    "tiles": {
+      "ctl": "Fitness (CTL)",
+      "ctl_sub": "42-day load",
+      "atl": "Fatigue (ATL)",
+      "atl_sub": "7-day load",
+      "tsb": "Form (TSB)"
+    },
+    "curve": {
+      "title": "Power curve",
+      "watts": "Watts",
+      "all_time": "All time",
+      "last_weeks": {
+        "one": "Last week",
+        "other": "Last {count} weeks"
+      },
+      "last_6_weeks": "Last 6 weeks",
+      "empty": "No rides with power yet",
+      "tip_all": "all time {v}",
+      "tip_recent": "6 weeks {v}"
+    },
+    "pmc": {
+      "title": "Fitness, fatigue and form",
+      "range": {
+        "weeks6": "6 weeks",
+        "months4": "4 months",
+        "year1": "1 year"
+      },
+      "daily_tss": "Daily TSS",
+      "hint": "Fitness and fatigue are 42- and 7-day weighted averages of each day's training stress (TSS); form is fitness minus fatigue going into the day.",
+      "empty": "No rides yet",
+      "tip_ctl": "fitness {v}",
+      "tip_atl": "fatigue {v}",
+      "tip_tsb": "form {v}"
+    },
+    "weeks": {
+      "title": "Weekly totals",
+      "week_of": "Week of {date}",
+      "tip_rides": {
+        "one": "{count} ride, {time} h",
+        "other": "{count} rides, {time} h"
+      },
+      "tip_dist": "{km} km, {m} m up",
+      "col_week": "Week of",
+      "col_rides": "Rides",
+      "col_time": "Time",
+      "col_distance": "Distance",
+      "col_climbing": "Climbing"
+    },
+    "ftp_history": {
+      "title": "FTP history",
+      "date": "Date",
+      "from": "From"
+    },
+    "footer": {
+      "one": "{count} ride · computed in {ms} ms",
+      "other": "{count} rides · computed in {ms} ms"
+    },
+    "footer_read": "({n} read)",
+    "method": {
+      "min20": "95% of best 20 min",
+      "cp": "critical power fit",
+      "test": "FTP test",
+      "manual": "set by hand"
+    },
+    "estimate": {
+      "ramp": "Ramp test: 75% of the best minute ({w} W)",
+      "ftp_test": "FTP test: 95% of the 20 min ({w} W)",
+      "min20": "95% of your best 20 min ({w} W)",
+      "cp": "Critical power fit of your 3–20 min bests (CP {cp} W, W′ {wkj} kJ)"
+    },
+    "ftp": {
+      "other": "Other estimates",
+      "estimates": "Estimates from the last 6 weeks",
+      "no_change": "No change to suggest.",
+      "no_efforts": "No hard efforts in the last 6 weeks to estimate FTP from (a 20 min effort near FTP, 3–20 min efforts, or an FTP test workout).",
+      "suggest": "Your rides suggest an FTP of <b class=\"big-num\">{w} W</b>",
+      "now": "(now {w} W, {diff} W)",
+      "use": "Use {w} W",
+      "ignore": "Ignore",
+      "from": "{label}, from {rides}. Workout targets follow FTP.",
+      "set": "FTP set to {w} W",
+      "ignored": "Ignored: it is suggested again only if it changes"
+    }
+  },
+  "plans": {
+    "title": "Training plan",
+    "intro": "A plan schedules workouts from the library on a calendar and adapts: missed weeks are repeated, \"how hard was it\" after each ride sets the intensity, and accepting a new FTP rescales every target.",
+    "weeks": {
+      "one": "{count} week",
+      "other": "{count} weeks"
+    },
+    "per_week": "Rides a week",
+    "start": "Start plan today",
+    "status": {
+      "paused": "paused since {date}",
+      "done": "finished",
+      "active": "active"
+    },
+    "rides_a_week": {
+      "one": "{count} ride a week",
+      "other": "{count} rides a week"
+    },
+    "intensity": "intensity {pct}%",
+    "pause": "Pause",
+    "resume": "Resume",
+    "close": "Close",
+    "quit": "Quit plan",
+    "quit_confirm": "Quit this plan? Your rides stay; the plan's calendar goes.",
+    "started": "Plan started: today's workout is on the Workouts tab",
+    "cal": {
+      "swapped": "swapped",
+      "again": "(again)",
+      "week_short": "W{n}",
+      "done": "done",
+      "missed": "missed",
+      "skipped": "skipped",
+      "planned": "planned"
+    },
+    "feel": {
+      "easy": "easy",
+      "right": "about right",
+      "hard": "hard",
+      "easy_button": "Easy",
+      "right_button": "About right",
+      "hard_button": "Hard",
+      "question": "How hard was it?",
+      "hint": "Your plan adapts the next workouts.",
+      "thanks": "Thanks: next workouts at {pct}% intensity."
+    },
+    "today": {
+      "none": "No training plan. Pick one on the <a href=\"#\" data-goto=\"progress\">Progress</a> tab.",
+      "paused": "{name} is paused.",
+      "resume": "Resume it",
+      "finished": "{name} is finished. Well ridden!",
+      "label": "Today's workout · week {week} of {name}",
+      "at": "at {pct}%",
+      "ride": "Ride it",
+      "ride_on": "Ride it on {route}",
+      "import_route": "Import a route first.",
+      "done": "Today's workout <b>{name}</b> is done ✓",
+      "next": "Next: {date}, {name}",
+      "next_long": "Next: {date}, <b>{name}</b> ({min} min)",
+      "rest": "Rest day."
+    },
+    "templates": {
+      "ftp6": {
+        "name": "FTP builder, 6 weeks",
+        "description": "Sweet spot and threshold blocks with a VO2 max session each week, an easy fourth week and an FTP test at the end."
+      },
+      "base8": {
+        "name": "Base, 8 weeks",
+        "description": "Mostly endurance with growing long rides, tempo and a little sweet spot; easier weeks 4 and 8."
+      },
+      "climb6": {
+        "name": "Climbing, 6 weeks",
+        "description": "Long efforts at low cadence, climbing repeats and over-unders for going uphill; an easy fourth week."
+      }
+    },
+    "week_kinds": {
+      "build": "Build",
+      "base": "Base",
+      "recovery": "Recovery",
+      "test": "Test"
+    },
+    "log": {
+      "started": {
+        "one": "Started {name}, {count} session a week",
+        "other": "Started {name}, {count} sessions a week"
+      },
+      "finished": "Plan finished",
+      "repeat_week": "Week {week} was mostly missed: repeating it before going on",
+      "felt": "Felt {feel}: the next workouts at {pct}% intensity",
+      "swapped": "Two hard sessions in a row: {date} becomes an endurance ride",
+      "ftp": "FTP {old} → {new} W: workout targets follow it",
+      "ftp_scaled": "FTP {old} → {new} W: workout targets follow it, intensity {from_pct}% → {to_pct}%",
+      "paused": "Paused",
+      "resumed": {
+        "one": "Resumed after {count} day: the rest of the plan moved on as much",
+        "other": "Resumed after {count} days: the rest of the plan moved on as much"
+      },
+      "skipped": "Skipped the session of {date}"
+    }
+  },
+  "goals": {
+    "title": "Goals & achievements",
+    "this_week": "This week",
+    "this_month": "This month",
+    "streak": {
+      "one": "Weekly goal streak: <b>{count} week</b>",
+      "other": "Weekly goal streak: <b>{count} weeks</b>"
+    },
+    "streak_best": "best {n}",
+    "rest_used": "rest week this month: used",
+    "rest_available": "rest week this month: available",
+    "rest_title": "One missed week a month doesn't break the streak",
+    "rest_hint": "(one rest week a month keeps the streak going)",
+    "each_week": "Each week (Monday to Sunday)",
+    "each_month": "Each month",
+    "save": "Save goals",
+    "cancel": "Cancel",
+    "empty_hint": "Leave a box empty for no target.",
+    "none": "No goals set. Weekly or monthly targets (distance, time, climbing, rides or TSS) show as rings here and after each ride.",
+    "edit": "Edit goals",
+    "set": "Set goals",
+    "saved": "Goals saved",
+    "week_goal": "This week's goal",
+    "streak_short": "streak {n} wk",
+    "metric": {
+      "distance_km": "Distance",
+      "hours": "Time",
+      "climb_m": "Climbing",
+      "rides": "Rides",
+      "tss": "TSS"
+    },
+    "unlock_kind": {
+      "jersey_pattern": "jersey pattern",
+      "helmet_design": "helmet design",
+      "bike_finish": "frame finish",
+      "bike_wheels": "wheels",
+      "badge": "name badge"
+    }
+  },
+  "achievements": {
+    "count": "{n} of {total} achievements",
+    "intro": {
+      "one": "You already earned <b>{count}</b> achievement with your past rides.",
+      "other": "You already earned <b>{count}</b> achievements with your past rides."
+    },
+    "ok": "OK",
+    "all": "All achievements",
+    "looks": "Looks they unlock",
+    "unlocked": "unlocked",
+    "earned_ride": "Earned on this ride",
+    "unlocked_look": "Unlocked for your look: {list} (Rider → Your look).",
+    "toast": "Achievement: <b>{name}</b>",
+    "tier": {
+      "bronze": "Bronze",
+      "silver": "Silver",
+      "gold": "Gold"
+    },
+    "group": {
+      "rides": "Rides",
+      "distance": "Distance",
+      "climbing": "Climbing",
+      "time": "Time",
+      "famous_climbs": "Famous climbs",
+      "power": "Power",
+      "consistency": "Consistency",
+      "workouts": "Workouts",
+      "racing": "Racing",
+      "habits": "Habits"
+    },
+    "list": {
+      "first-ride": {
+        "name": "First pedal strokes",
+        "desc": "Finish your first ride"
+      },
+      "rides-10": {
+        "name": "Regular",
+        "desc": "10 rides"
+      },
+      "rides-50": {
+        "name": "Committed",
+        "desc": "50 rides"
+      },
+      "rides-250": {
+        "name": "Lifer",
+        "desc": "250 rides"
+      },
+      "dist-100": {
+        "name": "First 100 km",
+        "desc": "Ride 100 km in total"
+      },
+      "dist-1000": {
+        "name": "1,000 km",
+        "desc": "Ride 1,000 km in total"
+      },
+      "dist-5000": {
+        "name": "5,000 km",
+        "desc": "Ride 5,000 km in total"
+      },
+      "dist-10000": {
+        "name": "10,000 km",
+        "desc": "Ride 10,000 km in total"
+      },
+      "dist-40075": {
+        "name": "Around the world",
+        "desc": "Ride the length of the equator, 40,075 km, in total"
+      },
+      "ride-50k": {
+        "name": "Half century",
+        "desc": "50 km in one ride"
+      },
+      "century": {
+        "name": "Century",
+        "desc": "100 km in one ride"
+      },
+      "ride-200k": {
+        "name": "Double century",
+        "desc": "200 km in one ride"
+      },
+      "climb-1k": {
+        "name": "First 1,000 m",
+        "desc": "Climb 1,000 m in total"
+      },
+      "climb-10k": {
+        "name": "Climber",
+        "desc": "Climb 10,000 m in total"
+      },
+      "climb-100k": {
+        "name": "Mountain goat",
+        "desc": "Climb 100,000 m in total"
+      },
+      "ride-climb-1000": {
+        "name": "Big climbing day",
+        "desc": "1,000 m of climbing in one ride"
+      },
+      "ride-climb-2500": {
+        "name": "Alpine day",
+        "desc": "2,500 m of climbing in one ride"
+      },
+      "everesting": {
+        "name": "Everesting",
+        "desc": "Climb 8,848 m, the height of Everest, in one ride"
+      },
+      "hours-10": {
+        "name": "10 hours",
+        "desc": "10 hours of riding"
+      },
+      "hours-100": {
+        "name": "100 hours",
+        "desc": "100 hours of riding"
+      },
+      "ride-3h": {
+        "name": "Long ride",
+        "desc": "3 hours in one ride"
+      },
+      "epic-tss": {
+        "name": "Epic day",
+        "desc": "A ride of 250 TSS or more"
+      },
+      "famous-climb": {
+        "name": "Famous climb",
+        "desc": "Ride a climb from the famous-climb library to the top"
+      },
+      "famous-climbs-5": {
+        "name": "Climb collector",
+        "desc": "5 different famous climbs"
+      },
+      "famous-climbs-15": {
+        "name": "Grand tour",
+        "desc": "15 different famous climbs"
+      },
+      "alpe-dhuez": {
+        "name": "21 hairpins",
+        "desc": "Alpe d'Huez"
+      },
+      "ventoux": {
+        "name": "Giant of Provence",
+        "desc": "Mont Ventoux, any side"
+      },
+      "ventoux-3": {
+        "name": "Cinglé",
+        "desc": "All three sides of Mont Ventoux"
+      },
+      "stelvio": {
+        "name": "Stelvio",
+        "desc": "Passo dello Stelvio, either side"
+      },
+      "sprint-1000": {
+        "name": "1,000 W sprint",
+        "desc": "1,000 W for 5 seconds"
+      },
+      "wkg20-3": {
+        "name": "3 W/kg for 20 min",
+        "desc": "Hold 3 W/kg for 20 minutes"
+      },
+      "wkg20-4": {
+        "name": "4 W/kg for 20 min",
+        "desc": "Hold 4 W/kg for 20 minutes"
+      },
+      "wkg20-5": {
+        "name": "5 W/kg for 20 min",
+        "desc": "Hold 5 W/kg for 20 minutes"
+      },
+      "ftp-test": {
+        "name": "Know your numbers",
+        "desc": "Complete an FTP test workout"
+      },
+      "weeks-4": {
+        "name": "Four weeks running",
+        "desc": "Ride in 4 weeks in a row (one rest week a month allowed)"
+      },
+      "weeks-12": {
+        "name": "Season",
+        "desc": "Ride in 12 weeks in a row (one rest week a month allowed)"
+      },
+      "weeks-52": {
+        "name": "Year-round",
+        "desc": "Ride in 52 weeks in a row (one rest week a month allowed)"
+      },
+      "goal-week": {
+        "name": "Goal met",
+        "desc": "Meet your weekly goal"
+      },
+      "goal-streak-4": {
+        "name": "On a roll",
+        "desc": "Meet your weekly goal 4 weeks in a row"
+      },
+      "goal-streak-12": {
+        "name": "Unstoppable",
+        "desc": "Meet your weekly goal 12 weeks in a row"
+      },
+      "goal-month": {
+        "name": "Month done",
+        "desc": "Meet your monthly goal"
+      },
+      "workout-1": {
+        "name": "First workout",
+        "desc": "Complete a workout"
+      },
+      "workouts-10": {
+        "name": "Structured",
+        "desc": "Complete 10 workouts"
+      },
+      "workouts-50": {
+        "name": "Disciplined",
+        "desc": "Complete 50 workouts"
+      },
+      "race-1": {
+        "name": "Race finisher",
+        "desc": "Finish a race"
+      },
+      "races-10": {
+        "name": "Racer",
+        "desc": "Finish 10 races"
+      },
+      "race-podium": {
+        "name": "Podium",
+        "desc": "Finish in the top 3 of a race of 3 or more"
+      },
+      "race-win": {
+        "name": "Winner",
+        "desc": "Win a race against at least one other rider"
+      },
+      "pacer": {
+        "name": "Group work",
+        "desc": "Ride with a pacer"
+      },
+      "pacer-beat": {
+        "name": "Dropped the pacer",
+        "desc": "End a ride ahead of a pacer"
+      },
+      "early-bird": {
+        "name": "Early bird",
+        "desc": "Start a ride before 7:00"
+      },
+      "night-owl": {
+        "name": "Night owl",
+        "desc": "Start a ride at 21:00 or later"
+      }
+    }
+  },
+  "look": {
+    "title": "Your look",
+    "jersey": "Jersey",
+    "colours": "Colours",
+    "number": "Number",
+    "number_none": "none",
+    "name_on_back": "Name on back",
+    "shorts": "Shorts",
+    "helmet": "Helmet",
+    "glasses": "Glasses",
+    "socks": "Socks",
+    "shoes": "Shoes",
+    "skin": "Skin",
+    "ponytail": "Ponytail",
+    "height": "Height (m)",
+    "build": "Build",
+    "frame": "Frame",
+    "wheels": "Wheels",
+    "bar_tape": "Bar tape",
+    "helmet_design": "Helmet design",
+    "frame_finish": "Frame finish",
+    "name_badge": "Name badge",
+    "none": "none",
+    "unlock": "Unlock: {why}",
+    "more_locked": {
+      "one": "{count} more look unlocks with achievements (Rider tab → Goals & achievements).",
+      "other": "{count} more looks unlock with achievements (Rider tab → Goals & achievements)."
+    },
+    "values": {
+      "jersey_pattern": {
+        "plain": "plain",
+        "sash": "sash",
+        "hoops": "hoops",
+        "chevron": "chevron",
+        "panels": "panels",
+        "gradient": "gradient",
+        "polka": "polka dots",
+        "pinstripe": "pinstripe",
+        "split": "split",
+        "stars": "stars",
+        "rainbow": "rainbow bands"
+      },
+      "shorts": {
+        "black": "black",
+        "matched": "matching",
+        "bib": "bib"
+      },
+      "helmet_shape": {
+        "road": "road",
+        "aero": "aero"
+      },
+      "glasses": {
+        "dark": "dark",
+        "mirror": "mirror",
+        "gold": "gold",
+        "clear": "clear",
+        "none": "none"
+      },
+      "socks_height": {
+        "low": "low",
+        "mid": "mid",
+        "high": "high"
+      },
+      "skin": {
+        "light": "light",
+        "fair": "fair",
+        "medium": "medium",
+        "tan": "tan",
+        "brown": "brown",
+        "dark": "dark"
+      },
+      "body_build": {
+        "slim": "slim",
+        "regular": "regular",
+        "strong": "strong"
+      },
+      "bike_wheels": {
+        "shallow": "shallow",
+        "deep": "deep",
+        "disc": "disc",
+        "ultradeep": "ultra-deep"
+      },
+      "helmet_design": {
+        "classic": "classic",
+        "stripe": "stripe",
+        "checker": "checkered",
+        "dots": "dots",
+        "gold": "gold"
+      },
+      "bike_finish": {
+        "gloss": "gloss",
+        "matte": "matte",
+        "pearl": "pearl",
+        "chrome": "chrome",
+        "gold": "gold"
+      },
+      "badge": {
+        "none": "none",
+        "first": "1st",
+        "century": "century",
+        "everest": "Everest",
+        "climber": "climber",
+        "podium": "podium",
+        "winner": "winner",
+        "streak": "streak",
+        "power": "power",
+        "globe": "globe"
+      }
+    },
+    "badges": {
+      "first": "First pedal strokes",
+      "century": "Century: 100 km in one ride",
+      "everest": "Everesting",
+      "climber": "Climb collector: 5 famous climbs",
+      "podium": "Race podium",
+      "winner": "Race winner",
+      "streak": "Rode 12 weeks in a row",
+      "power": "4 W/kg for 20 minutes",
+      "globe": "Around the world: 40,075 km"
+    }
   }
 }
