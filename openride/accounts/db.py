@@ -11,6 +11,7 @@ by email are kept as SHA-256 digests, so a copy of the database opens no account
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import sqlite3
 import threading
@@ -166,6 +167,13 @@ MIGRATIONS = [
     ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT 'bike';
     ALTER TABLE email_tokens ADD COLUMN new_email TEXT;
     ALTER TABLE email_tokens ADD COLUMN change_session INTEGER REFERENCES sessions(id) ON DELETE CASCADE;
+    """,
+    # 8: administrators (OPENRIDE_ACCOUNTS_ADMINS) can disable an account; the security log
+    #    records which administrator did something to an account (actor: their acct-<n>).
+    """
+    ALTER TABLE users ADD COLUMN disabled_at INTEGER;
+    ALTER TABLE users ADD COLUMN disabled_reason TEXT NOT NULL DEFAULT '';
+    ALTER TABLE events ADD COLUMN actor TEXT NOT NULL DEFAULT '';
     """,
 ]
 
@@ -436,8 +444,10 @@ class Store:
         now, h = int(self.now()), token_hash(token)
         with self._lock:
             row = self.db.execute(
-                "SELECT u.*, s.last_seen_at AS session_seen, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id "
-                "WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ?", (h, now, now - SESSION_IDLE_S)).fetchone()
+                "SELECT u.*, s.last_seen_at AS session_seen, s.id AS session_id, s.created_at AS session_created "
+                "FROM sessions s JOIN users u ON u.id = s.user_id "
+                "WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ? AND u.disabled_at IS NULL",
+                (h, now, now - SESSION_IDLE_S)).fetchone()
             if row and now - row["session_seen"] >= SESSION_TOUCH_S:
                 self.db.execute("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", (now, h))
         return row
@@ -637,14 +647,16 @@ class Store:
             self.db.execute("DELETE FROM email_tokens WHERE token_hash = ?", (token_hash(token),))
 
     # -------------------------------------------------------- security log --
-    def log_event(self, user_id: int, kind: str, ip: str = "", user_agent: str = "", detail: str = "") -> None:
+    def log_event(self, user_id: int, kind: str, ip: str = "", user_agent: str = "", detail: str = "",
+                  actor: str = "") -> None:
+        """``actor``: the administrator (acct-<n>) who did it to this account, "" for the rider."""
         with self._lock:
-            self.db.execute("INSERT INTO events (user_id, at, kind, ip, user_agent, detail) VALUES (?, ?, ?, ?, ?, ?)",
-                            (user_id, int(self.now()), kind, ip[:64], user_agent[:200], detail[:200]))
+            self.db.execute("INSERT INTO events (user_id, at, kind, ip, user_agent, detail, actor) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (user_id, int(self.now()), kind, ip[:64], user_agent[:200], detail[:200], actor[:40]))
 
     def events(self, user_id: int, limit: int = 25) -> list[sqlite3.Row]:
         with self._lock:
-            return self.db.execute("SELECT at, kind, ip, user_agent, detail FROM events WHERE user_id = ? "
+            return self.db.execute("SELECT at, kind, ip, user_agent, detail, actor FROM events WHERE user_id = ? "
                                    "ORDER BY at DESC, id DESC LIMIT ?", (user_id, limit)).fetchall()
 
     # ----------------------------------------------- signing in elsewhere --
@@ -844,7 +856,8 @@ class Store:
             row = self.db.execute(
                 "SELECT u.*, a.id AS app_id, a.scope AS app_scope, a.expires_at AS app_expires_at, a.last_used_at AS app_used "
                 "FROM app_tokens a JOIN users u ON u.id = a.user_id "
-                "WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > ?", (h, now)).fetchone()
+                "WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > ? AND u.disabled_at IS NULL",
+                (h, now)).fetchone()
             if row and touch and (row["app_used"] is None or now - row["app_used"] >= APP_TOUCH_S):
                 self.db.execute("UPDATE app_tokens SET last_used_at = ? WHERE token_hash = ?", (now, h))
         return row
@@ -866,3 +879,58 @@ class Store:
             return self.db.execute("SELECT id, app, label, scope, created_at, last_used_at, expires_at FROM app_tokens "
                                    "WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC, id DESC",
                                    (user_id, int(self.now()))).fetchall()
+
+    # --------------------------------------------------------------- admin --
+    # What OPENRIDE_ACCOUNTS_ADMINS may do (app.Accounts.admin_*): find accounts, disable them,
+    # end their logins and apps, turn their two-step login off.
+    ADMIN_COLUMNS = "id, email, display_name, created_at, email_verified_at, disabled_at, totp_enabled_at"
+
+    def find_users(self, q: str, limit: int = 50) -> list[sqlite3.Row]:
+        """Accounts by id (acct-12 or 12), by email (exact, or the start of one) or by name (any part)."""
+        q = " ".join(str(q or "").split())[:254]
+        if not q:
+            return []
+        cols = self.ADMIN_COLUMNS
+        with self._lock:
+            m = re.fullmatch(r"(?:acct-)?([0-9]{1,18})", q, re.I)
+            if m:
+                return self.db.execute(f"SELECT {cols} FROM users WHERE id = ?", (int(m.group(1)),)).fetchall()
+            like = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            if "@" in q:
+                return self.db.execute(f"SELECT {cols} FROM users WHERE email LIKE ? ESCAPE '\\' ORDER BY email LIMIT ?",
+                                       (like.lower() + "%", limit)).fetchall()
+            return self.db.execute(f"SELECT {cols} FROM users WHERE display_name LIKE ? ESCAPE '\\' "
+                                   "OR email LIKE ? ESCAPE '\\' ORDER BY display_name, id LIMIT ?",
+                                   ("%" + like + "%", like.lower() + "%", limit)).fetchall()
+
+    def set_disabled(self, user_id: int, disabled: bool, reason: str = "") -> bool:
+        """Disable an account (its logins end, its apps are disconnected, and it can't log in
+        again) or enable it. Returns whether anything changed."""
+        now = int(self.now())
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                if disabled:
+                    n = self.db.execute("UPDATE users SET disabled_at = ?, disabled_reason = ? WHERE id = ? AND disabled_at IS NULL",
+                                        (now, reason[:200], user_id)).rowcount
+                    if n:
+                        self.db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+                        self._revoke_apps(user_id, now)
+                else:
+                    n = self.db.execute("UPDATE users SET disabled_at = NULL, disabled_reason = '' WHERE id = ? "
+                                        "AND disabled_at IS NOT NULL", (user_id,)).rowcount
+                self.db.execute("COMMIT")
+                return n == 1
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    def revoke_app_tokens(self, user_id: int) -> int:
+        """End every app of the account. Returns how many were connected."""
+        now = int(self.now())
+        with self._lock:
+            n = self.db.execute("SELECT COUNT(*) FROM app_tokens WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?",
+                                (user_id, now)).fetchone()[0]
+            self.db.execute("UPDATE app_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", (now, user_id))
+            self.db.execute("DELETE FROM app_codes WHERE user_id = ?", (user_id,))
+        return n

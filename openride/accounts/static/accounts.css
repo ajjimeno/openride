@@ -47,3 +47,20 @@ main { overflow-wrap: anywhere; }
 .stats { background: #12161d; padding: 14px; border-radius: 10px; font-weight: 600; }
 .danger { color: var(--bad); }
 form[action="/account/delete"] button { background: #ae3027; }
+
+/* the admin pages */
+main.wide { max-width: 980px; }
+main.wide table { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: .92rem; }
+main.wide th, main.wide td { text-align: left; vertical-align: top; padding: 7px 8px; border-top: 1px solid #2a313d; }
+main.wide thead th { color: var(--dim); font-weight: 600; border-top: 0; }
+main.wide form.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+main.wide form.row label { width: 100%; margin: 0; }
+main.wide form.row input { flex: 1; min-width: 220px; width: auto; }
+main.wide form.row button { width: auto; margin: 0; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; margin: 0 0 8px; }
+dl.facts dt { color: var(--dim); }
+dl.facts dd { margin: 0; }
+button.danger-button { background: #ae3027; width: auto; }
+button.danger-button:hover { background: #c33b31; }
+main.wide button { width: auto; }
+b.danger { color: var(--bad); }

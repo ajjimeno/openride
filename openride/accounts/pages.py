@@ -10,12 +10,12 @@ from . import profile
 from .passwords import MAX_LENGTH, MIN_LENGTH
 
 
-def layout(title: str, body: str) -> str:
+def layout(title: str, body: str, wide: bool = False) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)} · openride</title><link rel="stylesheet" href="/static/accounts.css">
 <script src="/static/accounts.js" defer></script></head>
-<body><main><p class="brand">open<span>ride</span></p>
+<body><main{' class="wide"' if wide else ''}><p class="brand">open<span>ride</span></p>
 {body}
 </main></body></html>"""
 
@@ -189,6 +189,11 @@ EVENTS = {
     "provider_linked": "Sign-in connected", "provider_unlinked": "Sign-in disconnected",
     "reauth": "Confirmed it was you", "app_connected": "App connected", "app_revoked": "App disconnected",
     "email_changed": "Email address changed", "export": "Account data downloaded",
+    "server_signin": "Signed in to a race server's admin pages",
+    "admin_disabled": "An administrator disabled the account", "admin_enabled": "An administrator enabled the account again",
+    "admin_logout_all": "An administrator logged the account out on every device",
+    "admin_app_revoked": "An administrator disconnected apps", "admin_2fa_reset": "An administrator turned two-step login off",
+    "admin_action": "You made an administrator change",
 }
 
 
@@ -268,7 +273,8 @@ so a stolen password is not enough.</p>
         + "</li>" for a in apps)
     log = "".join(
         f'<li>{esc(EVENTS.get(x["kind"], x["kind"]))}{" (" + esc(x["detail"]) + ")" if x["detail"] else ""}<br>'
-        f'<span class="dim">{when(x["at"])} · {esc(browser(x["user_agent"]))}{" · " + esc(x["ip"]) if x["ip"] else ""}</span></li>'
+        f'<span class="dim">{when(x["at"])} · {"by an administrator" if x["actor"] else esc(browser(x["user_agent"]))}'
+        f'{" · " + esc(x["ip"]) if x["ip"] else ""}</span></li>'
         for x in events)
     return layout("Security", f"""<h1>Security</h1>
 {f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}{_notice(e)}
@@ -303,6 +309,29 @@ until you revoke it on your <a href="/account/security">security page</a>, for 1
 <button>Approve</button></form>
 <form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="deny">
 <button class="quiet">Cancel</button></form>""")
+
+
+def connect_server(csrf: str, user, redirect_uri: str, state: str, host: str) -> str:
+    hidden = (f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
+              f'<input type="hidden" name="redirect_uri" value="{esc(redirect_uri)}">'
+              f'<input type="hidden" name="state" value="{esc(state)}">')
+    return layout("Sign in to a race server", f"""<h1>Sign in to {esc(host)}</h1>
+<p>Sign in to the admin pages of the race server at <b>{esc(host)}</b> as <b>{esc(user["display_name"])}</b>?</p>
+<p>It will see your display name and account id, not your email. No app is connected: this only signs you in there.</p>
+<p class="dim">Only approve this if you just pressed Sign in on that race server yourself.</p>
+<form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="allow">
+<button>Sign in</button></form>
+<form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="deny">
+<button class="quiet">Cancel</button></form>""")
+
+
+def log_in_again(csrf: str, next_path: str, why: str) -> str:
+    """A change that needs a recent login (admin pages, race server sign-in): log in again."""
+    return layout("Log in again", f"""<h1>Log in again</h1>
+<p>{esc(why)}</p>
+<form method="post" action="/login/again"><input type="hidden" name="csrf" value="{esc(csrf)}">
+<input type="hidden" name="next" value="{esc(next_path)}"><button>Log in again</button></form>
+<p class="foot"><a href="/account">Back to your account</a></p>""")
 
 
 def totp_setup(csrf: str, secret_grouped: str, uri: str, proof: str, errors: dict | None = None) -> str:
@@ -581,3 +610,97 @@ def confirm_email_change(csrf, token, email):
 <p>Use {esc(email)} for this account and log out every other device?</p>
 {_post("/account/email/confirm", csrf, "Confirm email change", fields, quiet=False)}
 <p class="foot"><a href="/account">Cancel</a></p>""")
+
+
+# ------------------------------------------------------------------- admin --
+def _admin_nav(admin) -> str:
+    return (f'<p class="dim">Administrator: {esc(admin["display_name"])} (acct-{int(admin["id"])}) · '
+            '<a href="/admin">Find an account</a> · <a href="/account">Your account</a></p>')
+
+
+def admin_search(admin, q: str, rows) -> str:
+    found = "".join(
+        f'<tr><td><a href="/admin/accounts/{int(r["id"])}">acct-{int(r["id"])}</a></td><td>{esc(r["display_name"])}</td>'
+        f'<td>{esc(r["email"])}</td><td>{when(r["created_at"])}</td>'
+        f'<td>{"<b class=danger>disabled</b>" if r["disabled_at"] else ("unconfirmed" if not r["email_verified_at"] else "active")}'
+        f'{" · two-step" if r["totp_enabled_at"] else ""}</td></tr>' for r in rows)
+    table = (f'<table><thead><tr><th>Id</th><th>Name</th><th>Email</th><th>Created</th><th>State</th></tr></thead>'
+             f'<tbody>{found}</tbody></table>' if found else
+             (f'<p class="dim">No account matches “{esc(q)}”.</p>' if q else ""))
+    return layout("Accounts admin", f"""<h1>Accounts</h1>
+{_admin_nav(admin)}
+<form method="get" action="/admin" class="row">
+<label for="q">Email, account id (acct-12) or name</label>
+<input id="q" name="q" type="text" value="{esc(q)}" maxlength="254" spellcheck="false" autofocus>
+<button class="quiet">Find</button></form>
+{table}""", wide=True)
+
+
+def admin_account(csrf: str, admin, user, sessions, apps, events, identities, codes_left: int,
+                  note: str = "", errors: dict | None = None) -> str:
+    e = errors or {}
+    uid = int(user["id"])
+    url = f"/admin/accounts/{uid}"
+    reason = '<label for="reason">Reason (shown in the log)</label><input id="reason" name="reason" type="text" maxlength="200">'
+    if user["disabled_at"]:
+        state = (f'<p class="notice">Disabled {when(user["disabled_at"])}'
+                 f'{": " + esc(user["disabled_reason"]) if user["disabled_reason"] else ""}.</p>'
+                 + _post(url + "/enable", csrf, "Enable the account again", quiet=False))
+    else:
+        state = ('<p>Active. Disabling ends its logins and disconnects its apps; it can\'t log in until enabled again.</p>'
+                 f'<form method="post" action="{url}/disable"><input type="hidden" name="csrf" value="{esc(csrf)}">'
+                 f'{reason}<button class="danger-button">Disable the account</button></form>')
+    stats = []
+    for key, label, unit in (("ftp_w", "FTP", " W"), ("weight_kg", "Weight", " kg"), ("country", "Country", ""),
+                             ("region", "Region", "")):
+        if user[key]:
+            stats.append(f"{label} {esc(user[key])}{unit}")
+    linked = ", ".join(f'{esc(i["provider"].title())} ({esc(i["email"])})' for i in identities) or "none"
+    devices = "".join(
+        f'<li><b>{esc(browser(x["user_agent"]))}</b><br><span class="dim">Logged in {when(x["created_at"])}'
+        f'{" from " + esc(x["ip"]) if x["ip"] else ""}; last seen {when(x["last_seen_at"])}</span></li>' for x in sessions)
+    connected = "".join(
+        f'<li><b>{esc(a["label"] or a["app"])}</b><br><span class="dim">Connected {when(a["created_at"])}; '
+        f'{"last used " + when(a["last_used_at"]) if a["last_used_at"] else "not used yet"}; until {when(a["expires_at"])}</span>'
+        + _post(url + "/apps", csrf, "Revoke", f'<input type="hidden" name="id" value="{int(a["id"])}">') + "</li>"
+        for a in apps)
+    log = "".join(
+        f'<li>{esc(EVENTS.get(x["kind"], x["kind"]))}{" (" + esc(x["detail"]) + ")" if x["detail"] else ""}'
+        f'{" <b>by " + esc(x["actor"]) + "</b>" if x["actor"] else ""}<br>'
+        f'<span class="dim">{when(x["at"])}{" · " + esc(browser(x["user_agent"])) if x["user_agent"] else ""}'
+        f'{" · " + esc(x["ip"]) if x["ip"] else ""}</span></li>' for x in events)
+    if user["totp_enabled_at"]:
+        two_step = (f'<p>On since {when(user["totp_enabled_at"])}. Recovery codes left: {int(codes_left)}.</p>'
+                    f'<form method="post" action="{url}/two-step"><input type="hidden" name="csrf" value="{esc(csrf)}">'
+                    + _field("confirm_email", "To turn it off, type the account's email address", "email", "", e, "",
+                             'autocomplete="off" maxlength="254" spellcheck="false"')
+                    + '<button class="danger-button">Reset two-step login</button></form>')
+    else:
+        two_step = '<p class="dim">Off.</p>'
+    return layout(f"acct-{uid}", f"""<h1>{esc(user["display_name"])} <span class="dim">acct-{uid}</span></h1>
+{_admin_nav(admin)}
+{f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}{_notice(e)}
+<dl class="facts"><dt>Email</dt><dd>{esc(user["email"])} ({"confirmed " + when(user["email_verified_at"]) if user["email_verified_at"] else "not confirmed"})</dd>
+<dt>Created</dt><dd>{when(user["created_at"])}</dd>
+<dt>Password</dt><dd>{"set" if user["password_hash"] else "none (signs in through a provider)"}{" · must change (breached)" if user["must_change_password"] else ""}</dd>
+<dt>Signs in with</dt><dd>{linked}</dd>
+<dt>Rider</dt><dd>{" · ".join(stats) or '<span class="dim">no profile numbers</span>'}</dd></dl>
+<h2>Account</h2>
+{state}
+<h2>Two-step login</h2>
+{two_step}
+<h2>Devices ({len(sessions)})</h2>
+<ul class="list">{devices or '<li class="dim">Not logged in anywhere.</li>'}</ul>
+{_post(url + "/logout", csrf, "Log out on every device") if sessions else ""}
+<h2>Apps ({len(apps)})</h2>
+<ul class="list">{connected or '<li class="dim">None connected.</li>'}</ul>
+{_post(url + "/apps", csrf, "Revoke every app", '<input type="hidden" name="id" value="all">') if apps else ""}
+<h2>Security log</h2>
+<p class="dim">What the rider sees on their security page. Administrators' changes show there as
+“An administrator …”.</p>
+<ul class="list">{log or '<li class="dim">Nothing yet.</li>'}</ul>
+<p class="foot"><a href="/admin">Find another account</a></p>""", wide=True)
+
+
+def admin_denied(title: str, text: str) -> str:
+    return layout(title, f"<h1>{esc(title)}</h1>\n<p>{esc(text)}</p>\n<p class=\"foot\"><a href=\"/account\">Back to your account</a></p>")
