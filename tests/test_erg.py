@@ -377,3 +377,38 @@ def test_ble_device_is_not_connected_while_it_reconnects():
     d._set_state("connecting")
     d._set_state("connected")
     assert d.epoch == 2
+
+
+def test_pause_and_end_take_the_resistance_off(tmp_path):
+    sess, sent, clock = _session(tmp_path, erg_step_ramp_s=0)
+
+    async def go():
+        sess.devices.readings = lambda: {"power": 250, "cadence": 90, "hr": 0}
+        await sess._drive_trainer()
+        assert sent == [250]
+        sess.pause()
+        await sess._release_task
+        assert sent[-1][0] == "grade" and sent[-1][1] == 0.0      # flat road, no ERG
+        await sess._drive_trainer()
+        assert len(sent) == 2                                     # nothing while paused
+        await sess.start()
+        await sess._drive_trainer()
+        assert sent[-1] == 250                                    # resumed: ERG again
+        await sess.stop()
+        assert sent[-1][0] == "grade" and sent[-1][1] == 0.0
+    asyncio.run(go())
+
+
+def test_a_ride_that_finishes_releases_the_trainer(tmp_path):
+    sess, sent, clock = _session(tmp_path, erg_step_ramp_s=0)
+    sess.devices.readings = lambda: {"power": 250, "cadence": 90, "hr": 0}
+
+    async def go():
+        sess.state = "ready"
+        await sess.start()
+        await asyncio.sleep(0.6)
+        assert 250 in sent
+        sess.distance = sess.route.length         # the finish line
+        await asyncio.wait_for(sess._task, 3)
+        assert sess.state == "finished" and sent[-1][0] == "grade" and sent[-1][1] == 0.0
+    asyncio.run(go())

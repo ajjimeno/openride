@@ -27,6 +27,7 @@ log = logging.getLogger("openride.session")
 
 TICK_S = 0.25
 WRITE_WAIT_S = 0.1   # longest a trainer write may hold up a tick (the rest runs in the background)
+RELEASE_WAIT_S = 3.0  # longest pause / end waits to take the resistance off the trainer
 # rolling resistance relative to smooth tarmac
 SURFACE_CRR = {"paved": 1.0, "gravel": 2.6, "cobbles": 2.0}
 # Virtual gears: 24 ratios (chainring/cog), the same table as Zwift's virtual shifting
@@ -96,6 +97,7 @@ class RideSession:
         self.pacers: Optional["PacerGroup"] = None
         self._task: Optional[asyncio.Task] = None
         self._trainer_write: Optional[asyncio.Task] = None   # the trainer command in flight
+        self._release_task: Optional[asyncio.Task] = None    # taking the resistance off (pause)
         self._last_sample = 0.0
         self._last_ele = route.at(0).ele
         self._sent_grade: Optional[tuple[float, int, float]] = None   # (grade, gear, cw) last sent
@@ -118,10 +120,37 @@ class RideSession:
     def pause(self) -> None:
         if self.state == "riding":
             self.state = "paused"
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            self._release_task = asyncio.create_task(self.release_trainer())
+
+    async def release_trainer(self) -> None:
+        """Paused or done: take the resistance off (flat road, no ERG), so a rider who stops
+        pedalling isn't left against the last ERG target or climb. Resuming sends it again."""
+        tr = self.devices.trainer
+        if self._trainer_write is not None and not self._trainer_write.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(self._trainer_write), RELEASE_WAIT_S)
+            except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                self._trainer_write.cancel()
+        self._sent_grade = self._sent_erg = None
+        self.erg_ease.reset()
+        if tr is None or not tr.controllable or tr.state != "connected":
+            return
+        # as the command in flight, so a quick resume's command waits for it and goes out after
+        self._trainer_write = task = asyncio.create_task(tr.set_grade(0.0, TRAINER_CRR, self.trainer_cw()))
+        try:
+            await asyncio.wait_for(asyncio.shield(task), RELEASE_WAIT_S)
+        except Exception:
+            log.warning("could not release the trainer", exc_info=True)
 
     async def stop(self) -> Optional[str]:
         if self._trainer_write is not None and not self._trainer_write.done():
             self._trainer_write.cancel()
+        if self.state != "finished":
+            await self.release_trainer()
         if self._task:
             self._task.cancel()
             try:
@@ -197,6 +226,7 @@ class RideSession:
             except Exception:
                 log.exception("tick failed")
             if self.state == "finished":
+                await self.release_trainer()
                 self.save()
                 self.on_finish(self)
                 return
