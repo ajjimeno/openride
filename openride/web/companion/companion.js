@@ -109,6 +109,8 @@ function onMessage(m) {
 }
 
 // ----------------------------------------------------------------- render --
+const SENSORS = new Set(['power', 'cadence', 'hr', 'trainer']);
+const sensorName = (k) => (SENSORS.has(k) ? t(`assist.sensor.${k}`) : k);
 function render(s) {
   const riding = s.type === 'state';
   $('#idle').classList.toggle('hidden', riding);
@@ -125,7 +127,11 @@ function render(s) {
   $('#m-cad').textContent = s.cadence;
   $('#m-speed').textContent = fmt.num(s.speed_kmh || 0, 1);
   const g = $('#m-grade'); g.textContent = fmt.num(s.grade || 0, 1); g.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
-  $('#m-time').textContent = fmtTime(s.elapsed);
+  $('#m-time').textContent = fmtTime(s.clock ?? s.elapsed);   // the ride clock stops while auto-paused
+  // auto-paused, or a sensor that stopped reporting: next to the route name
+  const lost = (s.dropouts || []).map(d => sensorName(d.sensor));
+  $('#title').textContent = s.route_name + (s.auto_pause && s.auto_pause.paused ? ` · ${t('companion.auto_paused')}` : '')
+    + (lost.length ? ` · ${t('companion.no_signal', { sensors: lost.join(', ') })}` : '');
   $('#m-dist').textContent = fmt.num(s.distance / 1000, 2);
   // the gear we just asked for stays shown until the computer confirms it (no flicker back)
   if (performance.now() > st.gearHold || s.gear === st.gearShown) { st.gearShown = s.gear; $('#m-gear').textContent = s.gear; }

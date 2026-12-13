@@ -43,7 +43,10 @@
       "erg_ease": "ERG: suavizar el objetivo cuando baja la cadencia (sin atascarse)",
       "erg_low_cadence_rpm": "ERG: cadencia baja por debajo de (rpm)",
       "erg_ramp_s": "ERG: volver al objetivo en (s)",
-      "erg_step_ramp_s": "ERG: repartir las subidas de bloque en (s, 0 = de golpe)"
+      "erg_step_ramp_s": "ERG: repartir las subidas de bloque en (s, 0 = de golpe)",
+      "auto_pause": "Pausa automática: parar el reloj de la salida cuando dejas de pedalear (nunca en carreras ni en grupo)",
+      "auto_pause_s": "Pausa automática tras estar parado (s)",
+      "dropout_warn_s": "Avisar si un sensor no envía nada durante (s)"
     },
     "option": {
       "virtual_shifting": {
@@ -1457,7 +1460,9 @@
         "one": "hace {count} día",
         "other": "hace {count} días"
       }
-    }
+    },
+    "auto_paused": "Pausa automática",
+    "no_signal": "Sin señal: {sensors}"
   },
   "street": {
     "need_mapillary": "Añade un token de Mapillary en los ajustes de Ciclista",
@@ -1748,7 +1753,8 @@
       "ready": "Listo: pedalea o pulsa Empezar",
       "riding": "Rodando",
       "paused": "En pausa",
-      "finished": "Terminado"
+      "finished": "Terminado",
+      "auto_paused": "Pausa automática"
     },
     "workout": {
       "complete": "Entrenamiento completado 🎉",
@@ -1954,5 +1960,53 @@
     "hint": "Cada número es el tope de su zona; la última zona no tiene tope. Los colores de las zonas son los mismos en el HUD, los entrenamientos y las gráficas de las salidas.",
     "err_range": "{label}: cada límite debe estar entre {lo} y {hi} %",
     "err_order": "{label}: cada límite debe ser mayor que el anterior"
+  },
+  "assist": {
+    "sensor": {
+      "power": "Potencia",
+      "cadence": "Cadencia",
+      "hr": "Pulso",
+      "trainer": "Rodillo"
+    },
+    "no_data": "{name}: sin señal",
+    "disconnected": "{name} desconectado, reconectando…",
+    "auto_paused": "Pausa automática: pedalea para seguir",
+    "no_auto_pause": {
+      "race": "Sin pausa automática en carreras",
+      "group": "Sin pausa automática en salidas en grupo"
+    },
+    "moving": "Tiempo en movimiento",
+    "auto_pauses": "pausa automática {count}× ({time})",
+    "dropouts_title": "Cortes de sensores",
+    "dropout": {
+      "disconnected": "{name} se desconectó a los {at} durante {duration}",
+      "no_data": "{name} no envió datos a los {at} durante {duration}"
+    },
+    "cues": {
+      "title": "Avisos de voz del entrenamiento",
+      "on": "Anunciar el entrenamiento (siguiente intervalo, cuenta atrás 3-2-1, mitad, último intervalo)",
+      "style": "Tipo de aviso",
+      "voice_beeps": "Voz y pitidos",
+      "beeps_only": "Solo pitidos",
+      "voice": "Voz",
+      "voice_default": "La de tu idioma ({lang})",
+      "volume": "Volumen de los avisos",
+      "test": "Probar",
+      "hint": "Los avisos solo suenan con el Sonido activado (tecla M en la pantalla de la salida) y nunca en carreras. Se guardan en este navegador.",
+      "next": "Siguiente: {duration} a {watts} vatios en 10 segundos",
+      "next_free": "Siguiente: {duration} de rodada libre en 10 segundos",
+      "halfway": "Mitad",
+      "last": "Último intervalo",
+      "done": "Entrenamiento completado",
+      "test_line": "Siguiente: 3 minutos a 250 vatios en 10 segundos",
+      "minutes": {
+        "one": "{count} minuto",
+        "other": "{count} minutos"
+      },
+      "seconds": {
+        "one": "{count} segundo",
+        "other": "{count} segundos"
+      }
+    }
   }
 }

@@ -146,6 +146,14 @@ class Settings:
     erg_ramp_s: float = 5.0
     erg_step_ramp_s: float = 3.0
 
+    # Ride assist (ride_assist.py): auto-pause stops the ride clock (moving time, the workout
+    # timer, the recording) when you are stopped and not pedalling for auto_pause_s seconds,
+    # never in races or group rides; a sensor that sends nothing for dropout_warn_s seconds
+    # is named on the HUD and the gap is kept with the ride
+    auto_pause: bool = True
+    auto_pause_s: float = 3.0
+    dropout_warn_s: float = 5.0
+
     # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
     elevation_source: str = "auto"
 

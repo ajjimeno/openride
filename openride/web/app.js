@@ -12,6 +12,7 @@ import { initCompanionSettings } from './companion-settings.js';
 import { initBackupSettings } from './backup-settings.js';
 import { initMotivation } from './motivation.js';
 import { t, has, fmt, errorText, LANGUAGES, languagePref, setLanguage, onLanguageChange } from './i18n.js';
+import { initRideAssist } from './ride-assist.js';
 import { ZONE_COLORS, zoneOf, zoneColor, configureZones, powerZone, powerZoneColor, zonesBlock, zoneStrip, zonesEditorHtml, bindZonesEditor, readZonesEditor } from './zones.js';
 
 const $ = (s) => document.querySelector(s);
@@ -40,6 +41,7 @@ applyLook(kitLook(...oldKit()));
 let lookEditor = null;
 const street = new StreetView($('#street'));
 const sound = new RideSound();
+const rideAssist = initRideAssist({ sound, esc });   // dropout warnings, auto-pause, workout cues
 const app = {
   routes: [], workouts: [], settings: {}, devices: [],
   routeId: null, workoutId: null, route: null, riding: false, last: null, ftp: 200,
@@ -521,6 +523,9 @@ const FIELDS = [
   ['auto_upload_intervals', 'check'],
   ['scenery_from_osm', 'check'],
   ['accounts_url', 'url'],
+  ['auto_pause', 'check'],
+  ['auto_pause_s', 'number', 0.5],
+  ['dropout_warn_s', 'number', 1],
   ['training_enabled', 'check'],
   ['motivation_enabled', 'check'],
 ];
@@ -555,6 +560,7 @@ async function loadSettings() {
     <p class="hint full">${t('settings.hint.erg')}</p>
     <p class="hint full">${t('settings.hint.imagery')}</p>
     <p class="hint full">${t('settings.hint.street')}</p>
+     <div id="ra-settings" class="full"></div>
      <div id="look-editor" class="full"></div>
      <label>${t('settings.quality.label')}<select id="quality">${['tablet', 'low', 'medium', 'high'].map(q => `<option value="${q}" ${q === quality ? 'selected' : ''}>${t(`settings.quality.${q}`)}</option>`).join('')}</select></label>
      <p class="hint full">${t('settings.hint.graphics')}</p>
@@ -566,6 +572,7 @@ async function loadSettings() {
   bindZonesEditor($('#settings-form'));
   if (lookEditor) lookEditor.dispose();
   lookEditor = mountLookEditor($('#look-editor'), app.look, (l) => { app.look = l; applyLook(l); }, touchOnly ? null : mountRiderPreview);
+  rideAssist.mountSettings($('#ra-settings'));
   refreshStrava();
   refreshAccount();
   training.configure(app.settings);
@@ -800,6 +807,7 @@ async function showActivity(id) {
   m.innerHTML = `<div class="box wide"><h2>${esc(s.route_name)}</h2>
     <div class="hint">${fmt.dateTime(s.start * 1000)}${s.workout ? ' · ' + t('ride.selection.workout', { name: esc(s.workout) }) + (s.workout_scale && s.workout_scale !== 1 ? ' ' + t('activity.at_scale', { pct: Math.round(s.workout_scale * 100) }) : '') : ''} · FTP ${s.ftp ?? '--'} W</div>
     ${statsGrid(s)}
+    ${rideAssist.summaryBlock(s)}
     <canvas id="act-chart" style="width:100%;height:180px"></canvas>
     ${zonesBlock(s)}
     ${segmentTable(s.segments)}
@@ -848,6 +856,7 @@ function enterHud(rideRoute, { workout = null, spectator = false, racing = false
   $('#street').classList.toggle('hidden', !street.enabled || spectator);
   if (racing) { world.setGhost(false); $('#m-ghost-box').classList.add('hidden'); }
   pacers.enter(racing || spectator);
+  rideAssist.enter({ racing, workout });
   world.setPreview(false);
   world.dist = 0; world.targetDist = 0;
   setTimeout(drawHudProfile, 50);
@@ -966,7 +975,7 @@ function updateHud(s) {
   $('#m-speed').textContent = fmt.num(s.speed_kmh, 1);
   $('#m-dist').textContent = fmt.num(s.distance / 1000, 2);
   $('#m-remain').textContent = t('hud.to_go', { km: fmt.km(Math.max(0, s.route_length - s.distance)) });
-  $('#m-time').textContent = fmtTime(s.elapsed);
+  $('#m-time').textContent = fmtTime(s.clock ?? s.elapsed);   // stops while auto-paused
   $('#m-avg').textContent = t('hud.avg', { watts: s.avg_power, climbed: fmt.int(s.climbed) });
   const ge = $('#m-grade'); ge.textContent = fmt.num(s.grade, 1);
   ge.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
@@ -994,7 +1003,9 @@ function updateHud(s) {
       $('#m-ghost-sub').textContent = (m >= 0 ? t('hud.ghost.ahead', { dist }) : t('hud.ghost.behind', { dist }));
     }
   }
-  $('#ride-state').textContent = has(`hud.state.${s.state}`) ? t(`hud.state.${s.state}`) : s.state;
+  $('#ride-state').textContent = s.auto_pause && s.auto_pause.paused && s.state === 'riding' ? t('hud.state.auto_paused')
+    : has(`hud.state.${s.state}`) ? t(`hud.state.${s.state}`) : s.state;
+  rideAssist.onState(s);
   $('#btn-go').innerHTML = `${s.state === 'riding' ? t('controls.pause') : s.state === 'ready' ? t('controls.start') : t('controls.resume')} <kbd>${t('controls.space_key')}</kbd>`;
   $('#erg-box').classList.toggle('hidden', s.mode !== 'erg' || !!s.workout);
   $('#erg-w').textContent = `${Math.round(s.erg_watts)} W`;
@@ -1148,7 +1159,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'v') toggleStreet();
   else if (k === 'f') $('#street').classList.toggle('big');
   else if (k === 'm') toggleSound();
-  sound.start();   // any key counts as the user gesture audio needs
+  sound.start(); rideAssist.cues.prime();   // any key counts as the user gesture audio needs
 });
 
 function showSummary(m) {
@@ -1166,6 +1177,7 @@ function showSummary(m) {
     ${training.summaryBlock(s, m.activity_id)}
     ${motivation.summaryBlock(s, m.activity_id)}
     ${statsGrid(s)}
+    ${rideAssist.summaryBlock(s)}
     ${zonesBlock(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
@@ -1299,7 +1311,7 @@ const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
 const backups = initBackupSettings({ toast });        // Rider tab → Backup & restore
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, rideAssist, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
 // A new language: everything drawn from JS draws again (static HTML is done by i18n.js).
 // The HUD catches up on its next update.
 onLanguageChange(() => {

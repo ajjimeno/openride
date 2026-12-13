@@ -43,7 +43,10 @@
       "erg_ease": "ERG: ease the target when cadence drops (no stall)",
       "erg_low_cadence_rpm": "ERG: low cadence below (rpm)",
       "erg_ramp_s": "ERG: ramp back to the target over (s)",
-      "erg_step_ramp_s": "ERG: spread workout step-ups over (s, 0 = at once)"
+      "erg_step_ramp_s": "ERG: spread workout step-ups over (s, 0 = at once)",
+      "auto_pause": "Auto-pause: stop the ride clock when you stop pedalling (never in races or group rides)",
+      "auto_pause_s": "Auto-pause after stopped for (s)",
+      "dropout_warn_s": "Warn when a sensor sends nothing for (s)"
     },
     "option": {
       "virtual_shifting": {
@@ -1457,7 +1460,9 @@
         "one": "{count} day ago",
         "other": "{count} days ago"
       }
-    }
+    },
+    "auto_paused": "Auto-paused",
+    "no_signal": "No signal: {sensors}"
   },
   "street": {
     "need_mapillary": "Add a Mapillary token in Rider settings",
@@ -1748,7 +1753,8 @@
       "ready": "Ready — pedal or press Start",
       "riding": "Riding",
       "paused": "Paused",
-      "finished": "Finished"
+      "finished": "Finished",
+      "auto_paused": "Auto-paused"
     },
     "workout": {
       "complete": "Workout complete 🎉",
@@ -1954,5 +1960,53 @@
     "hint": "Each number is the top of that zone; the last zone has no top. Zone colours are the same on the HUD, workouts and activity charts.",
     "err_range": "{label}: every boundary must be between {lo} and {hi} %",
     "err_order": "{label}: each boundary must be higher than the one before"
+  },
+  "assist": {
+    "sensor": {
+      "power": "Power",
+      "cadence": "Cadence",
+      "hr": "Heart rate",
+      "trainer": "Trainer"
+    },
+    "no_data": "{name}: no signal",
+    "disconnected": "{name} disconnected, reconnecting…",
+    "auto_paused": "Auto-paused: pedal to resume",
+    "no_auto_pause": {
+      "race": "No auto-pause in races",
+      "group": "No auto-pause in group rides"
+    },
+    "moving": "Moving time",
+    "auto_pauses": "auto-paused {count}× ({time})",
+    "dropouts_title": "Sensor dropouts",
+    "dropout": {
+      "disconnected": "{name} disconnected at {at} for {duration}",
+      "no_data": "{name} sent no data at {at} for {duration}"
+    },
+    "cues": {
+      "title": "Workout audio cues",
+      "on": "Speak workout cues (next interval, 3-2-1 countdown, halfway, last interval)",
+      "style": "Cue style",
+      "voice_beeps": "Voice and beeps",
+      "beeps_only": "Beeps only",
+      "voice": "Voice",
+      "voice_default": "Default for your language ({lang})",
+      "volume": "Cue volume",
+      "test": "Test",
+      "hint": "Cues play only while Sound is on (M key on the ride screen) and never in races. They are kept in this browser.",
+      "next": "Next: {duration} at {watts} watts in 10 seconds",
+      "next_free": "Next: {duration} free ride in 10 seconds",
+      "halfway": "Halfway",
+      "last": "Last interval",
+      "done": "Workout complete",
+      "test_line": "Next: 3 minutes at 250 watts in 10 seconds",
+      "minutes": {
+        "one": "{count} minute",
+        "other": "{count} minutes"
+      },
+      "seconds": {
+        "one": "{count} second",
+        "other": "{count} seconds"
+      }
+    }
   }
 }
