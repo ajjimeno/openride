@@ -306,3 +306,23 @@ def test_sim_trainer_stops_pedalling_and_goes_silent():
     for _ in range(20):
         p, c = t.step(0.5)
     assert p > 50 and c > 50
+
+
+# ------------------------------------------------------- server commands --
+def test_sim_command_drives_the_simulators_and_refuses_real_devices(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    import openride.server as server
+
+    async def go():
+        core = server.App(sim=True)
+        await core.autoconnect()
+        try:
+            assert await core.command({"cmd": "sim", "pedal": False}) is None
+            assert core.devices.trainer.pedalling is False
+            await core.command({"cmd": "sim", "role": "hr", "dropout_s": 5})
+            assert core.devices.devices["hr"].silent_until > 0
+            reply = await core.command({"cmd": "sim", "role": "power", "pedal": True})
+            assert reply["type"] == "error"
+        finally:
+            await core.devices.close()
+    asyncio.run(go())
