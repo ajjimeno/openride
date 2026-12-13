@@ -249,3 +249,154 @@ def test_trainer_uses_cps_cadence_only_without_ftms_cadence():
     assert m.get("trainer_cadence") == 90
     tr._on_cp(None, cps(3, 2560))                              # would be 120 rpm
     assert m.get("trainer_cadence") == 90 and m.get("trainer_power") == 200
+
+
+# ------------------------------------------------- training plans & FTP ---
+
+import threading  # noqa: E402
+from datetime import date, timedelta  # noqa: E402
+
+from openride import motivation, plans, training  # noqa: E402
+from openride.training import CURVE_DURATIONS  # noqa: E402
+from openride.workout import WorkoutStore  # noqa: E402
+
+TODAY = date(2026, 12, 12)
+
+
+@pytest.fixture
+def store(tmp_path):
+    d = tmp_path / "workouts"
+    d.mkdir()
+    return plans.Memo(WorkoutStore(d))
+
+
+def _plan_ride(day, wid=None, tss=60.0, aid=None, done=False):
+    return {"id": aid or f"{day.replace('-', '')}-080000", "date": day, "workout_id": wid, "tss": tss,
+            "workout_done": done}
+
+
+def test_repeating_a_missed_week_never_moves_ridden_sessions(store):
+    start = date(2026, 11, 2)
+    p = plans.create("base8", 3, start, 250)
+    wk2 = [e for e in p["entries"] if e["week"] == 2]
+    rides = [_plan_ride(e["date"], tss=200, aid=f"r{i}") for i, e in enumerate(wk2)]
+    plans.refresh(p, rides, date(2026, 11, 17), store)
+    for i, e in enumerate(wk2):
+        assert e["status"] == "done" and e["activity_id"] == f"r{i}" and e["date"] <= "2026-11-13"
+    assert not any(w.get("repeat") for w in p["weeks"]) and p["repeats"] == 0
+    assert all(e["date"] <= "2026-11-17" or e["status"] == "planned" for e in p["entries"])
+
+
+def test_a_morning_ride_doesnt_take_todays_session(store):
+    p = plans.create("ftp6", 4, TODAY, 250)
+    e1 = p["entries"][0]
+    free = _plan_ride(e1["date"], tss=200, aid="free")
+    plans.refresh(p, [free], TODAY, store)
+    assert e1["status"] == "planned"
+    v = plans.view(p, TODAY, store)
+    assert v["today_workout"] and v["today_workout"]["id"] == plans.workout_id(p, e1)
+    # the real session later that day is the one that counts
+    real = _plan_ride(e1["date"], plans.workout_id(p, e1), tss=56, aid="real", done=True)
+    plans.refresh(p, [free, real], TODAY, store)
+    assert (e1["status"], e1["activity_id"], e1["done_with"]) == ("done", "real", "plan")
+    assert plans.feedback(p, "real", "hard", TODAY) is e1
+    # once the day is over another ride may stand in for a session...
+    p2 = plans.create("ftp6", 4, TODAY, 250)
+    f = p2["entries"][0]
+    plans.refresh(p2, [free], TODAY + timedelta(days=1), store)
+    assert (f["status"], f["done_with"]) == ("done", "other ride")
+    # ...until the plan workout itself turns up
+    real2 = _plan_ride(f["date"], plans.workout_id(p2, f), tss=56, aid="real2", done=True)
+    plans.refresh(p2, [free, real2], TODAY + timedelta(days=1), store)
+    assert (f["activity_id"], f["done_with"]) == ("real2", "plan")
+
+
+def test_a_minute_of_a_plan_workout_doesnt_complete_it(store):
+    p = plans.create("ftp6", 4, TODAY, 250)
+    e1 = p["entries"][0]
+    wid = plans.workout_id(p, e1)
+    plans.refresh(p, [_plan_ride(e1["date"], wid, tss=2, aid="quit")], TODAY, store)
+    assert e1["status"] == "planned"
+    plans.refresh(p, [_plan_ride(e1["date"], wid, tss=2, aid="quit")], TODAY + timedelta(days=1), store)
+    assert e1["status"] == "missed"
+    plans.refresh(p, [_plan_ride(e1["date"], wid, tss=2, aid="quit"),
+                      _plan_ride(e1["date"], wid, tss=5, aid="full", done=True)], TODAY + timedelta(days=1), store)
+    assert (e1["status"], e1["activity_id"]) == ("done", "full")
+
+
+def _rec(aid, d, curve_fn, wid=None, done=False, ftp=None, base=None):
+    return {"id": aid, "date": d.isoformat(), "curve": [curve_fn(s) for s in CURVE_DURATIONS], "workout_id": wid,
+            "base_workout_id": base, "workout_done": done, "tss": 50, "seconds": 3600, "weight_kg": 70, "ftp": ftp}
+
+
+def test_an_ftp_test_in_a_plan_is_a_test(store):
+    p = plans.create("ftp6", 4, TODAY - timedelta(weeks=6), 250)
+    e = next(x for x in p["entries"] if x["spec"].get("ref") == "builtin-ftp-test-20")
+    w = plans.resolve(p, e, store)
+    assert w["base_id"] == "builtin-ftp-test-20"
+    # the index learns the base workout from the saved ride's workout
+    rec = training.ride_record("20261209-080000", {"summary": {"workout_id": w["id"], "start": None},
+                                                   "workout": w, "samples": []})
+    assert rec["base_workout_id"] == "builtin-ftp-test-20"
+    r = _rec("c", TODAY - timedelta(days=3), lambda s: 280 if s <= 1200 else None, w["id"], True, ftp=300,
+             base="builtin-ftp-test-20")
+    est = training.estimate_ftp([r], 300, TODAY)
+    assert est["suggested"]["method"] == "test" and est["suggested"]["ftp"] == 266   # may lower FTP
+    ev = motivation.evaluate([r], {"week": {}, "month": {}, "since": None}, {}, TODAY)
+    assert "ftp-test" in ev["earned"]
+
+
+def test_a_ramp_test_ridden_to_failure_is_done(tmp_path):
+    w = WorkoutStore(tmp_path).get("builtin-ramp-test")
+    segs = w["segments"]
+    ivs, t = [], 0
+    for i, s in enumerate(segs):
+        if s["start"] > 1.25:               # fails at the 1.2x FTP step
+            break
+        ivs.append({"index": i, "duration_s": s["duration"]})
+        t += s["duration"]
+    assert t < 0.9 * sum(s["duration"] for s in segs)
+    doc = {"summary": {"workout_id": "builtin-ramp-test"}, "workout": w, "intervals": ivs, "samples": []}
+    assert training.ride_record("20261209-080000", doc)["workout_done"]
+    early = {**doc, "intervals": [x for x in ivs if segs[x["index"]]["start"] < 0.9]}
+    assert not training.ride_record("20261209-080000", early)["workout_done"]
+
+
+def test_an_old_test_doesnt_override_newer_efforts_or_a_raised_ftp():
+    ramp = _rec("a", TODAY - timedelta(days=30), lambda s: 333 if s <= 60 else (250 if s <= 1200 else None),
+                "builtin-ramp-test", True, ftp=250)
+    twenty = _rec("b", TODAY - timedelta(days=2), lambda s: 400 if s <= 60 else 300, ftp=250)
+    est = training.estimate_ftp([ramp, twenty], 250, TODAY)
+    assert (est["suggested"]["method"], est["suggested"]["ftp"]) == ("20min", 285)
+    est = training.estimate_ftp([ramp, twenty], 285, TODAY)          # FTP raised since the test
+    assert est["suggested"] is None
+    # accepted after the test (from the history), even when the test's FTP is unknown
+    ramp2 = {**ramp, "ftp": None, "start": 1000.0}
+    est = training.estimate_ftp([ramp2], 300, TODAY, ftp_changed_at=2000.0)
+    assert est["suggested"] is None
+    # a fresh test still may lower FTP
+    est = training.estimate_ftp([ramp2], 300, TODAY, ftp_changed_at=500.0)
+    assert (est["suggested"]["method"], est["suggested"]["ftp"]) == ("test", 250)
+
+
+def test_concurrent_index_updates_dont_collide(tmp_path):
+    acts = tmp_path / "activities"
+    acts.mkdir()
+    errors = []
+    for rnd in range(10):
+        (acts / f"20261201-0800{rnd:02d}.json").write_text(json.dumps({"summary": {"start": 1.7e9}, "samples": [
+            {"el": float(i), "power": 200} for i in range(300)]}))
+
+        def run():
+            try:
+                training.TrainingIndex(acts, tmp_path / "index.json").update()
+            except Exception as e:      # noqa: BLE001
+                errors.append(e)
+        ts = [threading.Thread(target=run) for _ in range(3)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+    assert not errors
+    assert len(training.TrainingIndex(acts, tmp_path / "index.json").update()) == 10
+    assert not list(tmp_path.glob("*.part"))
