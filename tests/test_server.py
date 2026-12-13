@@ -651,7 +651,7 @@ def test_sim_rider_effort_level_is_shown(env):
             await trainer_effort(1.3)          # rounded: no 1.3000000000000003
             for _ in range(30):
                 await ws.send_json({"cmd": "effort", "delta": -0.1})
-            await trainer_effort(0.2)          # never below the floor
+            await trainer_effort(0.5)          # never below the floor (50 %)
             await ws.close()
         finally:
             await c.close()

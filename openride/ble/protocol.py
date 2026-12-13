@@ -125,6 +125,12 @@ def cp_target_power(watts: float) -> bytes:
     return struct.pack("<Bh", OP_SET_TARGET_POWER, int(max(0, min(2000, round(watts)))))
 
 
+# Simulation grades we send: the field reaches +-327 %, but trainers model real roads and
+# commonly accept +-40 % at most (the Supported Inclination Range trainers advertise is
+# narrower still); past that they reject the command or saturate anyway.
+SIM_GRADE_MIN, SIM_GRADE_MAX = -40.0, 40.0
+
+
 def cp_simulation(grade_pct: float, wind_mps: float = 0.0, crr: float = 0.004, cw: float = 0.51) -> bytes:
     """Set Indoor Bike Simulation Parameters.
 

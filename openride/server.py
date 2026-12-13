@@ -20,7 +20,7 @@ from aiohttp import WSMsgType, web
 
 from . import account as accounts
 from . import config, places
-from .ble.devices import DeviceManager, scan
+from .ble.devices import EFFORT_MAX, EFFORT_MIN, DeviceManager, scan
 from . import ghost as ghosts
 from . import group as groups
 from . import osm
@@ -1076,7 +1076,7 @@ class App:
         elif op == "effort":  # simulator only: make the virtual rider push harder/easier
             tr = self.devices.trainer
             if tr is not None and hasattr(tr, "effort"):
-                tr.effort = round(max(0.2, min(2.5, tr.effort + float(c.get("delta", 0)))), 2)
+                tr.effort = round(max(EFFORT_MIN, min(EFFORT_MAX, tr.effort + float(c.get("delta", 0)))), 2)
                 self._dev_dirty = True   # the device list carries the level shown beside the buttons
         return None
 

@@ -219,10 +219,12 @@ def test_session_records_workout_and_writes_tcx(tmp_path):
     asyncio.run(run())
 
 
-def test_trainer_grade_difficulty_and_gears(tmp_path):
+def test_trainer_grade_difficulty_and_gears_scaled(tmp_path):
+    """The old "scaled" virtual shifting, still there as a setting."""
     from openride.session import VIRTUAL_GEARS
     s = Settings()
     s.trainer_difficulty = 0.5
+    s.virtual_shifting = "scaled"
     sess = RideSession(Route(build_route(GPX)), s, DeviceManager(), tmp_path)
     assert len(VIRTUAL_GEARS) == 24 and sess.gear == 12 and sess.gear_factor == pytest.approx(1.0)
     g, crr, cw = sess.trainer_params(10)
@@ -238,6 +240,178 @@ def test_trainer_grade_difficulty_and_gears(tmp_path):
     assert sess.gear == 24 and sess.trainer_grade(60) == s.max_trainer_grade
     s.physical_chainring, s.physical_cog = 50, 11            # real gear 4.55: starts in virtual gear 21
     assert RideSession(Route(build_route(GPX)), s, DeviceManager(), tmp_path).gear == 21
+
+
+# ------------------------------------------------ equivalent-grade shifting ---
+
+def _shifting_session(tmp_path, **kw):
+    s = Settings()
+    for k, v in kw.items():
+        setattr(s, k, v)
+    sess = RideSession(Route(build_route(GPX)), s, DeviceManager(), tmp_path)
+    sess._last_ele = 0.0      # sea-level air, so the formulas below are exact
+    return sess
+
+
+def _gear(sess, q_wanted):
+    """Shift to the virtual gear whose factor is closest to q_wanted; returns that factor."""
+    from openride.session import VIRTUAL_GEARS
+    sess.gear = 1 + min(range(len(VIRTUAL_GEARS)), key=lambda i: abs(VIRTUAL_GEARS[i] / sess.physical_ratio - q_wanted))
+    return sess.gear_factor
+
+
+def test_equivalent_grade_flat_harder_gear_takes_far_more_watts(tmp_path):
+    from openride.physics import G
+    from openride.session import TRAINER_CRR, WHEEL_M
+    sess = _shifting_session(tmp_path)
+    assert sess.settings.virtual_shifting == "equivalent_grade"
+    m, crr, cda = sess.bike.mass_kg, sess.bike.crr, sess.bike.cda
+    v_t = 85 / 60 * sess.physical_ratio * WHEEL_M                # 85 rpm in 36x15: 25.7 km/h
+    assert sess.gear_factor == pytest.approx(1.0)
+    g1, crr_sent, cw_sent = sess.trainer_params(0, v_t)
+    assert crr_sent == TRAINER_CRR and cw_sent == pytest.approx(0.5 * 1.225 * cda, abs=0.006)
+    assert abs(g1) < 0.05                                        # real gear on the flat: ~0 %
+    p1 = sess.trainer_force(g1, v_t) * v_t
+    q = _gear(sess, 1.5)                                         # gear 17: 3.49 / 2.40 = 1.45
+    g2 = sess.trainer_params(0, v_t)[0]
+    p2 = sess.trainer_force(g2, v_t) * v_t
+    # the road at q*v_t, felt through the gear: q * (m g crr + 0.5 rho CdA (q v_t)^2) * v_t
+    road = q * (m * G * crr + 0.5 * 1.225 * cda * (q * v_t) ** 2) * v_t
+    assert p2 == pytest.approx(road, rel=1e-6)
+    assert p2 / p1 >= 1.8 and q ** 2 <= p2 / p1 <= q ** 3 * 1.05   # between rolling- and drag-dominated
+    assert g2 > g1 + 2.5                                         # the trainer actually feels it
+
+
+def test_equivalent_grade_climbs_difficulty_downhill_and_clamps(tmp_path):
+    from openride.session import WHEEL_M
+    sess = _shifting_session(tmp_path, trainer_difficulty=0.5)
+    v_t = 70 / 60 * sess.physical_ratio * WHEEL_M
+    watts = lambda grade: sess.trainer_force(sess.trainer_params(grade, v_t)[0], v_t) * v_t   # noqa: E731
+    # on a 5 % climb every harder gear takes more power at the same cadence
+    ps = []
+    for gear in range(8, 20):
+        sess.gear = gear
+        ps.append(watts(5))
+    assert all(b > a for a, b in zip(ps, ps[1:]))
+    # difficulty halves only the route's grade: in the real gear, 5 % -> 2.5 %; the gear's
+    # extra (rolling + drag at the faster road speed) is the same at any difficulty
+    sess.gear = 12
+    assert sess.trainer_params(5, v_t)[0] == pytest.approx(sess.trainer_params(0, v_t)[0] + 2.5, abs=1e-6)
+    _gear(sess, 1.5)
+    half = sess.trainer_params(5, v_t)[0] - sess.trainer_params(0, v_t)[0]
+    sess.settings.trainer_difficulty = 1.0
+    full = sess.trainer_params(5, v_t)[0] - sess.trainer_params(0, v_t)[0]
+    assert full == pytest.approx(2 * half) and half == pytest.approx(5 * 0.5 * sess.gear_factor)
+    sess.settings.trainer_difficulty = 0.5
+    # downhill: a negative grade, yet a harder gear still resists more
+    sess.gear = 12
+    down_real = sess.trainer_params(-6, v_t)[0]
+    _gear(sess, 1.5)
+    down_hard = sess.trainer_params(-6, v_t)[0]
+    assert down_real < 0 and down_hard > down_real
+    # clamps: the safety clamp from settings, and never past what FTMS trainers accept
+    sess.gear = 24
+    assert sess.trainer_params(15, v_t)[0] == sess.settings.max_trainer_grade
+    sess.settings.max_trainer_grade = 100
+    assert sess.trainer_params(30, 15.0)[0] == 40.0
+    sess.gear = 12
+    assert sess.trainer_params(-30, v_t)[0] == sess.settings.min_trainer_grade
+    sess.settings.min_trainer_grade = -100
+    assert sess.trainer_params(-100, v_t)[0] == -40.0
+
+
+def test_trainer_speed_from_ftms_else_cadence(tmp_path):
+    from openride.session import WHEEL_M
+    sess = _shifting_session(tmp_path)
+    sess.devices.readings = lambda: {"power": 200, "cadence": 90, "hr": 0, "trainer_speed": 0}
+    assert sess.trainer_speed() == pytest.approx(90 / 60 * 2.4 * WHEEL_M)
+    sess.devices.readings = lambda: {"power": 200, "cadence": 90, "hr": 0, "trainer_speed": 30.6}
+    assert sess.trainer_speed() == pytest.approx(8.5)
+    # the HUD's "N x the watts": about 1 in the real gear, well above the ratio in a harder one
+    sess.devices.readings = lambda: {"power": 200, "cadence": 85, "hr": 0}
+    assert sess.gear_effort(0) == pytest.approx(1.0)
+    q = _gear(sess, 1.5)
+    assert sess.gear_effort(0) > q ** 2 and sess.snapshot()["gear_effort"] > 2
+    assert sess.gear_effort(-12) is None                         # coasting downhill: no measure
+
+
+def test_trainer_updates_on_shift_and_grade_changes(tmp_path):
+    sess = _shifting_session(tmp_path)
+    sent = []
+
+    class Tr:
+        controllable, state = True, "connected"
+        async def set_grade(self, g, crr, cw):
+            sent.append(g)
+        def observe_ride(self, *a):
+            pass
+    tr = Tr()
+    sess.devices.devices["trainer"] = tr
+    sess.state = "riding"
+    cad = {"v": 85}
+    sess.devices.readings = lambda: {"power": 200, "cadence": cad["v"], "hr": 0}
+
+    async def go():
+        await sess._drive_trainer()
+        assert len(sent) == 1
+        await sess._drive_trainer()
+        assert len(sent) == 1                       # nothing changed: nothing sent
+        sess.shift(+1)
+        await sess._drive_trainer()
+        assert len(sent) == 2 and sent[1] > sent[0]  # a shift goes out at once, harder
+        cad["v"] = 100                              # faster legs, more air drag: >= 0.1 % more
+        sess._sent_at -= 0.6
+        await sess._drive_trainer()
+        assert len(sent) == 3 and sent[2] >= sent[1] + 0.1
+    asyncio.run(go())
+
+
+
+def test_a_slow_trainer_never_holds_up_the_ride(tmp_path):
+    """A trainer that takes seconds to confirm a write must not stall the ride loop (the
+    physics step caps dt at 1 s, so a stall would lose distance); the next command waits for
+    the one in flight and then carries whatever is wanted by then."""
+    import time
+    sess = _shifting_session(tmp_path)
+    sent, release = [], None
+
+    class SlowTr:
+        controllable, state = True, "connected"
+        async def set_grade(self, g, crr, cw):
+            sent.append(g)
+            await release.wait()
+        def observe_ride(self, *a):
+            pass
+    sess.devices.devices["trainer"] = SlowTr()
+    sess.state = "riding"
+    sess.devices.readings = lambda: {"power": 200, "cadence": 85, "hr": 0}
+
+    async def go():
+        nonlocal release
+        release = asyncio.Event()
+        t0 = time.monotonic()
+        await sess._drive_trainer()
+        assert time.monotonic() - t0 < 0.5 and len(sent) == 1      # returned while it is in flight
+        sess.shift(+1)
+        await sess._drive_trainer()
+        assert len(sent) == 1                                     # busy: the shift waits its turn
+        release.set()
+        await asyncio.sleep(0)
+        await sess._drive_trainer()
+        assert len(sent) == 2 and sent[1] > sent[0]              # then goes out, harder
+        await sess.stop()
+    asyncio.run(go())
+
+def test_samples_record_the_gear(tmp_path):
+    sess = _shifting_session(tmp_path)
+    sess.state = "riding"
+    sess.devices.readings = lambda: {"power": 200, "cadence": 85, "hr": 0}
+    for _ in range(8):
+        sess.tick(0.25)
+    sess.shift(+3)
+    for _ in range(8):
+        sess.tick(0.25)
+    assert sess.samples[0]["gear"] == 12 and sess.samples[-1]["gear"] == 15
 
 
 def test_tcx_minimal():
@@ -319,9 +493,82 @@ def test_drafting_saves_air_and_lightens_the_trainer(tmp_path):
         return sess
     alone, sheltered = ride(0.0), ride(0.3)
     assert sheltered.distance > alone.distance * 1.03           # same watts, faster in the draft
+    # equivalent-grade shifting: the trainer's cw stays put, the shelter lowers the grade
+    assert sheltered.trainer_params(0)[2] == alone.trainer_params(0)[2]
+    assert sheltered.trainer_params(0)[0] < alone.trainer_params(0)[0] - 0.3
+    s.virtual_shifting = "scaled"                               # the old model: a smaller cw
     assert sheltered.trainer_params(0)[2] < alone.trainer_params(0)[2] * 0.75
+    s.virtual_shifting = "equivalent_grade"
     assert sheltered.snapshot()["draft"] == 30
 
     r = {"state": "riding", "distance": 100.0, "speed_kmh": 36.0, "age": 0.5}
     assert extrapolate(r, 0.5)["distance"] == pytest.approx(110)
     assert extrapolate({**r, "state": "paused"}, 5)["distance"] == 100
+
+
+# ------------------------------------------------------- simulated trainer ---
+
+def _sim_avg(tr, grade, ratio, speed, steps=120, dt=0.5):
+    from statistics import mean
+    out = []
+    for _ in range(steps):
+        tr.observe_ride(grade, ratio, speed)
+        out.append(tr.step(dt))
+    tail = out[steps // 2:]
+    return mean(p for p, _ in tail), mean(c for _, c in tail)
+
+
+def test_sim_trainer_pedals_the_gear_and_the_road():
+    import random
+    from openride.ble.devices import Metrics, SimTrainer
+    random.seed(1)
+    tr = SimTrainer(Metrics(), ftp=250)
+    v90 = 90 / 60 * 2.4 * 2.1                                  # 90 rpm in a 2.40 gear
+    p, c = _sim_avg(tr, 0, 2.4, v90)
+    assert c == pytest.approx(90, abs=2) and p == pytest.approx(0.72 * 250, rel=0.06)
+    p, c = _sim_avg(tr, 10, 2.4, v90)                          # steep climb: near FTP
+    assert p == pytest.approx(0.95 * 250, rel=0.06)
+    p, c = _sim_avg(tr, 4, 2.4, v90)
+    assert 0.78 * 250 < p < 0.88 * 250
+    # the same road speed in a taller gear: lower cadence; grinding at 40 rpm costs power
+    p_grind, c = _sim_avg(tr, 8, 5.4, 40 / 60 * 5.4 * 2.1)
+    assert c == pytest.approx(40, abs=2) and p_grind < 0.8 * 0.95 * 250
+    # spinning past 110 rpm caps it; spun out (150+) it stops pedalling
+    p_spin, c = _sim_avg(tr, 0, 1.0, 130 / 60 * 1.0 * 2.1)
+    assert c > 120 and p_spin < 0.6 * 0.72 * 250
+    p, c = _sim_avg(tr, -8, 1.0, 170 / 60 * 2.1)
+    assert p == 0 and c == 0
+    # effort scales it; ERG holds the target whatever the gear
+    tr.effort = 1.5
+    p, _ = _sim_avg(tr, 0, 2.4, v90)
+    assert p == pytest.approx(1.5 * 0.72 * 250, rel=0.06)
+    tr.target = 300
+    p, _ = _sim_avg(tr, 0, 1.0, 50 / 60 * 2.1)
+    assert p == pytest.approx(300, rel=0.05)
+
+
+def test_sim_trainer_without_a_ride_spins_as_before():
+    import random
+    from statistics import mean
+    from openride.ble.devices import Metrics, SimTrainer
+    random.seed(2)
+    tr = SimTrainer(Metrics(), ftp=200)
+    out = [tr.step(0.5) for _ in range(60)][30:]
+    assert mean(c for _, c in out) == pytest.approx(88, abs=2)
+    assert mean(p for p, _ in out) == pytest.approx(144, rel=0.06)
+
+
+def test_sim_heart_rate_follows_power_with_lag_and_a_ceiling():
+    from openride.ble.devices import Metrics, SimHeartRate
+    h = SimHeartRate(Metrics(), ftp=200, max_hr=190)
+    assert h.target(0) == 60 and h.target(200) == pytest.approx(172, abs=1) and h.target(600) == 190
+    h.hr = 100.0
+    for _ in range(30):                                        # 30 s at FTP: ~63 % of the way
+        h.step(200, 1.0)
+    assert 140 < h.hr < 150
+    for _ in range(600):
+        h.step(500, 1.0)
+    assert h.hr <= 190 and h.hr > 188
+    for _ in range(60):                                        # recovery is slower than the rise
+        h.step(0, 1.0)
+    assert 100 < h.hr < 120

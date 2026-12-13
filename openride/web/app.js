@@ -415,6 +415,7 @@ const FIELDS = [
   ['cda_m2', 'CdA (m²)', 'number', 0.01], ['crr', 'Rolling resistance Crr', 'number', 0.0005],
   ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1],
   ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1],
+  ['virtual_shifting', 'Virtual shifting on the trainer', 'select', ['equivalent_grade', 'scaled']],
   ['elevation_source', 'Route elevation', 'select', ['auto', 'gpx', 'dem']],
   ['imagery_provider', 'Aerial imagery on the terrain', 'select', ['esri', 'bing']],
   ['cesium_ion_token', 'Cesium ion access token (for Bing imagery)', 'text'],
@@ -449,6 +450,9 @@ async function loadSettings() {
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`).join('') +
     `<p class="hint full">Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−): 24 gears with the same ratios as Zwift's virtual shifting
      (0.75 to 5.49). Leave the chain in one real gear and enter it under "Real gear for virtual shifting"; gear 12 then feels like 36×15.
+     Virtual shifting <b>equivalent_grade</b> sends the whole force of the virtual gear as one grade, so harder gears feel harder on every trainer;
+     <b>scaled</b> is the old model (grade, rolling resistance and air drag scaled by the gear; many trainers ignore the last two).
+     Difficulty only scales the route's grade, never the gear.
      "Route elevation" applies to newly imported routes: auto uses the file's elevation if present, otherwise terrain data.</p>
     <p class="hint full">Aerial imagery: <b>esri</b> needs nothing. <b>bing</b> needs a free Cesium ion access token
      (ion.cesium.com → Access Tokens; non-commercial use) and is often sharper, but some places were photographed
@@ -632,18 +636,22 @@ function drawActivityChart(canvas, samples) {
       let v = 0, c = 0;
       for (let k = Math.max(0, i - smoothN + 1); k <= i; k++) { const sv = samples[k][key]; if (sv != null) { v += sv; c++; } }
       if (!c) { started = false; continue; }
-      const Y = key === 'hr' ? H - 10 - (H - 30) * (v / c - 40) / 170 : yp(v / c);
+      const Y = key === 'hr' ? H - 10 - (H - 30) * (v / c - 40) / 170
+        : key === 'gear' ? H - 10 - (H - 30) * (v / c - 1) / 23 : yp(v / c);
       if (!started) { g.moveTo(x(i), Y); started = true; } else g.lineTo(x(i), Y);
     }
     g.stroke();
   };
   if (samples.some(s => s.target != null)) { g.setLineDash([4, 3]); line('target', '#ffd166'); g.setLineDash([]); }
+  const gears = samples.some(s => s.gear != null);   // rides recorded before gears were kept have none
+  if (gears) line('gear', '#7fb3ff', 1);
   line('power', '#ff6a13', 3);
   line('hr', '#e74c3c', 1);
   g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '11px system-ui';
   g.fillText(`${Math.round(maxP / 1.1)} W`, 2, yp(maxP / 1.1) + 4); g.fillText('0', 2, H - 8);
   g.fillText(`0:00`, 40, H - 1); g.fillText(fmtTime(samples[n - 1].el ?? n), W - 80, H - 1);
   g.fillStyle = '#ff6a13'; g.fillText('■ power', W - 230, 14); g.fillStyle = '#ffd166'; g.fillText('■ target', W - 170, 14);
+  if (gears) { g.fillStyle = '#7fb3ff'; g.fillText('■ gear', W - 280, 14); }
   g.fillStyle = '#e74c3c'; g.fillText('■ HR', W - 110, 14); g.fillStyle = 'rgba(255,255,255,.4)'; g.fillText('■ elevation', W - 70, 14);
 }
 
@@ -809,7 +817,10 @@ function updateHud(s) {
   $('#m-tgrade').textContent = s.mode === 'erg' || (s.workout && s.workout.erg && !s.workout.done && s.workout.kind !== 'free')
     ? 'ERG' : `trainer ${s.trainer_grade.toFixed(1)}%`;
   $('#gear').textContent = `Gear ${s.gear}`;
-  $('#gear').title = `Virtual gear ${s.gear} of ${s.gears}: ratio ${s.gear_ratio.toFixed(2)}, ${s.gear_factor >= 1 ? `${Math.round((s.gear_factor - 1) * 100)}% harder` : `${Math.round((1 - s.gear_factor) * 100)}% easier`} than your real gear`;
+  // the ratio, then what it does to your legs: at the same cadence, speed × gear_factor and
+  // watts × gear_effort (air drag makes that grow faster than the ratio)
+  $('#gear').title = `Virtual gear ${s.gear} of ${s.gears}: ratio ${s.gear_ratio.toFixed(2)}, ${s.gear_factor.toFixed(2)}× your real gear`
+    + (s.gear_effort != null ? ` · at this cadence and grade ${s.gear_effort.toFixed(1)}× the watts (${s.gear_effort >= 1 ? 'harder' : 'easier'})` : '');
   updateClimbPanel(s.climb);
   updateGroupPanel(s);
   sound.update(s.speed_kmh / 3.6, s.cadence, s.state === 'riding');

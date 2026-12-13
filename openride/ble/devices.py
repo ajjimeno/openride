@@ -71,6 +71,10 @@ class Device:
     async def start(self) -> None: ...
     async def stop(self) -> None: ...
 
+    # The ride the session is on: road grade %, virtual gear ratio, road speed m/s. Only the
+    # simulated rider uses it (to pedal that road in that gear); real devices ignore it.
+    def observe_ride(self, grade: float, gear_ratio: float, speed: float) -> None: ...
+
     # Trainer control (no-ops for non-trainers)
     async def set_grade(self, grade: float, crr: float, cw: float) -> None: ...
     async def set_target_power(self, watts: float) -> None: ...
@@ -298,11 +302,37 @@ class BleZwiftController(BleDevice):
 
 # ------------------------------------------------------------- simulators --
 
+EFFORT_MIN, EFFORT_MAX = 0.5, 1.5     # the simulated rider's effort level (easier/harder: 10 % steps)
+SIM_WHEEL_M = 2.1
+
+
+def sim_power_share(grade: float) -> float:
+    """Share of FTP the simulated rider holds at effort 100 % on a road of `grade` %:
+    72 % on the flat rising to 95 % on climbs of 8 % and more, easing off downhill."""
+    if grade >= 0:
+        return 0.72 + 0.23 * min(1.0, grade / 8.0)
+    return max(0.45, 0.72 + 0.06 * grade)
+
+
+def cadence_factor(rpm: float) -> float:
+    """How much of the intended power a rider gets out at this cadence: grinding below
+    ~60 rpm costs power (70 % at 40 rpm, 35 % when stalled); spinning past ~110 rpm caps
+    it, and by 150 rpm the legs can't keep up at all (spun out: freewheeling)."""
+    if rpm < 60:
+        return 0.35 + 0.65 * (max(0.0, rpm) / 60.0) ** 1.5
+    if rpm > 110:
+        return max(0.0, 1.0 - (rpm - 110) / 40.0)
+    return 1.0
+
+
 class SimTrainer(Device):
     """A virtual rider on a virtual trainer, for trying things without hardware.
 
-    In simulation mode the rider rides at ~75% FTP, a bit harder uphill.
-    In ERG mode they hold the target. Power can be nudged with ``effort``."""
+    Riding (the session tells it the road, the virtual gear and the road speed through
+    observe_ride), it pedals at the cadence that gear and speed give and puts out an effort
+    level x a share of FTP that grows with the climb, minus what grinding or spinning out
+    costs; shift to keep the cadence sensible. With no ride, it spins at ~88 rpm. In ERG
+    mode it holds the target. ``effort`` (50-150 %) is the easier/harder buttons."""
 
     role = "trainer"
     kind = "sim"
@@ -310,9 +340,15 @@ class SimTrainer(Device):
     def __init__(self, metrics: Metrics, ftp: float = 200):
         super().__init__(metrics, "sim-trainer", "Simulated trainer")
         self.ftp = ftp
-        self.grade = 0.0
+        self.grade = 0.0              # what the session sent as the trainer grade
         self.target: Optional[float] = None
         self.effort = 1.0
+        self.ride: Optional[tuple[float, float, float]] = None   # (road grade, gear ratio, speed)
+        self._ride_at = -1e9
+        self.power = 0.0
+        self.cadence = 0.0
+        self._p = 0.0
+        self._t = 0.0
         self._task = None
         self.controllable = True
 
@@ -329,21 +365,46 @@ class SimTrainer(Device):
             self._task.cancel()
         self._set_state("disconnected")
 
-    async def _run(self) -> None:
-        p = 0.0
-        t0 = time.monotonic()
-        while True:
+    def observe_ride(self, grade: float, gear_ratio: float, speed: float) -> None:
+        self.ride, self._ride_at = (grade, gear_ratio, speed), time.monotonic()
+
+    def riding(self) -> bool:
+        """A session ticks several times a second; quiet for 2 s = paused or no ride."""
+        return self.ride is not None and time.monotonic() - self._ride_at < 2.0
+
+    def step(self, dt: float) -> tuple[float, float]:
+        """Advance the virtual rider by dt seconds; returns (power W, cadence rpm)."""
+        self._t += dt
+        k = 1.0 - math.exp(-dt / 1.5)                 # legs respond within a couple of seconds
+        if self.riding():
+            grade, ratio, speed = self.ride
+            rpm = speed / (max(0.3, ratio) * SIM_WHEEL_M) * 60.0
+            self.cadence += (rpm - self.cadence) * k
             if self.target is not None:
-                want = self.target
+                want = self.target                    # ERG: the trainer makes the watts happen
             else:
-                want = self.ftp * (0.72 + 0.025 * max(-4.0, min(8.0, self.grade))) * self.effort
-            want = max(0.0, want)
-            p += (want - p) * 0.3
-            t = time.monotonic() - t0
-            power = max(0.0, p + 6 * math.sin(t * 1.3) + random.gauss(0, 4))
-            cadence = 0.0 if power < 5 else 88 - 1.2 * max(0.0, self.grade) + random.gauss(0, 1.5)
+                want = self.ftp * sim_power_share(grade) * self.effort * cadence_factor(self.cadence)
+        else:
+            self.cadence += (88.0 - self.cadence) * k
+            want = self.target if self.target is not None else \
+                self.ftp * sim_power_share(max(-4.0, min(8.0, self.grade))) * self.effort
+        self._p += (max(0.0, want) - self._p) * k
+        power = max(0.0, self._p + 6 * math.sin(self._t * 1.3) + random.gauss(0, 4))
+        if self._p < 5:
+            power, cad = 0.0, 0.0                     # spun out or stopped: not pedalling
+        else:
+            cad = max(0.0, self.cadence + random.gauss(0, 1.5))
+        self.power = power
+        return power, cad
+
+    async def _run(self) -> None:
+        last = time.monotonic()
+        while True:
+            now = time.monotonic()
+            power, cad = self.step(max(0.05, min(2.0, now - last)))
+            last = now
             self.metrics.set("trainer_power", round(power))
-            self.metrics.set("trainer_cadence", round(cadence))
+            self.metrics.set("trainer_cadence", round(cad))
             await asyncio.sleep(0.5)
 
     async def set_grade(self, grade: float, crr: float, cw: float) -> None:
@@ -354,12 +415,18 @@ class SimTrainer(Device):
 
 
 class SimHeartRate(Device):
+    """Heart rate following power: rest at 60, ~172 bpm at FTP (threshold, ~90 % of max),
+    never above max_hr; it rises over ~30 s and recovers over ~60 s, like a real heart."""
+
     role = "hr"
     kind = "sim"
+    REST, RISE_S, FALL_S = 60.0, 30.0, 60.0
 
-    def __init__(self, metrics: Metrics, ftp: float = 200):
+    def __init__(self, metrics: Metrics, ftp: float = 200, max_hr: float = 190):
         super().__init__(metrics, "sim-hr", "Simulated HR strap")
         self.ftp = ftp
+        self.max_hr = max_hr
+        self.hr = 70.0
         self._task = None
 
     async def start(self) -> None:
@@ -371,13 +438,20 @@ class SimHeartRate(Device):
             self._task.cancel()
         self._set_state("disconnected")
 
+    def target(self, power: float) -> float:
+        x = max(0.0, power) / max(1.0, self.ftp)
+        return min(self.max_hr, self.REST + (0.905 * self.max_hr - self.REST) * x)
+
+    def step(self, power: float, dt: float) -> float:
+        want = self.target(power)
+        tau = self.RISE_S if want > self.hr else self.FALL_S
+        self.hr += (want - self.hr) * (1.0 - math.exp(-dt / tau))
+        return self.hr
+
     async def _run(self) -> None:
-        hr = 70.0
         while True:
-            power = self.metrics.get("trainer_power")
-            target = 62 + 110 * min(1.4, power / max(1.0, self.ftp))
-            hr += (target - hr) * 0.03
-            self.metrics.set("hr", round(hr + random.gauss(0, 0.6)))
+            hr = self.step(self.metrics.get("trainer_power"), 1.0)
+            self.metrics.set("hr", round(min(self.max_hr, hr + random.gauss(0, 0.6))))
             await asyncio.sleep(1.0)
 
 
