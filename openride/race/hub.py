@@ -359,6 +359,9 @@ class RaceHub:
         L.bots = self._bots(ev)
         real = [e for e in ev.entrants if not e.is_bot]
         L.engine = self.engine_factory(ev, route, real + L.bots, int(ev.id, 16))
+        if hasattr(L.engine, "speed_power_ratio"):          # the power check, per this server's policy
+            L.engine.speed_power_ratio = max(0.0, float(self.policy.speed_power_ratio))
+            L.engine.speed_power_clamp = self.policy.speed_power_action == "clamp"
         L.preview = None
         L.last = ev.start_at
         ev.started_at = round(now, 3)
@@ -424,6 +427,16 @@ class RaceHub:
         res = L.engine.results()
         res["finished_at"], res["provisional"] = round(now, 3), False
         res["route_hash"] = ev.route_hash          # the road these times were ridden on ("" = unchecked)
+        implausible = getattr(L.engine, "implausible", None)
+        if callable(implausible):                   # the engine's power check joins the other flags
+            book = self._plaus.setdefault(ev.id, {})
+            for rid, evidence in implausible().items():
+                e = ev.entrant(rid)
+                if e is None or e.is_bot:
+                    continue
+                p = book.get(rid) or book.setdefault(rid, Plausibility(e.weight_kg, self.policy, P.MAX_SPEED_KMH))
+                p.reasons.add("speed_power")
+                p.speed_power = evidence
         self._review(ev, res)
         real = {e.id for e in ev.entrants if not e.is_bot}
         for row in res.get("overall") or []:          # signed up, never started: a no-show

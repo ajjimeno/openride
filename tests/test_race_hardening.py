@@ -91,3 +91,69 @@ def test_relay_limits_new_rooms_per_address_and_makes_way(monkeypatch):
         finally:
             await c.close()
     asyncio.run(go())
+
+
+# ------------------------------------------------------------- speed for the power --
+def _ride(drafting, honest, clamp=False):
+    import math as _m
+    from openride.physics import BikeModel
+    from openride.race import protocol as P
+    from test_race_engine import engine, rider, road
+    eng = engine(road(20000, lambda d: 100 + 300 * _m.sin(d / 3000.0)), real=[(rider("me", ftp=250, weight=75.0), None)],
+                 drafting=drafting, bots_per_category=0)
+    eng.speed_power_clamp = clamp
+    bike = BikeModel(mass_kg=83, cda=0.32 * (0.55 if drafting else 1), crr=0.004)
+    v = d = 0.0
+    while not eng.done and eng.t < 3600:
+        eng.tick(0.5)
+        if honest:                      # openride's own physics at 300 W (full draft all the way)
+            g, e = eng._at(min(d, 19999))
+            v = bike.step(v, 300, g, 0.5, e)
+            d += v * 0.5
+            st = {"state": "riding", "distance": d, "speed_kmh": v * 3.6, "power": 300}
+        else:                           # a modified client: modest power, as far as allowed
+            st = {"state": "riding", "distance": 1e6, "speed_kmh": 40, "power": 220}
+        eng.update_real("me", P.clean_rider_state(st))
+    return eng
+
+
+@pytest.mark.parametrize("drafting", [False, True])
+def test_power_check_flags_speed_the_power_cannot_give(drafting):
+    assert "me" in _ride(drafting, honest=False).implausible()
+    assert _ride(drafting, honest=True).implausible() == {}
+
+
+def test_power_check_clamp_holds_the_distance():
+    free, held = _ride(False, honest=False), _ride(False, honest=False, clamp=True)
+    t_free, t_held = free._by_id["me"].time_s, held._by_id["me"].time_s
+    assert t_held is None or t_held > t_free * 1.3
+
+
+def test_power_check_flag_reaches_results(hub):
+    from test_race_hub import FakeEngine
+    FakeEngine.implausible = lambda self: {ANN.id: {"claimed_m": 1000, "power_model_m": 600, "window_s": 60}}
+    try:
+        async def go():
+            eid = hub.create_event(body(start_at=NOW + 5, bots_per_category=0), identity=ORG)["event"]["id"]
+            hub.signup(eid, prof("x"), identity=ANN)
+            hub.signup(eid, prof("y"), identity=BOB)
+            hub.clock.t = NOW + 6
+            await hub.run_once()
+            for rid in (ANN.id, BOB.id):
+                hub.clock.t += 0.5
+                hub.rider_state(eid, rid, {"state": "riding", "distance": 2000, "power": 200})
+            hub.clock.t += 1
+            await hub.run_once()
+            res = hub.results(eid)
+            assert res["review"] == {ANN.id: ["speed_power"]}
+            ev = hub.reviews.get(eid, ANN.id)
+            assert ev["evidence"]["speed_power"]["claimed_m"] == 1000
+        asyncio.run(go())
+    finally:
+        del FakeEngine.implausible
+
+
+def test_policy_speed_power_action_is_checked():
+    assert Policy.load(speed_power_action="clamp").speed_power_action == "clamp"
+    with pytest.raises(ValueError):
+        Policy.load(speed_power_action="ban")

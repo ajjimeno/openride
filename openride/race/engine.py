@@ -37,12 +37,16 @@ Readings of the contract where it left room:
   FTP, very aero (CEIL_CDA, full draft when the event drafts), low rolling resistance,
   0.7-1.4 x their weight, on the steepest descent ahead. Reported power is capped at
   MAX_POWER_X x FTP. A late entrant in a road race has LATE_GRACE_S from sign-up to start.
+  On top of that the power check (PC_*): riding further over a minute than ``speed_power_ratio``
+  x what their reported power gives flags them (``implausible()``; the hub puts their result
+  under review) and, with ``speed_power_clamp``, holds their distance to that.
 - Timing point results: in a time trial every point is reported as kind "split".
   Crossings are listed by time since the rider's own start.
 """
 from __future__ import annotations
 
 import bisect
+import collections
 import math
 import random
 from typing import Optional, Sequence
@@ -71,6 +75,14 @@ CEIL_POWER_X = 3.0          # the speed ceiling assumes this x FTP for as long a
 CEIL_CDA, CEIL_CRR = 0.18, 0.001   # ... on a time-trial position and perfect tyres
 MAX_POWER_X = 6.0           # reported power above this x FTP is not believed
 LATE_GRACE_S = 120.0        # road race: a late entrant may start up to this long after signing up
+# The power check: the distance a real rider claims over PC_WINDOW_S against what BikeModel
+# gives at the power they report, on the route's grade (momentum carried, so descents are
+# covered), generously aero (PC_CDA, the full draft when the event drafts), on fast tyres.
+PC_CDA = 0.20
+PC_CRR = 0.002
+PC_WINDOW_S = 60.0
+PC_MIN_S = 30.0             # judged once this much of the window is covered
+PC_SLACK_M = 50.0           # plus this much (jitter, rounding)
 _CLASS = {"finished": 0, "racing": 1, "waiting": 2, "dnf": 3, "dns": 4}
 
 
@@ -98,6 +110,33 @@ class _Racer:
         self.allow = self.vcap = 0.0           # real riders: distance allowance (m), speed ceiling
         self.fin_pts = 0                       # finish points (re-scored as crossings arrive)
         self.join_by: Optional[float] = None   # real riders: DNS if not heard by (None: start + LATE_JOIN_S)
+
+
+class _PowerCheck:
+    """A real rider's power model: speed, and per report (t, metres claimed, metres modelled)."""
+    __slots__ = ("v", "win", "budget", "flag")
+
+    def __init__(self):
+        self.v = 0.0
+        self.win: collections.deque = collections.deque()
+        self.budget = PC_SLACK_M
+        self.flag: Optional[dict] = None
+
+    def add(self, t: float, gain: float, model: float) -> None:
+        self.win.append((t, gain, model))
+        while self.win and self.win[0][0] < t - PC_WINDOW_S:
+            self.win.popleft()
+
+    def model_sum(self) -> float:
+        return sum(m for _, _, m in self.win)
+
+    def window(self, t: float) -> tuple:
+        """(seconds covered, metres claimed, metres modelled) over the window."""
+        if len(self.win) < 2:
+            return 0.0, 0.0, 0.0
+        first = self.win[0][0]
+        return (t - first, sum(g for ti, g, _ in self.win if ti > first),
+                sum(m for ti, _, m in self.win if ti > first))
 
 
 class RaceEngine:
@@ -138,6 +177,9 @@ class RaceEngine:
         self._course = self._course_bins()
         self.racers: list = []
         self._by_id: dict = {}
+        self.speed_power_ratio = 1.2       # 0: no power check (the hub sets these from its Policy)
+        self.speed_power_clamp = False
+        self._pc: dict = {}                # real rider id -> _PowerCheck
         for e in entrants:
             if e.id not in self._by_id:
                 self._add(e)
@@ -304,6 +346,8 @@ class RaceEngine:
         # over for jitter; reports in quick succession share it instead of each adding some
         r.allow = min(r.allow + v_lim * since, v_lim * since + vmax * BURST_S)
         d1 = min(max(claim, r.rep_d), r.rep_d + r.allow)
+        if self.speed_power_ratio > 0:
+            d1 = self._power_check(r, since, min(3000.0, MAX_POWER_X * r.e.ftp_w, max(0.0, power)), d1)
         r.allow = max(0.0, r.allow - (d1 - r.rep_d))
         e0, e1 = r.rep_e, self.t - r.start
         r.energy += r.power * since
@@ -325,6 +369,36 @@ class RaceEngine:
         self._apply(events)
         self._version += 1
         return True
+
+    def _power_check(self, r: _Racer, since: float, power: float, d1: float) -> float:
+        """Advance the rider's power model by ``since`` and judge the last PC_WINDOW_S;
+        returns d1, held to the model when speed_power_clamp."""
+        pc = self._pc.get(r.e.id)
+        if pc is None:
+            pc = self._pc[r.e.id] = _PowerCheck()
+        grade, ele = self._at(r.rep_d)
+        cda = PC_CDA * (1.0 - (0.45 if self.drafting else 0.0))
+        bike = BikeModel(mass_kg=r.e.weight_kg + r.e.bike_weight_kg, cda=cda, crr=PC_CRR, efficiency=1.0)
+        v0 = pc.v
+        pc.v = min(MAX_SPEED_KMH / 3.6, bike.step(v0, max(power, r.power), grade, since, ele)) if since > 0 else v0
+        model = (v0 + pc.v) / 2 * since
+        ratio = self.speed_power_ratio
+        if self.speed_power_clamp:
+            pc.budget = min(pc.budget + model * ratio, pc.model_sum() * ratio + PC_SLACK_M + model * ratio)
+            d1 = min(d1, r.rep_d + max(0.0, pc.budget))
+            pc.budget -= d1 - r.rep_d
+        pc.add(self.t, d1 - r.rep_d, model)
+        span, gain, want = pc.window(self.t)
+        if span >= PC_MIN_S and gain > want * ratio + PC_SLACK_M:
+            if pc.flag is None or gain - want > pc.flag["claimed_m"] - pc.flag["power_model_m"]:
+                pc.flag = {"claimed_m": round(gain), "power_model_m": round(want), "window_s": round(span),
+                           "at_m": round(r.rep_d)}
+        return d1
+
+    def implausible(self) -> dict:
+        """{rider id: evidence} of real riders who rode further than their reported power
+        allows (the power check): the worst minute's claimed and modelled metres."""
+        return {rid: dict(pc.flag) for rid, pc in self._pc.items() if pc.flag is not None}
 
     def _join_by(self, r: _Racer) -> float:
         return r.start + LATE_JOIN_S if r.join_by is None else r.join_by
