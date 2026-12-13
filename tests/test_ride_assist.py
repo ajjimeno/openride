@@ -255,9 +255,12 @@ def test_manual_pause_still_works_and_resets_auto_pause(tmp_path):
     el = sess.elapsed
     ride(sess, 5)
     assert sess.elapsed == el                       # a manual pause stops everything
-    asyncio.run(sess.start())
-    assert sess.state == "riding" and sess.autopause.still_s == 0
-    asyncio.run(sess.stop())
+
+    async def go():
+        await sess.start()
+        assert sess.state == "riding" and sess.autopause.still_s == 0
+        await sess.stop()
+    asyncio.run(go())
 
 
 def test_dropouts_are_saved_flagged_in_samples_and_left_out_of_np(tmp_path, monkeypatch):
