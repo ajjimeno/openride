@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from html import escape as esc
+from urllib.parse import urlencode
 
 from ..i18n import current_language, tr
 from . import profile
@@ -122,6 +123,8 @@ def bad_link(kind: str = "confirm", origin: str = "", hint: str = "") -> str:
     title = tr("accounts.bad_link.title")
     if kind == "reset":
         return layout(title, f"<h1>{esc(title)}</h1>\n<p>{tr('accounts.bad_link.reset')}</p>{_hint(hint)}")
+    if kind in ("invite", "email"):
+        return layout(title, f"<h1>{esc(title)}</h1>\n<p>{s('accounts.bad_link.admin')}</p>")
     at = " " + h("accounts.bad_link.at", origin=origin) if origin else ""
     signup_url = f"{esc(origin)}/signup" if origin else "/signup"
     text = tr("accounts.bad_link.confirm", at=at)
@@ -214,7 +217,9 @@ EVENTS = ("signup", "email_confirmed", "login", "login_failed", "new_device", "l
           "password_changed", "reset_requested", "password_reset", "breached_password", "2fa_on", "2fa_off",
           "2fa_failed", "recovery_used", "recovery_new", "provider_linked", "provider_unlinked", "reauth",
           "app_connected", "app_revoked", "email_changed", "export", "server_signin", "admin_disabled",
-          "admin_enabled", "admin_logout_all", "admin_app_revoked", "admin_2fa_reset", "admin_action")
+          "admin_enabled", "admin_logout_all", "admin_app_revoked", "admin_2fa_reset", "admin_action",
+          "admin_invited", "admin_confirm_sent", "admin_email_confirmed", "admin_email_change", "admin_granted",
+          "admin_revoked", "invite_accepted")
 
 
 def event_text(kind: str) -> str:
@@ -513,6 +518,55 @@ def account_disabled() -> tuple[str, str]:
     return tr("mail.disabled.subject"), tr("mail.disabled.body")
 
 
+def invitation(name: str, link: str) -> tuple[str, str]:
+    return tr("mail.invitation.subject"), tr("mail.invitation.body", name=name, link=link)
+
+
+def admin_email_change(name: str, link: str) -> tuple[str, str]:
+    return tr("mail.admin_email_change.subject"), tr("mail.admin_email_change.body", name=name, link=link)
+
+
+def admin_email_changed() -> tuple[str, str]:
+    return tr("mail.admin_email_changed.subject"), tr("mail.admin_email_changed.body")
+
+
+def admin_deleted_account() -> tuple[str, str]:
+    return tr("mail.admin_deleted.subject"), tr("mail.admin_deleted.body")
+
+
+def admin_role_changed(name: str, on: bool, base: str) -> tuple[str, str]:
+    state = "on" if on else "off"
+    return tr(f"mail.admin_role.subject_{state}"), tr(f"mail.admin_role.body_{state}", name=name, base=base)
+
+
+def test_email(base: str) -> tuple[str, str]:
+    return tr("mail.test.subject"), tr("mail.test.body", base=base)
+
+
+def welcome(csrf: str, token: str, email: str, values: dict | None = None, errors: dict | None = None) -> str:
+    v, e = values or {}, errors or {}
+    return layout(tr("accounts.welcome.title"), f"""<h1>{s("accounts.welcome.title")}</h1>
+<p>{h("accounts.welcome.lead", email=email)}</p>
+{_notice(e)}
+<form method="post" action="/welcome" novalidate>
+<input type="hidden" name="csrf" value="{esc(csrf)}"><input type="hidden" name="token" value="{esc(token)}">
+{_field("name", tr("accounts.field.name"), "text", v.get("name", ""), e, tr("accounts.signup.name_hint"), 'autocomplete="nickname" maxlength="40"')}
+{_new_password_fields(e)}
+<label class="check" for="terms"><input id="terms" name="terms" type="checkbox" value="yes" required
+{' aria-invalid=true' if e.get("terms") else ''}>
+<span>{tr("accounts.signup.agree")}</span></label>
+{f'<p class="error">{esc(e["terms"])}</p>' if e.get("terms") else ''}
+<button>{s("accounts.welcome.submit")}</button>
+</form>""")
+
+
+def confirm_new_email(csrf: str, token: str, email: str) -> str:
+    fields = f'<input type="hidden" name="token" value="{esc(token)}">'
+    return layout(tr("accounts.new_email.title"), f"""<h1>{s("accounts.new_email.heading")}</h1>
+<p>{s("accounts.new_email.text", email=email)}</p>
+{_post("/email/new", csrf, tr("accounts.new_email.submit"), fields, quiet=False)}""")
+
+
 def rider_stats(user):
     avatar = tr(f"accounts.profile.avatar.{user['avatar']}").split()[0]
     weight, power = user["weight_kg"], user["ftp_w"]
@@ -582,38 +636,86 @@ def confirm_email_change(csrf, token, email):
 # ------------------------------------------------------------------- admin --
 def _admin_nav(admin) -> str:
     return (f'<p class="dim">{s("accounts.admin.who", name=admin["display_name"], id=int(admin["id"]))} · '
-            f'<a href="/admin">{s("accounts.admin.find")}</a> · <a href="/account">{s("accounts.admin.your_account")}</a></p>')
+            f'<a href="/admin">{s("accounts.admin.heading")}</a> · <a href="/admin/mail">{s("accounts.mail_page.title")}</a> · '
+            f'<a href="/account">{s("accounts.admin.your_account")}</a></p>')
 
 
-def _state(r) -> str:
+def _ok(note: str) -> str:
+    return f'<p class="ok" role="status">{esc(note)}</p>' if note else ""
+
+
+LIST_FILTERS = ("", "unconfirmed", "disabled", "admins", "two_step_on", "two_step_off")   # accounts.admin.only.<key or all>
+LIST_SORTS = ("created", "created_old", "last_login")                                    # accounts.admin.sort.<key>
+
+
+def _options(choices, chosen: str, label) -> str:
+    return "".join(f'<option value="{esc(k)}"{" selected" if k == chosen else ""}>{label(k)}</option>' for k in choices)
+
+
+def _state(r, role: str = "") -> str:
     if r["disabled_at"]:
-        return f'<b class=danger>{s("accounts.admin.state.disabled")}</b>'
-    return s("accounts.admin.state.unconfirmed") if not r["email_verified_at"] else s("accounts.admin.state.active")
+        state = f'<b class=danger>{s("accounts.admin.state.disabled")}</b>'
+    elif not r["email_verified_at"]:
+        state = s("accounts.admin.state.invited") if r["invited_at"] else s("accounts.admin.state.unconfirmed")
+    else:
+        state = s("accounts.admin.state.active")
+    if r["totp_enabled_at"]:
+        state += " · " + s("accounts.admin.two_step")
+    if role:
+        state += f' · <b>{s(f"accounts.admin.role.{role}")}</b>'
+    return state
 
 
-def admin_search(admin, q: str, rows) -> str:
+def admin_list(csrf: str, admin, q: str, only: str, sort: str, page: int, total: int, per_page: int, rows, roles: dict,
+               mail_warning: bool = False, note: str = "", errors: dict | None = None, values: dict | None = None) -> str:
+    e, v = errors or {}, values or {}
     found = "".join(
         f'<tr><td><a href="/admin/accounts/{int(r["id"])}">acct-{int(r["id"])}</a></td><td>{esc(r["display_name"])}</td>'
         f'<td>{esc(r["email"])}</td><td>{when(r["created_at"])}</td>'
-        f'<td>{_state(r)}'
-        f'{" · " + s("accounts.admin.two_step") if r["totp_enabled_at"] else ""}</td></tr>' for r in rows)
-    head = "".join(f"<th>{s(f'accounts.admin.col.{c}')}</th>" for c in ("id", "name", "email", "created", "state"))
-    table = (f'<table><thead><tr>{head}</tr></thead>'
-             f'<tbody>{found}</tbody></table>' if found else
-             (f'<p class="dim">{s("accounts.admin.no_match", q=q)}</p>' if q else ""))
+        f'<td>{when(r["last_login_at"]) if r["last_login_at"] else s("accounts.admin.never")}</td>'
+        f'<td>{_state(r, roles.get(r["id"], ""))}</td></tr>' for r in rows)
+    head = "".join(f"<th>{s(f'accounts.admin.col.{c}')}</th>" for c in ("id", "name", "email", "created", "last_login", "state"))
+    table = (f'<table><thead><tr>{head}</tr></thead><tbody>{found}</tbody></table>' if found else
+             f'<p class="dim">{s("accounts.admin.no_match", q=q) if q else s("accounts.admin.no_accounts")}</p>')
+    pages_n = max(1, -(-total // per_page))
+
+    def link(n: int, label: str) -> str:
+        params = urlencode({k: x for k, x in (("q", q), ("only", only), ("sort", sort), ("page", str(n))) if x})
+        return f'<a href="/admin?{esc(params)}">{esc(label)}</a>'
+    nav = " · ".join(x for x in (link(page - 1, tr("accounts.admin.previous")) if page > 1 else "",
+                                 s("accounts.admin.page_of", page=page, pages=pages_n,
+                                   accounts=tr("accounts.admin.count", count=total)),
+                                 link(page + 1, tr("accounts.admin.next")) if page < pages_n else "") if x)
+    warning = (f'<p class="notice" role="alert">{s("accounts.admin.local_mail")} '
+               f'<a href="/admin/mail">{s("accounts.mail_page.title")}</a></p>' if mail_warning else "")
+    invite_email = _field("invite_email", tr("accounts.field.email"), "email", v.get("email", ""), e, "",
+                          'maxlength="254" spellcheck="false" autocomplete="off"').replace('name="invite_email"', 'name="email"')
+    invite_name = _field("invite_name", tr("accounts.admin.invite_name"), "text", v.get("name", ""), e, "",
+                         'maxlength="40" autocomplete="off"', required=False).replace('name="invite_name"', 'name="name"')
     return layout(tr("accounts.admin.title"), f"""<h1>{s("accounts.admin.heading")}</h1>
 {_admin_nav(admin)}
+{warning}{_ok(note)}{_notice(e)}
 <form method="get" action="/admin" class="row">
 <label for="q">{s("accounts.admin.search_label")}</label>
-<input id="q" name="q" type="text" value="{esc(q)}" maxlength="254" spellcheck="false" autofocus>
-<button class="quiet">{s("accounts.admin.search")}</button></form>
-{table}""", wide=True)
+<input id="q" name="q" type="text" value="{esc(q)}" maxlength="254" spellcheck="false">
+<select name="only" aria-label="{s('accounts.admin.show_label')}">{_options(LIST_FILTERS, only, lambda k: s(f"accounts.admin.only.{k or 'all'}"))}</select>
+<select name="sort" aria-label="{s('accounts.admin.sort_label')}">{_options(LIST_SORTS, sort, lambda k: s(f"accounts.admin.sort.{k}"))}</select>
+<button class="quiet">{s("accounts.admin.show")}</button></form>
+{table}
+<p class="dim">{nav}</p>
+<h2>{s("accounts.admin.invite_heading")}</h2>
+<p class="dim">{s("accounts.admin.invite_lead")}</p>
+<form method="post" action="/admin/invite"><input type="hidden" name="csrf" value="{esc(csrf)}">
+{invite_email}
+{invite_name}
+<button>{s("accounts.admin.invite_submit")}</button></form>""", wide=True)
 
 
 def admin_account(csrf: str, admin, user, sessions, apps, events, identities, codes_left: int,
-                  note: str = "", errors: dict | None = None) -> str:
+                  note: str = "", errors: dict | None = None, role: str = "", admin_is_owner: bool = False) -> str:
     e = errors or {}
     uid = int(user["id"])
+    own = uid == int(admin["id"])
     url = f"/admin/accounts/{uid}"
     reason = (f'<label for="reason">{s("accounts.admin.reason")}</label>'
               '<input id="reason" name="reason" type="text" maxlength="200">')
@@ -649,21 +751,58 @@ def admin_account(csrf: str, admin, user, sessions, apps, events, identities, co
                     + f'<button class="danger-button">{s("accounts.admin.two_step_reset")}</button></form>')
     else:
         two_step = f'<p class="dim">{s("accounts.admin.off")}</p>'
-    email_state = (s("accounts.admin.confirmed", when=when(user["email_verified_at"])) if user["email_verified_at"]
-                   else s("accounts.admin.not_confirmed"))
+    # the address
+    confirm = ""
+    if user["email_verified_at"]:
+        email_state = s("accounts.admin.confirmed", when=when(user["email_verified_at"]))
+    else:
+        email_state = (s("accounts.admin.invited", when=when(user["invited_at"])) if user["invited_at"]
+                       else s("accounts.admin.not_confirmed"))
+        confirm = (_post(url + "/resend", csrf, tr("accounts.admin.resend"))
+                   + f'<p class="hint">{s("accounts.admin.resend_hint")}</p>'
+                   + _post(url + "/confirm-email", csrf, tr("accounts.admin.mark_confirmed")))
+    change_email = "" if own else (
+        f'<form method="post" action="{url}/email"><input type="hidden" name="csrf" value="{esc(csrf)}">'
+        + _field("email", tr("accounts.admin.move_email"), "email", "", e, tr("accounts.admin.move_email_hint"),
+                 'autocomplete="off" maxlength="254" spellcheck="false"')
+        + f'<button class="quiet">{s("accounts.admin.move_email_submit")}</button></form>')
+    # the administrator role
+    if role == "owner":
+        role_html = f'<p>{s("accounts.admin.role_owner")}</p>'
+    elif role == "admin":
+        by = " " + s("accounts.admin.role_given_by", who=user["admin_granted_by"]) if user["admin_granted_by"] else ""
+        needs = "" if user["totp_enabled_at"] else " " + s("accounts.admin.role_needs_two_step")
+        role_html = (f'<p>{s("accounts.admin.role_since", when=when(user["admin_granted_at"]))}{by}.{needs}</p>'
+                     + ("" if own else _post(url + "/revoke-admin", csrf, tr("accounts.admin.revoke_role"))))
+    else:
+        role_html = f'<p class="dim">{s("accounts.admin.role_none")}</p>'
+        if user["email_verified_at"] and not user["disabled_at"]:
+            role_html += _post(url + "/grant-admin", csrf, tr("accounts.admin.grant_role"))
+    delete = "" if own else (
+        f'<h2>{s("accounts.admin.delete_heading")}</h2><p>{s("accounts.admin.delete_text")}</p>'
+        f'<form method="post" action="{url}/delete"><input type="hidden" name="csrf" value="{esc(csrf)}">'
+        + _field("delete_email", tr("accounts.admin.delete_confirm"), "email", "", e, "",
+                 'autocomplete="off" maxlength="254" spellcheck="false"').replace('name="delete_email"', 'name="confirm_email"')
+        + f'<button class="danger-button">{s("accounts.admin.delete")}</button></form>')
     password = s("accounts.admin.password_set") if user["password_hash"] else s("accounts.admin.password_none")
     if user["must_change_password"]:
         password += " · " + s("accounts.admin.must_change")
+    last = when(user["last_login_at"]) if user["last_login_at"] else s("accounts.admin.never")
     return layout(f"acct-{uid}", f"""<h1>{esc(user["display_name"])} <span class="dim">acct-{uid}</span></h1>
 {_admin_nav(admin)}
-{f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}{_notice(e)}
+{_ok(note)}{_notice(e)}
 <dl class="facts"><dt>{s("accounts.field.email")}</dt><dd>{esc(user["email"])} ({email_state})</dd>
 <dt>{s("accounts.admin.col.created")}</dt><dd>{when(user["created_at"])}</dd>
+<dt>{s("accounts.admin.col.last_login")}</dt><dd>{last}</dd>
 <dt>{s("accounts.field.password")}</dt><dd>{password}</dd>
 <dt>{s("accounts.admin.signs_in_with")}</dt><dd>{linked}</dd>
 <dt>{s("accounts.admin.rider")}</dt><dd>{" · ".join(stats) or f'<span class="dim">{s("accounts.admin.no_numbers")}</span>'}</dd></dl>
 <h2>{s("accounts.admin.account")}</h2>
 {state}
+<h2>{s("accounts.admin.email_heading")}</h2>
+{confirm}{change_email}
+<h2>{s("accounts.admin.role_heading")}</h2>
+{role_html}
 <h2>{s("accounts.security.two_step")}</h2>
 {two_step}
 <h2>{s("accounts.admin.devices", count=len(sessions))}</h2>
@@ -675,7 +814,63 @@ def admin_account(csrf: str, admin, user, sessions, apps, events, identities, co
 <h2>{s("accounts.admin.log")}</h2>
 <p class="dim">{s("accounts.admin.log_lead")}</p>
 <ul class="list">{log or f'<li class="dim">{s("accounts.security.nothing_yet")}</li>'}</ul>
-<p class="foot"><a href="/admin">{s("accounts.admin.find_another")}</a></p>""", wide=True)
+{delete}
+<p class="foot"><a href="/admin">{s("accounts.admin.all_accounts")}</a></p>""", wide=True)
+
+
+MAIL_FIELDS = ("host", "port", "tls", "user", "sender")
+TLS_CHOICES = ("auto", "starttls", "ssl", "none")          # accounts.mail_page.tls.<key>
+
+
+def admin_mail(csrf: str, admin, current: dict, env_vars: dict, can_change: bool, fixed: bool = False,
+               local_test: bool = False, values: dict | None = None, errors: dict | None = None, note: str = "") -> str:
+    """The mail server's settings. ``current``: name -> (value, source); the password's value
+    never reaches the page, only whether there is one."""
+    e = errors or {}
+    v = {k: (values or {}).get(k, current[k][0]) for k in MAIL_FIELDS}
+
+    def source(name: str) -> str:
+        src = current[name][1]
+        return tr("accounts.mail_page.now", source=tr(f"accounts.mail_page.source.{src}", var=env_vars[name]))
+    has_password = bool(current["password"][0])
+    ro = "" if can_change else " disabled"
+    tls_options = "".join(f'<option value="{k}"{" selected" if k == str(v["tls"]) else ""}>{s(f"accounts.mail_page.tls.{k}")}</option>'
+                          for k in TLS_CHOICES)
+    fields = (
+        _field("host", tr("accounts.mail_page.host"), "text", str(v["host"]), e, source("host"), f'maxlength="253" spellcheck="false"{ro}')
+        + _field("port", tr("accounts.mail_page.port"), "number", str(v["port"]), e, source("port"), f'min="1" max="65535"{ro}')
+        + f'<label for="tls">{s("accounts.mail_page.tls_label")}</label><select id="tls" name="tls"{ro}>{tls_options}</select>'
+        + f'<p class="hint">{esc(source("tls"))}</p>'
+        + (f'<p class="error">{esc(e["tls"])}</p>' if e.get("tls") else "")
+        + _field("user", tr("accounts.mail_page.user"), "text", str(v["user"]), e,
+                 source("user") + " " + tr("accounts.mail_page.user_hint"),
+                 f'maxlength="254" spellcheck="false" autocomplete="off"{ro}', required=False)
+        + _field("password", tr("accounts.field.password"), "password", "", e,
+                 tr("accounts.mail_page.password_set" if has_password else "accounts.mail_page.password_unset")
+                 + " " + source("password"), f'maxlength="512" autocomplete="new-password"{ro}', required=False)
+        + ('<label class="check" for="clear_password"><input id="clear_password" name="clear_password" type="checkbox" '
+           f'value="yes"{ro}><span>{s("accounts.mail_page.clear_password")}</span></label>' if has_password else "")
+        + _field("sender", tr("accounts.mail_page.sender"), "text", str(v["sender"]), e,
+                 source("sender") + " " + tr("accounts.mail_page.sender_hint"), f'maxlength="254" spellcheck="false"{ro}'))
+    if can_change:
+        form = (f'<form method="post" action="/admin/mail/save" novalidate><input type="hidden" name="csrf" value="{esc(csrf)}">'
+                f'{fields}<button>{s("accounts.mail_page.save")}</button></form>')
+    else:
+        form = f'<p class="dim">{s("accounts.mail_page.owners_only")}</p><form>{fields}</form>'
+    saved_any = any(src == "saved" for _v, src in current.values())
+    reset = _post("/admin/mail/reset", csrf, tr("accounts.mail_page.reset")) if can_change and saved_any else ""
+    test_error = f'<p class="notice" role="alert">{esc(e["test"])}</p>' if e.get("test") else ""
+    return layout(tr("accounts.mail_page.title"), f"""<h1>{s("accounts.mail_page.title")}</h1>
+{_admin_nav(admin)}
+{f'<p class="notice" role="alert">{s("accounts.admin.local_mail")}</p>' if local_test else ''}
+{f'<p class="notice">{s("accounts.mail_page.fixed")}</p>' if fixed else ''}
+{_ok(note)}{_notice(e)}{test_error}
+<p class="dim">{s("accounts.mail_page.lead")}</p>
+{form}
+{reset}
+<h2>{s("accounts.mail_page.test_heading")}</h2>
+<p>{s("accounts.mail_page.test_text", email=admin["email"])}</p>
+{_post("/admin/mail/test", csrf, tr("accounts.mail_page.test_submit"))}""", wide=True)
 
 
 def admin_denied(title: str, text: str) -> str:

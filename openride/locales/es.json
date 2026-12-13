@@ -57,7 +57,8 @@
       "at": "en <strong>{origin}</strong>",
       "confirm": "Los enlaces de confirmación funcionan una vez, durante una hora, y solo en el mismo navegador en el que te registraste{at}. Abrirlo en otro navegador, en una ventana privada o en el navegador integrado de otra app no funciona.",
       "loopback": "En este ordenador, <strong>localhost</strong> y <strong>127.0.0.1</strong> son direcciones distintas para un navegador: si te registraste en la otra, vuelve a registrarte en {origin}.",
-      "again": "<a href=\"{url}\">Regístrate otra vez</a> con el mismo correo, en el navegador en el que vayas a abrir el correo, para recibir un enlace nuevo."
+      "again": "<a href=\"{url}\">Regístrate otra vez</a> con el mismo correo, en el navegador en el que vayas a abrir el correo, para recibir un enlace nuevo.",
+      "admin": "Los enlaces de un administrador funcionan una vez, durante una semana, y uno más reciente sustituye al anterior. Pide un enlace nuevo al administrador del servicio."
     },
     "login": {
       "title": "Iniciar sesión",
@@ -195,7 +196,14 @@
       "admin_logout_all": "Un administrador cerró la sesión de la cuenta en todos los dispositivos",
       "admin_app_revoked": "Un administrador desconectó apps",
       "admin_2fa_reset": "Un administrador desactivó la verificación en dos pasos",
-      "admin_action": "Hiciste un cambio como administrador"
+      "admin_action": "Hiciste un cambio como administrador",
+      "admin_invited": "Un administrador invitó a esta dirección",
+      "admin_confirm_sent": "Un administrador envió un nuevo enlace de confirmación",
+      "admin_email_confirmed": "Un administrador marcó la dirección de correo como confirmada",
+      "admin_email_change": "Un administrador envió un enlace para mover la cuenta a una dirección de correo nueva",
+      "admin_granted": "Un administrador hizo administradora la cuenta",
+      "admin_revoked": "Un administrador quitó a la cuenta el rol de administrador",
+      "invite_accepted": "Cuenta configurada desde un enlace enviado por correo"
     },
     "connect_app": {
       "title": "Conectar openride",
@@ -288,13 +296,12 @@
     },
     "admin": {
       "who": "Administrador: {name} (acct-{id})",
-      "find": "Buscar una cuenta",
-      "find_another": "Buscar otra cuenta",
       "your_account": "Tu cuenta",
       "state": {
         "disabled": "desactivada",
         "unconfirmed": "sin confirmar",
-        "active": "activa"
+        "active": "activa",
+        "invited": "invitada"
       },
       "two_step": "dos pasos",
       "col": {
@@ -302,13 +309,13 @@
         "name": "Nombre",
         "email": "Correo",
         "created": "Creada",
-        "state": "Estado"
+        "state": "Estado",
+        "last_login": "Último inicio de sesión"
       },
       "no_match": "Ninguna cuenta coincide con «{q}».",
       "title": "Administración de cuentas",
       "heading": "Cuentas",
       "search_label": "Correo, id de cuenta (acct-12) o nombre",
-      "search": "Buscar",
       "reason": "Motivo (aparece en el registro)",
       "disabled_since": "Desactivada el {when}",
       "enable": "Volver a activar la cuenta",
@@ -340,7 +347,63 @@
       "apps": "Apps ({count})",
       "revoke_all": "Revocar todas las apps",
       "log": "Registro de seguridad",
-      "log_lead": "Lo que el ciclista ve en su página de seguridad. Los cambios de los administradores aparecen ahí como\n«Un administrador…»."
+      "log_lead": "Lo que el ciclista ve en su página de seguridad. Los cambios de los administradores aparecen ahí como\n«Un administrador…».",
+      "role": {
+        "owner": "propietario",
+        "admin": "admin"
+      },
+      "never": "nunca",
+      "no_accounts": "No hay cuentas.",
+      "previous": "Anterior",
+      "next": "Siguiente",
+      "page_of": "Página {page} de {pages} ({accounts})",
+      "count": {
+        "one": "{count} cuenta",
+        "other": "{count} cuentas"
+      },
+      "local_mail": "El correo va a 127.0.0.1:1025, el buzón local de pruebas: los correos de confirmación y de restablecimiento de contraseña no se están enviando de verdad. Configura el servidor de correo.",
+      "show_label": "Mostrar",
+      "sort_label": "Ordenar",
+      "show": "Mostrar",
+      "only": {
+        "all": "Todas las cuentas",
+        "unconfirmed": "Correo sin confirmar",
+        "disabled": "Desactivadas",
+        "admins": "Administradores",
+        "two_step_on": "Verificación en dos pasos activada",
+        "two_step_off": "Verificación en dos pasos desactivada"
+      },
+      "sort": {
+        "created": "Más recientes primero",
+        "created_old": "Más antiguas primero",
+        "last_login": "Último inicio de sesión"
+      },
+      "invite_heading": "Invitar a alguien",
+      "invite_lead": "Recibe un enlace para elegir su contraseña, válido durante una semana. La cuenta queda confirmada cuando lo hace.",
+      "invite_name": "Nombre (opcional)",
+      "invite_submit": "Enviar invitación",
+      "default_name": "Ciclista",
+      "invited": "invitada el {when}",
+      "resend": "Enviar un nuevo enlace de confirmación",
+      "resend_hint": "El enlace confirma la dirección y pide una contraseña nueva, durante una semana.",
+      "mark_confirmed": "Marcar la dirección como confirmada",
+      "move_email": "Mover la cuenta a una dirección nueva",
+      "move_email_hint": "Se envía un enlace a la dirección nueva; la cuenta se mueve allí cuando se abre, y sus sesiones terminan.",
+      "move_email_submit": "Enviar el enlace",
+      "email_heading": "Dirección de correo",
+      "role_heading": "Administrador",
+      "role_owner": "Propietario: figura en OPENRIDE_ACCOUNTS_ADMINS. Solo la configuración del servicio puede cambiarlo.",
+      "role_since": "Administrador desde el {when}",
+      "role_given_by": "(otorgado por {who})",
+      "role_needs_two_step": "Necesita la verificación en dos pasos para usar las páginas de administración.",
+      "role_none": "No es administrador.",
+      "grant_role": "Hacer administrador",
+      "revoke_role": "Quitar el rol de administrador",
+      "delete_heading": "Eliminar",
+      "delete_text": "Elimina la cuenta y todo lo relacionado con ella: perfil, sesiones, apps, registro de seguridad. No se puede deshacer.",
+      "delete_confirm": "Para eliminarla, escribe el correo de la cuenta",
+      "delete": "Eliminar la cuenta",
+      "all_accounts": "Todas las cuentas"
     },
     "notes": {
       "password_changed": "Tu contraseña se ha cambiado. Se ha cerrado la sesión en los demás dispositivos.",
@@ -360,7 +423,14 @@
       "logged_out": "Se cerró la sesión de la cuenta en todas partes.",
       "apps": "Apps desconectadas.",
       "two_step": "La verificación en dos pasos está desactivada para esta cuenta.",
-      "nothing": "Nada que cambiar."
+      "nothing": "Nada que cambiar.",
+      "invited": "Invitación enviada: el enlace le permite elegir una contraseña, durante una semana.",
+      "resent": "Se ha enviado un enlace nuevo: confirma la dirección y permite elegir una contraseña, durante una semana.",
+      "confirmed": "La dirección de correo está marcada como confirmada.",
+      "email_sent": "Se ha enviado un enlace a la dirección nueva: la cuenta se mueve allí cuando se abre.",
+      "granted": "La cuenta ya es administradora. Necesita la verificación en dos pasos para usar las páginas de administración.",
+      "revoked": "La cuenta ya no es administradora.",
+      "deleted": "La cuenta se ha eliminado."
     },
     "msg": {
       "other_address": "Has abierto esta página en {here}, pero la dirección de este servicio es {origin}: los enlaces que envía por correo se abren allí, y un registro solo funciona en el mismo navegador y en la misma dirección. Usa {origin}.",
@@ -423,7 +493,80 @@
       "not_found": "Página no encontrada",
       "not_found_text": "No hay nada en esta dirección.",
       "too_large": "Demasiados datos",
-      "too_large_text": "Ese formulario era demasiado grande."
+      "too_large_text": "Ese formulario era demasiado grande.",
+      "too_many_mails": "Se han enviado demasiados correos. Espera una hora y vuelve a intentarlo.",
+      "admin_owner_only": "Esta cuenta es de uno de los propietarios del servicio (OPENRIDE_ACCOUNTS_ADMINS): solo otro propietario puede cambiarla.",
+      "admin_address_taken_by": "acct-{id} ya tiene esta dirección.",
+      "admin_address_taken": "Otra cuenta tiene esta dirección.",
+      "admin_grant_needs": "Solo una cuenta activa con la dirección confirmada puede ser administradora.",
+      "owners_only": "Solo los propietarios del servicio",
+      "owners_only_mail": "Solo los administradores que figuran en OPENRIDE_ACCOUNTS_ADMINS pueden cambiar el servidor de correo: quien lo controla puede leer todos los enlaces de inicio de sesión que envía el servicio.",
+      "new_email_title": "Dirección de correo cambiada",
+      "new_email_text": "Tu cuenta usa ahora esta dirección. Vuelve a iniciar sesión en tus dispositivos."
+    },
+    "mail_notes": {
+      "saved": "Guardado. El correo nuevo sale con esta configuración.",
+      "reset": "La configuración guardada se ha borrado: el correo vuelve a usar la del entorno."
+    },
+    "mail_form": {
+      "bad_host": "Escribe el nombre o la dirección del servidor de correo, p. ej. smtp.example.org.",
+      "bad_port": "Escribe un puerto del 1 al 65535 (normalmente 587, o 465 para ssl).",
+      "bad_tls": "Elige auto, starttls, ssl o none.",
+      "bad_user": "Ese usuario es demasiado largo.",
+      "bad_sender": "Escribe una dirección, p. ej. openride <no-reply@example.org>.",
+      "bad_password": "Esa contraseña no se puede usar."
+    },
+    "mail_test": {
+      "sent": "Correo de prueba enviado a {email}. Revisa esa bandeja de entrada (y la carpeta de spam).",
+      "failed": "No enviado: {error}",
+      "failed_type": "No enviado ({error})."
+    },
+    "startup": {
+      "local_mail": "es el buzón local de pruebas: los correos de confirmación no se están enviando de verdad. Configura el servidor de correo en /admin/mail o con OPENRIDE_SMTP_HOST"
+    },
+    "welcome": {
+      "title": "Configura tu cuenta",
+      "lead": "Elige una contraseña para <strong>{email}</strong>.",
+      "submit": "Configurar mi cuenta"
+    },
+    "new_email": {
+      "title": "Confirmar correo",
+      "heading": "Confirma tu nueva dirección de correo",
+      "text": "¿Usar {email} para tu cuenta de openride? Se cerrará la sesión en todos los dispositivos conectados a ella.",
+      "submit": "Confirmar la dirección nueva"
+    },
+    "mail_page": {
+      "title": "Servidor de correo",
+      "lead": "Los correos de confirmación, de restablecimiento de contraseña y de seguridad salen por este servidor. La configuración guardada aquí se aplica al instante y tiene prioridad sobre la del entorno (OPENRIDE_SMTP_HOST, …), campo a campo. Un campo que nunca se ha guardado aquí sigue al entorno. El correo nunca sale de este equipo sin cifrar.",
+      "now": "Ahora: {source}.",
+      "source": {
+        "saved": "guardado aquí",
+        "env": "del entorno ({var})",
+        "default": "el valor predeterminado"
+      },
+      "host": "Servidor",
+      "port": "Puerto",
+      "tls_label": "Cifrado",
+      "user": "Usuario",
+      "user_hint": "Déjalo vacío para un servidor sin usuario.",
+      "password_set": "Establecida. Déjala vacía para conservarla.",
+      "password_unset": "Sin establecer.",
+      "clear_password": "Borrar la contraseña",
+      "sender": "Dirección del remitente",
+      "sender_hint": "p. ej. openride <no-reply@example.org>",
+      "tls": {
+        "auto": "Automático (según el puerto: ssl en 465, si no starttls; ninguno en este equipo)",
+        "starttls": "STARTTLS",
+        "ssl": "SSL/TLS",
+        "none": "Ninguno (solo a un servidor en este equipo)"
+      },
+      "save": "Guardar",
+      "owners_only": "Solo los administradores que figuran en OPENRIDE_ACCOUNTS_ADMINS pueden cambiar esto.",
+      "reset": "Olvidar la configuración guardada (usar la del entorno)",
+      "fixed": "Este servicio se inició con su propio sistema de correo (una prueba o una simulación): la configuración guardada aquí se conserva, pero no se usa hasta que funcione con normalidad.",
+      "test_heading": "Prueba",
+      "test_text": "Envía un correo de prueba a tu propia dirección, {email}, con la configuración en uso ahora.",
+      "test_submit": "Enviar correo de prueba"
     }
   },
   "mail": {
@@ -483,6 +626,32 @@
     "disabled": {
       "subject": "Se ha desactivado tu cuenta de openride",
       "body": "Un administrador ha desactivado tu cuenta de openride: no puedes iniciar sesión, y las apps conectadas en tu nombre se han desconectado.\n\nSi crees que es un error, responde a este correo o ponte en contacto con quien gestiona el servicio."
+    },
+    "invitation": {
+      "subject": "Tu cuenta de openride te espera",
+      "body": "Hola, {name}:\n\nUn administrador de openride ha creado una cuenta para esta dirección de correo. Elige tu\ncontraseña para terminar de configurarla:\n\n{link}\n\nEl enlace funciona una vez, durante una semana. Si no lo esperabas, ignora este correo:\nsin el enlace, nadie puede usar la cuenta.\n"
+    },
+    "admin_email_change": {
+      "subject": "Confirma tu nuevo correo de openride",
+      "body": "Hola, {name}:\n\nUn administrador de openride ha pedido mover tu cuenta a esta dirección de correo.\nAbre este enlace para confirmarlo; la cuenta solo cambia entonces:\n\n{link}\n\nEl enlace funciona una vez, durante una semana. Si no lo esperabas, ignora este correo.\n"
+    },
+    "admin_email_changed": {
+      "subject": "Tu correo de openride ha cambiado",
+      "body": "La dirección de correo de tu cuenta ha cambiado a petición de un administrador. Ponte en contacto con quien gestiona el servicio si no lo esperabas."
+    },
+    "admin_deleted": {
+      "subject": "Se ha eliminado tu cuenta de openride",
+      "body": "Un administrador ha eliminado tu cuenta de openride. Las salidas guardadas en tu ordenador no cambian.\n\nSi crees que es un error, responde a este correo o ponte en contacto con quien gestiona el servicio."
+    },
+    "admin_role": {
+      "subject_on": "Eres administrador de openride",
+      "body_on": "Hola, {name}:\n\nUn administrador ha hecho administradora tu cuenta de openride. Las páginas de administración\nnecesitan la verificación en dos pasos, que se activa desde tu página de seguridad:\n\n{base}/admin\n{base}/account/security\n\nSi no lo esperabas, ponte en contacto con quien gestiona el servicio.\n",
+      "subject_off": "Ya no eres administrador de openride",
+      "body_off": "Hola, {name}:\n\nUn administrador ha quitado a tu cuenta de openride el rol de administrador.\n"
+    },
+    "test": {
+      "subject": "Correo de prueba de openride",
+      "body": "Este es un correo de prueba del servicio de cuentas de openride en {base}.\n\nLa configuración de su servidor de correo funciona: los correos de confirmación y de restablecimiento de contraseña pueden llegar a los ciclistas.\n"
     }
   }
 }
