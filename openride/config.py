@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -16,8 +17,32 @@ from .look import clean_look
 
 def home() -> Path:
     p = Path(os.environ.get("OPENRIDE_HOME", Path.home() / ".openride"))
-    p.mkdir(parents=True, exist_ok=True)
+    p.mkdir(parents=True, exist_ok=True, mode=0o700)    # settings and tokens: this user only
     return p
+
+
+def _chmod(path: Path, mode: int) -> None:
+    try:
+        if path.exists() and (os.stat(path).st_mode & 0o777) != mode:
+            os.chmod(path, mode)
+    except OSError:      # not ours, or a file system without modes
+        pass
+
+
+def write_private(path: Path, text: str) -> None:
+    """Write ``path`` readable by this user only (0600), atomically: the secrets in it are
+    never in a world-readable file, not even half written."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")   # made 0600
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def routes_dir() -> Path:
@@ -169,6 +194,10 @@ class Settings:
     @classmethod
     def load(cls) -> "Settings":
         path = home() / "settings.json"
+        # API keys and the --lan secret are in there: make a file and folder written by an
+        # older openride (0644 / 0755) private too
+        _chmod(path.parent, 0o700)
+        _chmod(path, 0o600)
         s = cls()
         if path.exists():
             try:
@@ -179,7 +208,7 @@ class Settings:
         return s
 
     def save(self) -> None:
-        (home() / "settings.json").write_text(json.dumps(asdict(self), indent=2))
+        write_private(home() / "settings.json", json.dumps(asdict(self), indent=2))
 
     def update(self, data: dict) -> None:
         names = {f.name: f for f in fields(self)}
