@@ -331,26 +331,61 @@ def room_key(code: str) -> Optional[str]:
 
 
 class Room:
-    def __init__(self):
+    """One relay room: its riders (a GroupHub) and the routes they shared. Routes are kept
+    as their compact JSON (a few MB for the longest; Python lists of the points would take
+    several times that), at most ROUTES_PER_ROOM and ROUTE_BYTES_PER_ROOM of them."""
+
+    def __init__(self, relay: Optional["Relay"] = None):
         self.hub = GroupHub()
-        self.routes: dict[str, dict] = {}
+        self.routes: dict[str, tuple[str, bytes]] = {}     # fingerprint -> (route id, JSON)
+        self.route_bytes = 0
+        self.relay = relay
         self.sockets = 0
         self.empty_since: Optional[float] = time.monotonic()
+        self.used = time.monotonic()
 
     def keep_route(self, route: dict) -> None:
         """Kept by fingerprint: two riders' different routes with one id are both kept."""
         key = route_fingerprint(route)
-        self.routes.pop(key, None)
-        self.routes[key] = route
-        while len(self.routes) > Relay.ROUTES_PER_ROOM:
-            self.routes.pop(next(iter(self.routes)))
+        raw = json.dumps(route, separators=(",", ":")).encode()
+        self._drop(key)
+        if len(raw) > Relay.ROUTE_BYTES_PER_ROOM:
+            return
+        self.routes[key] = (route["id"], raw)
+        self._grew(len(raw))
+        self.used = time.monotonic()
+        while len(self.routes) > Relay.ROUTES_PER_ROOM or self.route_bytes > Relay.ROUTE_BYTES_PER_ROOM:
+            self._drop(next(iter(self.routes)))
+        if self.relay is not None:
+            self.relay._trim_routes()
 
-    def find_route(self, rid: str, route_hash: Optional[str] = None) -> Optional[dict]:
-        """The route with that fingerprint (and id), or without one the latest with the id."""
+    def _grew(self, n: int) -> None:
+        self.route_bytes += n
+        if self.relay is not None:
+            self.relay.route_bytes += n
+
+    def _drop(self, key: str) -> None:
+        old = self.routes.pop(key, None)
+        if old is not None:
+            self._grew(-len(old[1]))
+
+    def drop_oldest(self) -> bool:
+        if not self.routes:
+            return False
+        self._drop(next(iter(self.routes)))
+        return True
+
+    def clear(self) -> None:
+        while self.drop_oldest():
+            pass
+
+    def find_route(self, rid: str, route_hash: Optional[str] = None) -> Optional[bytes]:
+        """The route (its JSON) with that fingerprint (and id), or without one the latest
+        with the id."""
         if route_hash:
             r = self.routes.get(route_hash)
-            return r if r is not None and r["id"] == rid else None
-        return next((r for r in reversed(list(self.routes.values())) if r["id"] == rid), None)
+            return r[1] if r is not None and r[0] == rid else None
+        return next((raw for i, raw in reversed(list(self.routes.values())) if i == rid), None)
 
 
 class Relay:
@@ -359,17 +394,27 @@ class Relay:
     It speaks the same two requests as an openride hosting on its network
     (``/api/group/ws`` and ``GET /api/routes/{id}``, with the room code in place of the group
     code), so joining either is the same. It stores nothing on disk: a room, its riders and
-    its routes live in memory and go a while after the last rider leaves."""
+    its routes live in memory and go a while after the last rider leaves.
+
+    Memory is bounded: routes per room (count and bytes) and in all (the least recently
+    used room's oldest route goes first, empty rooms before rooms in use); new rooms per
+    address per hour; and when the relay is full the longest-empty room makes way."""
 
     MAX_ROOMS = 2000
     RIDERS_PER_ROOM = 60
     ROUTES_PER_ROOM = 8
+    ROUTE_BYTES_PER_ROOM = 12 * 1024 * 1024     # two of the longest routes (1,000 km)
+    ROUTE_BYTES_TOTAL = 512 * 1024 * 1024
     PER_ADDRESS = 16          # open sockets from one address (a club behind one router)
-    EMPTY_ROOM_S = 900.0      # an empty room (and its routes) is kept this long for reconnects
+    ROOMS_PER_ADDRESS = 30    # new rooms one address may open an hour
+    EMPTY_ROOM_S = 900.0      # an empty room is kept this long for reconnects ...
+    EMPTY_ROUTES_S = 300.0    # ... its routes this long
 
     def __init__(self, trust_proxy: bool = False):
         self.rooms: dict[str, Room] = {}
         self.per_ip: dict[str, int] = {}
+        self.made: dict[str, list[float]] = {}      # address -> when it opened rooms (the last hour)
+        self.route_bytes = 0
         self.trust_proxy = trust_proxy
 
     def _ip(self, request) -> str:
@@ -381,8 +426,34 @@ class Relay:
 
     def _sweep(self) -> None:
         now = time.monotonic()
-        for k in [k for k, r in self.rooms.items() if r.sockets == 0 and r.empty_since and now - r.empty_since > self.EMPTY_ROOM_S]:
-            del self.rooms[k]
+        for k, r in list(self.rooms.items()):
+            if r.sockets == 0 and r.empty_since:
+                if now - r.empty_since > self.EMPTY_ROOM_S:
+                    r.clear()
+                    del self.rooms[k]
+                elif now - r.empty_since > self.EMPTY_ROUTES_S:
+                    r.clear()
+        for ip in [ip for ip, ts in self.made.items() if not ts or now - ts[-1] > 3600]:
+            del self.made[ip]
+
+    def _trim_routes(self) -> None:
+        """Over ROUTE_BYTES_TOTAL: drop routes, empty rooms' first, then the least recently used."""
+        while self.route_bytes > self.ROUTE_BYTES_TOTAL:
+            have = [r for r in self.rooms.values() if r.routes]
+            if not have:
+                break
+            victim = min(have, key=lambda r: (r.sockets > 0, r.used))
+            victim.drop_oldest()
+
+    def _room_allowed(self, ip: str) -> bool:
+        now = time.monotonic()
+        ts = [t for t in self.made.get(ip, []) if now - t < 3600]
+        if len(ts) >= self.ROOMS_PER_ADDRESS:
+            self.made[ip] = ts
+            return False
+        ts.append(now)
+        self.made[ip] = ts
+        return True
 
     async def ws(self, request):
         from aiohttp import web
@@ -390,18 +461,24 @@ class Relay:
         if key is None:
             raise web.HTTPUnauthorized(text="room codes are 10 letters and digits, e.g. ABCDE-FGH23")
         self._sweep()
+        ip = self._ip(request)
         room = self.rooms.get(key)
         if room is None:
-            if len(self.rooms) >= self.MAX_ROOMS:
+            empty = [(r.empty_since, k) for k, r in self.rooms.items() if r.sockets == 0 and r.empty_since]
+            if len(self.rooms) >= self.MAX_ROOMS and not empty:
                 raise web.HTTPServiceUnavailable(text="the relay is full")
-            room = self.rooms[key] = Room()
-        ip = self._ip(request)
+            if not self._room_allowed(ip):
+                raise web.HTTPTooManyRequests(text="too many new rides from this address: try again later")
+            if len(self.rooms) >= self.MAX_ROOMS:
+                self.rooms.pop(min(empty)[1]).clear()       # the longest empty makes way
+            room = self.rooms[key] = Room(self)
         if room.sockets >= self.RIDERS_PER_ROOM or self.per_ip.get(ip, 0) >= self.PER_ADDRESS:
             raise web.HTTPTooManyRequests(text="too many riders")
         ws = web.WebSocketResponse(heartbeat=30, max_msg_size=8 * 1024 * 1024)
         await ws.prepare(request)
         room.sockets += 1
         room.empty_since = None
+        room.used = time.monotonic()
         self.per_ip[ip] = self.per_ip.get(ip, 0) + 1
         try:
             await room.hub.serve(ws, on_route=room.keep_route)
@@ -421,7 +498,7 @@ class Relay:
         r = room.find_route(request.match_info["rid"], request.query.get("hash") or None) if room else None
         if r is None:
             raise web.HTTPNotFound()
-        return web.json_response(r)
+        return web.Response(body=r, content_type="application/json")
 
     async def index(self, request):
         from aiohttp import web

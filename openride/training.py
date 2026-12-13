@@ -29,7 +29,7 @@ from . import config
 # the durations of the power curve, in seconds
 CURVE_DURATIONS = [1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600,
                    900, 1200, 1800, 2400, 3600]
-INDEX_VERSION = 2          # 2: route, race, pacer and workout-completion fields (motivation.py)
+INDEX_VERSION = 3          # 2: route, race, pacer and workout-completion fields (motivation.py); 3: time in zone
 CTL_DAYS, ATL_DAYS = 42, 7
 RECENT_DAYS = 42           # "last 6 weeks" on the power curve, and the FTP estimate's window
 CP_DURATIONS = [180, 240, 300, 420, 600, 900, 1200]   # the 3-20 min bests the CP fit uses
@@ -110,7 +110,21 @@ def ride_record(aid: str, doc: dict) -> dict:
         # what goals & achievements (motivation.py) need besides the numbers above
         "route_id": s.get("route_id"), "workout_done": _workout_done(doc),
         "race": _race_brief(s.get("race")), "pacers": _pacer_brief(s.get("pacers")),
+        "zones": _zone_seconds(s.get("zones")),
     }
+
+
+def _zone_seconds(z) -> Optional[dict]:
+    """Seconds in each power / HR zone from a ride summary's "zones" block (zones.py)."""
+    if not isinstance(z, dict):
+        return None
+    out = {}
+    for k in ("power", "hr"):
+        v = z.get(k)
+        secs = v.get("s") if isinstance(v, dict) else None
+        ok = isinstance(secs, list) and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in secs)
+        out[k] = [int(x) for x in secs] if ok else None
+    return out
 
 
 def _workout_done(doc: dict) -> bool:
@@ -380,7 +394,7 @@ def weekly_totals(rides: list[dict], today: date, weeks: int = 12) -> list[dict]
     monday = today - timedelta(days=today.weekday())
     first = monday - timedelta(weeks=weeks - 1)
     out = [{"week": (first + timedelta(weeks=i)).isoformat(), "rides": 0, "seconds": 0, "distance_m": 0.0,
-            "tss": 0.0, "climbed_m": 0.0} for i in range(weeks)]
+            "tss": 0.0, "climbed_m": 0.0, "power_zones": [], "hr_zones": []} for i in range(weeks)]
     for r in rides:
         d = date.fromisoformat(r["date"])
         if d < first or d > today:
@@ -391,6 +405,12 @@ def weekly_totals(rides: list[dict], today: date, weeks: int = 12) -> list[dict]
         w["distance_m"] += float(r.get("distance_m") or 0)
         w["tss"] += float(r.get("tss") or 0)
         w["climbed_m"] += float(r.get("climbed_m") or 0)
+        for k in ("power", "hr"):   # summed zone by zone (Z1 with Z1... even if the zones changed)
+            secs = (r.get("zones") or {}).get(k) or []
+            tot = w[k + "_zones"]
+            tot.extend([0] * (len(secs) - len(tot)))
+            for i, x in enumerate(secs):
+                tot[i] += x
     for w in out:
         w["distance_m"], w["tss"], w["climbed_m"] = round(w["distance_m"]), round(w["tss"]), round(w["climbed_m"])
     return out
