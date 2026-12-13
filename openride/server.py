@@ -25,6 +25,7 @@ from . import config, places
 from .ble.devices import EFFORT_MAX, EFFORT_MIN, DeviceManager, scan
 from . import ghost as ghosts
 from . import group as groups
+from . import netguard
 from . import osm
 from . import training_api
 from . import motivation_api
@@ -1155,6 +1156,24 @@ def _locked_out(ip: str) -> bool:
 
 
 @web.middleware
+async def local_guard(request, handler):
+    """Only openride's own page may use the server (netguard.py): the Host it was opened
+    as, the Origin of state-changing requests and WebSockets, JSON bodies."""
+    refused = netguard.check(request, request.app[CORE].lan)
+    if refused is not None:
+        status, text = refused
+        log.warning("refused %s %s (Host %r, Origin %r): %s", request.method, request.path,
+                    request.host, request.headers.get("Origin"), text)
+        raise _refusal(status, text)
+    return await handler(request)
+
+
+def _refusal(status: int, text: str) -> web.HTTPException:
+    return {421: web.HTTPMisdirectedRequest, 403: web.HTTPForbidden,
+            415: web.HTTPUnsupportedMediaType}[status](text=text)
+
+
+@web.middleware
 async def network_auth(request, handler):
     if _is_local(request):
         return await handler(request)
@@ -1247,7 +1266,7 @@ async def no_stale_assets(request, handler):
 
 def make_app(sim: bool = False) -> web.Application:
     core = App(sim=sim)
-    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[network_auth, no_stale_assets, race_errors])
+    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[local_guard, network_auth, no_stale_assets, race_errors])
     app[CORE] = core
     r = app.router
     r.add_get("/", core.index)
