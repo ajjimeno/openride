@@ -23,6 +23,7 @@ const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(point
 const quality = localStorage.getItem('openride.quality') || (touchOnly || /Silk\//.test(navigator.userAgent) ? 'tablet' : 'medium');
 // localStorage['openride.maxfps'] caps the frame rate (e.g. 30 on a laptop on battery)
 const world = new World($('#view'), quality, Number(localStorage.getItem('openride.maxfps')) || 0);
+if (world.noGL) { $('#no3d').classList.remove('hidden'); console.warn('openride: no WebGL, 3D view off:', world.noGL); }
 // Your look (Rider tab) lives in settings.json. Until the settings load, and to migrate them
 // there once, use the two jersey colours this browser used to keep.
 const oldKit = () => [localStorage.getItem('openride.kit1'), localStorage.getItem('openride.kit2')];

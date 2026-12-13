@@ -624,13 +624,24 @@ export class World {
     this.canvas = canvas;
     this.q = QUALITY[quality] || QUALITY.medium;
     if (!maxFps && this.q.maxFps) maxFps = this.q.maxFps;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.q.antialias !== false, logarithmicDepthBuffer: true });
-    r.setPixelRatio(Math.min(this.q.pixelRatio, window.devicePixelRatio));
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 0.6;
-    r.shadowMap.enabled = this.q.shadows > 0;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.maxAniso = r.capabilities.getMaxAnisotropy();
+    // No WebGL (disabled, blocklisted GPU, policy): no 3D view, but the rest of the app (menus,
+    // devices, activities, riding with the HUD) must still work. The world then keeps its scene
+    // in memory only: nothing is drawn and no terrain is downloaded.
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.q.antialias !== false, logarithmicDepthBuffer: true });
+    } catch (e) {
+      this.renderer = null;
+      this.noGL = String(e && e.message || e);
+    }
+    const r = this.renderer;
+    if (r) {
+      r.setPixelRatio(Math.min(this.q.pixelRatio, window.devicePixelRatio));
+      r.toneMapping = THREE.ACESFilmicToneMapping;
+      r.toneMappingExposure = 0.6;
+      r.shadowMap.enabled = this.q.shadows > 0;
+      r.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
+    this.maxAniso = r ? r.capabilities.getMaxAnisotropy() : 1;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 140000);   // horizon tiles reach ~100 km
@@ -676,7 +687,7 @@ export class World {
     window.addEventListener('resize', () => this.resize());
     const minMs = maxFps > 0 ? 1000 / maxFps : 0;
     let last = -Infinity;
-    this.renderer.setAnimationLoop((t) => {
+    if (r) r.setAnimationLoop((t) => {
       if (t - last < minMs - 1) return;
       last = t;
       this.frame();
@@ -685,7 +696,7 @@ export class World {
 
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
-    this.renderer.setSize(w, h, false);
+    if (this.renderer) this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -1282,7 +1293,7 @@ export class World {
   }
 
   updateTiles(force = false) {
-    if (!this.geo) return;
+    if (!this.geo || !this.renderer) return;   // no 3D view: no terrain to download
     const p = this.geo.at(this.viewDist ?? this.dist);   // around whoever the camera follows
     const [cx, cy] = this.origin.tileAt(p.x, p.z, NEAR_Z);
     if (!force && this.riderTile && this.riderTile[0] === cx && this.riderTile[1] === cy) return;

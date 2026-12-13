@@ -173,6 +173,8 @@ table.iv td.pr { color: #ffd166; font-weight: 700; }
 .modal .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; margin: 12px 0 18px; }
 .modal .stats div { color: var(--dim); }
 .modal .stats b { color: var(--fg); display: block; font-size: 1.3rem; }
+#no3d { position: fixed; right: 4vw; top: 40vh; max-width: 30vw; padding: 14px 18px; border-radius: 12px; background: var(--bg); color: var(--dim); }
+#hud:not(.hidden) ~ #no3d { top: 30vh; left: 50%; right: auto; transform: translateX(-50%); max-width: 60vw; }
 #attrib { position: fixed; right: 8px; bottom: 2px; font-size: 10px; color: rgba(255,255,255,.55); pointer-events: none; text-align: right; }
 #hud:not(.hidden) ~ #attrib { bottom: 186px; }
 
