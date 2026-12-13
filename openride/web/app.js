@@ -73,7 +73,7 @@ function onMessage(m) {
     case 'session': if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000); break;
     case 'group': app.group = m; renderGroup(); break;
     case 'live': renderLive(m); break;
-    case 'devices': app.devices = m.devices; renderDevices(); break;
+    case 'devices': app.devices = m.devices; app.ant = m.ant; renderDevices(); break;
     case 'scan': renderScan(m); break;
     case 'control': onControl(m); break;
     case 'finished': showSummary(m); break;
@@ -365,12 +365,13 @@ $('#btn-import-zwift').onclick = async () => {
 const ROLES = [['trainer', 'Smart trainer', 'FTMS trainers: Zwift Hub, Wahoo KICKR, Tacx, Elite, Saris…'],
   ['hr', 'Heart rate', 'Any Bluetooth HR strap or watch broadcasting HR'],
   ['power', 'Power meter', 'Optional: overrides trainer power'],
+  ['cadence', 'Speed / cadence', ''],
   ['controls', 'Controller', 'Zwift Ride, Zwift Play or Zwift Click buttons: shift, pause, ERG…'],
   ['controls2', 'Second controller', '']];
 
 function renderDevices() {
   const by = Object.fromEntries(app.devices.map(d => [d.role, d]));
-  $('#dev-slots').innerHTML = ROLES.filter(([role]) => role !== 'controls2' || by[role]).map(([role, title, hint]) => {
+  $('#dev-slots').innerHTML = ROLES.filter(([role]) => (role !== 'controls2' && role !== 'cadence') || by[role]).map(([role, title, hint]) => {
     const d = by[role];
     const ctrl = role.startsWith('controls');
     const extra = d && ctrl ? [d.battery != null ? `battery ${d.battery}%` : '', d.firmware ? `fw ${esc(d.firmware)}` : ''].filter(Boolean).join(' · ') : '';
@@ -394,6 +395,9 @@ function renderDevices() {
     $('#eff-val').title = `Simulated rider effort: about ${Math.round((tr.ftp || 200) * 0.72 * tr.effort)} W on the flat, more on climbs (100% = 72% of FTP)`;
   }
   $('#devstat').textContent = app.devices.map(d => `${d.role}: ${d.state}`).join(' · ');
+  const ant = app.ant || {};   // the ANT+ USB stick
+  $('#ant-status').textContent = ant.state === 'ready' ? `ANT+ stick: ${ant.channels_used}/${ant.channels} channels in use`
+    : ant.message || '';
 }
 
 $('#btn-scan').onclick = () => {
@@ -403,12 +407,13 @@ $('#btn-scan').onclick = () => {
 
 function renderScan(m) {
   $('#btn-scan').disabled = false;
-  $('#scan-hint').textContent = m.error || (m.devices.length ? 'Pick a role for each device.' : 'Nothing found. Wake the trainer by pedalling and make sure Zwift/other apps are closed.');
+  $('#scan-hint').textContent = [m.error, m.ant].filter(Boolean).join(' · ')
+    || (m.devices.length ? 'Pick a role for each device.' : 'Nothing found. Wake the trainer by pedalling and make sure Zwift/other apps are closed.');
   $('#scan-list').innerHTML = m.devices.map(d => `
-    <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.rssi} dBm</div>
+    <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.ant ? 'ANT+' : `${d.rssi} dBm`}</div>
       <div class="row">${(d.kinds.includes('trainer') || d.kinds.includes('zwift') || d.kinds.includes('power') ? ['trainer'] : [])
     .concat(d.kinds.includes('power') ? ['power'] : []).concat(d.kinds.includes('hr') ? ['hr'] : [])
-    .concat(d.kinds.includes('controls') ? ['controls'] : [])
+    .concat(d.kinds.includes('cadence') ? ['cadence'] : []).concat(d.kinds.includes('controls') ? ['controls'] : [])
     .map(role => `<button data-role="${role}" data-addr="${esc(d.address)}" data-name="${esc(d.name)}">Use as ${role === 'controls' ? 'controller' : role}</button>`).join('')}</div></div>`).join('');
   $$('#scan-list button').forEach(b => b.onclick = () => {
     send({ cmd: 'connect', role: b.dataset.role, address: b.dataset.addr, name: b.dataset.name });
@@ -447,6 +452,7 @@ const FIELDS = [
   ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1],
   ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1],
   ['virtual_shifting', 'Virtual shifting on the trainer', 'select', ['equivalent_grade', 'scaled']],
+  ['power_source', 'Recorded power (with a power meter)', 'select', ['auto', 'power', 'trainer']],
   ['elevation_source', 'Route elevation', 'select', ['auto', 'gpx', 'dem']],
   ['imagery_provider', 'Aerial imagery on the terrain', 'select', ['esri', 'bing']],
   ['cesium_ion_token', 'Cesium ion access token (for Bing imagery)', 'text'],

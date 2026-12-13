@@ -66,6 +66,8 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   🏆 for a personal record.
 - **Heart rate** from any Bluetooth strap or watch that broadcasts HR. An optional separate
   **power meter** (Cycling Power Service) is supported too.
+- **ANT+** (optional, with a USB ANT+ stick): FE-C smart trainers, power meters, heart-rate
+  straps and speed / cadence sensors, mixed freely with Bluetooth ones (see [ANT+](#ant)).
 - **Workouts**: 27 built-in sessions, from a 30-minute recovery spin and 2 hours of zone 2 to
   tempo, sweet spot, threshold, VO2max (30/15, 40/20, 5×3, 6×2), anaerobic, sprints, cadence
   drills, a ramp test and a 20-minute FTP test. They can be filtered by category and show their
@@ -146,12 +148,13 @@ console says why). Your look's kit colours don't apply to a model's own textures
 - No Web Bluetooth is needed: openride's Python side talks to the trainer and sensors, so the
   browser only draws the ride.
 
-**Trainers and sensors (Bluetooth LE only; ANT+ is not supported):**
+**Trainers and sensors (Bluetooth LE; ANT+ too with a USB stick, see [ANT+](#ant)):**
 
 - **Smart trainer with FTMS**, so openride can control resistance: Zwift Hub / Hub One, Wahoo KICKR
   family (recent firmware), Tacx Neo / Flux / Flow Smart, Elite Suito / Direto / Justo, Saris H3,
   JetBlack, Van Rysel D500, Magene, ThinkRider, and most trainers sold since ~2020. Check that
-  the spec sheet says "Bluetooth FTMS" (FE-C alone is ANT+, which isn't supported).
+  the spec sheet says "Bluetooth FTMS". A trainer with only ANT+ FE-C works through an
+  [ANT+ USB stick](#ant).
 - **Any Bluetooth power meter or classic trainer** that broadcasts the Cycling Power Service
   (read-only: you get power and speed in the game, but the resistance isn't controlled).
 - **Heart rate:** any Bluetooth LE strap (Polar H9/H10, Garmin HRM-Dual/Pro, Wahoo TICKR, Coospo…)
@@ -696,6 +699,84 @@ When you end the ride you get a summary with an interval table, and the ride is 
 **Activities** with charts and a TCX download. Rides are also checkpointed every minute, so
 nothing is lost if the computer crashes.
 
+## ANT+
+
+ANT+ is optional: Bluetooth needs nothing extra, and without ANT+ installed the Devices tab
+simply says so. To use ANT+ devices you need a **USB ANT+ stick** (Garmin USB-m / USB2 ANT stick,
+CYCPLUS, Anself, any stick with USB id `0fcf:1008` or `0fcf:1009`) and the `ant` extra:
+
+```sh
+pip install "openride[ant]"          # or, in a checkout: .venv/bin/pip install -e ".[ant]"
+```
+
+It adds [openant](https://github.com/Tigge/openant) (MIT) and pyusb (BSD-3-Clause), which talk to
+the stick through **libusb**.
+
+**Supported devices** (the same roles as Bluetooth ones; mix them as you like):
+
+| ANT+ profile | Role in openride | What it does |
+| --- | --- | --- |
+| **FE-C** (fitness equipment: Tacx, Wahoo, Elite, Saris, Zwift Hub...) | Smart trainer | power, cadence, speed (and HR if the trainer relays it); simulation mode (grade, rolling resistance, wind resistance), ERG target power, rider and bike weight |
+| **Bicycle Power** (crank, pedal, hub meters) | Power meter, or a read-only trainer | power (page 16, or from wheel / crank torque), cadence |
+| **Heart Rate** | Heart rate | bpm |
+| **Speed & Cadence**, Cadence, Speed sensors | Speed / cadence | cadence (used before the power meter's or trainer's); wheel speed when the trainer reports none |
+
+Pair them in **Devices → Scan**: ANT+ devices are listed next to Bluetooth ones with their
+device number (*ANT+ trainer (FE-C) 12345*), and are remembered by it (`ant:fec:12345`). From
+the command line: `openride scan --ant`, then e.g. `openride pair trainer ant:fec:12345`
+(profiles: `fec`, `pwr`, `hr`, `spdcad`, `cad`, `spd`; roles `trainer`, `power`, `hr`, `cadence`).
+One stick serves every ANT+ device (8 channels on usual sticks; a scan borrows the free ones for
+a few seconds). Paired devices keep searching for their device number, so a sensor that sleeps
+or drops out comes back by itself, and if the stick is unplugged openride picks it up again
+when it is plugged back in.
+
+With an FE-C trainer and a separate power meter, **Rider → Recorded power** picks which one
+records your ride: *auto* and *power* use the power meter while it reports, *trainer* the trainer.
+The trainer is controlled either way.
+
+A scan's wildcard search finds **one device of each kind** (the first it hears). With two power
+meters or HR straps in the room, wake only yours, or pair by number (`openride pair power
+ant:pwr:NUMBER`; the number is on the device's packaging, or in its app).
+
+### Setup per system
+
+- **Linux:** install libusb (`sudo apt install libusb-1.0-0`, or your distribution's package)
+  and let your user open the stick with a udev rule, then unplug and replug it:
+
+  ```sh
+  echo 'SUBSYSTEM=="usb", ATTRS{idVendor}=="0fcf", ATTRS{idProduct}=="100[89]", MODE="0666"' \
+    | sudo tee /etc/udev/rules.d/42-ant-usb-stick.rules
+  sudo udevadm control --reload-rules
+  ```
+
+  If a kernel module (`usb_serial_simple`) grabs the stick, openant detaches it.
+- **macOS:** `brew install libusb`. No driver is needed. Quit Garmin Express and other ANT+ apps
+  (only one program can use the stick).
+- **Windows:** the stick needs the **WinUSB** driver: run [Zadig](https://zadig.akeo.ie/), pick
+  *Options → List All Devices*, choose the ANT stick (`ANT USB-m Stick` / `ANT USBStick2`, USB id
+  `0FCF 1009`/`1008`), select **WinUSB** and *Replace Driver*. pyusb also needs `libusb-1.0.dll` (from
+  [libusb.info](https://libusb.info), the `VS2019/MS64/dll` one for 64-bit Python) next to
+  `python.exe` or in `C:\Windows\System32`. Note that Garmin Express, Zwift and
+  TrainerRoad on Windows expect Garmin's own driver: with WinUSB on the stick they won't see it
+  (Zadig can put the original driver back).
+
+### Troubleshooting
+
+- **"ANT+ needs the optional extra"**: install `openride[ant]` (see above) and restart openride.
+- **"ANT+ needs libusb"**: install libusb for your system (see above).
+- **"no ANT+ USB stick found"**: plug it in (openride keeps looking every few seconds); on Windows
+  check the WinUSB driver with Zadig.
+- **"permission denied"** (Linux): add the udev rule above, then unplug and replug the stick.
+- **"in use by another program"**: close Garmin Express, Zwift, TrainerRoad, GoldenCheetah...
+- **A device stays at *connecting***: it isn't transmitting (pedal, wet the HR strap's contacts),
+  it is too far from the stick (use a USB extension cable to put the stick near the trainer:
+  USB 3 ports also disturb the 2.4 GHz radio), or another app on another computer holds the trainer.
+- **"all 8 ANT+ channels are in use"**: forget a device you don't use.
+
+What has been tested: the page decoding / encoding and the channel management, reconnects and
+error paths are covered by automated tests against a simulated ANT node; real-hardware testing of
+ANT+ is still to be done, so please report how your stick and devices behave.
+
 ## Zwift hardware notes
 
 - **Zwift Hub (Classic / One)** speaks standard FTMS, so openride gets power and cadence and sets
@@ -1182,6 +1263,8 @@ Because commercial use is restricted, this is not an OSI "open source" license.
 Third-party code keeps its own license: Three.js (vendored in `openride/web/vendor`: the r170 build,
 Sky.js, and from the same release's examples `GLTFLoader.js` and `BufferGeometryUtils.js`) is MIT
 licensed; Leaflet 1.9.4 (vendored in `openride/web/vendor/leaflet`, for the route builder's map) is
-BSD-2-Clause licensed; qrcode-generator (`openride/web/vendor/qrcode.js`) is MIT licensed. Map
+BSD-2-Clause licensed; qrcode-generator (`openride/web/vendor/qrcode.js`) is MIT licensed. The optional ANT+
+support (`openride[ant]`) uses openant (MIT) and pyusb (BSD-3-Clause), installed separately, not
+bundled. Map
 imagery, elevation data and routing services have their own terms of use (see the sections above);
 a commercial license for openride does not cover them.
