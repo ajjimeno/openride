@@ -1118,6 +1118,10 @@ class App:
             if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
                 asyncio.get_running_loop().create_task(self.auto_upload(aid))
             return {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
+        elif op == "end":
+            # no ride here (openride restarted mid-ride, or it already ended): say so, so the
+            # page can leave its HUD instead of waiting for an answer that never comes
+            return {"type": "finished", "activity_id": None, "summary": {}, "intervals": []}
         elif op == "shift" and s:
             s.shift(int(c.get("delta", 0)))
         elif op == "mode" and s:
