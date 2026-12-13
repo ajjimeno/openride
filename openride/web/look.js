@@ -16,6 +16,8 @@
 // Optional extras, unlocked by achievements (openride/motivation.py) and only present when not
 // plain: helmet.design, bike.finish and badge (a label next to your name in group rides).
 
+import { t, tOr } from './i18n.js';
+
 export const PATTERNS = ['plain', 'sash', 'hoops', 'chevron', 'panels', 'gradient', 'polka', 'pinstripe', 'split', 'stars', 'rainbow'];
 export const SHORTS = ['black', 'matched', 'bib'];
 export const HELMETS = ['road', 'aero'];
@@ -98,32 +100,34 @@ export const EXTRAS_HIDDEN = {
   'helmet.design': hideAll(HELMET_DESIGNS, ['classic']), 'bike.finish': hideAll(FINISHES, ['gloss']), badge: hideAll(BADGES, ['']),
 };
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const opts = (list, v) => list.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('');
+// The name of a choice in the user's language ("jersey.pattern", "polka" -> "Lunares").
+export const lookValue = (key, value) => tOr(`look.values.${key.replace(/\./g, '_')}.${value || 'none'}`, value || t('look.none'));
+const opts = (list, v, key) => list.map(o => `<option value="${o}" ${o === v ? 'selected' : ''}>${esc(lookValue(key, o))}</option>`).join('');
 
 export function mountLookEditor(el, look, onChange, makePreview) {
   let L = normalizeLook(look);
   el.classList.add('look-editor');
-  el.innerHTML = `<b>Your look</b>
+  el.innerHTML = `<b>${t('look.title')}</b>
     <div class="look-grid">
-      <label>Jersey<select data-k="jersey.pattern">${opts(PATTERNS, L.jersey.pattern)}</select></label>
-      <label>Colours<span class="row">${[0, 1, 2].map(i => `<input type="color" data-k="jersey.colors.${i}" value="${L.jersey.colors[i]}">`).join('')}</span></label>
-      <label>Number<input type="number" min="0" max="999" data-k="jersey.number" value="${L.jersey.number || ''}" placeholder="none"></label>
-      <label>Name on back<input type="text" maxlength="12" data-k="jersey.name" value="${esc(L.jersey.name)}"></label>
-      <label>Shorts<select data-k="shorts">${opts(SHORTS, L.shorts)}</select></label>
-      <label>Helmet<span class="row"><select data-k="helmet.shape">${opts(HELMETS, L.helmet.shape)}</select><input type="color" data-k="helmet.color" value="${L.helmet.color}"></span></label>
-      <label>Glasses<select data-k="glasses">${opts(GLASSES, L.glasses)}</select></label>
-      <label>Socks<span class="row"><select data-k="socks.height">${opts(SOCKS, L.socks.height)}</select><input type="color" data-k="socks.color" value="${L.socks.color}"></span></label>
-      <label>Shoes<input type="color" data-k="shoes" value="${L.shoes}"></label>
-      <label>Skin<select data-k="skin">${opts(Object.keys(SKIN_TONES), L.skin)}</select></label>
-      <label class="check"><input type="checkbox" data-k="ponytail" ${L.ponytail ? 'checked' : ''}> Ponytail</label>
-      <label>Height (m)<input type="number" min="${HEIGHT_MIN}" max="${HEIGHT_MAX}" step="0.01" data-k="body.height" value="${L.body.height}"></label>
-      <label>Build<select data-k="body.build">${opts(BUILDS, L.body.build)}</select></label>
-      <label>Frame<input type="color" data-k="bike.frame" value="${L.bike.frame}"></label>
-      <label>Wheels<select data-k="bike.wheels">${opts(WHEELS, L.bike.wheels)}</select></label>
-      <label>Bar tape<input type="color" data-k="bike.tape" value="${L.bike.tape}"></label>
-      <label class="extra">Helmet design<select data-k="helmet.design">${opts(HELMET_DESIGNS, L.helmet.design || 'classic')}</select></label>
-      <label class="extra">Frame finish<select data-k="bike.finish">${opts(FINISHES, L.bike.finish || 'gloss')}</select></label>
-      <label class="extra">Name badge<select data-k="badge">${BADGES.map(b => `<option value="${b}" ${b === (L.badge || '') ? 'selected' : ''}>${b || 'none'}</option>`).join('')}</select></label>
+      <label>${t('look.jersey')}<select data-k="jersey.pattern">${opts(PATTERNS, L.jersey.pattern, 'jersey.pattern')}</select></label>
+      <label>${t('look.colours')}<span class="row">${[0, 1, 2].map(i => `<input type="color" data-k="jersey.colors.${i}" value="${L.jersey.colors[i]}">`).join('')}</span></label>
+      <label>${t('look.number')}<input type="number" min="0" max="999" data-k="jersey.number" value="${L.jersey.number || ''}" placeholder="${t('look.number_none')}"></label>
+      <label>${t('look.name_on_back')}<input type="text" maxlength="12" data-k="jersey.name" value="${esc(L.jersey.name)}"></label>
+      <label>${t('look.shorts')}<select data-k="shorts">${opts(SHORTS, L.shorts, 'shorts')}</select></label>
+      <label>${t('look.helmet')}<span class="row"><select data-k="helmet.shape">${opts(HELMETS, L.helmet.shape, 'helmet.shape')}</select><input type="color" data-k="helmet.color" value="${L.helmet.color}"></span></label>
+      <label>${t('look.glasses')}<select data-k="glasses">${opts(GLASSES, L.glasses, 'glasses')}</select></label>
+      <label>${t('look.socks')}<span class="row"><select data-k="socks.height">${opts(SOCKS, L.socks.height, 'socks.height')}</select><input type="color" data-k="socks.color" value="${L.socks.color}"></span></label>
+      <label>${t('look.shoes')}<input type="color" data-k="shoes" value="${L.shoes}"></label>
+      <label>${t('look.skin')}<select data-k="skin">${opts(Object.keys(SKIN_TONES), L.skin, 'skin')}</select></label>
+      <label class="check"><input type="checkbox" data-k="ponytail" ${L.ponytail ? 'checked' : ''}> ${t('look.ponytail')}</label>
+      <label>${t('look.height')}<input type="number" min="${HEIGHT_MIN}" max="${HEIGHT_MAX}" step="0.01" data-k="body.height" value="${L.body.height}"></label>
+      <label>${t('look.build')}<select data-k="body.build">${opts(BUILDS, L.body.build, 'body.build')}</select></label>
+      <label>${t('look.frame')}<input type="color" data-k="bike.frame" value="${L.bike.frame}"></label>
+      <label>${t('look.wheels')}<select data-k="bike.wheels">${opts(WHEELS, L.bike.wheels, 'bike.wheels')}</select></label>
+      <label>${t('look.bar_tape')}<input type="color" data-k="bike.tape" value="${L.bike.tape}"></label>
+      <label class="extra">${t('look.helmet_design')}<select data-k="helmet.design">${opts(HELMET_DESIGNS, L.helmet.design || 'classic', 'helmet.design')}</select></label>
+      <label class="extra">${t('look.frame_finish')}<select data-k="bike.finish">${opts(FINISHES, L.bike.finish || 'gloss', 'bike.finish')}</select></label>
+      <label class="extra">${t('look.name_badge')}<select data-k="badge">${opts(BADGES, L.badge || '', 'badge')}</select></label>
     </div>
     <p class="look-locks hint"></p>
     <div class="look-preview"></div>`;
@@ -152,13 +156,13 @@ export function mountLookEditor(el, look, onChange, makePreview) {
         const why = lk[o.value], current = o.value === sel.value;
         o.hidden = why === false && !current;
         o.disabled = typeof why === 'string' && !current;
-        o.textContent = (o.value || 'none') + (o.disabled ? ` (Unlock: ${why})` : '');
+        o.textContent = lookValue(sel.dataset.k, o.value) + (o.disabled ? ` (${t('look.unlock', { why })})` : '');
         if (o.disabled) nLocked++;
       }
       const lab = sel.closest('label.extra');
       if (lab) lab.hidden = [...sel.options].filter(o => !o.hidden).length <= 1;   // nothing to choose yet
     }
-    el.querySelector('.look-locks').textContent = nLocked ? `${nLocked} more looks unlock with achievements (Rider tab → Goals & achievements).` : '';
+    el.querySelector('.look-locks').textContent = nLocked ? t('look.more_locked', { count: nLocked }) : '';
   };
   setLocks(EXTRAS_HIDDEN);
   return { get: () => L, setLocks, dispose: () => preview && preview.dispose() };

@@ -24,9 +24,13 @@ needs_node = pytest.mark.skipif(not NODE, reason="node not installed")
 
 
 def run_node(tmp_path, script: str):
-    """Runs an ES module script with race.js importable as ./race.mjs; returns its JSON output."""
+    """Runs an ES module script with race.js importable as ./race.mjs, in English; returns its
+    JSON output."""
     shutil.copy(WEB / "race.js", tmp_path / "race.mjs")
-    (tmp_path / "t.mjs").write_text("import * as R from './race.mjs';\n" + script)
+    shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")
+    en = (WEB / "locales" / "en.json").read_text(encoding="utf-8")
+    (tmp_path / "t.mjs").write_text(f"import {{ _install }} from './i18n.js';\n_install({{ en: {en} }}, 'en');\n"
+                                    "const R = await import('./race.mjs');\n" + script)
     r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)

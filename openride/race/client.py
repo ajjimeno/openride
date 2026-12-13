@@ -356,9 +356,9 @@ class RaceFeed:
         """Send a preset message (policy.PRESETS) as our rider. RaceError 400 unknown,
         403 spectators; the hub answers 429 / an "error" message when too soon."""
         if preset not in PRESETS:
-            raise RaceError(400, "say: one of the preset messages")
+            raise RaceError(400, "say: one of the preset messages", "race_say_preset")
         if self.rider_id is None:
-            raise RaceError(403, "spectators can't send messages")
+            raise RaceError(403, "spectators can't send messages", "race_spectator_say")
         await self._say(preset)
 
     async def _say(self, preset: str) -> None:
@@ -499,7 +499,7 @@ class RemoteFeed(RaceFeed):
     async def _say(self, preset: str) -> None:
         ws = self._ws
         if ws is None or ws.closed:
-            raise RaceError(503, "not connected to the race server")
+            raise RaceError(503, "not connected to the race server", "race_not_connected")
         await ws.send_str(json.dumps({"type": "say", "preset": preset}))
 
     async def _sender(self, ws) -> None:
@@ -692,26 +692,35 @@ class RemoteRaceClient(RaceClient):
                     data = None
                 if r.status >= 400:
                     msg = data.get("error") if isinstance(data, dict) else text
-                    raise RaceError(r.status, _txt(msg, 300) or f"race server answered {r.status}")
+                    code = data.get("code") if isinstance(data, dict) else ""
+                    params = data.get("params") if isinstance(data, dict) else None
+                    if not (isinstance(code, str) and re.fullmatch(r"[a-z0-9_]{1,40}", code)):
+                        code = ""
+                    params = {k: _txt(v, 120) if isinstance(v, str) else v for k, v in params.items()
+                              if isinstance(k, str) and re.fullmatch(r"[a-z_][a-z0-9_]{0,39}", k)
+                              and k not in ("status", "message", "code") and isinstance(v, (str, int, float))
+                              } if code and isinstance(params, dict) else {}
+                    raise RaceError(r.status, _txt(msg, 300) or f"race server answered {r.status}", code, **params)
                 if not isinstance(data, dict):
-                    raise RaceError(502, "the race server sent something unexpected")
+                    raise RaceError(502, "the race server sent something unexpected", "race_server_unexpected")
                 return data
         except RaceError:
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, UnicodeDecodeError) as e:
-            raise RaceError(503, f"Couldn't reach the race server: {e or 'timeout'}") from None
+            raise RaceError(503, f"Couldn't reach the race server: {e or 'timeout'}", "race_unreachable",
+                            detail=str(e or "timeout")) from None
 
     @staticmethod
     def _eid(eid: str) -> str:
         if not EVENT_ID.match(str(eid)):
-            raise RaceError(404, "no such event")
+            raise RaceError(404, "no such event", "race_no_event")
         return eid
 
     @staticmethod
     def _event(d: Any) -> dict:
         ev = clean_event(d)
         if ev is None:
-            raise RaceError(502, "the race server sent a broken event")
+            raise RaceError(502, "the race server sent a broken event", "race_server_broken")
         return ev
 
     async def info(self) -> dict:
@@ -763,7 +772,7 @@ class RemoteRaceClient(RaceClient):
         entry = _clean_entrant(d.get("entry"))
         tok = str(d.get("entry_token") or "")
         if entry is None or not 8 <= len(tok) <= 128:
-            raise RaceError(502, "the race server sent a broken entry")
+            raise RaceError(502, "the race server sent a broken entry", "race_server_broken")
         so = d.get("start_offset_s")
         out = {"entry": entry, "entry_token": tok, "rider_id": entry["id"],
                "allowed_categories": [c for c in _list(d.get("allowed_categories"))[:MAX_CATEGORIES]
@@ -777,13 +786,13 @@ class RemoteRaceClient(RaceClient):
     async def find_invite(self, code: str) -> dict:
         code = str(code or "").strip()
         if not INVITE.match(code):
-            raise RaceError(404, "an invite code is 8 letters and digits")
+            raise RaceError(404, "an invite code is 8 letters and digits", "race_invite_format")
         d = await self._req("GET", f"/api/invites/{code}")
         return {"event": self._event(d.get("event")), "server_now": _n(d.get("server_now"), 0, 1e11, 3)}
 
     async def ban(self, eid: str, rider_id: str, admin_token: str, reason: str = "", ban: bool = True) -> dict:
         if not PROFILE_ID.match(str(rider_id)):
-            raise RaceError(404, "no such rider")
+            raise RaceError(404, "no such rider", "race_no_rider")
         d = await self._req("POST", f"/api/events/{self._eid(eid)}/bans",
                             {"rider_id": rider_id, "reason": reason, "ban": bool(ban)}, {ADMIN_HEADER: admin_token})
         return {"banned": [x for x in _list(d.get("banned"))[:1000] if isinstance(x, str) and PROFILE_ID.match(x)]}
@@ -792,7 +801,7 @@ class RemoteRaceClient(RaceClient):
         d = await self._req("POST", "/api/riders", {})
         rid, key = str(d.get("rider_id") or ""), str(d.get("rider_key") or "")
         if not PROFILE_ID.match(rid) or not 16 <= len(key) <= 256:
-            raise RaceError(502, "the race server sent a broken rider")
+            raise RaceError(502, "the race server sent a broken rider", "race_server_broken")
         return {"rider_id": rid, "rider_key": key}
 
     async def whoami(self) -> Optional[dict]:
@@ -806,7 +815,7 @@ class RemoteRaceClient(RaceClient):
 
     async def withdraw(self, eid: str, rider_id: str, entry_token: str) -> None:
         if not PROFILE_ID.match(str(rider_id)):
-            raise RaceError(404, "not entered")
+            raise RaceError(404, "not entered", "race_not_signed_up")
         await self._req("DELETE", f"/api/events/{self._eid(eid)}/entries/{rider_id}", None, {ENTRY_HEADER: entry_token})
 
     async def live(self, eid: str) -> dict:
@@ -819,16 +828,16 @@ class RemoteRaceClient(RaceClient):
     async def results(self, eid: str) -> dict:
         res = clean_results(await self._req("GET", f"/api/events/{self._eid(eid)}/results"))
         if res is None:
-            raise RaceError(502, "the race server sent broken results")
+            raise RaceError(502, "the race server sent broken results", "race_server_broken")
         return res
 
     async def fetch_route(self, rid: str, route_hash: Optional[str] = None) -> dict:
         if not ROUTE_ID.match(str(rid)):
-            raise RaceError(404, "no such route")
+            raise RaceError(404, "no such route", "race_no_route")
         q = f"?hash={route_hash}" if route_hash and ROUTE_HASH.match(route_hash) else ""
         data = groups.clean_route(await self._req("GET", f"/api/routes/{rid}{q}", timeout=120))
         if data is None or data["id"] != rid:
-            raise RaceError(502, "the race server sent a broken route")
+            raise RaceError(502, "the race server sent a broken route", "race_server_broken")
         return data
 
     async def connect(self, eid: str, on_message: OnMessage, rider_id: Optional[str] = None,
@@ -975,8 +984,9 @@ class RaceController:
         where = info.get("accounts_url") or "its accounts service"
         if self.account():
             raise RaceError(401, f"This race server signs riders in with {where}: set that accounts address "
-                                 "in Settings and sign in again")
-        raise RaceError(401, f"This race server uses openride accounts ({where}): sign in under Settings first")
+                                 "in Settings and sign in again", "race_other_accounts", where=where)
+        raise RaceError(401, f"This race server uses openride accounts ({where}): sign in under Settings first",
+                        "race_need_sign_in", where=where)
 
     async def ensure_identity(self) -> None:
         """Before an action that needs to say who we are (creating a private ride): a
@@ -1077,13 +1087,13 @@ class RaceController:
     async def say(self, preset: str) -> None:
         """A preset message to the event we are riding (RaceError when not in one)."""
         if self.feed is None or self.joined is None:
-            raise RaceError(409, "not in a race")
+            raise RaceError(409, "not in a race", "race_not_in_race")
         await self.feed.say(preset)
 
     def _admin(self, eid: str) -> str:
         tok = self.tokens(eid).get("admin")
         if not tok:
-            raise RaceError(403, "only the event's creator can change it")
+            raise RaceError(403, "only the event's creator can change it", "race_only_creator")
         return tok
 
     async def update_event(self, eid: str, body: dict, route: Optional[dict] = None) -> dict:
@@ -1120,7 +1130,7 @@ class RaceController:
     async def withdraw(self, eid: str) -> None:
         t = self.tokens(eid)
         if not t.get("entry"):
-            raise RaceError(404, "not signed up")
+            raise RaceError(404, "not signed up", "race_not_signed_up")
         if self.joined and self.joined["event_id"] == eid:
             await self.leave(withdraw=False)
         await self.client.withdraw(eid, t.get("rider_id") or self.rider_id() or self.profile().id, t["entry"])
@@ -1137,10 +1147,10 @@ class RaceController:
         d = await self.client.get_event(eid)
         ev = d["event"]
         if ev["status"] in ("finished", "cancelled"):
-            raise RaceError(409, f"the event is {ev['status']}")
+            raise RaceError(409, f"the event is {ev['status']}", f"race_event_{ev['status']}")
         t = self.tokens(eid)
         if role == "rider" and not t.get("entry"):
-            raise RaceError(409, "sign up for the event first")
+            raise RaceError(409, "sign up for the event first", "race_sign_up_first")
         local_id, route_hash = await self._race_route(ev)
         if role == "rider" and route_hash:      # "Remove copies" keeps this race's road (needed_route_hashes)
             self._keep(eid, route_hash=route_hash, start_at=ev["start_at"])
@@ -1178,7 +1188,7 @@ class RaceController:
                 log.warning("race %s: the server's route %s has fingerprint %s, the event says %s: refused",
                             ev["id"], rid, got or "(broken)", want)
                 raise RaceError(502, "The race server's copy of the route is not the race's route "
-                                     "(its fingerprint does not match): not riding it")
+                                     "(its fingerprint does not match): not riding it", "race_server_route_mismatch")
             copy = save_copy(self.routes, data, want, "race copy")
             log.info("race %s: riding a race copy of route %s (%s) as %s", ev["id"], rid, want, copy["id"])
             return copy["id"], want

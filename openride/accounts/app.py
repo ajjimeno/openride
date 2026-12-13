@@ -79,6 +79,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from aiohttp import web
 
 from .. import config as core_config
+from ..i18n import language_middleware, tr
 from . import pages, profile, passwords, providers as provider_mod, totp
 from .providers import ProviderError
 from .db import APP_TOKEN_TTL_S, SESSION_TTL_S, Store
@@ -117,7 +118,6 @@ _ADMIN_NEXT = re.compile(r"^/admin(/accounts/[0-9]{1,18}|/mail)?$")
 ADMIN_PAGE_SIZE = 50                     # accounts per page of /admin
 ADMIN_MAILS = (30, 3600.0)               # emails one administrator's changes send an hour
 MAIL_TESTS = (10, 3600.0)                # test emails one administrator sends an hour
-TOO_MANY_MAILS = "Too many emails sent. Wait an hour and try again."
 REAUTH_FRESH_S = 300                     # how long a fresh sign-in at the provider counts as proof it is the owner
 PURGE_EVERY_S = 600.0
 _EMAIL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
@@ -341,19 +341,19 @@ def parse_mail_form(form) -> tuple[dict, dict]:
     errors = {}
     values["host"] = values["host"].strip("[]")
     if not values["host"] or len(values["host"]) > 253 or not _HOST.match(values["host"]):
-        errors["host"] = "Enter the mail server's name or address, e.g. smtp.example.org."
+        errors["host"] = tr("accounts.mail_form.bad_host")
     port = values["port"]
     if port.isascii() and port.isdigit() and len(port) <= 5 and 1 <= int(port) <= 65535:
         values["port"] = int(port)
     else:
-        errors["port"] = "Enter a port from 1 to 65535 (usually 587, or 465 for ssl)."
+        errors["port"] = tr("accounts.mail_form.bad_port")
     if values["tls"] not in ("auto", "starttls", "ssl", "none"):
-        errors["tls"] = "Choose auto, starttls, ssl or none."
+        errors["tls"] = tr("accounts.mail_form.bad_tls")
     if len(values["user"]) > 254:
-        errors["user"] = "That login is too long."
+        errors["user"] = tr("accounts.mail_form.bad_user")
     name, addr = parseaddr(values["sender"])
     if not clean_email(addr) or len(values["sender"]) > 254 or any(ch in values["sender"] for ch in "\r\n\0"):
-        errors["sender"] = "Enter an address, e.g. openride <no-reply@example.org>."
+        errors["sender"] = tr("accounts.mail_form.bad_sender")
     return values, errors
 
 
@@ -488,9 +488,7 @@ class Accounts:
         here, own = (request.host or "").lower(), urlsplit(self.cfg.base_url).netloc.lower()
         if not here or here == own:
             return ""
-        return (f"You opened this page at {request.scheme}://{request.host}, but this service's address is "
-                f"{self.origin}: its emailed links open there, and a sign-up only works in the same browser "
-                f"at the same address. Use {self.origin} instead.")
+        return tr("accounts.msg.other_address", here=f"{request.scheme}://{request.host}", origin=self.origin)
 
     def _page(self, request, html: str, status: int = 200, new_csrf: str = "") -> web.Response:
         resp = web.Response(text=html, content_type="text/html", status=status)
@@ -586,13 +584,13 @@ class Accounts:
         if not user["password_hash"]:
             if await asyncio.to_thread(self.store.take_reauth, user["session_id"], self.store.now() - REAUTH_FRESH_S):
                 return None
-            return "First confirm it is you: sign in again with a connected account below, then try once more."
+            return tr("accounts.msg.confirm_first")
         key = f"password:{user['id']}"
         # the try is counted before the slow check, so a burst sent at once can't all slip under the limit
         if not await self._allow(key, *LOGIN_FAILS_PER_ACCOUNT):
-            return "Too many attempts. Wait 15 minutes and try again."
+            return tr("accounts.msg.too_many_attempts")
         if not await self._password_ok(user["password_hash"], str(form.get("current", ""))):
-            return "That is not your password."
+            return tr("accounts.msg.not_your_password")
         await self._clear(key)
         return None
 
@@ -628,9 +626,7 @@ class Accounts:
     def _refuse_disabled(self, request, user) -> None:
         """A disabled account goes no further (only whoever passed the first step learns it)."""
         if user["disabled_at"]:
-            raise web.HTTPForbidden(text=pages.message("This account is disabled",
-                                                       "An administrator has disabled this account. Contact the "
-                                                       "service's operator if you think this is a mistake."),
+            raise web.HTTPForbidden(text=pages.message(tr("accounts.msg.disabled_title"), tr("accounts.msg.disabled_text")),
                                     content_type="text/html")
 
     async def _continue_login(self, request, user, how: str) -> None:
@@ -702,8 +698,8 @@ class Accounts:
         ok = self._connect_params(q.get("redirect_uri", ""), q.get("state", ""))
         return "/connect/openride?" + urlencode({"redirect_uri": ok[0], "state": ok[1]}) if ok else None
 
-    def _expired_form(self, request, text: str = "Go back, reload the page and try again.") -> web.Response:
-        return self._page(request, pages.message("That form has expired", text), 403)
+    def _expired_form(self, request, text: str = "") -> web.Response:
+        return self._page(request, pages.message(tr("accounts.msg.expired_title"), text or tr("accounts.msg.expired_text")), 403)
 
     async def _hash(self, password: str) -> str:
         if self._hashing is None:
@@ -727,10 +723,9 @@ class Accounts:
         if problem:
             return {"password": problem}
         if password != password2:
-            return {"password2": "The two passwords are not the same."}
+            return {"password2": tr("accounts.msg.passwords_differ")}
         if await asyncio.to_thread(self.breached, password):
-            return {"password": "That password has appeared in a data breach, so it is one of the first "
-                                "an attacker would try. Choose a different one."}
+            return {"password": tr("accounts.msg.password_breached")}
         return {}
 
     def _later(self, coro) -> None:
@@ -767,7 +762,7 @@ class Accounts:
         if not self._csrf_ok(request, form):
             return self._expired_form(request)
         if not await self._allow("ip:" + self._ip(request), *SIGNUPS_PER_IP):
-            return self._page(request, pages.message("Too many sign-ups", "Wait an hour before trying again."), 429)
+            return self._page(request, pages.message(tr("accounts.msg.too_many_signups"), tr("accounts.msg.wait_hour")), 429)
         if str(form.get("website", "")).strip():       # a field people can't see: only a bot fills it in
             raise web.HTTPSeeOther("/signup/sent")
 
@@ -775,16 +770,16 @@ class Accounts:
         password, password2 = str(form.get("password", "")), str(form.get("password2", ""))
         errors: dict[str, str] = {}
         if not 2 <= len(name) <= 40:
-            errors["name"] = "Enter a name of 2 to 40 characters."
+            errors["name"] = tr("accounts.msg.name_length")
         if not email:
-            errors["email"] = "Enter a valid email address."
+            errors["email"] = tr("accounts.msg.email_invalid")
         if form.get("terms") != "yes":
-            errors["terms"] = "You need to agree to the terms to create an account."
+            errors["terms"] = tr("accounts.msg.terms")
         problem = passwords.problem(password, email or "", name)       # the breach check only once the rest is right
         if problem:
             errors["password"] = problem
         elif password != password2:
-            errors["password2"] = "The two passwords are not the same."
+            errors["password2"] = tr("accounts.msg.passwords_differ")
         elif not errors:
             errors.update(await self._new_password_errors(password, password2, email or "", name))
         if errors:
@@ -837,7 +832,7 @@ class Accounts:
     async def verify(self, request):
         form = await request.post()
         if not self._csrf_ok(request, form):
-            return self._expired_form(request, "Open the link in your email again.")
+            return self._expired_form(request, tr("accounts.msg.open_link_again"))
         token = str(form.get("token", ""))
         full = self._verification_token(request, token)
         user = await asyncio.to_thread(self.store.verify_email, full) if full else None
@@ -874,20 +869,20 @@ class Accounts:
         # try is counted before the password is checked (and taken back if it was right), so a
         # burst of guesses sent at once can't all get past the limit while the first are hashed.
         if not await self._allow(by_ip, *LOGIN_FAILS_PER_IP):
-            return again("Too many attempts. Wait 15 minutes and try again.", 429)
+            return again(tr("accounts.msg.too_many_attempts"), 429)
         if not await self._allow(by_account, *LOGIN_FAILS_PER_ACCOUNT):
             await self._release(by_ip)
-            return again("Too many attempts. Wait 15 minutes and try again.", 429)
+            return again(tr("accounts.msg.too_many_attempts"), 429)
         user = await asyncio.to_thread(self.store.user_by_email, email) if email else None
         if not await self._password_ok(user["password_hash"] if user else None, password):
             if user and user["email_verified_at"]:        # its owner can see the attempts; nobody else learns a thing
                 self._event_later(request, user["id"], "login_failed")      # not waited for: no timing difference
-            return again("Wrong email or password.", 401)
+            return again(tr("accounts.msg.wrong_login"), 401)
         await self._release(by_ip)                        # the right password is not a failure
         if not user["email_verified_at"]:
             # only whoever chose the password gets this far, so it tells nobody else anything
             await self._release(by_account)
-            return again("Confirm your email address first: sign up again with the same address to get a new link.", 403)
+            return again(tr("accounts.msg.confirm_email_first"), 403)
         await self._clear(by_account)
         if self.hasher.needs_rehash(user["password_hash"]):      # the hashing settings were raised since
             await asyncio.to_thread(self.store.upgrade_hash, user["id"], await self._hash(password))
@@ -911,8 +906,8 @@ class Accounts:
             raise web.HTTPSeeOther("/login")             # the five minutes are up: the password again
         ok, kind = await self._second_step_ok(request, user, str(form.get("code", "")))
         if not ok:
-            text, status = (("Too many attempts. Wait 15 minutes and try again.", 429) if kind == "blocked"
-                            else ("That code is not right. Codes change every 30 seconds.", 401))
+            text, status = ((tr("accounts.msg.too_many_attempts"), 429) if kind == "blocked"
+                            else (tr("accounts.msg.code_wrong_login"), 401))
             return self._page(request, pages.login_code(str(form.get("csrf", "")), {"form": text}), status)
         await asyncio.to_thread(self.store.end_token, token)
         if kind == "recovery":
@@ -940,11 +935,11 @@ class Accounts:
 
     async def account(self, request):
         user = self._member(request)
-        note = "Your password has been changed. Every other device has been logged out." if "changed" in request.query else ""
+        note = tr("accounts.notes.password_changed") if "changed" in request.query else ""
         if "saved" in request.query:
-            note = "Rider profile saved."
+            note = tr("accounts.notes.profile_saved")
         if "email_updated" in request.query:
-            note = "Email address updated. Every other device has been logged out."
+            note = tr("accounts.notes.email_updated")
         return self._page(request, pages.account(self._csrf(request)[0], user, note))
 
     async def rider_profile(self, request):
@@ -976,11 +971,11 @@ class Accounts:
         if not self._csrf_ok(request, form):
             return self._expired_form(request)
         if action == "delete" and form.get("confirm") != "DELETE":
-            return page("Type DELETE to confirm permanent deletion.")
+            return page(tr("accounts.msg.type_delete"))
         if action == "email":
             email = clean_email(str(form.get("email", "")))
             if not email or email == user["email"]:
-                return page("Enter a different, valid email address.")
+                return page(tr("accounts.msg.email_different"))
         wrong = await self._confirm_password(request, user, form)
         if wrong:
             return page(wrong)
@@ -994,9 +989,8 @@ class Accounts:
         if action == "delete":
             if not await asyncio.to_thread(self.store.delete_account, session):
                 raise web.HTTPSeeOther("/login")
-            self._later(self._send(user["email"], "Your openride account was deleted",
-                                   "Your online account has been deleted. Local rides are unchanged."))
-            response = self._page(request, pages.message("Account deleted", "You have been logged out on every device."))
+            self._later(self._send(user["email"], *pages.account_deleted()))
+            response = self._page(request, pages.message(tr("accounts.msg.deleted_title"), tr("accounts.msg.deleted_text")))
             self._log_out(response)
             return response
         if (await self._allow(f"change-email:{user['id']}", *MAILS_PER_ADDRESS)
@@ -1004,11 +998,8 @@ class Accounts:
             token = await asyncio.to_thread(self.store.request_email, session, email)
             if token:
                 link = f"{self.cfg.base_url}/account/email/confirm?token={quote(token)}"
-                self._later(self._send(email, "Confirm your new openride email",
-                                       f"Open this link in the same browser within one hour:\n\n{link}\n\n"
-                                       "If you did not request the change, ignore this email."))
-        return self._page(request, pages.message("Check your new inbox",
-                          "If the address is available, open the link in this browser within one hour."))
+                self._later(self._send(email, *pages.email_change(link)))
+        return self._page(request, pages.message(tr("accounts.msg.new_inbox_title"), tr("accounts.msg.new_inbox_text")))
 
     async def confirm_email(self, request):
         user = self._member(request)
@@ -1019,20 +1010,15 @@ class Accounts:
         token = str(fields.get("token", ""))
         email = await asyncio.to_thread(self.store.change_email, request[SESSION], token, confirm=confirm)
         if not email:
-            return self._page(request, pages.message("Link unavailable",
-                              "Use the latest link in the browser where you requested the change."), 400)
+            return self._page(request, pages.message(tr("accounts.msg.link_unavailable"), tr("accounts.msg.link_unavailable_text")), 400)
         if not confirm:
             return self._page(request, pages.confirm_email_change(self._csrf(request)[0], token, email))
         await self._event(request, user["id"], "email_changed")
-        self._later(self._send(user["email"], "Your openride email changed",
-                               "The email address on your account has changed. Contact support if this was unexpected."))
+        self._later(self._send(user["email"], *pages.email_changed()))
         raise web.HTTPSeeOther("/account?email_updated")
 
     # ------------------------------------------------------------ security --
-    NOTES = {"codes": "Your recovery codes are saved.", "off": "Two-step login is off.",
-             "ended": "That device has been logged out.", "connected": "Connected.", "disconnected": "Disconnected.",
-             "confirmed": "Thank you. For the next five minutes you can make one change below.",
-             "app_off": "That app has been disconnected."}
+    NOTES = ("codes", "off", "ended", "connected", "disconnected", "confirmed", "app_off")   # accounts.notes.<key>
 
     async def _security_page(self, request, user, errors: Optional[dict] = None, status: int = 200) -> web.Response:
         s = self.store
@@ -1040,7 +1026,7 @@ class Accounts:
             asyncio.to_thread(s.sessions, user["id"]), asyncio.to_thread(s.events, user["id"]),
             asyncio.to_thread(s.identities, user["id"]), asyncio.to_thread(s.recovery_codes_left, user["id"]),
             asyncio.to_thread(s.app_tokens, user["id"]))
-        note = next((text for key, text in self.NOTES.items() if key in request.query), "")
+        note = next((tr(f"accounts.notes.{key}") for key in self.NOTES if key in request.query), "")
         return self._page(request, pages.security(self._csrf(request)[0], user, sessions, user["session_id"], events, identities,
                                                   list(self.providers.values()), left, note, errors, apps), status)
 
@@ -1095,8 +1081,8 @@ class Accounts:
             raise web.HTTPSeeOther("/account/security")
         ok, kind = await self._second_step_ok(request, user, str(form.get("code", "")))
         if not ok:
-            text = ("Too many attempts. Wait 15 minutes and try again." if kind == "blocked"
-                    else "That code is not right. Check the key in your app, and that your phone's clock is correct.")
+            text = (tr("accounts.msg.too_many_attempts") if kind == "blocked"
+                    else tr("accounts.msg.code_wrong_setup"))
             secret = self.vault.open(user["id"], user["totp_secret"])
             return self._page(request, pages.totp_setup(str(form.get("csrf", "")), totp.grouped(secret),
                                                         totp.uri(secret, user["email"]), proof, {"code": text}), 400)
@@ -1117,7 +1103,7 @@ class Accounts:
             raise web.HTTPSeeOther("/account/security")
         ok, kind = await self._second_step_ok(request, user, str(form.get("code", "")))
         if not ok:
-            text = "Too many attempts. Wait 15 minutes and try again." if kind == "blocked" else "That code is not right."
+            text = tr("accounts.msg.too_many_attempts") if kind == "blocked" else tr("accounts.msg.code_wrong")
             return await self._security_page(request, user, {"form": text}, 429 if kind == "blocked" else 400)
         codes = totp.new_recovery_codes()
         await asyncio.to_thread(self.store.replace_recovery_codes, user["id"], [totp.recovery_hash(user["id"], c) for c in codes])
@@ -1137,7 +1123,7 @@ class Accounts:
             return await self._security_page(request, user, {"form": wrong}, 400)
         ok, kind = await self._second_step_ok(request, user, str(form.get("code", "")))
         if not ok:
-            text = "Too many attempts. Wait 15 minutes and try again." if kind == "blocked" else "That code is not right."
+            text = tr("accounts.msg.too_many_attempts") if kind == "blocked" else tr("accounts.msg.code_wrong")
             return await self._security_page(request, user, {"form": text}, 429 if kind == "blocked" else 400)
         await asyncio.to_thread(self.store.disable_totp, user["id"])
         await self._event(request, user["id"], "2fa_off")
@@ -1168,7 +1154,7 @@ class Accounts:
         if request[USER]:
             raise web.HTTPSeeOther("/account")
         if not await self._allow("provider-ip:" + self._ip(request), *PROVIDER_TRIPS_PER_IP):
-            return self._page(request, pages.message("Too many attempts", "Wait an hour before trying again."), 429)
+            return self._page(request, pages.message(tr("accounts.msg.too_many_attempts_title"), tr("accounts.msg.wait_hour")), 429)
         url, state = await self._provider_trip(p)
         resp = web.HTTPSeeOther(url)
         self._cookie(resp, OAUTH_COOKIE, state, 600)
@@ -1210,15 +1196,15 @@ class Accounts:
         """The way back from a reauth trip: the same person, freshly signed in, in the same login."""
         user = request[USER]
         if not user or user["id"] != trip["user_id"]:
-            return failed("Log in to openride first, then confirm from your security page.")
+            return failed(tr("accounts.msg.log_in_to_confirm"))
         owner = await asyncio.to_thread(self.store.identity_user, p.key, who.subject)
         if not owner or owner["id"] != user["id"]:
-            return failed(f"That is not the {p.name} account connected to your openride account. Nothing has changed.")
+            return failed(tr("accounts.msg.provider_other_account", provider=p.name))
         now = self.store.now()
         # the provider must say when the person last typed their credentials there: a remembered
         # login from days ago proves nothing about who is at this browser now
         if who.auth_time is None or not (now - REAUTH_FRESH_S <= who.auth_time <= now + 60):
-            return failed(f"{p.name} did not confirm a fresh sign-in. Try again, and sign in when {p.name} asks.")
+            return failed(tr("accounts.msg.provider_not_fresh", provider=p.name))
         await asyncio.to_thread(self.store.mark_reauth, user["session_id"])
         await self._event(request, user["id"], "reauth", p.name)
         resp = web.HTTPSeeOther("/account/security?confirmed")
@@ -1234,7 +1220,7 @@ class Accounts:
         others = [i for i in await asyncio.to_thread(self.store.identities, user["id"]) if i["provider"] != p.key]
         if not user["password_hash"] and not others:
             return await self._security_page(request, user, {
-                "form": f"{p.name} is the only way you log in. Add a password first, or you would be locked out."}, 400)
+                "form": tr("accounts.msg.provider_only_way", provider=p.name)}, 400)
         wrong = await self._confirm_password(request, user, form)
         if wrong:
             return await self._security_page(request, user, {"form": wrong}, 400)
@@ -1247,7 +1233,7 @@ class Accounts:
         p = self._provider(request)
 
         def failed(text: str, status: int = 400) -> web.Response:
-            resp = self._page(request, pages.message(f"Could not sign in with {p.name}", text), status)
+            resp = self._page(request, pages.message(tr("accounts.msg.provider_failed", provider=p.name), text), status)
             resp.del_cookie(OAUTH_COOKIE, path="/")
             return resp
 
@@ -1257,9 +1243,9 @@ class Accounts:
         if state and 20 <= len(state) <= 128 and _same(state, cookie):
             trip = await asyncio.to_thread(self.store.take_oauth_state, state)
         if not trip or trip["provider"] != p.key:
-            return failed("That sign-in was not started here, or took too long. Go back and try again.")
+            return failed(tr("accounts.msg.provider_trip"))
         if "error" in request.query or not request.query.get("code"):
-            return failed(f"{p.name} did not complete the sign-in. Nothing has changed.")
+            return failed(tr("accounts.msg.provider_incomplete", provider=p.name))
         try:
             who = await p.identify(request.query["code"], trip["verifier"], self._callback_url(p), trip["nonce"], self.store.now())
         except ProviderError as e:
@@ -1267,7 +1253,7 @@ class Accounts:
             return failed(str(e).capitalize() + ".")
         email, name = clean_email(who.email), clean_name(who.name)[:40]
         if not email:
-            return failed(f"{p.name} did not share a usable email address.")
+            return failed(tr("accounts.msg.provider_no_email", provider=p.name))
         if len(name) < 2:
             name = email.split("@")[0][:40].ljust(2, "_")
 
@@ -1276,10 +1262,9 @@ class Accounts:
         if trip["user_id"]:                          # connecting to the account that asked for it
             user = request[USER]
             if not user or user["id"] != trip["user_id"]:
-                return failed("Log in to openride first, then connect from your security page.")
+                return failed(tr("accounts.msg.log_in_to_connect"))
             if not await asyncio.to_thread(self.store.link_identity, user["id"], p.key, who.subject, email):
-                return failed(f"That {p.name} account is already connected to an openride account, "
-                              f"or yours already has a {p.name} account connected.")
+                return failed(tr("accounts.msg.provider_taken", provider=p.name))
             await self._event(request, user["id"], "provider_linked", p.name)
             self._later(self._send(user["email"], *pages.provider_changed(user["display_name"], p.name, True, self.cfg.base_url)))
             resp = web.HTTPSeeOther("/account/security?connected")
@@ -1300,8 +1285,7 @@ class Accounts:
             if outcome == "exists":
                 # Never joined to an existing account by matching addresses: its owner connects it, logged in.
                 if who.email_verified:
-                    return failed("An openride account with that email address already exists. Log in with your "
-                                  f"password, then connect {p.name} from your security page.", 409)
+                    return failed(tr("accounts.msg.provider_exists", provider=p.name), 409)
                 if await self._allow("mail:" + email, *MAILS_PER_ADDRESS):      # unproven address: say nothing here
                     self._later(self._send(email, *pages.already_registered(self.cfg.base_url)))
                 raise self._signup_sent(token)
@@ -1316,8 +1300,8 @@ class Accounts:
     async def password_form(self, request):
         user = self._member(request, forced_ok=True)
         if not user["password_hash"]:
-            names = " and ".join(self.providers[i["provider"]].name if i["provider"] in self.providers else i["provider"].title()
-                                 for i in await asyncio.to_thread(self.store.identities, user["id"])) or "a connected account"
+            names = tr("accounts.msg.and").join(self.providers[i["provider"]].name if i["provider"] in self.providers else i["provider"].title()
+                                                for i in await asyncio.to_thread(self.store.identities, user["id"])) or tr("accounts.msg.a_connected_account")
             return self._page(request, pages.no_password(names))
         return self._page(request, pages.change_password(self._csrf(request)[0], forced=bool(user["must_change_password"])))
 
@@ -1331,12 +1315,12 @@ class Accounts:
         csrf, key, forced = str(form.get("csrf", "")), f"password:{user['id']}", bool(user["must_change_password"])
         current, new, new2 = (str(form.get(k, "")) for k in ("current", "password", "password2"))
         if not await self._allow(key, *LOGIN_FAILS_PER_ACCOUNT):           # counted first: see _confirm_password
-            return self._page(request, pages.change_password(csrf, {"form": "Too many attempts. Wait 15 minutes and try again."}, forced), 429)
+            return self._page(request, pages.change_password(csrf, {"form": tr("accounts.msg.too_many_attempts")}, forced), 429)
         if not await self._password_ok(user["password_hash"], current):     # a borrowed, logged-in browser isn't enough
-            return self._page(request, pages.change_password(csrf, {"current": "That is not your current password."}, forced), 400)
+            return self._page(request, pages.change_password(csrf, {"current": tr("accounts.msg.not_current_password")}, forced), 400)
         errors = await self._new_password_errors(new, new2, user["email"], user["display_name"])
         if not errors and new == current:
-            errors["password"] = "Choose a password different from the current one."
+            errors["password"] = tr("accounts.msg.password_same")
         if errors:
             await self._release(key)                  # the password was right: only the new one was refused
             return self._page(request, pages.change_password(csrf, errors, forced), 400)
@@ -1359,11 +1343,11 @@ class Accounts:
         if not self._csrf_ok(request, form):
             return self._expired_form(request)
         if not await self._allow("reset-ip:" + self._ip(request), *RESETS_PER_IP):
-            return self._page(request, pages.message("Too many requests", "Wait an hour before trying again."), 429)
+            return self._page(request, pages.message(tr("accounts.msg.too_many_requests"), tr("accounts.msg.wait_hour")), 429)
         shown = str(form.get("email", ""))[:254].strip()
         email = clean_email(shown)
         if not email:
-            return self._page(request, pages.forgot(str(form.get("csrf", "")), shown, {"email": "Enter a valid email address."}), 400)
+            return self._page(request, pages.forgot(str(form.get("csrf", "")), shown, {"email": tr("accounts.msg.email_invalid")}), 400)
         if await self._allow("mail:" + email, *MAILS_PER_ADDRESS):
             user = await asyncio.to_thread(self.store.user_by_email, email)
             if user and user["email_verified_at"]:       # anyone else gets no mail, and the same page
@@ -1395,7 +1379,7 @@ class Accounts:
     async def reset(self, request):
         form = await request.post()
         if not self._csrf_ok(request, form):
-            return self._expired_form(request, "Open the link in your email again.")
+            return self._expired_form(request, tr("accounts.msg.open_link_again"))
         token = str(form.get("token", ""))
         user = await asyncio.to_thread(self.store.token_user, token, "reset") if 0 < len(token) <= 128 else None
         if not user:
@@ -1431,20 +1415,17 @@ class Accounts:
         so, or None when the account is ready."""
         if not user["totp_enabled_at"]:
             return self._page(request, pages.admin_denied(
-                "Two-step login needed", "Signing in to a race server's admin pages needs two-step login on your "
-                "account: turn it on from your security page, then try again."), 403)
+                tr("accounts.msg.two_step_needed"), tr("accounts.msg.server_needs_two_step")), 403)
         if not self._fresh(user):
             return self._page(request, pages.log_in_again(
-                self._csrf(request)[0], next_path, "Signing in to a race server's admin pages needs a login from the "
-                "last 15 minutes."), 403)
+                self._csrf(request)[0], next_path, tr("accounts.msg.server_needs_fresh")), 403)
         return None
 
     async def connect_form(self, request):
         """openride on the rider's computer asks to act for them: show what it gets, and ask."""
         ok = self._connect_params(request.query.get("redirect_uri", ""), request.query.get("state", ""))
         if not ok:
-            return self._page(request, pages.message("That link is not right",
-                                                     "Start again from Settings in openride (Sign in)."), 400)
+            return self._page(request, pages.message(tr("accounts.msg.link_wrong"), tr("accounts.msg.start_again")), 400)
         if not request[USER]:
             resp = web.HTTPSeeOther("/login")
             self._cookie(resp, NEXT_COOKIE, "/connect/openride?" + urlencode({"redirect_uri": ok[0], "state": ok[1]}), 600)
@@ -1465,11 +1446,10 @@ class Accounts:
         form = await request.post()
         user = self._member(request)
         if not self._csrf_ok(request, form):
-            return self._expired_form(request, "Start again from Settings in openride (Sign in).")
+            return self._expired_form(request, tr("accounts.msg.start_again"))
         ok = self._connect_params(str(form.get("redirect_uri", "")), str(form.get("state", "")))
         if not ok:
-            return self._page(request, pages.message("That link is not right",
-                                                     "Start again from Settings in openride (Sign in)."), 400)
+            return self._page(request, pages.message(tr("accounts.msg.link_wrong"), tr("accounts.msg.start_again")), 400)
         redirect, state = ok
         if form.get("decision") != "allow":
             raise web.HTTPSeeOther(redirect + "?" + urlencode({"error": "access_denied", "state": state}))
@@ -1609,13 +1589,10 @@ class Accounts:
                 self._cookie(resp, NEXT_COOKIE, path, 600)
             raise resp
         if not self._is_admin(user):
-            raise web.HTTPForbidden(text=pages.admin_denied("Not an administrator",
-                                                            "Only this service's administrators can open these pages."),
+            raise web.HTTPForbidden(text=pages.admin_denied(tr("accounts.msg.not_admin"), tr("accounts.msg.not_admin_text")),
                                     content_type="text/html")
         if not user["totp_enabled_at"]:
-            raise web.HTTPForbidden(text=pages.admin_denied("Two-step login needed",
-                                                            "Administrators need two-step login: turn it on from your "
-                                                            "security page first."), content_type="text/html")
+            raise web.HTTPForbidden(text=pages.admin_denied(tr("accounts.msg.two_step_needed"), tr("accounts.msg.admin_needs_two_step")), content_type="text/html")
         if change and not self._fresh(user):
             raise web.HTTPSeeOther("/admin/again?" + urlencode({"next": request.path.rsplit("/", 1)[0]}))
         return user
@@ -1651,7 +1628,6 @@ class Accounts:
             return False
         return True
 
-    ADMIN_LIST_NOTES = {"deleted": "The account was deleted."}
 
     async def _admin_list_page(self, request, admin, errors: Optional[dict] = None, values: Optional[dict] = None,
                                status: int = 200) -> web.Response:
@@ -1668,7 +1644,7 @@ class Accounts:
         if q.strip() and total == 1 and re.fullmatch(r"(?:acct-)?[0-9]{1,18}", q.strip(), re.I):
             raise web.HTTPSeeOther(f"/admin/accounts/{int(rows[0]['id'])}")
         roles = {r["id"]: self._role(r) for r in rows}
-        note = self.ADMIN_LIST_NOTES.get(request.query.get("ok", ""), "")
+        note = tr("accounts.admin_notes.deleted") if request.query.get("ok") == "deleted" else ""
         return self._page(request, pages.admin_list(
             self._csrf(request)[0], admin, q, only, sort, page, total, ADMIN_PAGE_SIZE, rows, roles,
             mail_warning=local, note=note, errors=errors, values=values), status)
@@ -1676,16 +1652,9 @@ class Accounts:
     async def admin_home(self, request):
         return await self._admin_list_page(request, self._admin(request))
 
-    ADMIN_NOTES = {"disabled": "The account is disabled: its logins ended and its apps were disconnected.",
-                   "enabled": "The account is enabled again.", "logged_out": "The account was logged out everywhere.",
-                   "apps": "Apps disconnected.", "two_step": "Two-step login is off for this account.",
-                   "invited": "Invitation sent: the link lets them choose a password, for a week.",
-                   "resent": "A new link was sent: it confirms the address and lets them choose a password, for a week.",
-                   "confirmed": "The email address is marked confirmed.",
-                   "email_sent": "A link was sent to the new address: the account moves there when it is opened.",
-                   "granted": "The account is an administrator now. It needs two-step login to use the admin pages.",
-                   "revoked": "The account is no longer an administrator.",
-                   "nothing": "Nothing to change."}
+    # accounts.admin_notes.<key>
+    ADMIN_NOTES = ("disabled", "enabled", "logged_out", "apps", "two_step", "invited", "resent", "confirmed",
+                   "email_sent", "granted", "revoked", "nothing")
 
     async def _admin_account_page(self, request, admin, uid: int, errors: Optional[dict] = None, status: int = 200):
         s = self.store
@@ -1695,7 +1664,8 @@ class Accounts:
         sessions, apps, events, identities, left = await asyncio.gather(
             asyncio.to_thread(s.sessions, uid), asyncio.to_thread(s.app_tokens, uid), asyncio.to_thread(s.events, uid, 50),
             asyncio.to_thread(s.identities, uid), asyncio.to_thread(s.recovery_codes_left, uid))
-        note = self.ADMIN_NOTES.get(request.query.get("ok", ""), "")
+        ok = request.query.get("ok", "")
+        note = tr(f"accounts.admin_notes.{ok}") if ok in self.ADMIN_NOTES else ""
         return self._page(request, pages.admin_account(self._csrf(request)[0], admin, user, sessions, apps, events,
                                                        identities, left, note, errors, role=self._role(user),
                                                        admin_is_owner=self._is_owner(admin)), status)
@@ -1712,17 +1682,17 @@ class Accounts:
         email, name = clean_email(shown), clean_name(str(form.get("name", "")))
         values = {"email": shown, "name": name}
         if not email:
-            return await self._admin_list_page(request, admin, {"invite_email": "Enter a valid email address."}, values, 400)
+            return await self._admin_list_page(request, admin, {"invite_email": tr("accounts.msg.email_invalid")}, values, 400)
         if name and not 2 <= len(name) <= 40:
-            return await self._admin_list_page(request, admin, {"invite_name": "Enter a name of 2 to 40 characters."}, values, 400)
+            return await self._admin_list_page(request, admin, {"invite_name": tr("accounts.msg.name_length")}, values, 400)
         existing = await asyncio.to_thread(self.store.user_by_email, email)
         if existing and existing["email_verified_at"]:
             return await self._admin_list_page(request, admin, {
-                "invite_email": f"acct-{int(existing['id'])} already has this address."}, values, 400)
+                "invite_email": tr("accounts.msg.admin_address_taken_by", id=int(existing["id"]))}, values, 400)
         if not await self._admin_mail_ok(admin, email):
-            return await self._admin_list_page(request, admin, {"invite_email": TOO_MANY_MAILS}, values, 429)
+            return await self._admin_list_page(request, admin, {"invite_email": tr("accounts.msg.too_many_mails")}, values, 429)
         local = email.partition("@")[0]
-        name = name or (clean_name(local)[:40] if len(local) >= 2 else "Rider")
+        name = name or (clean_name(local)[:40] if len(local) >= 2 else tr("accounts.admin.default_name"))
         _outcome, uid, token = await asyncio.to_thread(self.store.invite, email, name)
         self._later(self._send(email, *pages.invitation(name, f"{self.cfg.base_url}/welcome?token={quote(token)}")))
         await self._admin_logged(request, admin, uid, f"acct-{uid}", "admin_invited")
@@ -1741,10 +1711,9 @@ class Accounts:
             return await self._admin_account_page(request, admin, uid, errors, status)
 
         if uid == admin["id"] and action in ("disable", "two-step", "delete", "email", "grant-admin", "revoke-admin"):
-            return await refuse({"form": "Not on your own account: use your own account and security pages."})
+            return await refuse({"form": tr("accounts.msg.admin_not_own")})
         if self._is_owner(user) and not self._is_owner(admin) and uid != admin["id"]:
-            return await refuse({"form": "This account is one of the service's owners (OPENRIDE_ACCOUNTS_ADMINS): "
-                                         "only another owner can change it."}, 403)
+            return await refuse({"form": tr("accounts.msg.admin_owner_only")}, 403)
         target = app_id(user)
 
         async def logged(kind: str, detail: str = "") -> None:
@@ -1755,10 +1724,7 @@ class Accounts:
             reason = " ".join(str(form.get("reason", "")).split())[:200]
             if await asyncio.to_thread(self.store.set_disabled, uid, True, reason):
                 await logged("admin_disabled", reason)
-                self._later(self._send(user["email"], "Your openride account was disabled",
-                                       "An administrator has disabled your openride account: you can't log in, and "
-                                       "apps signed in as you were disconnected.\n\nIf you think this is a mistake, "
-                                       "reply to this email or contact the service's operator."))
+                self._later(self._send(user["email"], *pages.account_disabled()))
                 ok = "disabled"
         elif action == "enable":
             if await asyncio.to_thread(self.store.set_disabled, uid, False):
@@ -1783,7 +1749,7 @@ class Accounts:
             if not user["totp_enabled_at"]:
                 ok = "nothing"
             elif clean_email(str(form.get("confirm_email", ""))) != user["email"]:
-                return await refuse({"confirm_email": "Type the account's email address exactly to confirm."})
+                return await refuse({"confirm_email": tr("accounts.msg.admin_confirm_email")})
             else:
                 await asyncio.to_thread(self.store.disable_totp, uid)
                 await logged("admin_2fa_reset")
@@ -1795,7 +1761,7 @@ class Accounts:
             if user["email_verified_at"]:
                 ok = "nothing"
             elif not await self._admin_mail_ok(admin, user["email"]):
-                return await refuse({"form": TOO_MANY_MAILS}, 429)
+                return await refuse({"form": tr("accounts.msg.too_many_mails")}, 429)
             else:
                 _outcome, _uid, token = await asyncio.to_thread(self.store.invite, user["email"], user["display_name"])
                 if token:
@@ -1810,34 +1776,31 @@ class Accounts:
         elif action == "email":
             email = clean_email(str(form.get("email", "")))
             if not email or email == user["email"]:
-                return await refuse({"email": "Enter a different, valid email address."})
+                return await refuse({"email": tr("accounts.msg.email_different")})
             if not await self._admin_mail_ok(admin, email):
-                return await refuse({"email": TOO_MANY_MAILS}, 429)
+                return await refuse({"email": tr("accounts.msg.too_many_mails")}, 429)
             token = await asyncio.to_thread(self.store.admin_request_email, uid, email)
             if not token:
-                return await refuse({"email": "Another account has this address."})
+                return await refuse({"email": tr("accounts.msg.admin_address_taken")})
             self._later(self._send(email, *pages.admin_email_change(user["display_name"],
                                                                     f"{self.cfg.base_url}/email/new?token={quote(token)}")))
             await logged("admin_email_change")
             ok = "email_sent"
         elif action == "delete":
             if clean_email(str(form.get("confirm_email", ""))) != user["email"]:
-                return await refuse({"delete_email": "Type the account's email address exactly to confirm."})
+                return await refuse({"delete_email": tr("accounts.msg.admin_confirm_email")})
             if await asyncio.to_thread(self.store.delete_user, uid):
                 # as when riders delete their own account: everything about it goes, its log
                 # included; the admin's own log keeps only the id
                 await self._admin_logged(request, admin, None, target, "admin_deleted")
                 if user["email_verified_at"]:
-                    self._later(self._send(user["email"], "Your openride account was deleted",
-                                           "An administrator has deleted your openride account. Local rides on your "
-                                           "computer are unchanged.\n\nIf you think this is a mistake, reply to this "
-                                           "email or contact the service's operator."))
+                    self._later(self._send(user["email"], *pages.admin_deleted_account()))
             raise web.HTTPSeeOther("/admin?ok=deleted")
         elif action == "grant-admin":
             if self._is_owner(user):
                 ok = "nothing"
             elif user["disabled_at"] or not user["email_verified_at"]:
-                return await refuse({"form": "Only an enabled account with a confirmed address can be an administrator."})
+                return await refuse({"form": tr("accounts.msg.admin_grant_needs")})
             elif await asyncio.to_thread(self.store.set_admin, uid, True, app_id(admin)):
                 await logged("admin_granted")
                 self._later(self._send(user["email"], *pages.admin_role_changed(user["display_name"], True, self.cfg.base_url)))
@@ -1850,13 +1813,13 @@ class Accounts:
         raise web.HTTPSeeOther(f"/admin/accounts/{uid}?ok={ok}")
 
     # ------------------------------------------------------ the mail server --
-    MAIL_NOTES = {"saved": "Saved. New mail goes out with these settings.",
-                  "reset": "The saved settings are gone: mail uses the environment's settings again."}
+    MAIL_NOTES = ("saved", "reset")          # accounts.mail_notes.<key>
 
     async def _mail_page(self, request, admin, values: Optional[dict] = None, errors: Optional[dict] = None,
                          note: str = "", status: int = 200) -> web.Response:
         current = await asyncio.to_thread(self.mail_settings)
-        note = note or self.MAIL_NOTES.get(request.query.get("ok", ""), "")
+        ok = request.query.get("ok", "")
+        note = note or (tr(f"accounts.mail_notes.{ok}") if ok in self.MAIL_NOTES else "")
         return self._page(request, pages.admin_mail(
             self._csrf(request)[0], admin, current, {name: var for name, _attr, var in Config.MAIL_FIELDS},
             can_change=self._is_owner(admin), fixed=self.mail_fixed, local_test=self.mail_is_local_test(),
@@ -1867,10 +1830,8 @@ class Accounts:
 
     def _owner_only(self, admin) -> None:
         if not self._is_owner(admin):
-            raise web.HTTPForbidden(text=pages.admin_denied(
-                "Only the service's owners", "Only the administrators named in OPENRIDE_ACCOUNTS_ADMINS can change "
-                "the mail server: whoever controls it can read every sign-in link the service sends."),
-                content_type="text/html")
+            raise web.HTTPForbidden(text=pages.admin_denied(tr("accounts.msg.owners_only"), tr("accounts.msg.owners_only_mail")),
+                                    content_type="text/html")
 
     async def admin_mail_change(self, request):
         form, admin = await self._admin_form(request)
@@ -1889,7 +1850,7 @@ class Accounts:
         values, errors = parse_mail_form(form)
         password, clear = str(form.get("password", "")), form.get("clear_password") == "yes"
         if len(password) > 512 or any(ch in password for ch in "\r\n\0"):
-            errors["password"] = "That password can't be used."
+            errors["password"] = tr("accounts.mail_form.bad_password")
         new_password = "" if clear else (password or current["password"][0])
         if not errors:
             try:
@@ -1921,17 +1882,17 @@ class Accounts:
     async def _mail_test(self, request, admin) -> web.Response:
         """Send a test email to the administrator's own address, now, and say how it went."""
         if not await self._allow(f"mail-test:{admin['id']}", *MAIL_TESTS):
-            return await self._mail_page(request, admin, errors={"test": TOO_MANY_MAILS}, status=429)
+            return await self._mail_page(request, admin, errors={"test": tr("accounts.msg.too_many_mails")}, status=429)
         try:
             await asyncio.to_thread(self.mailer.send, admin["email"], *pages.test_email(self.cfg.base_url))
         except MailError as e:
             await self._admin_logged(request, admin, None, "the mail server", "admin_mail_test", "failed")
-            return await self._mail_page(request, admin, errors={"test": f"Not sent: {e}"}, status=502)
+            return await self._mail_page(request, admin, errors={"test": tr("accounts.mail_test.failed", error=str(e))}, status=502)
         except Exception as e:           # whatever the mailer raised: its type, never its text (it may echo the login)
             await self._admin_logged(request, admin, None, "the mail server", "admin_mail_test", "failed")
-            return await self._mail_page(request, admin, errors={"test": f"Not sent ({type(e).__name__})."}, status=502)
+            return await self._mail_page(request, admin, errors={"test": tr("accounts.mail_test.failed_type", error=type(e).__name__)}, status=502)
         await self._admin_logged(request, admin, None, "the mail server", "admin_mail_test", "sent")
-        return await self._mail_page(request, admin, note=f"Test email sent to {admin['email']}. Check that inbox (and its spam folder).")
+        return await self._mail_page(request, admin, note=tr("accounts.mail_test.sent", email=admin["email"]))
 
     # ------------------------------------------------- links an admin sends --
     async def welcome_form(self, request):
@@ -1945,7 +1906,7 @@ class Accounts:
     async def welcome(self, request):
         form = await request.post()
         if not self._csrf_ok(request, form):
-            return self._expired_form(request, "Open the link in your email again.")
+            return self._expired_form(request, tr("accounts.msg.open_link_again"))
         token = str(form.get("token", ""))
         user = await asyncio.to_thread(self.store.token_user, token, "invite") if 0 < len(token) <= 128 else None
         if not user or user["email_verified_at"]:
@@ -1954,9 +1915,9 @@ class Accounts:
         password, password2 = str(form.get("password", "")), str(form.get("password2", ""))
         errors: dict[str, str] = {}
         if not 2 <= len(name) <= 40:
-            errors["name"] = "Enter a name of 2 to 40 characters."
+            errors["name"] = tr("accounts.msg.name_length")
         if form.get("terms") != "yes":
-            errors["terms"] = "You need to agree to the terms to create an account."
+            errors["terms"] = tr("accounts.msg.terms")
         if not errors:
             errors = await self._new_password_errors(password, password2, user["email"], name)
         if errors:
@@ -1974,7 +1935,7 @@ class Accounts:
         confirm = request.method == "POST"
         fields = await request.post() if confirm else request.query
         if confirm and not self._csrf_ok(request, fields):
-            return self._expired_form(request, "Open the link in your email again.")
+            return self._expired_form(request, tr("accounts.msg.open_link_again"))
         token = str(fields.get("token", ""))[:128]
         if not confirm:
             email = await asyncio.to_thread(self.store.admin_email_pending, token) if token else None
@@ -1987,18 +1948,15 @@ class Accounts:
             return self._page(request, pages.bad_link("email"), 400)
         user, old = done
         await self._event(request, user["id"], "email_changed")
-        self._later(self._send(old, "Your openride email changed",
-                               "The email address on your account has changed, at an administrator's request. "
-                               "Contact the service's operator if this was unexpected."))
-        return self._page(request, pages.message("Email address changed",
-                                                 "Your account uses this address now. Log in again on your devices."))
+        self._later(self._send(old, *pages.admin_email_changed()))
+        return self._page(request, pages.message(tr("accounts.msg.new_email_title"), tr("accounts.msg.new_email_text")))
 
     async def admin_again(self, request):
         """A change needed a fresher login: say so, with the button that logs in again."""
         self._admin(request)
         nxt = self._clean_next(request.query.get("next", "")) or "/admin"
         return self._page(request, pages.log_in_again(self._csrf(request)[0], nxt,
-                                                      "Administrator changes need a login from the last 15 minutes."))
+                                                      tr("accounts.msg.admin_needs_fresh")))
 
     async def login_again(self, request):
         """End this login and log in again, then go back to ``next`` (an admin page or a
@@ -2018,10 +1976,10 @@ class Accounts:
         raise resp
 
     async def terms(self, request):
-        return self._page(request, pages.legal("Terms"))
+        return self._page(request, pages.legal(tr("accounts.legal.terms")))
 
     async def privacy(self, request):
-        return self._page(request, pages.legal("Privacy policy"))
+        return self._page(request, pages.legal(tr("accounts.legal.privacy")))
 
     async def stylesheet(self, request):
         return web.FileResponse(STATIC / "accounts.css")
@@ -2042,9 +2000,9 @@ class Accounts:
             resp = await handler(request)
         except web.HTTPException as e:
             if e.status == 404:
-                resp = self._page(request, pages.message("Page not found", "There is nothing at this address."), 404)
+                resp = self._page(request, pages.message(tr("accounts.msg.not_found"), tr("accounts.msg.not_found_text")), 404)
             elif e.status == 413:
-                resp = self._page(request, pages.message("Too much data", "That form was too large."), 413)
+                resp = self._page(request, pages.message(tr("accounts.msg.too_large"), tr("accounts.msg.too_large_text")), 413)
             else:
                 resp = e
         h = resp.headers
@@ -2073,7 +2031,7 @@ class Accounts:
             await asyncio.sleep(PURGE_EVERY_S)
 
     def app(self) -> web.Application:
-        app = web.Application(client_max_size=64 * 1024, middlewares=[self._harden])
+        app = web.Application(client_max_size=64 * 1024, middlewares=[language_middleware(), self._harden])
         app[ACCOUNTS] = self
         r = app.router
         r.add_get("/", self.home)
@@ -2169,6 +2127,5 @@ def run(host: str = "127.0.0.1", port: int = 8767, behind_proxy: bool = False) -
     m = accounts.mail_settings()
     print(f"  mail goes through {m['host'][0]}:{m['port'][0]} ({m['host'][1]}); the database is schema {accounts.store.version()}")
     if accounts.mail_is_local_test():
-        print("  that is the local test inbox: confirmation emails are not really going out. Set the mail server "
-              "at /admin/mail or with OPENRIDE_SMTP_HOST")
+        print("  " + tr("accounts.startup.local_mail", lang="en"))
     web.run_app(accounts.app(), host=host, port=port, print=None)

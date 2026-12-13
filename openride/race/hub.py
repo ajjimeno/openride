@@ -73,6 +73,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Union
 
 from ..group import clean_route
+from ..i18n import language_middleware
 from ..route import ROUTE_HASH, Route, RouteBlobs, RouteStore, out_and_back, route_fingerprint
 from . import protocol as P
 from .auth import AuthUnavailable, Identity, RiderKeyAuth, bearer
@@ -102,12 +103,16 @@ SIGN_IN_SHAPE = re.compile(r"^[A-Za-z0-9_.~+/=-]{16,256}$")    # what a bearer c
 
 
 class RaceError(Exception):
-    """An API error: HTTP ``status`` and a message fit to show the user."""
+    """An API error: HTTP ``status`` and a message fit to show the user (in English). ``code``
+    and ``params``, when given, let the browser show it in the rider's language
+    (``errors.<code>`` in openride/web/locales, see openride/i18n.py)."""
 
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, code: str = "", **params):
         super().__init__(message)
         self.status = status
         self.message = message
+        self.code = code
+        self.params = params
 
 
 def _engine_factory(event, route, entrants, seed):
@@ -520,15 +525,15 @@ class RaceHub:
     def _event(self, eid: str, hidden_ok: bool = False) -> Event:
         """An event by id (404 unknown, and hidden ones unless ``hidden_ok``)."""
         if not P.EVENT_ID.match(str(eid or "")):
-            raise RaceError(404, "no such event")
+            raise RaceError(404, "no such event", "race_no_event")
         ev = self._pending.get(eid)
         if ev is None:
             try:
                 ev = self.store.get(eid)
             except KeyError:
-                raise RaceError(404, "no such event") from None
+                raise RaceError(404, "no such event", "race_no_event") from None
         if not hidden_ok and self.moderation.hidden(ev.id):
-            raise RaceError(404, "no such event")
+            raise RaceError(404, "no such event", "race_no_event")
         return ev
 
     def _route_data(self, rid: str) -> dict:
@@ -570,11 +575,11 @@ class RaceHub:
     def _check_route(route: Any, rid: str) -> dict:
         data = clean_route(route)
         if data is None or data["id"] != rid:
-            raise RaceError(400, "the route is not valid (or not the one route_id names)")
+            raise RaceError(400, "the route is not valid (or not the one route_id names)", "race_route_invalid")
         try:
             route_fingerprint(data)
         except (KeyError, ValueError, TypeError, IndexError):
-            raise RaceError(400, "the route is not valid") from None
+            raise RaceError(400, "the route is not valid", "race_route_invalid") from None
         return data
 
     def _route_changed(self, ev: Event) -> None:
@@ -629,27 +634,28 @@ class RaceHub:
         except AuthUnavailable as e:
             raise RaceError(503, f"this race server can't check sign-ins right now ({e})") from None
         if ident is None:
-            raise RaceError(401, "your sign-in is not valid on this race server: sign in again"
-                            if self.auth.kind == "accounts" else "this race server does not know your rider key")
+            if self.auth.kind == "accounts":
+                raise RaceError(401, "your sign-in is not valid on this race server: sign in again", "race_sign_in_again")
+            raise RaceError(401, "this race server does not know your rider key", "race_unknown_key")
         if self.moderation.rider_banned(ident.id):
-            raise RaceError(403, "you are banned from this race server")
+            raise RaceError(403, "you are banned from this race server", "race_banned")
         return ident
 
     def register_rider(self) -> dict:
         """A new rider on a rider-key server: {"rider_id", "rider_key"} (the key is shown
         once). 404 on a server that uses openride accounts."""
         if not isinstance(self.auth, RiderKeyAuth):
-            raise RaceError(404, "this race server uses openride accounts: sign in instead")
+            raise RaceError(404, "this race server uses openride accounts: sign in instead", "race_use_accounts")
         try:
             ident, key = self.auth.register()
         except OverflowError:
-            raise RaceError(503, "this race server has too many riders: ask its operator") from None
+            raise RaceError(503, "this race server has too many riders: ask its operator", "race_full") from None
         return {"rider_id": ident.id, "rider_key": key}
 
     def me(self, identity: Optional[Identity]) -> dict:
         """{"id", "name", "organiser"} for the caller (401 without an identity)."""
         if identity is None:
-            raise RaceError(401, "sign in (or sign up for a race) first")
+            raise RaceError(401, "sign in (or sign up for a race) first", "race_sign_in_first")
         return {"id": identity.id, "name": identity.name, "organiser": self._organiser(identity)}
 
     def _organiser(self, identity: Optional[Identity]) -> bool:
@@ -778,7 +784,7 @@ class RaceHub:
     def _entrant(self, ev: Event, rid: str, token: Optional[str]) -> Entrant:
         e = ev.entrant(str(rid or ""))
         if e is None:
-            raise RaceError(404, "not signed up")
+            raise RaceError(404, "not signed up", "race_not_signed_up")
         if not check_token(token, e.token_hash):
             raise RaceError(403, "wrong entry token")
         return e
@@ -838,7 +844,7 @@ class RaceHub:
             for ev in self._pending.values():
                 if ev.invite_code and hmac.compare_digest(ev.invite_code, code) and not self.moderation.hidden(ev.id):
                     return {"event": self._summary(ev, now), "server_now": round(now, 3)}
-        raise RaceError(404, "no ride with that invite code (it may have finished)")
+        raise RaceError(404, "no ride with that invite code (it may have finished)", "race_invite_unknown")
 
     def _new_invite(self) -> str:
         taken = {e.invite_code for e in self._pending.values()}
@@ -871,21 +877,24 @@ class RaceHub:
         pol = self.policy
         if races > pol.max_live_races:
             raise RaceError(409, f"this race server already has {pol.max_live_races} races at that time: "
-                                 "choose another start time")
+                                 "choose another start time", "race_too_many_races", n=pol.max_live_races)
         if bots > pol.max_total_bots:
             raise RaceError(409, f"this race server would have more than {pol.max_total_bots} bots racing at that "
-                                 "time: choose another start time or fewer bots")
+                                 "time: choose another start time or fewer bots", "race_too_many_bots_total",
+                            n=pol.max_total_bots)
 
     def _check_event(self, ev: Event, now: float, trusted: bool) -> None:
         """The policy's limits on a created or changed event (RaceError)."""
         pol = self.policy
         bots = sum(c.bots for c in ev.categories)
         if bots > pol.max_bots_per_event:
-            raise RaceError(400, f"at most {pol.max_bots_per_event} bots in an event")
+            raise RaceError(400, f"at most {pol.max_bots_per_event} bots in an event", "race_max_bots", n=pol.max_bots_per_event)
         if ev.visibility == "private" and not trusted and bots > pol.private_max_bots:
-            raise RaceError(400, f"at most {pol.private_max_bots} bots in a private ride")
+            raise RaceError(400, f"at most {pol.private_max_bots} bots in a private ride", "race_max_bots_private",
+                            n=pol.private_max_bots)
         if ev.start_at > now + pol.max_ahead_days * 86400:
-            raise RaceError(400, f"start_at: at most {pol.max_ahead_days} days ahead")
+            raise RaceError(400, f"start_at: at most {pol.max_ahead_days} days ahead", "race_too_far_ahead",
+                            days=pol.max_ahead_days)
         if not trusted:
             self._text(ev.name, "title", "name")
             self._text(ev.description, "text", "description")
@@ -908,7 +917,7 @@ class RaceHub:
         server full at that time / too many private rides; 429 too many private rides from
         this address today (``ip``)."""
         if key and self.create_key and not self._key_ok(key):
-            raise RaceError(403, "wrong create key")
+            raise RaceError(403, "wrong create key", "race_wrong_create_key")
         if not isinstance(body, dict):
             raise RaceError(400, "an event is a JSON object")
         now = self.clock()
@@ -918,20 +927,21 @@ class RaceHub:
             body["visibility"] = "public" if publisher else "private"
         if body["visibility"] == "public" and not publisher:
             raise RaceError(403, "only this race server's organisers can add events to the public calendar: "
-                                 "create a private ride (invite only) instead")
+                                 "create a private ride (invite only) instead", "race_only_organisers")
         private = body["visibility"] == "private"
         if private and not trusted and identity is None:
-            raise RaceError(401, "sign in (or sign up for a race) to create a private ride")
+            raise RaceError(401, "sign in (or sign up for a race) to create a private ride", "race_sign_in_private")
         if sum(1 for e in self._pending.values() if e.status(now) == "upcoming") >= self.MAX_UPCOMING:
-            raise RaceError(409, "the calendar is full: try again later")
+            raise RaceError(409, "the calendar is full: try again later", "race_calendar_full")
         if private and not trusted:
             mine = sum(1 for e in self._pending.values() if e.visibility == "private"
                        and e.owner_id == identity.id and e.status(now) == "upcoming")
             if mine >= self.policy.private_upcoming_per_rider:
                 raise RaceError(409, f"you already have {mine} private rides coming up: "
-                                     f"at most {self.policy.private_upcoming_per_rider}")
+                                     f"at most {self.policy.private_upcoming_per_rider}", "race_too_many_mine",
+                                count=mine, max=self.policy.private_upcoming_per_rider)
             if ip and not self._allow(self._private, ip, self.policy.private_per_day_per_address, 86400.0, record=False):
-                raise RaceError(429, "too many private rides created from this address today")
+                raise RaceError(429, "too many private rides created from this address today", "race_too_many_private")
         rid = str(body.get("route_id") or "")
         if not ROUTE_ID.match(rid):
             raise RaceError(400, "route_id: the id of an imported route")
@@ -941,7 +951,7 @@ class RaceHub:
             try:
                 data, new_route = self._known_route(rid), False
             except KeyError:
-                raise RaceError(400, "unknown route") from None
+                raise RaceError(400, "unknown route", "race_unknown_route") from None
         try:      # the event is checked before the route is written: a bad one stores nothing
             ev, token = Event.create(body, now, data)
             ev.route_hash = route_fingerprint(data)
@@ -988,7 +998,7 @@ class RaceHub:
                 data = self._event_route(ev) if rid == ev.route_id else self._known_route(rid)
             except KeyError:
                 if rid != ev.route_id:
-                    raise RaceError(400, "unknown route") from None
+                    raise RaceError(400, "unknown route", "race_unknown_route") from None
                 data = None
         before = Event.from_dict(ev.to_dict(private=True))
         try:
@@ -1020,7 +1030,7 @@ class RaceHub:
         ev, now = self._event(eid, hidden_ok=True), self.clock()
         if by:
             if ev.status(now) in ("finished", "cancelled"):
-                raise RaceError(409, "that event is over already")
+                raise RaceError(409, "that event is over already", "race_event_over")
             self._cancel(ev, "cancelled by the race server")
             self.moderation.log("event_cancel", by=by, event_id=ev.id, reason=str(reason or "")[:200])
             return
@@ -1056,9 +1066,9 @@ class RaceHub:
             raise RaceError(403, "wrong admin token")
         rid = str(rider_id or "")
         if not PROFILE_ID.match(rid) or rid.startswith(BOT_PREFIX):
-            raise RaceError(404, "no such rider")
+            raise RaceError(404, "no such rider", "race_no_rider")
         if not ban and ev.entrant(rid) is None:
-            raise RaceError(404, "that rider is not in this event")
+            raise RaceError(404, "that rider is not in this event", "race_rider_not_in_event")
         if ban and rid not in ev.banned:
             ev.banned.append(rid)
         if ev.entrant(rid) is not None:
@@ -1192,19 +1202,19 @@ class RaceHub:
         elif self._legacy(p.id, credential):
             rid = p.id
         elif self._stored_real(p.id) and credential:
-            raise RaceError(403, "that rider id belongs to a profile on this race server: sign in to race as it")
+            raise RaceError(403, "that rider id belongs to a profile on this race server: sign in to race as it", "race_id_taken")
         else:          # a new rider: made below, once the rest of the sign-up checks out
             if not isinstance(self.auth, RiderKeyAuth):
-                raise RaceError(401, "sign in with your openride account (Settings) to race on this server")
+                raise RaceError(401, "sign in with your openride account (Settings) to race on this server", "race_need_account")
             rid = "rk-000000000000"
         if rid.startswith(BOT_PREFIX):
             raise RaceError(400, "rider ids may not start with bot-")
         if self.moderation.rider_banned(rid):
-            raise RaceError(403, "you are banned from this race server")
+            raise RaceError(403, "you are banned from this race server", "race_banned")
         if ev.visibility == "private" and not trusted and not (identity and identity.id == ev.owner_id):
             if not (isinstance(invite, str) and ev.invite_code
                     and hmac.compare_digest(invite.strip().upper().replace("-", ""), ev.invite_code)):
-                raise RaceError(403, "this is a private ride: you need its invite code")
+                raise RaceError(403, "this is a private ride: you need its invite code", "race_private_need_invite")
         new_rider = not trusted and identity is None and rid == "rk-000000000000"
         stored = None if new_rider else self.profiles.get(rid)
         if stored is not None:
@@ -1225,8 +1235,10 @@ class RaceHub:
         if not trusted:
             until = self.noshows.blocked_until(rid, now)
             if until is not None:
+                again = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(until))
                 raise RaceError(403, f"you signed up and didn't start {self.policy.noshow_limit} times recently: "
-                                     f"you can sign up again from {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(until))}")
+                                     f"you can sign up again from {again}", "race_no_shows",
+                                count=self.policy.noshow_limit, until=again)
         if new_rider:
             made = self.register_rider()
             rid = made["rider_id"]
@@ -1279,7 +1291,7 @@ class RaceHub:
                 L.engine.withdraw(rid)
             return
         if ev.started_at is not None or ev.status(self.clock()) in ("finished", "cancelled"):
-            raise RaceError(409, "the race is over")
+            raise RaceError(409, "the race is over", "race_over")
         ev.remove_entrant(rid)
         self.store.update(ev)
         if L is not None:
@@ -1301,7 +1313,7 @@ class RaceHub:
         ev = self._event(eid)
         res = self.store.results(ev.id) if ev.finished_at is not None else None
         if res is None:
-            raise RaceError(404, "no results yet")
+            raise RaceError(404, "no results yet", "race_no_results")
         return res
 
     def get_route(self, rid: str, route_hash: Optional[str] = None) -> dict:
@@ -1318,7 +1330,7 @@ class RaceHub:
                 return data
             return self._known_route(rid)
         except KeyError:
-            raise RaceError(404, "no such route") from None
+            raise RaceError(404, "no such route", "race_no_route") from None
 
     # ---- live feed (websocket handler and LocalRaceClient both use these) ------------------
     def subscribe(self, eid: str, send: Send, rider_id: Optional[str] = None,
@@ -1348,16 +1360,16 @@ class RaceHub:
         if rider_id is not None:
             self._entrant(ev, rider_id, token)
             if self.moderation.rider_banned(rider_id) or rider_id in ev.banned:
-                raise RaceError(403, "you can't race in this event")
+                raise RaceError(403, "you can't race in this event", "race_cant_race")
             if ev.route_hash and route_hash and route_hash != ev.route_hash:
                 log.info("event %s: rider %s refused, route %s is not the event's %s", ev.id, rider_id,
                          route_hash, ev.route_hash)
-                raise RaceError(412, ROUTE_MISMATCH)
+                raise RaceError(412, ROUTE_MISMATCH, "race_route_mismatch")
             if ev.route_hash and not route_hash and self.require_route_hash:
                 log.info("event %s: rider %s refused: no route fingerprint (openride %s)", ev.id, rider_id,
                          client or "unknown: sent no version")
                 raise RaceError(412, "This race server needs a newer openride (one that checks the "
-                                     "race's route): update openride and join again")
+                                     "race's route): update openride and join again", "race_update_openride")
             if not (ev.route_hash and route_hash):
                 log.info("event %s: rider %s joined without a route check (%s, openride %s)", ev.id, rider_id,
                          "old event" if not ev.route_hash else "no route_hash in the hello",
@@ -1374,7 +1386,7 @@ class RaceHub:
         if rider_id is None and sum(1 for x in subs if x.rider_id is None) >= self.MAX_SPECTATORS:
             if not subs:
                 del self._subs[ev.id]
-            raise RaceError(429, "too many spectators on this event")
+            raise RaceError(429, "too many spectators on this event", "race_too_many_spectators")
         s = _Sub(send, rider_id, on_replaced, route_hash if rider_id else None, on_route_changed,
                  credential if rider_id else "", on_refused)
         subs.append(s)
@@ -1427,13 +1439,14 @@ class RaceHub:
         Policy.say_every_s; RaceError 400 unknown preset, 429 too soon. Only call for a
         subscriber authenticated as rider_id."""
         if not isinstance(preset, str) or preset not in PRESETS:
-            raise RaceError(400, "say: one of the preset messages")
+            raise RaceError(400, "say: one of the preset messages", "race_say_preset")
         ev = self._event(eid)
         if ev.entrant(str(rider_id)) is None or self.moderation.rider_banned(rider_id) or rider_id in ev.banned:
-            raise RaceError(403, "only riders in the event can send messages")
+            raise RaceError(403, "only riders in the event can send messages", "race_only_riders_say")
         key, now = (ev.id, str(rider_id)), self.clock()
         if now - self._said.get(key, -1e18) < self.policy.say_every_s:
-            raise RaceError(429, f"one message every {self.policy.say_every_s:g} s")
+            raise RaceError(429, f"one message every {self.policy.say_every_s:g} s", "race_say_too_often",
+                            s=f"{self.policy.say_every_s:g}")
         self._said[key] = now
         self._broadcast(ev.id, {"type": "say", "rider_id": str(rider_id), "preset": preset,
                                 "server_now": round(now, 3)})
@@ -1468,8 +1481,11 @@ class RaceHub:
         lately (4xx answers to changes, 401/403 to anything) is slowed down, then refused."""
         from aiohttp import web
 
-        def err(status: int, message: str):
-            return web.json_response({"error": message}, status=status)
+        def err(status: int, message: str, code: str = "", params: Optional[dict] = None):
+            body = {"error": message}
+            if code:
+                body.update(code=code, params=params or {})
+            return web.json_response(body, status=status)
 
         @web.middleware
         async def guard(request, handler):
@@ -1492,7 +1508,7 @@ class RaceHub:
                 try:
                     return await fn(request)
                 except RaceError as e:
-                    return err(e.status, e.message)
+                    return err(e.status, e.message, e.code, e.params)
                 except web.HTTPRequestEntityTooLarge:
                     return err(413, "too large")
             return handler
@@ -1527,7 +1543,7 @@ class RaceHub:
         async def riders(request):
             ip = self._ip(request)
             if not self._allow(self._riders_made, ip, 20, 86400.0):
-                raise RaceError(429, "too many riders made from this address today")
+                raise RaceError(429, "too many riders made from this address today", "race_too_many_riders_ip")
             return web.json_response(self.register_rider(), status=201)
 
         async def list_events(request):
@@ -1538,7 +1554,7 @@ class RaceHub:
         async def invite(request):
             ip = self._ip(request)
             if not self._allow(self._invites, ip, 30):
-                raise RaceError(429, "too many invite codes tried from this address: try again later")
+                raise RaceError(429, "too many invite codes tried from this address: try again later", "race_too_many_invites")
             try:
                 return web.json_response(self.find_invite(request.match_info["code"]))
             except RaceError:
@@ -1548,7 +1564,7 @@ class RaceHub:
         async def create(request):
             ip = self._ip(request)
             if not self._allow(self._creates, ip, self.CREATES_PER_HOUR, record=False):
-                raise RaceError(429, "too many events created from this address: try again later")
+                raise RaceError(429, "too many events created from this address: try again later", "race_too_many_events")
             ident = await self.identify(request)
             b = await body(request)
             if not isinstance(b, dict):
@@ -1597,7 +1613,7 @@ class RaceHub:
             ip, eid = self._ip(request), request.match_info["eid"]
             if not (self._allow(self._signups, ip, self.SIGNUPS_PER_HOUR, record=False)
                     and self._allow(self._signups, f"{ip}|{eid}", self.SIGNUPS_PER_EVENT, record=False)):
-                raise RaceError(429, "too many sign-ups from this address: try again later")
+                raise RaceError(429, "too many sign-ups from this address: try again later", "race_too_many_signups")
             self._allow(self._signups, ip, self.SIGNUPS_PER_HOUR)
             self._allow(self._signups, f"{ip}|{eid}", self.SIGNUPS_PER_EVENT)
             ident = await self.identify(request)
@@ -1606,7 +1622,7 @@ class RaceHub:
                 raise RaceError(400, "send {profile, category, invite}")
             if ident is None and not b.get("credential") and not self._allow(self._riders_made, ip, 20, 86400.0,
                                                                               record=False):
-                raise RaceError(429, "too many riders made from this address today")
+                raise RaceError(429, "too many riders made from this address today", "race_too_many_riders_ip")
             out = self.signup(eid, b.get("profile"), b.get("category"), b.get("credential"),
                               identity=ident, invite=b.get("invite"))
             if "rider_key" in out:
@@ -1616,7 +1632,7 @@ class RaceHub:
         async def withdraw(request):
             rid = request.match_info["rid"]
             if not PROFILE_ID.match(rid):
-                raise RaceError(404, "not signed up")
+                raise RaceError(404, "not signed up", "race_not_signed_up")
             self.withdraw(request.match_info["eid"], rid, request.headers.get(P.ENTRY_HEADER, ""))
             return web.Response(status=204)
 
@@ -1638,7 +1654,7 @@ class RaceHub:
             if close is not None:
                 await close()
 
-        app = web.Application(client_max_size=16 * 1024 ** 2, middlewares=[guard])
+        app = web.Application(client_max_size=16 * 1024 ** 2, middlewares=[language_middleware(), guard])
         eid = r"{eid:[a-f0-9]{12}}"
         app.router.add_get("/", index)
         app.router.add_get("/api/race/info", api(info))

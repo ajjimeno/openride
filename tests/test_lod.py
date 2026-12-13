@@ -89,6 +89,7 @@ def test_low_detail_colours_keep_the_unlockables(tmp_path):
     """Distant (low detail) riders have one flat colour per part: an unlockable jersey pattern
     reads as its average colour, chrome / gold frames and the gold helmet keep their colour."""
     shutil.copy(WEB / "look-extras.js", tmp_path / "extras.mjs")
+    shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")          # look-extras.js names its badges with t()
     (tmp_path / "t.mjs").write_text("""import { flatColors } from './extras.mjs';
       const L = (pattern, finish, design) => ({ jersey: { pattern, colors: ['#ffffff', '#d7263d', '#111111'] },
         bike: { frame: '#d11f2f', finish }, helmet: { color: '#ffffff', design } });

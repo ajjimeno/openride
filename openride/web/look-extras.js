@@ -2,6 +2,7 @@
 // patterns, helmet designs and frame finishes. rider.js calls these from its own drawing code
 // (drawJersey, drawHelmet, materials), so everything stays procedural: canvas drawing on the
 // textures rider.js already has, and material parameters. No images, nothing new to load.
+import { t } from './i18n.js';
 
 // Draws an extra jersey pattern on the jersey part of the atlas (y from 0 at the collar to
 // hem at the hem). False when the pattern isn't one of these (rider.js draws its own).
@@ -96,12 +97,11 @@ export function flatColors(L) {
 }
 
 // A name badge (look.badge) as a small inline label, for lists of riders.
+// The label on the badge, and its title (look.badges.<id> in the locale files).
 export const BADGES = {
-  first: ['1st', 'First pedal strokes'], century: ['100', 'Century: 100 km in one ride'], everest: ['8848', 'Everesting'],
-  climber: ['KOM', 'Climb collector: 5 famous climbs'], podium: ['P3', 'Race podium'], winner: ['WIN', 'Race winner'],
-  streak: ['12W', 'Rode 12 weeks in a row'], power: ['4W', '4 W/kg for 20 minutes'], globe: ['40K', 'Around the world: 40,075 km'],
+  first: '1st', century: '100', everest: '8848', climber: 'KOM', podium: 'P3', winner: 'WIN', streak: '12W', power: '4W', globe: '40K',
 };
 export function badgeHtml(look) {
   const b = look && BADGES[look.badge];
-  return b ? ` <span class="mot-badge b-${look.badge}" title="${b[1]}">${b[0]}</span>` : '';
+  return b ? ` <span class="mot-badge b-${look.badge}" title="${t(`look.badges.${look.badge}`)}">${b}</span>` : '';
 }

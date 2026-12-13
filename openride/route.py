@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable, Optional, Sequence
 
 from .geo import haversine
+from .i18n import CodedError
 
 STEP_M = 10.0
 GRADE_WINDOW_M = 60.0   # grade is measured over this distance (smooths DEM/GPS noise)
@@ -38,7 +39,7 @@ ROUTE_FORMAT = 1
 ROUTE_HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
-class RouteError(ValueError):
+class RouteError(CodedError, ValueError):
     pass
 
 
@@ -54,7 +55,7 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
     try:
         root = ET.fromstring(data)
     except ET.ParseError as e:
-        raise RouteError(f"Not a valid GPX/TCX file: {e}") from None
+        raise RouteError(f"Not a valid GPX/TCX file: {e}", "route_file_invalid", detail=str(e)) from None
 
     name = ""
     pts: list[tuple[float, float, Optional[float]]] = []
@@ -100,10 +101,10 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
                 name = el.text.strip()
                 break
     else:
-        raise RouteError(f"Unsupported file type <{kind}>; use GPX or TCX")
+        raise RouteError(f"Unsupported file type <{kind}>; use GPX or TCX", "route_file_type", kind=kind)
 
     if len(pts) < 2:
-        raise RouteError("The file has fewer than two track points")
+        raise RouteError("The file has fewer than two track points", "route_few_points")
     return name, pts
 
 
@@ -151,7 +152,7 @@ def resample(pts, step: float = STEP_M):
         if haversine(clean[-1][0], clean[-1][1], p[0], p[1]) > 0.5:
             clean.append(p)
     if len(clean) < 2:
-        raise RouteError("Route is too short")
+        raise RouteError("Route is too short", "route_too_short")
     cum = _cumulative(clean)
     total = cum[-1]
     n = max(2, int(total // step) + 1)

@@ -1,5 +1,8 @@
-"""Rider profile fields. Measurements are stored in kg and cm."""
+"""Rider profile fields. Measurements are stored in kg and cm. The labels shown are
+accounts.profile.* in openride/locales; the English ones here document the fields."""
 import re
+
+from ..i18n import tr
 
 NUMBERS = {
     "age": ("Age (years)", 1, 120),
@@ -31,17 +34,17 @@ def parse(form, clean_name):
                 if low <= number <= high:
                     values[key] = number
                     continue
-            errors[key] = f"Enter a value from {low} to {high}." + (
-                " Use at most one decimal place." if key == "weight_kg" else " Use whole numbers.")
+            errors[key] = tr("accounts.profile.errors.range_decimal" if key == "weight_kg" else "accounts.profile.errors.range_whole",
+                             low=low, high=high)
         elif key in CHOICES:
             raw = raw or next(iter(CHOICES[key][1]))
             if raw not in CHOICES[key][1]:
-                errors[key] = "Choose one of the listed options."
+                errors[key] = tr("accounts.profile.errors.choose")
         else:
             raw = clean_name(raw)
             if key == "display_name" and not 2 <= len(raw) <= 40:
-                errors[key] = "Enter a name of 2 to 40 characters."
+                errors[key] = tr("accounts.msg.name_length")
             elif len(raw) > 80:
-                errors[key] = "Use at most 80 characters."
+                errors[key] = tr("accounts.profile.errors.too_long")
         values[key] = raw[:100]
     return values, errors

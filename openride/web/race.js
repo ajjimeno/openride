@@ -6,6 +6,8 @@
 // this file is pure (no DOM, no three.js) so it can be tested in node; initRace() wires the
 // page. From the console, window.openride.mockRace() runs a fake race on the selected route.
 
+import { t, fmt, lang, errorText, onLanguageChange } from './i18n.js';
+
 // ------------------------------------------------------------- pure helpers --
 export const DEFAULT_CATEGORIES = [
   { id: 'A', name: 'A (4.0+ W/kg)', min_wkg: 4.0, max_wkg: null, start_offset_s: 0, bots: 5, color: '#e63946' },
@@ -30,17 +32,19 @@ export function fmtClock(s) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
 export const fmtGap = (s) => `+${fmtClock(s)}`;
-export const fmtKm = (m) => `${((m || 0) / 1000).toFixed(m >= 100000 ? 0 : 1)} km`;
+export const fmtKm = (m) => `${fmt.num((m || 0) / 1000, m >= 100000 ? 0 : 1)} km`;
 // a whole number for HTML (results come from a race server: never interpolate them raw)
 const int = (x) => { const n = Math.round(Number(x)); return Number.isFinite(n) ? n : 0; };
-const ordinal = (n) => (n = int(n)) + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+// 1st, 2nd... / 1.º, 2.º...: the language's ordinal rules pick the form
+const ORD_FORM = { one: 'st', two: 'nd', few: 'rd', other: 'th', zero: 'th', many: 'th' };
+const ordinal = (n) => { n = int(n); return t(`race.ordinal.${ORD_FORM[new Intl.PluralRules(lang(), { type: 'ordinal' }).select(n)]}`, { n }); };
 
 // The leaderboard's time column: race time for a category leader, +m:ss behind it, the
 // distance when there is no time gap yet, the start offset while waiting, DNF / DNS.
 export function gapCell(r) {
   if (r.state === 'dnf') return 'DNF';
   if (r.state === 'dns') return 'DNS';
-  if (r.state === 'waiting') return r.start_offset_s ? `start +${fmtClock(r.start_offset_s)}` : 'waiting';
+  if (r.state === 'waiting') return r.start_offset_s ? t('race.gap.start_offset', { offset: fmtClock(r.start_offset_s) }) : t('race.gap.waiting');
   if (r.gap_s != null && r.gap_s >= 0.5) return fmtGap(r.gap_s);
   if (r.gap_s != null || r.state === 'finished') return fmtClock(r.time_s);
   return fmtKm(r.distance);
@@ -84,9 +88,10 @@ export function lodPlan(riders, { me = null, follow = null, full = 24, max = 150
 }
 
 // Why a result is under review (the race server's reasons), in words.
-const REVIEW_TEXT = { power_5s: 'power over 5 s', power_20min: 'power over 20 min', speed: 'speed', distance: 'distance jump', speed_power: 'speed for the power' };
+const REVIEW_REASONS = new Set(['power_5s', 'power_20min', 'speed', 'distance', 'speed_power']);
 export function reviewText(reasons) {
-  return 'Implausible ' + ((reasons || []).map(r => REVIEW_TEXT[r]).filter(Boolean).join(', ') || 'numbers');
+  const what = (reasons || []).filter(r => REVIEW_REASONS.has(r)).map(r => t(`race.review.${r}`));
+  return t('race.review.implausible', { what: what.length ? fmt.list(what) : t('race.review.numbers') });
 }
 
 // The create / edit form's values -> the event body the server validates (Event.create).
@@ -235,10 +240,16 @@ export function initRace(ctx) {
       body: body ? JSON.stringify(body) : undefined });
     let j = {};
     try { j = await r.json(); } catch { j = {}; }
-    if (!r.ok) throw new Error((j && j.error) || `${r.status} ${r.statusText}`);
+    if (!r.ok) throw new Error(errorText(j, `${r.status} ${r.statusText}`));
     return j;
   }
   const fail = (e) => toast(e.message || String(e), 6000);
+  // the server's words for phases, rider states and timing point kinds, in the user's language
+  const PHASES = new Set(['waiting', 'racing', 'finished']);
+  const phaseText = (p) => PHASES.has(p) ? t(`race.phase.${p}`) : p;
+  const STATES = new Set(['waiting', 'racing', 'finished', 'dnf', 'dns']);
+  const stateText = (st) => STATES.has(st) ? t(`race.state.${st}`) : st;
+  const tpKind = (k) => ['sprint', 'kom', 'split'].includes(k) ? t(`race.tp.${k}`) : k;
   const localTime = (at) => (at - S.offset) * 1000;
 
   // ----------------------------------------------------------- calendar --
@@ -255,7 +266,7 @@ export function initRace(ctx) {
 
   function catChips(ev) {
     return (ev.categories || []).map(c => `<span class="cat-chip" style="--c:${safeColor(c.color)}" title="${esc(c.name)}">${esc(c.id)}
-      <b>${(ev.counts || {})[c.id] || 0}</b>${c.bots ? `<small>+${c.bots} bots</small>` : ''}</span>`).join('');
+      <b>${(ev.counts || {})[c.id] || 0}</b>${c.bots ? `<small>${t('race.card.bots', { count: c.bots })}</small>` : ''}</span>`).join('');
   }
 
   function eventCard(ev) {
@@ -263,22 +274,22 @@ export function initRace(ctx) {
     const st = ev.status, canRide = me.signed_up && (ev.waiting_open || st === 'live');
     const btn = (act, label, cls = '') => `<button data-act="${act}" data-id="${esc(ev.id)}" class="${cls}">${label}</button>`;
     const acts = [
-      canRide ? btn('ride', 'Ride', 'primary') : '',
-      !me.signed_up && ev.signup_open ? btn('signup', 'Sign up', canRide ? '' : 'primary') : '',
-      me.signed_up && st === 'upcoming' ? btn('withdraw', 'Withdraw') : '',
-      st === 'live' || ev.waiting_open ? btn('watch', 'Watch') : '',
-      st === 'finished' ? btn('results', 'Results', 'primary') : '',
-      me.admin && (st === 'upcoming' || st === 'live') && ev.entrant_count ? btn('riders', 'Riders') : '',
-      me.admin && st === 'upcoming' ? btn('edit', 'Edit') + btn('cancel', 'Cancel event', 'danger') : '',
-      me.admin && (st === 'finished' || st === 'cancelled') ? btn('delete', 'Delete') : '',
+      canRide ? btn('ride', t('race.card.ride'), 'primary') : '',
+      !me.signed_up && ev.signup_open ? btn('signup', t('race.card.signup'), canRide ? '' : 'primary') : '',
+      me.signed_up && st === 'upcoming' ? btn('withdraw', t('race.card.withdraw')) : '',
+      st === 'live' || ev.waiting_open ? btn('watch', t('race.card.watch')) : '',
+      st === 'finished' ? btn('results', t('race.card.results'), 'primary') : '',
+      me.admin && (st === 'upcoming' || st === 'live') && ev.entrant_count ? btn('riders', t('race.card.riders')) : '',
+      me.admin && st === 'upcoming' ? btn('edit', t('race.card.edit')) + btn('cancel', t('race.card.cancel'), 'danger') : '',
+      me.admin && (st === 'finished' || st === 'cancelled') ? btn('delete', t('race.card.delete')) : '',
     ].join('');
     return `<div class="card ev-card ${esc(st)}" data-id="${esc(ev.id)}">
-      <h3>${esc(ev.name)} <span class="fmt ${ev.format === 'tt' ? 'tt' : ''}">${ev.format === 'tt' ? 'Time trial' : 'Road race'}</span>${ev.visibility === 'private' ? ' <span class="fmt priv" title="Not on the calendar: riders join with the invite code">Private</span>' : ''}</h3>
-      ${me.invite ? `<div class="meta">Invite code: <b class="invite">${esc(me.invite)}</b> <small class="hint">share it with the riders you want</small></div>` : ''}
-      <div class="meta">${esc(ev.route_name)} · ${fmtKm(ev.distance_m)}${ev.laps > 1 ? ` · ${ev.laps} laps` : ''}${ev.out_and_back ? ' · up and back' : ''}${ev.drafting ? '' : ' · no drafting'}</div>
-      <div class="meta">${new Date(start).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-        · <b class="countdown" data-start="${start}">${st === 'cancelled' ? 'cancelled' : ''}</b>
-        ${ev.phase ? ` · ${esc(ev.phase)}` : ''}${me.signed_up ? ` · <b class="signed">you're in${me.category ? ' ' + esc(me.category) : ''}</b>` : ''}</div>
+      <h3>${esc(ev.name)} <span class="fmt ${ev.format === 'tt' ? 'tt' : ''}">${ev.format === 'tt' ? t('race.format.tt') : t('race.format.road')}</span>${ev.visibility === 'private' ? ` <span class="fmt priv" title="${esc(t('race.card.private_title'))}">${t('race.card.private')}</span>` : ''}</h3>
+      ${me.invite ? `<div class="meta">${t('race.card.invite', { code: `<b class="invite">${esc(me.invite)}</b>` })} <small class="hint">${t('race.card.invite_hint')}</small></div>` : ''}
+      <div class="meta">${esc(ev.route_name)} · ${fmtKm(ev.distance_m)}${ev.laps > 1 ? ` · ${t('race.card.laps', { count: ev.laps })}` : ''}${ev.out_and_back ? ` · ${t('race.card.up_and_back')}` : ''}${ev.drafting ? '' : ` · ${t('race.card.no_drafting')}`}</div>
+      <div class="meta">${fmt.dateTime(start, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+        · <b class="countdown" data-start="${start}" data-cancelled="${st === 'cancelled' ? 1 : ''}">${st === 'cancelled' ? t('race.card.cancelled') : ''}</b>
+        ${ev.phase ? ` · ${esc(phaseText(ev.phase))}` : ''}${me.signed_up ? ` · <b class="signed">${me.category ? t('race.card.youre_in_cat', { cat: esc(me.category) }) : t('race.card.youre_in')}</b>` : ''}</div>
       ${st === 'cancelled' && ev.cancel_reason ? `<div class="meta">${esc(ev.cancel_reason)}</div>` : ''}
       <div class="cats">${catChips(ev)}</div>
       ${ev.description ? `<div class="desc">${esc(ev.description)}</div>` : ''}
@@ -291,18 +302,19 @@ export function initRace(ctx) {
     const i = S.info || {};
     const p = i.profile;
     const acct = i.auth === 'accounts'
-      ? ` · sign-in: openride accounts${i.account && i.account.signed_in && i.account.url === i.accounts_url
-        ? ` (<b>${esc(i.account.name)}</b>)` : ' · <span class="bad">sign in under Settings to race here</span>'}` : '';
-    const org = i.me && i.me.organiser && !i.local ? ' · <b>organiser</b>' : '';
+      ? ` · ${t('race.server.signin')}${i.account && i.account.signed_in && i.account.url === i.accounts_url
+        ? ` (<b>${esc(i.account.name)}</b>)` : ` · <span class="bad">${t('race.server.signin_needed')}</span>`}` : '';
+    const org = i.me && i.me.organiser && !i.local ? ` · <b>${t('race.server.organiser')}</b>` : '';
+    const wkg = p ? `${p.weight_kg ? fmt.num(p.ftp_w / p.weight_kg, 2) : '--'} W/kg` : '';
     $('#race-server').innerHTML = i.error && !i.status ? `<span class="bad">${esc(i.error)}</span>`
-      : `Race server: <b>${i.local || !i.server ? 'this computer (you and bots)' : esc(i.server)}</b>${i.status && i.status !== 'ok' ? ` · ${esc(i.status)}` : ''}${i.error ? ` · <span class="bad">${esc(i.error)}</span>` : ''}
-        ${p ? ` · racing as <b>${esc(p.name)}</b> (${p.weight_kg ? (p.ftp_w / p.weight_kg).toFixed(2) : '--'} W/kg${p.category ? `, category ${esc(p.category)}` : ''})` : ''}${acct}${org}`;
+      : `${t('race.server.label', { server: `<b>${i.local || !i.server ? t('race.server.local') : esc(i.server)}</b>` })}${i.status && i.status !== 'ok' ? ` · ${esc(i.status)}` : ''}${i.error ? ` · <span class="bad">${esc(i.error)}</span>` : ''}
+        ${p ? ` · ${p.category ? t('race.server.racing_as_cat', { name: `<b>${esc(p.name)}</b>`, wkg, cat: esc(p.category) }) : t('race.server.racing_as', { name: `<b>${esc(p.name)}</b>`, wkg })}` : ''}${acct}${org}`;
     const b = bucketEvents(S.events);
     const group = (title, list, empty) => `<section class="area"><h2>${title} <span class="count">${list.length}</span></h2>
       ${list.length ? `<div class="cards ev-cards">${list.map(eventCard).join('')}</div>` : `<p class="hint">${empty}</p>`}</section>`;
-    el.innerHTML = group('Live', b.live, 'No race is on right now.') +
-      group('Upcoming', b.upcoming, 'Nothing planned. Create an event to race the bots or your friends.') +
-      group('Finished', b.finished.slice(0, 30), 'No finished races yet.');
+    el.innerHTML = group(t('race.list.live'), b.live, t('race.list.live_empty')) +
+      group(t('race.list.upcoming'), b.upcoming, t('race.list.upcoming_empty')) +
+      group(t('race.list.finished'), b.finished.slice(0, 30), t('race.list.finished_empty'));
     const live = b.live.length;
     $('#race-count').textContent = live ? String(live) : '';
     tickCountdowns();
@@ -311,9 +323,10 @@ export function initRace(ctx) {
   function tickCountdowns() {
     const now = Date.now();
     $$('#race-events .countdown').forEach(el => {
-      if (el.textContent === 'cancelled') return;
+      if (el.dataset.cancelled) return;
       const s = (Number(el.dataset.start) - now) / 1000;
-      el.textContent = s > 0 ? `starts in ${s > 86400 ? `${Math.floor(s / 86400)} d ${Math.floor(s % 86400 / 3600)} h` : fmtClock(s)}` : 'started';
+      el.textContent = s > 0 ? t('race.card.starts_in', { when: s > 86400 ? t('race.card.days_hours', { d: Math.floor(s / 86400), h: Math.floor(s % 86400 / 3600) }) : fmtClock(s) })
+        : t('race.card.started');
     });
   }
   setInterval(() => {
@@ -328,17 +341,17 @@ export function initRace(ctx) {
     const id = b.dataset.id, ev = S.events.find(x => x.id === id);
     try {
       if (b.dataset.act === 'signup') await signup(id);
-      else if (b.dataset.act === 'withdraw') { await api('DELETE', `/api/race/events/${id}/signup`); toast('Withdrawn'); }
+      else if (b.dataset.act === 'withdraw') { await api('DELETE', `/api/race/events/${id}/signup`); toast(t('race.toast.withdrawn')); }
       else if (b.dataset.act === 'ride') { b.disabled = true; await join(id, 'rider'); return; }
       else if (b.dataset.act === 'watch') { b.disabled = true; await join(id, 'spectator'); return; }
       else if (b.dataset.act === 'results') { await showResults(id); return; }
       else if (b.dataset.act === 'edit') { await openForm(id); return; }
       else if (b.dataset.act === 'riders') { await entrants(id); return; }
       else if (b.dataset.act === 'cancel') {
-        if (!confirm(`Cancel "${ev ? ev.name : id}"? Everyone signed up loses their place.`)) return;
-        await api('DELETE', `/api/race/events/${id}`); toast('Event cancelled');
+        if (!confirm(t('race.confirm.cancel', { name: ev ? ev.name : id }))) return;
+        await api('DELETE', `/api/race/events/${id}`); toast(t('race.toast.cancelled'));
       } else if (b.dataset.act === 'delete') {
-        if (!confirm('Delete this event and its results?')) return;
+        if (!confirm(t('race.confirm.delete'))) return;
         await api('DELETE', `/api/race/events/${id}`);
       }
     } catch (err) { fail(err); b.disabled = false; }
@@ -350,22 +363,22 @@ export function initRace(ctx) {
     const d = await api('GET', `/api/race/events/${id}`);
     const ev = d.event, allowed = (d.me && d.me.allowed_categories) || ev.categories.map(c => c.id);
     const cats = ev.categories.filter(c => allowed.includes(c.id));
-    if (!cats.length) throw new Error('No category of this event is open to you');
+    if (!cats.length) throw new Error(t('race.signup.no_category'));
     // the preferred category, else the easiest allowed one (your own: you may also race harder ones)
     let pref = (app.settings && app.settings.race_category) || '';
     if (!cats.some(c => c.id === pref)) pref = cats[cats.length - 1].id;
     const m = $('#summary');
     m.classList.remove('hidden');
-    m.innerHTML = `<div class="box"><h2>Sign up: ${esc(ev.name)}</h2>
-      <p class="hint">${ev.enforce_categories ? 'You can race your own category (from your W/kg) or a harder one.' : 'Pick any category.'}</p>
-      <div class="form"><label>Category<select id="su-cat">${cats.map(c => `<option value="${esc(c.id)}" ${c.id === pref ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label></div>
-      <div class="row"><button id="su-ok" class="primary">Sign up</button><button id="su-no">Cancel</button></div></div>`;
+    m.innerHTML = `<div class="box"><h2>${t('race.signup.title', { name: esc(ev.name) })}</h2>
+      <p class="hint">${ev.enforce_categories ? t('race.signup.own_or_harder') : t('race.signup.any')}</p>
+      <div class="form"><label>${t('race.signup.category')}<select id="su-cat">${cats.map(c => `<option value="${esc(c.id)}" ${c.id === pref ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label></div>
+      <div class="row"><button id="su-ok" class="primary">${t('race.card.signup')}</button><button id="su-no">${t('race.cancel')}</button></div></div>`;
     await new Promise((resolve) => {
       $('#su-no').onclick = () => { m.classList.add('hidden'); resolve(); };
       $('#su-ok').onclick = async () => {
         try {
           await api('POST', `/api/race/events/${id}/signup`, invite ? { category: $('#su-cat').value, invite } : { category: $('#su-cat').value });
-          toast(`Signed up for ${ev.name}`);
+          toast(t('race.toast.signed_up', { name: ev.name }));
           m.classList.add('hidden');
         } catch (e) { fail(e); }
         resolve();
@@ -382,21 +395,21 @@ export function initRace(ctx) {
     const m = $('#summary');
     m.classList.remove('hidden');
     const render = (list) => {
-      m.innerHTML = `<div class="box"><h2>Riders: ${esc(ev.name)}</h2>
-        <p class="hint">Remove takes a rider out of this event (they may sign up again). Ban also keeps them out of it.</p>
-        ${list.length ? `<table class="iv ev-riders"><tr><th>Rider</th><th>Cat</th><th>W/kg</th><th></th></tr>
-        ${list.map(e => `<tr data-rid="${esc(e.id)}"><td>${esc(e.name)}${e.id === myId ? ' <small class="hint">you</small>' : ''}</td><td>${esc(e.category)}</td>
-          <td>${(Number(e.wkg) || 0).toFixed(1)}</td><td>${e.id === myId ? '' : `<button data-er="remove" data-rid="${esc(e.id)}">Remove</button>
-          <button data-er="ban" data-rid="${esc(e.id)}" class="danger">Ban</button>`}</td></tr>`).join('')}</table>`
-          : '<p class="hint">Nobody has signed up.</p>'}
-        <div class="row"><button id="er-close">Close</button></div></div>`;
+      m.innerHTML = `<div class="box"><h2>${t('race.entrants.title', { name: esc(ev.name) })}</h2>
+        <p class="hint">${t('race.entrants.hint')}</p>
+        ${list.length ? `<table class="iv ev-riders"><tr><th>${t('race.col.rider')}</th><th>${t('race.col.cat')}</th><th>W/kg</th><th></th></tr>
+        ${list.map(e => `<tr data-rid="${esc(e.id)}"><td>${esc(e.name)}${e.id === myId ? ` <small class="hint">${t('race.you')}</small>` : ''}</td><td>${esc(e.category)}</td>
+          <td>${fmt.num(Number(e.wkg) || 0, 1)}</td><td>${e.id === myId ? '' : `<button data-er="remove" data-rid="${esc(e.id)}">${t('race.entrants.remove')}</button>
+          <button data-er="ban" data-rid="${esc(e.id)}" class="danger">${t('race.entrants.ban')}</button>`}</td></tr>`).join('')}</table>`
+          : `<p class="hint">${t('race.entrants.none')}</p>`}
+        <div class="row"><button id="er-close">${t('race.close')}</button></div></div>`;
       $('#er-close').onclick = () => m.classList.add('hidden');
       $$('#summary [data-er]').forEach(b => b.onclick = async () => {
         const rid = b.dataset.rid, who = (list.find(e => e.id === rid) || {}).name || rid, ban = b.dataset.er === 'ban';
-        if (!confirm(ban ? `Remove ${who} and ban them from this event?` : `Remove ${who} from this event?`)) return;
+        if (!confirm(ban ? t('race.entrants.confirm_ban', { who }) : t('race.entrants.confirm_remove', { who }))) return;
         try {
           await api('POST', `/api/race/events/${id}/ban`, { rider_id: rid, reason: ban ? 'banned by the organiser' : 'removed by the organiser', ban });
-          toast(ban ? `${who} is banned from this event` : `${who} was removed`);
+          toast(ban ? t('race.entrants.banned', { who }) : t('race.entrants.removed', { who }));
           render(list.filter(e => e.id !== rid));
           loadEvents();
         } catch (e) { fail(e); }
@@ -408,11 +421,11 @@ export function initRace(ctx) {
   // A private ride: found by its invite code, then signed up for with it.
   $('#race-invite-go').onclick = async () => {
     const code = $('#race-invite').value.trim().replace(/[\s-]/g, '').toUpperCase();
-    if (!/^[A-Z0-9]{4,16}$/.test(code)) { toast('An invite code is 8 letters and digits'); return; }
+    if (!/^[A-Z0-9]{4,16}$/.test(code)) { toast(t('race.invite.bad_code')); return; }
     try {
       const d = await api('GET', `/api/race/invite/${encodeURIComponent(code)}`);
       if (!d.me || !d.me.signed_up) await signup(d.event.id, code);
-      else toast(`You're already in ${d.event.name}`);
+      else toast(t('race.invite.already_in', { name: d.event.name }));
       $('#race-invite').value = '';
     } catch (e) { fail(e); }
     loadEvents();
@@ -436,32 +449,32 @@ export function initRace(ctx) {
     // an event on a road this computer doesn't have keeps it (unless the organiser picks another)
     const foreign = ev && !app.routes.some(r => r.id === ev.route_id) ? ev.route_id : null;
     S.editRoute = ev ? ev.route_id : null;
-    const routeOpts = (foreign ? `<option value="${esc(foreign)}" selected>${esc(ev.route_name || 'Its route')} (not on this computer)</option>` : '') + app.routes.map(r => `<option value="${esc(r.id)}" ${(ev ? ev.route_id : app.routeId) === r.id ? 'selected' : ''}>${esc(r.name)} · ${fmtKm(r.distance_m)}${r.loop ? ' · loop' : ''}</option>`).join('');
-    f.innerHTML = `<h3>${ev ? 'Edit event' : 'Create an event'}</h3>
+    const routeOpts = (foreign ? `<option value="${esc(foreign)}" selected>${t('race.form.foreign_route', { name: esc(ev.route_name || t('race.form.its_route')) })}</option>` : '') + app.routes.map(r => `<option value="${esc(r.id)}" ${(ev ? ev.route_id : app.routeId) === r.id ? 'selected' : ''}>${esc(r.name)} · ${fmtKm(r.distance_m)}${r.loop ? ` · ${t('race.form.loop')}` : ''}</option>`).join('');
+    f.innerHTML = `<h3>${ev ? t('race.form.edit_title') : t('race.form.create_title')}</h3>
       <form id="rc-form" class="form">
-        <label class="full">Name<input name="name" maxlength="80" required value="${esc(ev ? ev.name : '')}" placeholder="Tuesday hill race"></label>
-        <label>Route<select name="route_id">${routeOpts}</select></label>
-        <label class="check"><input type="checkbox" name="out_and_back" ${ev && ev.out_and_back ? 'checked' : ''}> Up and back down</label>
-        <label>Format<select name="format"><option value="road">Road race (mass start)</option><option value="tt" ${ev && ev.format === 'tt' ? 'selected' : ''}>Time trial</option></select></label>
-        <label>Start<input type="datetime-local" name="start" required value="${toLocalInput(start)}"></label>
-        <label>Laps<input type="number" name="laps" min="1" max="50" value="${ev ? ev.laps : 1}"></label>
-        <label>Bot difficulty<select name="difficulty">${['easy', 'normal', 'hard'].map(d => `<option ${d === diff ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
-        <label class="check road-only"><input type="checkbox" name="drafting" ${!ev || ev.drafting ? 'checked' : ''}> Drafting</label>
-        <label class="tt-only">Start interval (s)<input type="number" name="tt_interval_s" min="5" max="300" value="${ev ? ev.tt_interval_s : 30}"></label>
-        <label class="check"><input type="checkbox" name="enforce_categories" ${!ev || ev.enforce_categories ? 'checked' : ''}> Riders race their own category or harder</label>
-        <label class="check" title="Not on the calendar: riders join with an invite code (up to 20 riders and 50 bots on a race server)"><input type="checkbox" name="private" ${ev ? (ev.visibility === 'private' ? 'checked' : '') : (mayPublish() ? '' : 'checked')} ${ev || !mayPublish() ? 'disabled' : ''}> Private ride (invite only)</label>
-        <label class="full">Description<input name="description" maxlength="500" value="${esc(ev ? ev.description : '')}"></label>
-        <div class="full"><b>Categories</b>
-          <table class="rc-cats"><tr><th>Id</th><th>Name</th><th>W/kg from</th><th>to</th><th>Bots</th><th>Start +s</th><th>Colour</th><th></th></tr>
+        <label class="full">${t('race.form.name')}<input name="name" maxlength="80" required value="${esc(ev ? ev.name : '')}" placeholder="${esc(t('race.form.name_placeholder'))}"></label>
+        <label>${t('race.form.route')}<select name="route_id">${routeOpts}</select></label>
+        <label class="check"><input type="checkbox" name="out_and_back" ${ev && ev.out_and_back ? 'checked' : ''}> ${t('race.form.out_and_back')}</label>
+        <label>${t('race.form.format')}<select name="format"><option value="road">${t('race.form.format_road')}</option><option value="tt" ${ev && ev.format === 'tt' ? 'selected' : ''}>${t('race.format.tt')}</option></select></label>
+        <label>${t('race.form.start')}<input type="datetime-local" name="start" required value="${toLocalInput(start)}"></label>
+        <label>${t('race.form.laps')}<input type="number" name="laps" min="1" max="50" value="${ev ? ev.laps : 1}"></label>
+        <label>${t('race.form.difficulty')}<select name="difficulty">${['easy', 'normal', 'hard'].map(d => `<option value="${d}" ${d === diff ? 'selected' : ''}>${t(`race.form.diff_${d}`)}</option>`).join('')}${diff in DIFFICULTY ? '' : `<option value="${esc(diff)}" selected>${esc(diff)}</option>`}</select></label>
+        <label class="check road-only"><input type="checkbox" name="drafting" ${!ev || ev.drafting ? 'checked' : ''}> ${t('race.form.drafting')}</label>
+        <label class="tt-only">${t('race.form.tt_interval')}<input type="number" name="tt_interval_s" min="5" max="300" value="${ev ? ev.tt_interval_s : 30}"></label>
+        <label class="check"><input type="checkbox" name="enforce_categories" ${!ev || ev.enforce_categories ? 'checked' : ''}> ${t('race.form.enforce')}</label>
+        <label class="check" title="${esc(t('race.form.private_title'))}"><input type="checkbox" name="private" ${ev ? (ev.visibility === 'private' ? 'checked' : '') : (mayPublish() ? '' : 'checked')} ${ev || !mayPublish() ? 'disabled' : ''}> ${t('race.form.private')}</label>
+        <label class="full">${t('race.form.description')}<input name="description" maxlength="500" value="${esc(ev ? ev.description : '')}"></label>
+        <div class="full"><b>${t('race.form.categories')}</b>
+          <table class="rc-cats"><tr><th>${t('race.form.cat_id')}</th><th>${t('race.form.name')}</th><th>${t('race.form.wkg_from')}</th><th>${t('race.form.wkg_to')}</th><th>${t('race.form.bots')}</th><th>${t('race.form.start_offset')}</th><th>${t('race.form.colour')}</th><th></th></tr>
           ${cats.map(catRow).join('')}</table>
-          <button type="button" id="rc-addcat">Add category</button></div>
-        <div class="full"><b>Timing points</b>
-          <label class="check"><input type="checkbox" name="tp_auto" ${tps ? '' : 'checked'}> Automatic (road: a KOM on each climb and a sprint half-way; time trial: two splits)</label>
-          <table class="rc-tps ${tps ? '' : 'hidden'}"><tr><th>Kind</th><th>Name</th><th>km</th><th>KOM category</th><th></th></tr>
+          <button type="button" id="rc-addcat">${t('race.form.add_category')}</button></div>
+        <div class="full"><b>${t('race.form.timing_points')}</b>
+          <label class="check"><input type="checkbox" name="tp_auto" ${tps ? '' : 'checked'}> ${t('race.form.tp_auto')}</label>
+          <table class="rc-tps ${tps ? '' : 'hidden'}"><tr><th>${t('race.form.tp_kind')}</th><th>${t('race.form.name')}</th><th>km</th><th>${t('race.form.kom_category')}</th><th></th></tr>
           ${(tps || []).map(tpRow).join('')}</table>
-          <button type="button" id="rc-addtp" class="${tps ? '' : 'hidden'}">Add timing point</button></div>
-        <div class="full row"><button class="primary" type="submit">${ev ? 'Save changes' : 'Create event'}</button><button type="button" id="rc-close">Close</button>
-          <span class="hint">Bots ride in every category; real riders sign up from the calendar.</span></div>
+          <button type="button" id="rc-addtp" class="${tps ? '' : 'hidden'}">${t('race.form.add_tp')}</button></div>
+        <div class="full row"><button class="primary" type="submit">${ev ? t('race.form.save') : t('race.form.create')}</button><button type="button" id="rc-close">${t('race.close')}</button>
+          <span class="hint">${t('race.form.bots_hint')}</span></div>
       </form>`;
     const form = $('#rc-form');
     const sync = () => {
@@ -489,15 +502,15 @@ export function initRace(ctx) {
   const catRow = (c) => `<tr class="cat"><td><input name="c_id" size="3" maxlength="8" value="${esc(c.id)}"></td>
     <td><input name="c_name" maxlength="40" value="${esc(c.name)}"></td>
     <td><input name="c_min" type="number" step="0.1" min="0" max="15" value="${c.min_wkg ?? 0}"></td>
-    <td><input name="c_max" type="number" step="0.1" min="0" max="15" value="${c.max_wkg ?? ''}" placeholder="none"></td>
+    <td><input name="c_max" type="number" step="0.1" min="0" max="15" value="${c.max_wkg ?? ''}" placeholder="${esc(t('race.form.no_max'))}"></td>
     <td><input name="c_bots" type="number" min="0" max="100" value="${c.bots ?? 0}"></td>
     <td><input name="c_off" type="number" min="0" max="3600" step="30" value="${c.start_offset_s || 0}"></td>
-    <td><input name="c_color" type="color" value="${safeColor(c.color)}"></td><td><button type="button" class="rm" title="Remove">✕</button></td></tr>`;
-  const tpRow = (t) => `<tr class="tp"><td><select name="t_kind">${['sprint', 'kom', 'split'].map(k => `<option ${k === t.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
-    <td><input name="t_name" maxlength="40" value="${esc(t.name)}"></td>
-    <td><input name="t_km" type="number" step="0.1" min="0.1" value="${((t.distance_m || 0) / 1000).toFixed(1)}"></td>
-    <td><select name="t_kc">${['Cat 4', 'Cat 3', 'Cat 2', 'Cat 1', 'HC'].map(k => `<option ${k === t.kom_category ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
-    <td><button type="button" class="rm" title="Remove">✕</button></td></tr>`;
+    <td><input name="c_color" type="color" value="${safeColor(c.color)}"></td><td><button type="button" class="rm" title="${esc(t('race.remove'))}">✕</button></td></tr>`;
+  const tpRow = (tp) => `<tr class="tp"><td><select name="t_kind">${['sprint', 'kom', 'split'].map(k => `<option value="${k}" ${k === tp.kind ? 'selected' : ''}>${t(`race.tp.${k}`)}</option>`).join('')}</select></td>
+    <td><input name="t_name" maxlength="40" value="${esc(tp.name)}"></td>
+    <td><input name="t_km" type="number" step="0.1" min="0.1" value="${((tp.distance_m || 0) / 1000).toFixed(1)}"></td>
+    <td><select name="t_kc">${['Cat 4', 'Cat 3', 'Cat 2', 'Cat 1', 'HC'].map(k => `<option ${k === tp.kom_category ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
+    <td><button type="button" class="rm" title="${esc(t('race.remove'))}">✕</button></td></tr>`;
 
   async function submitForm(form) {
     const val = (tr, n) => tr.querySelector(`[name=${n}]`).value;
@@ -517,10 +530,10 @@ export function initRace(ctx) {
     if (!S.editing) body.visibility = form.private.checked ? 'private' : 'public';
     else if (form.route_id.value === S.editRoute) { delete body.route_id; delete body.route_name; }   // the road didn't change
     try {
-      if (S.editing) { await api('PATCH', `/api/race/events/${S.editing}`, body); toast('Event saved'); }
+      if (S.editing) { await api('PATCH', `/api/race/events/${S.editing}`, body); toast(t('race.toast.saved')); }
       else {
         const made = await api('POST', '/api/race/events', body);
-        toast(made.invite_code ? `Private ride created: invite code ${made.invite_code}` : `Event created: ${body.name}`, made.invite_code ? 12000 : 3000);
+        toast(made.invite_code ? t('race.toast.private_created', { code: made.invite_code }) : t('race.toast.created', { name: body.name }), made.invite_code ? 12000 : 3000);
       }
       $('#race-create').classList.add('hidden'); $('#race-create').innerHTML = '';
       loadEvents();
@@ -540,7 +553,7 @@ export function initRace(ctx) {
       const r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
       if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
       app.settings = await r.json();
-      f.classList.add('hidden'); toast('Saved');
+      f.classList.add('hidden'); toast(t('race.toast.settings_saved'));
     } catch (err) { fail(err); }
     loadEvents();
   };
@@ -561,17 +574,17 @@ export function initRace(ctx) {
   async function enterRace(j, role, mock = null) {
     if (!mock) {
       const r = await fetch(`/api/routes/${encodeURIComponent(j.route_id)}`);
-      if (!r.ok) throw new Error("This event's route could not be loaded");
+      if (!r.ok) throw new Error(t('race.join.no_route'));
       await ctx.loadRoutes();
       await ctx.selectRoute(j.route_id);
     }
     const route = app.route;
-    if (!route || route.id !== j.route_id && !mock) throw new Error("This event's route could not be loaded");
+    if (!route || route.id !== j.route_id && !mock) throw new Error(t('race.join.no_route'));
     S.active = { eventId: j.event.id, role, event: j.event, mock };
     S.view = null; S.follow = undefined; S.tab = 'overall'; S.fieldKey = ''; S.pickKey = ''; S.resultsShown = false;
     ctx.enterHud(j.out_and_back ? ctx.outAndBack(route) : route, { spectator: role === 'spectator', racing: true });
     $('#race-panel').classList.remove('hidden');
-    $('#race-panel').innerHTML = `<div class="hint">Connecting to ${esc(j.event.name)}…</div>`;
+    $('#race-panel').innerHTML = `<div class="hint">${t('race.join.connecting', { name: esc(j.event.name) })}</div>`;
     $('#race-spec').classList.toggle('hidden', role !== 'spectator');
   }
 
@@ -619,7 +632,7 @@ export function initRace(ctx) {
     if (redraw || now - S.profileAt > 500) { S.profileAt = now; drawRaceProfile(v, follow, state); }
     if (v.results && !S.resultsShown) {
       S.resultsShown = true;
-      if (v.role === 'spectator') toast('The race is over: results are in', 5000);
+      if (v.role === 'spectator') toast(t('race.toast.results_in'), 5000);
     }
   }
 
@@ -629,25 +642,26 @@ export function initRace(ctx) {
     if (S.tab !== 'overall' && !cats.some(c => c.id === S.tab)) S.tab = 'overall';
     const rows = leaderboardRows(v, S.tab);
     const meId = v.role === 'rider' ? v.me : null;
-    const clock = v.phase === 'waiting' || v.t < 0 ? `starts in ${fmtClock(-v.t)}` : v.phase === 'finished' ? 'finished' : fmtClock(v.t);
+    const clock = v.phase === 'waiting' || v.t < 0 ? t('race.card.starts_in', { when: fmtClock(-v.t) }) : v.phase === 'finished' ? t('race.panel.finished') : fmtClock(v.t);
     const conn = v.status && v.status !== 'connected' ? `<div class="bad">${esc(v.status)}${v.error ? ': ' + esc(v.error) : ''}</div>` : '';
-    const back = meId && follow && follow !== meId ? '<button class="rp-me">Back to me <kbd>Esc</kbd></button>' : '';
-    const res = v.results ? '<button class="rp-res">Results</button>' : '';
+    const back = meId && follow && follow !== meId ? `<button class="rp-me">${t('race.panel.back_to_me')} <kbd>Esc</kbd></button>` : '';
+    const res = v.results ? `<button class="rp-res">${t('race.card.results')}</button>` : '';
     // preset messages (no free text): the latest per rider, muted riders left out
     const said = {};
     for (const m of (v.messages || [])) if (okId(m.rider_id) && !muted.has(m.rider_id)) said[m.rider_id] = m;
     const msgs = Object.values(said).slice(-3).map(m => `<div class="rp-msg"><b>${esc(m.name)}</b> ${esc(m.text)}
-      <button class="rp-mute" data-mute="${esc(m.rider_id)}" title="Mute ${esc(m.name)}">mute</button></div>`).join('');
+      <button class="rp-mute" data-mute="${esc(m.rider_id)}" title="${esc(t('race.panel.mute_title', { name: m.name }))}">${t('race.panel.mute')}</button></div>`).join('');
     const canSay = meId && v.phase !== 'finished' && v.presets;
-    const presets = canSay ? `<div class="rp-say">${Object.entries(v.presets).map(([k, t]) =>
-      `<button data-say="${esc(k)}" ${Date.now() < S.sayAt ? 'disabled' : ''}>${esc(t)}</button>`).join('')}</div>` : '';
-    $('#race-panel').innerHTML = `<div class="rp-head"><b>${esc(ev.name)}</b><span class="rp-clock">${clock}</span></div>${conn}${msgs ? `<div class="rp-msgs">${msgs}</div>` : ''}${presets}
-      <div class="rp-tabs"><button data-tab="overall" class="${S.tab === 'overall' ? 'on' : ''}">Overall</button>${cats.map(c =>
+    const presets = canSay ? `<div class="rp-say">${Object.entries(v.presets).map(([k, text]) =>
+      `<button data-say="${esc(k)}" ${Date.now() < S.sayAt ? 'disabled' : ''}>${esc(text)}</button>`).join('')}</div>` : '';
+    const msgBox = msgs ? `<div class="rp-msgs">${msgs}</div>` : '';
+    $('#race-panel').innerHTML = `<div class="rp-head"><b>${esc(ev.name)}</b><span class="rp-clock">${clock}</span></div>${conn}${msgBox}${presets}
+      <div class="rp-tabs"><button data-tab="overall" class="${S.tab === 'overall' ? 'on' : ''}">${t('race.overall')}</button>${cats.map(c =>
         `<button data-tab="${esc(c.id)}" class="${S.tab === c.id ? 'on' : ''}" style="--c:${safeColor(c.color)}">${esc(c.id)}</button>`).join('')}${back}${res}</div>
-      <div class="rp-list"><table><tr><th>#</th><th></th><th>Rider</th><th class="t">Time</th>${road ? '<th class="t" title="Points">Pts</th><th class="t" title="Mountains">KOM</th>' : ''}</tr>
+      <div class="rp-list"><table><tr><th>#</th><th></th><th>${t('race.col.rider')}</th><th class="t">${t('race.col.time')}</th>${road ? `<th class="t" title="${esc(t('race.points'))}">${t('race.col.pts')}</th><th class="t" title="${esc(t('race.mountains'))}">KOM</th>` : ''}</tr>
       ${rows.map(r => `<tr data-id="${esc(r.id)}" class="${r.id === meId ? 'me' : ''}${r.id === follow ? ' fol' : ''} ${esc(r.state)}">
         <td>${S.tab === 'overall' ? r.pos || '' : r.cat_pos || ''}</td><td><i style="background:${safeColor(r.color)}"></i></td>
-        <td class="n">${esc(r.name)}${r.is_bot ? '' : ' <small class="real" title="real rider">●</small>'}${said[r.id] ? ` <span class="say">${esc(said[r.id].text)}</span>` : ''}</td>
+        <td class="n">${esc(r.name)}${r.is_bot ? '' : ` <small class="real" title="${esc(t('race.panel.real_rider'))}">●</small>`}${said[r.id] ? ` <span class="say">${esc(said[r.id].text)}</span>` : ''}</td>
         <td class="t">${gapCell(r)}</td>${road ? `<td class="t">${r.points || ''}</td><td class="t">${r.kom || ''}</td>` : ''}</tr>`).join('')}</table></div>`;
     // keep the followed rider in view in a long list
     const fol = $('#race-panel tr.fol');
@@ -673,8 +687,8 @@ export function initRace(ctx) {
       if (S.view) renderPanel(S.view, followOf(S.view));
       return;
     }
-    const t = e.target.closest('[data-tab]');
-    if (t) { S.tab = t.dataset.tab; if (S.view) renderPanel(S.view, followOf(S.view)); return; }
+    const tab = e.target.closest('[data-tab]');
+    if (tab) { S.tab = tab.dataset.tab; if (S.view) renderPanel(S.view, followOf(S.view)); return; }
     if (e.target.closest('.rp-me')) { setFollow(null); return; }
     if (e.target.closest('.rp-res')) { showResults(S.active.eventId, S.view && S.view.results).catch(fail); return; }
     const tr = e.target.closest('tr[data-id]');
@@ -694,15 +708,16 @@ export function initRace(ctx) {
       S.fieldKey = key;
       const byCat = (ev.categories || []).map(c => {
         const rs = v.riders.filter(r => r.category === c.id);
-        return `<div class="rw-cat"><h4 style="--c:${safeColor(c.color)}">${esc(c.name)} <span class="count">${rs.length}</span>${c.start_offset_s ? ` <small>start +${fmtClock(c.start_offset_s)}</small>` : ''}</h4>
-          ${rs.slice(0, 40).map(r => `<span class="${r.id === v.me ? 'me' : ''}">${esc(r.name)}${r.is_bot ? '' : ' ●'}</span>`).join('')}${rs.length > 40 ? `<span>+${rs.length - 40} more</span>` : ''}</div>`;
+        return `<div class="rw-cat"><h4 style="--c:${safeColor(c.color)}">${esc(c.name)} <span class="count">${rs.length}</span>${c.start_offset_s ? ` <small>${t('race.gap.start_offset', { offset: fmtClock(c.start_offset_s) })}</small>` : ''}</h4>
+          ${rs.slice(0, 40).map(r => `<span class="${r.id === v.me ? 'me' : ''}">${esc(r.name)}${r.is_bot ? '' : ' ●'}</span>`).join('')}${rs.length > 40 ? `<span>${t('race.wait.more', { count: rs.length - 40 })}</span>` : ''}</div>`;
       }).join('');
-      el.innerHTML = `<div class="rw-name">${esc(ev.name)} · ${ev.format === 'tt' ? 'time trial' : 'road race'} · ${fmtKm(ev.distance_m)}</div>
+      el.innerHTML = `<div class="rw-name">${esc(ev.name)} · ${ev.format === 'tt' ? t('race.format.tt') : t('race.format.road')} · ${fmtKm(ev.distance_m)}</div>
         <div class="rw-count"></div><div class="rw-sub"></div><div class="rw-field">${byCat}</div>`;
     }
     el.querySelector('.rw-count').textContent = fmtClock(v.countdown_s);
-    el.querySelector('.rw-sub').textContent = v.role === 'spectator' ? 'until the start'
-      : `until your start${mine && mine.start_offset_s ? ` (gun +${fmtClock(mine.start_offset_s)})` : ''}${mine ? ` · category ${mine.category}` : ''} · warm up, the race starts on its own`;
+    el.querySelector('.rw-sub').textContent = v.role === 'spectator' ? t('race.wait.until_start')
+      : [t('race.wait.until_your_start') + (mine && mine.start_offset_s ? ` ${t('race.wait.gun_offset', { offset: fmtClock(mine.start_offset_s) })}` : ''),
+        mine ? t('race.wait.category', { cat: mine.category }) : '', t('race.wait.warm_up')].filter(Boolean).join(' · ');
   }
 
   // Spectating: no session of our own, so the HUD shows the followed rider.
@@ -710,13 +725,13 @@ export function initRace(ctx) {
     const r = v.riders.find(x => x.id === follow);
     const ev = v.event || S.active.event;
     $('#m-power').textContent = r ? r.power || 0 : '--';
-    $('#m-wkg').textContent = r ? `${(r.wkg || 0).toFixed(1)} W/kg` : '';
-    $('#m-speed').textContent = r ? (r.speed_kmh || 0).toFixed(1) : '0.0';
-    $('#m-dist').textContent = r ? (r.distance / 1000).toFixed(2) : '0.00';
-    $('#m-remain').textContent = r ? `${Math.max(0, (ev.distance_m - r.distance) / 1000).toFixed(1)} km to go` : '';
+    $('#m-wkg').textContent = r ? `${fmt.num(r.wkg || 0, 1)} W/kg` : '';
+    $('#m-speed').textContent = fmt.num(r ? r.speed_kmh || 0 : 0, 1);
+    $('#m-dist').textContent = fmt.num(r ? r.distance / 1000 : 0, 2);
+    $('#m-remain').textContent = r ? t('race.hud.to_go', { km: fmt.num(Math.max(0, (ev.distance_m - r.distance) / 1000), 1) }) : '';
     $('#m-time').textContent = r && r.time_s != null ? ctx.fmtTime(r.time_s) : '0:00:00';
-    $('#m-avg').textContent = r ? `${r.state}${r.draft ? ` · draft ${r.draft}%` : ''}` : '';
-    $('#ride-state').textContent = r ? `Watching ${r.name} · ${ordinal(r.pos || 0)}` : 'Watching';
+    $('#m-avg').textContent = r ? `${stateText(r.state)}${r.draft ? ` · ${t('race.hud.draft', { pct: r.draft })}` : ''}` : '';
+    $('#ride-state').textContent = r ? t('race.hud.watching_rider', { name: r.name, pos: ordinal(r.pos || 0) }) : t('race.hud.watching');
     // the rider picker
     const key = v.riders.map(x => x.id).join();
     const sel = $('#race-pick');
@@ -728,14 +743,21 @@ export function initRace(ctx) {
   }
   $('#race-pick').onchange = (e) => setFollow(e.target.value || null);
 
+  // a new language: the calendar and the live panels draw again
+  onLanguageChange(() => {
+    renderEvents();
+    S.fieldKey = '';
+    if (S.active && S.view) onView(S.view, null, true);
+  });
+
   // While riding: what the race changes on the normal HUD (called after updateHud).
   function afterHud(s) {
     const v = S.view; if (!S.active || S.active.role !== 'rider') return;
     const ev = (v && v.event) || S.active.event;
-    $('#m-remain').textContent = `${Math.max(0, (ev.distance_m - s.distance) / 1000).toFixed(1)} km to go`;
+    $('#m-remain').textContent = t('race.hud.to_go', { km: fmt.num(Math.max(0, (ev.distance_m - s.distance) / 1000), 1) });
     const mine = v && v.riders.find(r => r.id === v.me);
-    if (s.state === 'ready') $('#ride-state').textContent = v && v.countdown_s > 0 ? `Start in ${fmtClock(v.countdown_s)}` : 'Starting…';
-    else if (mine && mine.pos) $('#ride-state').textContent = `${ordinal(mine.pos)} · ${ordinal(mine.cat_pos || 0)} in ${mine.category}`;
+    if (s.state === 'ready') $('#ride-state').textContent = v && v.countdown_s > 0 ? t('race.hud.start_in', { clock: fmtClock(v.countdown_s) }) : t('race.hud.starting');
+    else if (mine && mine.pos) $('#ride-state').textContent = `${ordinal(mine.pos)} · ${t('race.hud.pos_in_cat', { pos: ordinal(mine.cat_pos || 0), cat: mine.category })}`;
     $('#btn-go').disabled = s.state === 'ready';
   }
 
@@ -779,36 +801,36 @@ export function initRace(ctx) {
     const names = Object.fromEntries((res.overall || []).map(r => [r.id, r.name]));
     const cats = res.categories || [];
     const road = res.format !== 'tt';
-    const tabs = [['overall', 'Overall'], ...cats.map(c => [`cat:${c.id}`, c.name]),
-      ...(road ? [['points', 'Points'], ['kom', 'Mountains']] : []), ...((res.timing_points || []).length ? [['tp', 'Timing points']] : [])];
+    const tabs = [['overall', t('race.overall')], ...cats.map(c => [`cat:${c.id}`, c.name]),
+      ...(road ? [['points', t('race.points')], ['kom', t('race.mountains')]] : []), ...((res.timing_points || []).length ? [['tp', t('race.form.timing_points')]] : [])];
     const colour = (cid) => safeColor((cats.find(c => c.id === cid) || {}).color);
     const myId = (S.info && S.info.me && S.info.me.id) || (S.info && S.info.profile && S.info.profile.id);
     const review = res.review || {};
-    const table = (rows, catPos) => `<table class="iv res"><tr><th>#</th><th>Rider</th><th>Cat</th><th>Time</th><th>Gap</th><th>Avg W</th><th>W/kg</th>${road ? '<th>Pts</th><th>KOM</th>' : ''}</tr>
+    const table = (rows, catPos) => `<table class="iv res"><tr><th>#</th><th>${t('race.col.rider')}</th><th>${t('race.col.cat')}</th><th>${t('race.col.time')}</th><th>${t('race.col.gap')}</th><th>${t('race.col.avg_w')}</th><th>W/kg</th>${road ? `<th>${t('race.col.pts')}</th><th>KOM</th>` : ''}</tr>
       ${rows.map(r => `<tr class="${r.id === myId ? 'me' : ''}${r.under_review ? ' review' : ''}"><td>${r.disqualified ? 'DQ' : r.state === 'finished' ? int(catPos ? r.cat_pos : r.pos) : esc(String(r.state).toUpperCase())}</td>
-      <td>${esc(r.name)}${r.is_bot ? ' <small class="hint">bot</small>' : ''}${r.under_review ? ` <small class="review" title="${esc(reviewText(review[r.id]))}">under review</small>` : ''}</td><td><i class="dot" style="background:${colour(r.category)}"></i>${esc(r.category)}</td>
+      <td>${esc(r.name)}${r.is_bot ? ` <small class="hint">${t('race.results.bot')}</small>` : ''}${r.under_review ? ` <small class="review" title="${esc(reviewText(review[r.id]))}">${t('race.results.under_review')}</small>` : ''}</td><td><i class="dot" style="background:${colour(r.category)}"></i>${esc(r.category)}</td>
       <td>${r.state === 'finished' ? fmtClock(r.time_s) : fmtKm(r.distance_m)}</td><td>${r.gap_s ? fmtGap(r.gap_s) : ''}</td>
-      <td>${r.avg_power != null ? int(r.avg_power) : ''}</td><td>${r.avg_wkg != null ? (Number(r.avg_wkg) || 0).toFixed(1) : ''}</td>${road ? `<td>${int(r.points) || ''}</td><td>${int(r.kom) || ''}</td>` : ''}</tr>`).join('')}</table>`;
+      <td>${r.avg_power != null ? int(r.avg_power) : ''}</td><td>${r.avg_wkg != null ? fmt.num(Number(r.avg_wkg) || 0, 1) : ''}</td>${road ? `<td>${int(r.points) || ''}</td><td>${int(r.kom) || ''}</td>` : ''}</tr>`).join('')}</table>`;
     const ranking = (key) => cats.map(c => {
       const rows = (res[key] || {})[c.id] || [];
-      return rows.length ? `<h3><i class="dot" style="background:${colour(c.id)}"></i>${esc(c.name)}</h3><table class="iv"><tr><th>#</th><th>Rider</th><th>${key === 'kom' ? 'KOM' : 'Points'}</th></tr>
+      return rows.length ? `<h3><i class="dot" style="background:${colour(c.id)}"></i>${esc(c.name)}</h3><table class="iv"><tr><th>#</th><th>${t('race.col.rider')}</th><th>${key === 'kom' ? 'KOM' : t('race.points')}</th></tr>
         ${rows.map(r => `<tr><td>${int(r.pos)}</td><td>${esc(r.name)}</td><td>${int(r[key])}</td></tr>`).join('')}</table>` : '';
-    }).join('') || '<p class="hint">Nobody scored.</p>';
-    const tpHtml = () => (res.timing_points || []).map(tp => `<h3>${esc(tp.name)} <small class="hint">${esc(tp.kind)} · lap ${int(tp.lap)} · ${fmtKm(tp.distance_m)}</small></h3>
-      <table class="iv"><tr><th>#</th><th>Rider</th><th>Cat</th><th>Time</th>${tp.kind !== 'split' ? '<th>Points</th>' : ''}</tr>
+    }).join('') || `<p class="hint">${t('race.results.nobody_scored')}</p>`;
+    const tpHtml = () => (res.timing_points || []).map(tp => `<h3>${esc(tp.name)} <small class="hint">${esc(tpKind(tp.kind))} · ${t('race.results.lap', { n: int(tp.lap) })} · ${fmtKm(tp.distance_m)}</small></h3>
+      <table class="iv"><tr><th>#</th><th>${t('race.col.rider')}</th><th>${t('race.col.cat')}</th><th>${t('race.col.time')}</th>${tp.kind !== 'split' ? `<th>${t('race.points')}</th>` : ''}</tr>
       ${(tp.crossings || []).slice(0, 30).map((c, i) => `<tr><td>${i + 1}</td><td>${esc(names[c.id] || c.id)}</td><td><i class="dot" style="background:${colour(c.category)}"></i>${esc(c.category)}</td>
         <td>${fmtClock(c.time_s)}</td>${tp.kind !== 'split' ? `<td>${int(c.points) || ''}</td>` : ''}</tr>`).join('')}</table>`).join('');
-    const body = (t) => t === 'overall' ? table(res.overall || [], false)
-      : t.startsWith('cat:') ? table((res.by_category || {})[t.slice(4)] || [], true)
-      : t === 'points' ? ranking('points') : t === 'kom' ? ranking('kom') : tpHtml();
+    const body = (tab) => tab === 'overall' ? table(res.overall || [], false)
+      : tab.startsWith('cat:') ? table((res.by_category || {})[tab.slice(4)] || [], true)
+      : tab === 'points' ? ranking('points') : tab === 'kom' ? ranking('kom') : tpHtml();
     const render = () => {
       m.innerHTML = `<div class="box wide"><h2>${esc(res.name)}</h2>
-        <div class="hint">${res.format === 'tt' ? 'Time trial' : 'Road race'} · ${esc(res.route_name)} · ${fmtKm(res.distance_m)}${int(res.laps) > 1 ? ` · ${int(res.laps)} laps` : ''}
-          · ${new Date(localTime(res.start_at)).toLocaleString()}${res.provisional ? ' · <b>provisional</b>' : ''}
-          ${Object.keys(review).length ? ' · <span class="review">results marked "under review" had implausible numbers: the organiser will look at them</span>' : ''}</div>
+        <div class="hint">${res.format === 'tt' ? t('race.format.tt') : t('race.format.road')} · ${esc(res.route_name)} · ${fmtKm(res.distance_m)}${int(res.laps) > 1 ? ` · ${t('race.card.laps', { count: int(res.laps) })}` : ''}
+          · ${fmt.dateTime(localTime(res.start_at))}${res.provisional ? ` · <b>${t('race.results.provisional')}</b>` : ''}
+          ${Object.keys(review).length ? ` · <span class="review">${t('race.results.review_note')}</span>` : ''}</div>
         <div class="chips">${tabs.map(([k, l]) => `<button class="chip ${k === S.resTab ? 'on' : ''}" data-rt="${esc(k)}">${esc(l)}</button>`).join('')}</div>
         <div class="ivwrap res-wrap">${body(S.resTab)}</div>
-        <div class="row"><button id="res-close">Close</button></div></div>`;
+        <div class="row"><button id="res-close">${t('race.close')}</button></div></div>`;
       $$('#summary [data-rt]').forEach(b => b.onclick = () => { S.resTab = b.dataset.rt; render(); });
       $('#res-close').onclick = () => m.classList.add('hidden');
     };
@@ -818,13 +840,13 @@ export function initRace(ctx) {
   // The ride summary's race block (activity summary "race").
   function summaryBlock(s) {
     const r = s && s.race; if (!r) return '';
-    return `<div class="race-sum"><b>${int(r.pos) ? ordinal(r.pos) : '--'}</b>${int(r.of) ? ` of ${int(r.of)}` : ''}${int(r.cat_pos) ? ` · ${ordinal(r.cat_pos)} in ${esc(r.category)}` : ''}
-      · ${esc(r.event_name)} · ${fmtClock(r.time_s)}${int(r.points) ? ` · ${int(r.points)} pts` : ''}${int(r.kom) ? ` · ${int(r.kom)} KOM` : ''}
-      <button type="button" data-race-results="${esc(r.event_id)}">Results</button></div>`;
+    return `<div class="race-sum"><b>${int(r.pos) ? ordinal(r.pos) : '--'}</b>${int(r.of) ? ` ${t('race.summary.of', { n: int(r.of) })}` : ''}${int(r.cat_pos) ? ` · ${t('race.hud.pos_in_cat', { pos: ordinal(r.cat_pos), cat: esc(r.category) })}` : ''}
+      · ${esc(r.event_name)} · ${fmtClock(r.time_s)}${int(r.points) ? ` · ${t('race.summary.pts', { count: int(r.points) })}` : ''}${int(r.kom) ? ` · ${int(r.kom)} KOM` : ''}
+      <button type="button" data-race-results="${esc(r.event_id)}">${t('race.card.results')}</button></div>`;
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-race-results]'); if (!b) return;
-    showResults(b.dataset.raceResults).catch(() => toast('Results are not in yet: the race is still on'));
+    showResults(b.dataset.raceResults).catch(() => toast(t('race.toast.results_not_in')));
   });
 
   // ----------------------------------------------------------- keys --
@@ -849,15 +871,15 @@ export function initRace(ctx) {
     if (opts === false) { await leave(); ctx.leaveHud(); return; }
     if (S.active) await leave();
     const route = app.route;
-    if (!route) { toast('Pick a route first'); return; }
+    if (!route) { toast(t('race.toast.pick_route')); return; }
     const laps = route.loop ? 2 : 1, n = opts.n || 100, format = opts.format || 'road', speedup = opts.speedup || 1;
     const base = { lapM: route.distance_m, laps, n, format, role: 'spectator' };
-    let t = opts.t ?? -20;
-    const ev = mockView({ ...base, t }).event;
+    let at = opts.t ?? -20;
+    const ev = mockView({ ...base, t: at }).event;
     await enterRace({ event: ev, route_id: route.id, out_and_back: false }, 'spectator', { timer: 0 });
     const tick = () => {
-      t += 0.5 * speedup;
-      onView(mockView({ ...base, t, follow: S.active.mock.follow || null }));
+      at += 0.5 * speedup;
+      onView(mockView({ ...base, t: at, follow: S.active.mock.follow || null }));
     };
     if (!S.active) return;
     S.active.mock.timer = setInterval(tick, 500);

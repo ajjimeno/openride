@@ -27,4 +27,4 @@ openride = "openride.cli:main"
 include = ["openride*"]
 
 [tool.setuptools.package-data]
-openride = ["web/*", "web/**/*", "climbs.json", "workouts/*.zwo", "accounts/static/*", "race/*.txt", "race/static/*"]
+openride = ["web/*", "web/**/*", "climbs.json", "workouts/*.zwo", "accounts/static/*", "race/*.txt", "race/static/*", "locales/*.json"]

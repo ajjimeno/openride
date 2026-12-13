@@ -31,6 +31,9 @@ sample GPX and workout through the HTTP API, then in Chrome:
     spectator and leaves
   * route builder: draws a route with three points (straight lines: no routing service is
     contacted), undo / redo, saves it, rides it; then browses the famous-climb library
+  * languages: switches to Español in the Rider tab (no reload), opens every tab, the workout
+    editor and a short ride, checks the text is Spanish and no translation key shows, then
+    switches back to English
   * phone companion: turns it on in the Rider tab (listening on 127.0.0.1 only here, so no
     firewall prompt), pairs a second, phone-sized page through the QR code's URL, shifts a gear
     and pauses / resumes from the phone and sees it on the desktop HUD, ends the ride from the phone
@@ -43,10 +46,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import atexit
 import base64
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -56,6 +61,32 @@ import urllib.request
 from pathlib import Path
 
 import aiohttp
+
+
+# Every Chrome and server this script starts, so that none outlives it: a run stopped by a
+# timeout or Ctrl-C would otherwise leave a headless Chrome rendering in software, using several
+# CPU cores, until someone notices.
+_CHILDREN: list[subprocess.Popen] = []
+
+
+def _spawn(cmd, **kw) -> subprocess.Popen:
+    proc = subprocess.Popen(cmd, start_new_session=True, **kw)   # its own group: helpers go with it
+    _CHILDREN.append(proc)
+    return proc
+
+
+def _reap() -> None:
+    for proc in _CHILDREN:
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                proc.kill()
+
+
+def _on_signal(signum, _frame):
+    _reap()
+    raise SystemExit(128 + signum)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -105,7 +136,7 @@ def upload(base: str, kind: str, path: Path) -> dict:
 class Browser:
     def __init__(self, chrome: str, workdir: Path, size: str = "1600,900"):
         self.port = free_port()
-        self.proc = subprocess.Popen([chrome, "--headless=new", f"--remote-debugging-port={self.port}", "--no-sandbox",
+        self.proc = _spawn([chrome, "--headless=new", f"--remote-debugging-port={self.port}", "--no-sandbox",
                                       "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
                                       # don't wait for a desktop keyring over D-Bus: with a session bus but no
                                       # keyring answering, Chrome's network service hangs and no page ever loads
@@ -251,14 +282,14 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
     # Log to a file, not a pipe: an unread pipe fills after ~64 KB of access-log lines and then
     # blocks the server's next log write, freezing the whole server mid-test.
     logf = open(workdir / "server.log", "w+", encoding="utf-8")
-    srv = subprocess.Popen([sys.executable, "-m", "openride", "-v", "serve", "--sim", "--no-browser", "--port", str(port)],
+    srv = _spawn([sys.executable, "-m", "openride", "-v", "serve", "--sim", "--no-browser", "--port", str(port)],
                            env=env, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, text=True)
     b = None
     failed = False
     try:
         wait_http(base + "/")
         # no OpenStreetMap downloads from CI: they are slow and the public servers are shared
-        urllib.request.urlopen(urllib.request.Request(base + "/api/settings", data=json.dumps({"scenery_from_osm": False}).encode(),
+        urllib.request.urlopen(urllib.request.Request(base + "/api/settings", data=json.dumps({"scenery_from_osm": False, "language": "en"}).encode(),
                                                       method="PUT", headers={"Content-Type": "application/json"}))
         samples = sorted((ROOT / "samples").glob("*.gpx"))
         for g in samples:
@@ -366,6 +397,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await race_step(b, ids, shots)
         await builder_step(b, shots)
         await companion_step(b, shots)
+        await i18n_step(b, shots)
         await backup_step(b, workdir, shots, len(samples))
         return b.errors
     except Exception:
@@ -944,6 +976,77 @@ async def companion_step(b: Browser, shots: Path | None) -> None:
         await phone.close()
 
 
+def _locale(code: str) -> dict:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("i18n_check", ROOT / "scripts" / "i18n_check.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.flatten(json.loads((ROOT / "openride" / "web" / "locales" / f"{code}.json").read_text(encoding="utf-8")))
+
+
+async def i18n_step(b: Browser, shots: Path | None) -> None:
+    """Español from the Rider tab: the page switches without reloading, every tab, the workout
+    editor and the ride HUD show Spanish, no raw translation key is visible; then back to English."""
+    en, es = _locale("en"), _locale("es")
+    keys = json.dumps(sorted(k for k, v in en.items() if isinstance(v, str)))
+    set_lang = """document.querySelector('[data-tab=settings]').click();
+      const f = document.querySelector('#settings-form'); f.elements.language.value = %s;
+      f.querySelector('button[type=submit]').click();"""
+    no_keys = f"""const keys = {keys}; const text = document.body.innerText;
+      return keys.filter(k => text.includes(k)).slice(0, 5);"""
+    await b.js("window.__boot = performance.timeOrigin;")
+    await b.js(set_lang % "'es'")
+    await b.until("document.documentElement.lang === 'es'", 15, "the page in Spanish")
+    assert await b.js("return window.__boot === performance.timeOrigin;"), "switching language reloaded the page"
+    nav = [(tab, es[key]) for tab, key in (("routes", "menu.routes"), ("workouts", "menu.workouts"),
+                                           ("devices", "menu.devices"), ("settings", "menu.rider"),
+                                           ("activities", "menu.activities"), ("group", "menu.group"),
+                                           ("events", "menu.events"))]
+    await b.until(" && ".join(f"document.querySelector('nav [data-tab={tab}]').textContent.includes({json.dumps(txt)})"
+                              for tab, txt in nav), 10, "Spanish tab names",
+                  diag="[...document.querySelectorAll('nav button')].map(x => x.textContent)")
+    await b.until(f"document.querySelector('#settings-form').textContent.includes({json.dumps(es['settings.language.label'])})",
+                  10, "the Rider tab in Spanish")
+    for tab, _ in nav:
+        await b.js(f"document.querySelector('nav [data-tab={tab}]').click();")
+        await asyncio.sleep(0.6)
+        shown = await b.js(no_keys)
+        assert not shown, f"translation keys shown on the {tab} tab: {shown}"
+        if shots:
+            await b.shot(shots / f"i18n-es-{tab}.png")
+    # the workout editor
+    await b.js("document.querySelector('nav [data-tab=workouts]').click(); document.querySelector('#btn-new-workout').click();")
+    await b.until("!document.querySelector('#workout-editor').classList.contains('hidden')", 10, "the workout editor in Spanish")
+    await asyncio.sleep(0.5)
+    assert not await b.js(no_keys), "translation keys shown in the workout editor"
+    if shots:
+        await b.shot(shots / "i18n-es-workout-editor.png")
+    await b.js("document.querySelector('#workout-editor [data-act=cancel]').click();")
+    # a short free ride: the HUD in Spanish
+    await b.js("""document.querySelector('nav [data-tab=routes]').click();
+      window.openride.app.workoutId = null; document.querySelector('#btn-ride').click();""")
+    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "Spanish ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 2", 40, "Spanish ride to move")
+    await asyncio.sleep(2)
+    hud = await b.js("return document.querySelector('#hud').innerText;")
+    assert es["hud.metric.cadence"] in hud, f"HUD not in Spanish: {hud[:300]}"
+    assert not await b.js(no_keys), "translation keys shown on the HUD"
+    if shots:
+        await b.shot(shots / "i18n-es-hud.png")
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 60, "Spanish summary")
+    await asyncio.sleep(0.5)
+    assert not await b.js(no_keys), "translation keys shown in the summary"
+    if shots:
+        await b.shot(shots / "i18n-es-summary.png")
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+    # and back to English
+    await b.js(set_lang % "'en'")
+    await b.until("document.documentElement.lang === 'en' && document.querySelector('nav [data-tab=routes]').textContent.includes("
+                  f"{json.dumps(en['menu.routes'])})", 15, "the page back in English")
+    print(f"  languages: switched to Español without reloading ({len(nav)} tabs, workout editor, HUD, summary), and back")
 async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: int) -> None:
     """Download a backup in the UI, restore it into a fresh openride, see the rides and routes."""
     downloads = workdir / "downloads"
@@ -973,7 +1076,7 @@ async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: 
     (home2 / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}))
     port = free_port()
     logf = open(workdir / "server2.log", "w+", encoding="utf-8")
-    srv = subprocess.Popen([sys.executable, "-m", "openride", "serve", "--sim", "--no-browser", "--port", str(port)],
+    srv = _spawn([sys.executable, "-m", "openride", "serve", "--sim", "--no-browser", "--port", str(port)],
                            env=dict(os.environ, OPENRIDE_HOME=str(home2), OPENRIDE_COMPANION_BIND="127.0.0.1"),
                            cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, text=True)
     tab = None
@@ -1020,6 +1123,9 @@ async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: 
 
 
 def main() -> int:
+    atexit.register(_reap)
+    for sig in (signal.SIGTERM, signal.SIGINT) + ((signal.SIGHUP,) if hasattr(signal, "SIGHUP") else ()):
+        signal.signal(sig, _on_signal)
     ap = argparse.ArgumentParser()
     ap.add_argument("--chrome")
     ap.add_argument("--shots", help="folder to save screenshots in")

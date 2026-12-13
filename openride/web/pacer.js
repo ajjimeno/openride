@@ -8,20 +8,23 @@
 // next pacer. The set-up for the next ride is kept in localStorage['openride.pacers'].
 import * as THREE from 'three';
 import { makeRider } from './rider.js';
+import { t, fmt, onLanguageChange } from './i18n.js';
 
 const MAX = 3;
 const STORE = 'openride.pacers';
 const KITS = [['#ffd60a', '#1d3557'], ['#4cc9f0', '#222222'], ['#c77dff', '#ffffff']];
+// label: t(`pacer.kind.${kind}`); unit: shown as is, or t(`pacer.unit.${unitKey}`)
 const KINDS = {
-  watts: { label: 'Power', unit: 'W', def: 200, step: 5 },
-  ftp: { label: '% of my FTP', unit: '%', def: 75, step: 1 },
-  wkg: { label: 'W/kg', unit: 'W/kg', def: 2.5, step: 0.1 },
-  speed: { label: 'Speed', unit: 'km/h', def: 30, step: 0.5 },
-  finish: { label: 'Finish time', unit: 'h:mm:ss', def: '1:00:00' },
-  workout: { label: 'Current workout', unit: '%', def: 100, step: 5 },
-  profile: { label: 'Rider profile', unit: '% FTP', def: 100, step: 5 },
-  activity: { label: 'My earlier ride', unit: '% speed', def: 100, step: 5 },
+  watts: { unit: 'W', def: 200, step: 5 },
+  ftp: { unit: '%', def: 75, step: 1 },
+  wkg: { unit: 'W/kg', def: 2.5, step: 0.1 },
+  speed: { unit: 'km/h', def: 30, step: 0.5 },
+  finish: { unitKey: 'hms', def: '1:00:00' },
+  workout: { unit: '%', def: 100, step: 5 },
+  profile: { unit: '% FTP', def: 100, step: 5 },
+  activity: { unitKey: 'pct_speed', def: 100, step: 5 },
 };
+const unitOf = (kd) => kd.unitKey ? t(`pacer.unit.${kd.unitKey}`) : kd.unit;
 const COLOUR = /^#[0-9a-f]{6}$/i;
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const kit = (p, i = 0) => Array.isArray(p.kit) && p.kit.length === 2 && p.kit.every(c => COLOUR.test(c)) ? p.kit : KITS[i % KITS.length];
@@ -34,7 +37,7 @@ export function gapText(p) {
     return a >= 60 ? `+${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}` : `+${a} s`;
   }
   const m = -p.gap_m;
-  return m >= 1000 ? `−${(m / 1000).toFixed(1)} km` : `−${Math.round(m)} m`;
+  return m >= 1000 ? `−${fmt.num(m / 1000, 1)} km` : `−${Math.round(m)} m`;
 }
 
 function loadSaved() {
@@ -137,12 +140,12 @@ export function initPacers({ world, send, toast, app }) {
       const k = kit(p, i);
       return `<div class="pc${i === sel ? ' sel' : ''}" data-id="${esc(p.id)}" data-i="${i}">
         <i style="background:${k[0]}"></i>
-        <span class="n" title="${esc(p.name)}">${esc(p.name)}<small>${esc(p.target)}${p.mode === 'wait' ? ' · waits' : ''}${p.draft ? ' · draft' : ''}</small></span>
-        <span class="g ${p.gap_m >= 0 ? 'behind' : 'ahead'}">${p.finish_s != null && p.gap_m >= 0 ? 'done' : esc(gapText(p))}</span>
+        <span class="n" title="${esc(p.name)}">${esc(p.name)}<small>${esc(p.target)}${p.mode === 'wait' ? ` · ${t('pacer.panel.waits')}` : ''}${p.draft ? ` · ${t('pacer.panel.draft')}` : ''}</small></span>
+        <span class="g ${p.gap_m >= 0 ? 'behind' : 'ahead'}">${p.finish_s != null && p.gap_m >= 0 ? t('pacer.panel.done') : esc(gapText(p))}</span>
         <span class="w">${p.power} W</span>
-        <button data-act="minus" title="5% easier (key ,)">−</button><button data-act="plus" title="5% harder (key .)">+</button>
-        <button data-act="remove" title="Remove this pacer">✕</button></div>`;
-    }).join('') + (live.length < MAX ? '<button class="pc-add" data-act="add" title="Add a pacer (key P)">+ Pacer</button>' : '');
+        <button data-act="minus" title="${esc(t('pacer.panel.easier'))}">−</button><button data-act="plus" title="${esc(t('pacer.panel.harder'))}">+</button>
+        <button data-act="remove" title="${esc(t('pacer.panel.remove'))}">✕</button></div>`;
+    }).join('') + (live.length < MAX ? `<button class="pc-add" data-act="add" title="${esc(t('pacer.panel.add_title'))}">${t('pacer.panel.add')}</button>` : '');
   }
   panel.addEventListener('click', (e) => {
     const b = e.target.closest('button'); const row = e.target.closest('.pc');
@@ -185,40 +188,40 @@ export function initPacers({ world, send, toast, app }) {
 
   function rowHtml(p, i, opt) {
     const kd = KINDS[p.kind] || KINDS.watts, k = kit(p, i);
-    const kinds = Object.entries(KINDS).map(([v, d]) => `<option value="${v}"${v === p.kind ? ' selected' : ''}>${d.label}</option>`).join('');
+    const kinds = Object.keys(KINDS).map(v => `<option value="${v}"${v === p.kind ? ' selected' : ''}>${t(`pacer.kind.${v}`)}</option>`).join('');
     let extra = '';
-    if (p.kind === 'finish') extra = `<select data-f="power"><option value="constant">constant power</option>
-      <option value="variable"${p.power === 'variable' ? ' selected' : ''}>harder on climbs</option></select>`;
+    if (p.kind === 'finish') extra = `<select data-f="power"><option value="constant">${t('pacer.dialog.constant')}</option>
+      <option value="variable"${p.power === 'variable' ? ' selected' : ''}>${t('pacer.dialog.variable')}</option></select>`;
     if (p.kind === 'profile') extra = opt.profiles.length
-      ? `<select data-f="ref">${opt.profiles.map(x => `<option value="${esc(x.id)}"${x.id === p.ref ? ' selected' : ''}>${esc(x.name)} · ${x.wkg} W/kg${x.is_bot ? ' (bot)' : ''}</option>`).join('')}</select>`
-      : '<span class="hint">No rider profiles yet (profiles.json)</span>';
-    if (p.kind === 'activity') extra = `<select data-f="ref"><option value="best">My best on this route</option>${opt.rides.map(x =>
-      `<option value="${esc(x.id)}"${x.id === p.ref ? ' selected' : ''}>${esc(x.label)}${x.finished ? '' : ` (${(x.distance_m / 1000).toFixed(1)} km)`}</option>`).join('')}</select>`;
+      ? `<select data-f="ref">${opt.profiles.map(x => `<option value="${esc(x.id)}"${x.id === p.ref ? ' selected' : ''}>${esc(x.name)} · ${fmt.dec(x.wkg, 2)} W/kg${x.is_bot ? ` ${t('pacer.dialog.bot')}` : ''}</option>`).join('')}</select>`
+      : `<span class="hint">${t('pacer.dialog.no_profiles')}</span>`;
+    if (p.kind === 'activity') extra = `<select data-f="ref"><option value="best">${t('pacer.dialog.my_best')}</option>${opt.rides.map(x =>
+      `<option value="${esc(x.id)}"${x.id === p.ref ? ' selected' : ''}>${esc(x.label)}${x.finished ? '' : ` (${fmt.num(x.distance_m / 1000, 1)} km)`}</option>`).join('')}</select>`;
     return `<div class="pc-row" data-i="${i}">
-      <input data-f="name" maxlength="24" placeholder="Name (optional)" value="${esc(p.name || '')}">
+      <input data-f="name" maxlength="24" placeholder="${esc(t('pacer.dialog.name_placeholder'))}" value="${esc(p.name || '')}">
       <select data-f="kind">${kinds}</select>
-      <label class="v"><input data-f="value" ${p.kind === 'finish' ? 'type="text" inputmode="numeric"' : `type="number" step="${kd.step}"`} value="${esc(p.value ?? kd.def)}"> <small>${kd.unit}</small></label>
+      <label class="v"><input data-f="value" ${p.kind === 'finish' ? 'type="text" inputmode="numeric"' : `type="number" step="${kd.step}"`} value="${esc(p.value ?? kd.def)}"> <small>${unitOf(kd)}</small></label>
       ${extra}
-      <select data-f="mode" title="Wait for me: it eases off when it gets too far ahead">
-        <option value="strict">strict</option><option value="wait"${p.mode === 'wait' ? ' selected' : ''}>waits for me</option></select>
-      <label class="v${p.mode === 'wait' ? '' : ' hidden'}">up to <input data-f="wait_s" type="number" min="5" max="120" value="${esc(p.wait_s || 20)}"> <small>s</small></label>
-      <span class="kit" title="Kit colours"><input type="color" data-f="kit0" value="${k[0]}"><input type="color" data-f="kit1" value="${k[1]}"></span>
-      <button data-act="del" title="Remove">✕</button></div>`;
+      <select data-f="mode" title="${esc(t('pacer.dialog.mode_title'))}">
+        <option value="strict">${t('pacer.dialog.strict')}</option><option value="wait"${p.mode === 'wait' ? ' selected' : ''}>${t('pacer.dialog.waits')}</option></select>
+      <label class="v${p.mode === 'wait' ? '' : ' hidden'}">${t('pacer.dialog.up_to')} <input data-f="wait_s" type="number" min="5" max="120" value="${esc(p.wait_s || 20)}"> <small>s</small></label>
+      <span class="kit" title="${esc(t('pacer.dialog.kit'))}"><input type="color" data-f="kit0" value="${k[0]}"><input type="color" data-f="kit1" value="${k[1]}"></span>
+      <button data-act="del" title="${esc(t('pacer.dialog.remove'))}">✕</button></div>`;
   }
 
   let draft = [];   // the rows being edited
   async function renderDialog() {
     const opt = await options();
     const rows = draft.map((p, i) => rowHtml(p, i, opt)).join('');
-    dlg.innerHTML = `<div class="box wide pacer-box"><h2>${duringRide ? 'Add a pacer' : 'Pacers'}</h2>
-      <p class="hint">Computer riders on your ride holding a target for you to follow, on your own bike's physics.
-        ${duringRide ? '' : `Up to ${MAX}; none means no pacers.`}</p>
-      <div id="pc-rows">${rows || '<p class="hint">No pacers.</p>'}</div>
-      <div class="row">${!duringRide && draft.length < MAX ? '<button data-act="new">+ Add pacer</button>' : ''}
-        <label class="pc-draft"><input type="checkbox" id="pc-draft"${saved.draft ? ' checked' : ''}> Draft behind pacers</label>
+    dlg.innerHTML = `<div class="box wide pacer-box"><h2>${duringRide ? t('pacer.dialog.title_add') : t('pacer.dialog.title')}</h2>
+      <p class="hint">${t('pacer.dialog.intro')}
+        ${duringRide ? '' : t('pacer.dialog.up_to_max', { max: MAX })}</p>
+      <div id="pc-rows">${rows || `<p class="hint">${t('pacer.dialog.none')}</p>`}</div>
+      <div class="row">${!duringRide && draft.length < MAX ? `<button data-act="new">${t('pacer.dialog.add_row')}</button>` : ''}
+        <label class="pc-draft"><input type="checkbox" id="pc-draft"${saved.draft ? ' checked' : ''}> ${t('pacer.dialog.draft')}</label>
         <span class="sep"></span>
-        ${duringRide ? '<button data-act="cancel">Cancel</button><button class="primary" data-act="go">Add</button>'
-          : '<button class="primary" data-act="done">Done</button>'}</div></div>`;
+        ${duringRide ? `<button data-act="cancel">${t('pacer.dialog.cancel')}</button><button class="primary" data-act="go">${t('pacer.dialog.add')}</button>`
+          : `<button class="primary" data-act="done">${t('pacer.dialog.done')}</button>`}</div></div>`;
   }
   function readRows() {
     dlg.querySelectorAll('.pc-row').forEach(row => {
@@ -243,7 +246,7 @@ export function initPacers({ world, send, toast, app }) {
 
   async function openDialog(ride = false) {
     duringRide = ride;
-    if (ride && live.length >= MAX) { toast(`At most ${MAX} pacers`); return; }
+    if (ride && live.length >= MAX) { toast(t('pacer.toast.at_most', { count: MAX })); return; }
     draft = ride ? [newRow(live.length)] : saved.list.map(p => ({ ...p }));
     await renderDialog();
     dlg.classList.remove('hidden');
@@ -294,6 +297,12 @@ export function initPacers({ world, send, toast, app }) {
   $('#btn-pacer-hud').onclick = () => openDialog(true);
   updateButton();
 
+  // a new language: the panel and an open dialog draw again
+  onLanguageChange(() => {
+    renderPanel();
+    if (!dlg.classList.contains('hidden')) { readRows(); renderDialog(); }
+  });
+
   return {
     view,
     // the pacers to start the next ride with
@@ -326,10 +335,10 @@ export function initPacers({ world, send, toast, app }) {
     summaryBlock(s) {
       const ps = Array.isArray(s.pacers) ? s.pacers : [];
       if (!ps.length) return '';
-      const fmt = (x) => { x = Math.round(Math.abs(x)); return `${Math.floor(x / 3600) ? Math.floor(x / 3600) + ':' : ''}${String(Math.floor(x % 3600 / 60)).padStart(Math.floor(x / 3600) ? 2 : 1, '0')}:${String(x % 60).padStart(2, '0')}`; };
-      return `<h3>Pacers</h3><table class="iv pacer-res"><tr><th>Pacer</th><th>Target</th><th>Pacer at the end</th><th>You</th></tr>${ps.map(p =>
-        `<tr><td>${esc(p.name)}</td><td>${esc(p.target)}</td><td>${p.finish_s != null ? fmt(p.finish_s) : `${(Math.abs(p.gap_m) / 1000).toFixed(2)} km ${p.gap_m >= 0 ? 'ahead' : 'behind'}`}</td>
-        <td class="${p.vs_s == null ? '' : p.vs_s > 0 ? 'behind' : 'ahead'}">${p.vs_s == null ? '--' : `${fmt(p.vs_s)} ${p.vs_s > 0 ? 'slower' : 'faster'}`}</td></tr>`).join('')}</table>`;
+      const clock = (x) => { x = Math.round(Math.abs(x)); return `${Math.floor(x / 3600) ? Math.floor(x / 3600) + ':' : ''}${String(Math.floor(x % 3600 / 60)).padStart(Math.floor(x / 3600) ? 2 : 1, '0')}:${String(x % 60).padStart(2, '0')}`; };
+      return `<h3>${t('pacer.dialog.title')}</h3><table class="iv pacer-res"><tr><th>${t('pacer.summary.pacer')}</th><th>${t('pacer.summary.target')}</th><th>${t('pacer.summary.at_end')}</th><th>${t('pacer.summary.you')}</th></tr>${ps.map(p =>
+        `<tr><td>${esc(p.name)}</td><td>${esc(p.target)}</td><td>${p.finish_s != null ? clock(p.finish_s) : t(p.gap_m >= 0 ? 'pacer.summary.km_ahead' : 'pacer.summary.km_behind', { km: fmt.num(Math.abs(p.gap_m) / 1000, 2) })}</td>
+        <td class="${p.vs_s == null ? '' : p.vs_s > 0 ? 'behind' : 'ahead'}">${p.vs_s == null ? '--' : t(p.vs_s > 0 ? 'pacer.summary.slower' : 'pacer.summary.faster', { time: clock(p.vs_s) })}</td></tr>`).join('')}</table>`;
     },
   };
 }

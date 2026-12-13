@@ -28,6 +28,7 @@ from xml.sax.saxutils import escape
 import aiohttp
 from aiohttp.abc import AbstractResolver
 
+from .i18n import CodedError
 from .routing import track_gpx
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -37,8 +38,8 @@ USER_AGENT = "openride/0.1 (open-source indoor cycling; route import)"
 STRAVA_API = "https://www.strava.com/api/v3"
 
 
-class LinkError(Exception):
-    """Something the rider can act on (shown as is)."""
+class LinkError(CodedError):
+    """Something the rider can act on (shown as is; ``code`` translates it in the browser)."""
 
 
 # ------------------------------------------------------------------ addresses --
@@ -72,9 +73,9 @@ class PublicResolver(AbstractResolver):
     async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET):
         ips = await self._resolve(host, port)
         if not ips:
-            raise LinkError(f"{host} has no address")
+            raise LinkError(f"{host} has no address", "link_no_address", host=host)
         if not all(is_public(ip) for ip in ips):
-            raise LinkError("links to this computer or your local network can't be imported")
+            raise LinkError("links to this computer or your local network can't be imported", "link_local")
         return [{"hostname": host, "host": ip, "port": port, "family": socket.AF_INET6 if ":" in ip else socket.AF_INET,
                  "proto": 0, "flags": socket.AI_NUMERICHOST} for ip in ips]
 
@@ -90,27 +91,27 @@ def check_url(url: str) -> str:
         u = urlsplit(url)
         port = u.port
     except ValueError:
-        raise LinkError("that isn't a valid link") from None
+        raise LinkError("that isn't a valid link", "link_invalid") from None
     if u.scheme not in ("http", "https"):
-        raise LinkError("only http:// and https:// links can be imported")
+        raise LinkError("only http:// and https:// links can be imported", "link_scheme")
     host = (u.hostname or "").strip(".").lower()
     if not host:
-        raise LinkError("that isn't a valid link")
+        raise LinkError("that isn't a valid link", "link_invalid")
     if u.username or u.password:
-        raise LinkError("links with a user name or password can't be imported")
+        raise LinkError("links with a user name or password can't be imported", "link_credentials")
     if port is not None and not 1 <= port <= 65535:
-        raise LinkError("that isn't a valid link")
+        raise LinkError("that isn't a valid link", "link_invalid")
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa")):
-        raise LinkError("links to this computer or your local network can't be imported")
+        raise LinkError("links to this computer or your local network can't be imported", "link_local")
     try:
         ipaddress.ip_address(host)
         literal = True
     except ValueError:
         literal = False
     if literal and not is_public(host):
-        raise LinkError("links to this computer or your local network can't be imported")
+        raise LinkError("links to this computer or your local network can't be imported", "link_local")
     if not literal and re.fullmatch(r"[0-9.]+|0x[0-9a-f.x]+", host):   # 2130706433, 0x7f.1...
-        raise LinkError("that isn't a valid link")
+        raise LinkError("that isn't a valid link", "link_invalid")
     return url
 
 
@@ -137,20 +138,21 @@ class Fetcher:
         except LinkError:
             raise
         except (asyncio.TimeoutError, TimeoutError):
-            raise LinkError("the site took too long to answer") from None
+            raise LinkError("the site took too long to answer", "link_timeout") from None
         except aiohttp.ClientConnectorError as e:
             if isinstance(getattr(e, "os_error", None), LinkError):
                 raise e.os_error from None
-            raise LinkError("couldn't reach the site (offline?)") from None
+            raise LinkError("couldn't reach the site (offline?)", "link_unreachable") from None
         except (aiohttp.ClientError, OSError) as e:
             inner = e.__cause__ or e.__context__
             if isinstance(inner, LinkError):
                 raise inner from None
             raise LinkError(f"couldn't download the link ({type(e).__name__})") from None
 
-    def _too_big(self) -> str:
+    def _too_big(self) -> LinkError:
         mb = self.max_bytes / (1024 * 1024)
-        return f"the file is larger than {mb:g} MB" if mb >= 1 else f"the file is larger than {self.max_bytes // 1024} KB"
+        size = f"{mb:g} MB" if mb >= 1 else f"{self.max_bytes // 1024} KB"
+        return LinkError(f"the file is larger than {size}", "link_too_big", size=size)
 
     async def _get(self, http, url, headers):
         origin = None
@@ -164,14 +166,14 @@ class Fetcher:
                     url = urljoin(url, r.headers["Location"])
                     continue
                 if r.content_length is not None and r.content_length > self.max_bytes:
-                    raise LinkError(self._too_big())
+                    raise self._too_big()
                 body = bytearray()
                 async for chunk in r.content.iter_chunked(65536):
                     body += chunk
                     if len(body) > self.max_bytes:
-                        raise LinkError(self._too_big())
+                        raise self._too_big()
                 return r.status, str(r.url), bytes(body)
-        raise LinkError("too many redirects")
+        raise LinkError("too many redirects", "link_redirects")
 
 
 # ------------------------------------------------------------------- providers --
@@ -191,7 +193,7 @@ def classify(url: str) -> tuple[str, dict]:
             return "strava", {"kind": m.group(1), "id": m.group(2)}
     if host == "strava.app.link":
         raise LinkError("that's a Strava app share link: open it, then copy the strava.com/routes/... "
-                        "or strava.com/activities/... address from the browser")
+                        "or strava.com/activities/... address from the browser", "link_strava_app")
     if re.fullmatch(r"(www\.)?komoot\.(com|de)", host):
         m = re.search(r"/tour/(\d+)", path)
         if m:
@@ -211,7 +213,7 @@ def komoot_track(body: dict) -> tuple[str, list]:
         pts = [(float(p["lat"]), float(p["lng"]), float(p["alt"]) if p.get("alt") is not None else None) for p in items]
     except (KeyError, TypeError, ValueError):
         raise LinkError("Komoot didn't share this tour's track: open it on komoot.com, "
-                        "choose Download → GPX file, and import the file") from None
+                        "choose Download → GPX file, and import the file", "link_komoot_private") from None
     return str(body.get("name") or ""), pts
 
 
@@ -236,20 +238,21 @@ async def fetch_track(url: str, fetcher: Fetcher, strava_token: Optional[StravaT
         status, _, body = await fetcher.get(f"https://ridewithgps.com/{d['kind']}/{d['id']}.gpx{q}")
         if status in (401, 403, 404) or (status == 200 and not looks_like_track(body)):
             raise LinkError("RideWithGPS doesn't share this route publicly: make it public (or use its "
-                            "privacy link), or export the GPX on ridewithgps.com and import the file")
+                            "privacy link), or export the GPX on ridewithgps.com and import the file", "link_rwgps_private")
         if status != 200:
-            raise LinkError(f"RideWithGPS answered {status}")
+            raise LinkError(f"RideWithGPS answered {status}", "link_rwgps_status", status=status)
         return body, f"RideWithGPS {d['kind'][:-1]} {d['id']}"
     if kind == "strava":
         if strava_token is None:
-            raise LinkError("connect Strava first (Rider tab → Connect Strava) to import Strava routes and rides")
+            raise LinkError("connect Strava first (Rider tab → Connect Strava) to import Strava routes and rides",
+                            "link_strava_connect")
         token = await strava_token()
         auth = {"Authorization": f"Bearer {token}"}
         if d["kind"] == "routes":
             status, _, body = await fetcher.get(f"{STRAVA_API}/routes/{d['id']}/export_gpx", auth)
             _strava_status(status, "route")
             if not looks_like_track(body):
-                raise LinkError("Strava didn't send a GPX for this route")
+                raise LinkError("Strava didn't send a GPX for this route", "link_strava_no_gpx")
             return body, f"Strava route {d['id']}"
         status, _, meta = await fetcher.get(f"{STRAVA_API}/activities/{d['id']}", auth)
         _strava_status(status, "activity")
@@ -296,9 +299,9 @@ def _strava_status(status: int, what: str) -> None:
         return
     if status == 401:
         raise LinkError(f"Strava didn't allow reading this {what}: press Connect Strava again (Rider tab) "
-                        "and allow reading your routes and activities")
+                        "and allow reading your routes and activities", f"link_strava_denied_{what}")
     if status in (403, 404):
-        raise LinkError(f"Strava couldn't find this {what}, or it's private to someone else")
+        raise LinkError(f"Strava couldn't find this {what}, or it's private to someone else", f"link_strava_missing_{what}")
     if status == 429:
-        raise LinkError("Strava's rate limit was reached: try again in 15 minutes")
-    raise LinkError(f"Strava answered {status}")
+        raise LinkError("Strava's rate limit was reached: try again in 15 minutes", "link_strava_rate")
+    raise LinkError(f"Strava answered {status}", "link_strava_status", status=status)

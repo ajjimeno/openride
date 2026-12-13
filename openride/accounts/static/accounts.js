@@ -12,7 +12,9 @@
     label.className = "check show";
     label.htmlFor = box.id;
     var text = document.createElement("span");
-    text.textContent = fields.length > 1 ? "Show passwords" : "Show password";
+    // the label in the page's language: set on <body> by the server (pages.py layout)
+    var d = document.body.dataset;
+    text.textContent = fields.length > 1 ? (d.showPasswords || "Show passwords") : (d.showPassword || "Show password");
     label.appendChild(box);
     label.appendChild(text);
     var last = fields[fields.length - 1];

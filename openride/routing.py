@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Callable
 
 from .geo import haversine
+from .i18n import CodedError
 
 log = logging.getLogger("openride.routing")
 
@@ -45,7 +46,7 @@ CACHE_VERSION = 1
 LatLon = tuple[float, float]
 
 
-class RoutingError(Exception):
+class RoutingError(CodedError):
     pass
 
 
@@ -69,9 +70,9 @@ def check_point(p) -> LatLon:
     try:
         lat, lon = float(p[0]), float(p[1])
     except (TypeError, ValueError, IndexError, KeyError):
-        raise BadPoint("a point is [lat, lon]") from None
+        raise BadPoint("a point is [lat, lon]", "routing_bad_point") from None
     if not (math.isfinite(lat) and math.isfinite(lon) and -85 <= lat <= 85 and -180 <= lon <= 180):
-        raise BadPoint("a point is outside the map")
+        raise BadPoint("a point is outside the map", "routing_off_map")
     return lat, lon
 
 
@@ -102,9 +103,9 @@ def parse_answer(body: dict, osrm: bool) -> list[LatLon]:
             coords = body["features"][0]["geometry"]["coordinates"]
         pts = [(float(c[1]), float(c[0])) for c in coords]
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
-        raise RoutingError("the routing service sent an answer openride doesn't understand") from None
+        raise RoutingError("the routing service sent an answer openride doesn't understand", "routing_bad_answer") from None
     if len(pts) < 2:
-        raise RoutingError("no route between those points")
+        raise RoutingError("no route between those points", "routing_no_route")
     return pts
 
 
@@ -117,9 +118,9 @@ def _http_get(url: str) -> bytes:
         msg = e.read(300).decode("utf-8", "replace").strip().splitlines()
         raise RoutingError(f"the routing service could not route this leg: {msg[0] if msg else e.code}") from None
     except (OSError, ValueError) as e:
-        raise RoutingError(f"the routing service is unreachable ({type(e).__name__})") from None
+        raise RoutingError(f"the routing service is unreachable ({type(e).__name__})", "routing_unreachable") from None
     if len(data) > MAX_ANSWER:
-        raise RoutingError("the routing service's answer is too large")
+        raise RoutingError("the routing service's answer is too large", "routing_too_large")
     return data
 
 
@@ -145,7 +146,8 @@ class Router:
         Raises RoutingError when the road can't be routed (the caller may draw a straight line)."""
         a, b = _round(check_point(a)), _round(check_point(b))
         if haversine(a[0], a[1], b[0], b[1]) > MAX_LEG_KM * 1000:
-            raise BadPoint(f"legs longer than {MAX_LEG_KM} km can't be routed: add a point in between")
+            raise BadPoint(f"legs longer than {MAX_LEG_KM} km can't be routed: add a point in between", "routing_leg_too_long",
+                               km=MAX_LEG_KM)
         base, profile = self.settings_fn()
         base = (base or "").strip()
         if mode == "straight" or not base:
@@ -178,7 +180,7 @@ class Router:
         try:
             body = json.loads(data)
         except ValueError:
-            raise RoutingError("the routing service sent an answer openride doesn't understand") from None
+            raise RoutingError("the routing service sent an answer openride doesn't understand", "routing_bad_answer") from None
         pts = parse_answer(body, osrm)
         # the road's ends are where the clicks snapped to: join them to the clicks exactly
         if haversine(*a, *pts[0]) > 0.5:

@@ -582,3 +582,18 @@ def test_migration_keeps_last_logins(tmp_path):
     s = db.Store(path)
     assert s.user(1)["last_login_at"] == 200 and s.user(1)["admin_granted_at"] is None
     s.close()
+
+
+def test_the_new_pages_in_spanish(tmp_path):
+    async def test(e):
+        rider, uid, _ = await setup(e)
+        await e.post("/admin/invite", form_at="/admin", email="guest@example.com")
+        html = ""
+        for url in ("/admin", "/admin?only=admins", f"/admin/accounts/{uid}", f"/admin/accounts/{e.user('guest@example.com')['id']}",
+                    "/admin/mail", link(e, "/welcome")):
+            r = await e.c.get(url + ("&" if "?" in url else "?") + "lang=es")
+            html += await r.text()
+        assert "Servidor de correo" in html and "Invitar a alguien" in html and "Configura tu cuenta" in html
+        assert "buzón local de pruebas" in html and "Más recientes primero" in html
+        assert not re.search(r"\b(accounts|mail)\.[a-z_]+\.[a-z_]+", html)       # no key shown untranslated
+    admin_run(test, tmp_path)
