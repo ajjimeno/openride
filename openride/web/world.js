@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { Sky } from './vendor/Sky.js';
 import { makeRider, figureGeometry } from './rider.js';
 import { lodPlan, safeColor } from './race.js';
+import { kitLook } from './look.js';
+import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 
 const R = 6378137;
 const NEAR_Z = 14, NEAR_SEGS = 128, NEAR_IMG_Z = 16;
@@ -25,8 +27,11 @@ export const QUALITY = {
   high:   { nearRadius: 2, farRadius: 3, horizonRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500, clouds: true },
 };
 const ROAD_HALF = 3.2;
-// competitions: detailed models, instanced figures and name tags at most (level of detail)
-const RACE_FULL = 24, RACE_MAX = 150, RACE_TAGS = 12, RACE_VIEW_M = 2000;
+// competitions: instanced figures and name tags at most; how many rider models depends on the
+// graphics quality (lod.js LOD_BANDS full)
+const GROUP_ADD_M = 2000, GROUP_DROP_M = 2200;   // group riders: drawn within / dropped past
+const RACE_MAX = 150, RACE_TAGS = 12, RACE_VIEW_M = 2000;
+const _lodC = new THREE.Vector3(), _lodS = new THREE.Sphere(), _lodM = new THREE.Matrix4();
 
 const merc = (lon, lat) => [R * lon * Math.PI / 180,
   R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
@@ -659,6 +664,10 @@ export class World {
     // rider detail per preset (rider.js); our own rider may use ~/.openride/models/rider.glb
     this.riderDetail = this.q.rider || 'high';
     this.rider = makeRider({ detail: this.riderDetail, model: true });
+    // the other riders: detail, shadows and animation rate by distance from the camera (lod.js)
+    this.lod = lodBands(QUALITY[quality] ? quality : 'medium');
+    this.lodFrustum = new THREE.Frustum();
+    this.lodNow = { ...this.lod }; this.lodDists = [];      // this frame's bands; last frame's distances
     this.scene.add(this.rider);
 
     this.near = new Map(); this.far = new Map(); this.horizon = new Map();
@@ -701,17 +710,9 @@ export class World {
   // Ghost rider: a translucent second cyclist replaying an earlier ride, half a lane over.
   setGhost(on) {
     if (on && !this.ghost) {
-      this.ghost = makeRider({ detail: this.riderDetail });
-      this.ghost.userData.setKit('#8fd8ff', '#2b6f99');
-      const faded = new Set();   // meshes share materials: fade each material once
-      this.ghost.traverse(o => {
-        if (!o.material) return;
-        o.castShadow = false;
-        if (faded.has(o.material)) return;
-        faded.add(o.material);
-        o.material.transparent = true; o.material.depthWrite = false;
-        o.material.opacity = (o.material.opacity ?? 1) * 0.45;
-      });
+      // translucent at every detail level (rider.js fade), no shadow
+      this.ghost = makeRider({ detail: 'low', fade: 0.45, look: kitLook('#8fd8ff', '#2b6f99') });
+      this.ghostLod = {};
       this.ghost.renderOrder = 2;
       this.scene.add(this.ghost);
     }
@@ -754,17 +755,18 @@ export class World {
     if (!this.others) this.others = new Map();
     const now = performance.now() / 1000, seen = new Set();
     for (const r of list || []) {
-      if (Math.abs(r.gap_m) > 2000) continue;      // too far away to see
-      seen.add(r.id);
       let o = this.others.get(r.id);
+      // too far away to see: drawn from 2 km, dropped past 2.2 km (no rebuild at every message
+      // from a rider riding at the edge)
+      if (Math.abs(r.gap_m) > (o ? GROUP_DROP_M : GROUP_ADD_M)) continue;
+      seen.add(r.id);
       if (!o) {
         if (this.others.size >= 24) continue;
         const [k1, k2] = groupKit(r.id);
-        const obj = makeRider({ lod: { near: this.riderDetail, far: 'low', at: 40 } });
-        obj.userData.setKit(k1, k2);
+        const obj = makeRider({ detail: 'low', look: kitLook(k1, k2) });   // detail: driveRider
         obj.add(nameTag(r.name, k1));
         this.scene.add(obj);
-        o = { obj, dist: r.distance, target: r.distance, speed: 0, name: r.name,
+        o = { obj, dist: r.distance, target: r.distance, speed: 0, name: r.name, lod: {},
               lane: (0.45 + 0.55 * (hashId(r.id) % 3)), dirKey: 'odir_' + r.id };
         this.others.set(r.id, o);
       }
@@ -781,14 +783,15 @@ export class World {
     }
     for (const [id, o] of this.others) {
       if (seen.has(id)) continue;
-      this.scene.remove(o.obj);
+      this.dropRider(o.obj);
       delete this[o.dirKey];
       this.others.delete(id);
     }
   }
 
   // Competition (docs/racing.md RaceView): every competitor on the road near the camera's
-  // subject. The nearest RACE_FULL get the full rider model (a pool, re-kitted when reused),
+  // subject. The nearest lod.full get a rider model (a pool, re-kitted when reused; its detail
+  // by distance, driveRider),
   // the rest up to RACE_MAX share one instanced low-poly figure (one draw call); name tags with
   // the category colour on the nearest RACE_TAGS, the followed rider and me. `follow` is who
   // the camera follows (null or me: my own rider). Called with each view (2-4 times a second).
@@ -828,6 +831,7 @@ export class World {
       this.preview = false;
     }
     const seen = new Set();
+    const lap = this.geo && this.geo.loop ? this.geo.length : 0;    // loop races: lapped riders are beside you
     let waiting = 0;
     const nWaiting = rows.filter(r => r.state === 'waiting' && r.id !== me).length;
     for (const r of rows) {
@@ -837,15 +841,18 @@ export class World {
         const k = waiting++, row = Math.floor(k / 6);
         d = this.geo && this.geo.loop ? -row * 2.2 : (Math.floor((nWaiting - 1) / 6) - row) * 2.2; lane = -2.5 + (k % 6);
       } else lane = this.lane - Math.sign(this.lane) * (0.3 + 0.5 * (hashId(r.id) % 6));
-      if (Math.abs(d - subj) > RACE_VIEW_M && r.id !== this.follow) continue;
+      if (Math.abs(roadGap(d, subj, lap)) > RACE_VIEW_M && r.id !== this.follow) continue;
       seen.add(r.id);
       let o = this.racers.get(r.id);
       if (!o) {
-        o = { id: r.id, dist: d, target: d, model: null, tag: null, inst: false, placed: false, pos: new THREE.Vector3() };
+        o = { id: r.id, dist: d, target: d, model: null, tag: null, inst: false, placed: false, pos: new THREE.Vector3(), lod: {} };
         this.racers.set(r.id, o);
       }
       const kit = Array.isArray(r.kit) && r.kit.length === 2 ? r.kit.map(c => safeColor(c, null)) : [];
       o.kit = kit[0] && kit[1] ? kit : groupKit(r.id);
+      // a whole look if the race server sends one (rider.js validates it), else the kit
+      o.look = r.look && typeof r.look === 'object' ? r.look : null;
+      o.lookKey = o.look ? JSON.stringify(o.look) : o.kit.join();
       o.name = r.name || ''; o.color = safeColor(r.color, o.kit[0]); o.lane = lane;
       o.speed = r.state === 'racing' ? (r.speed_kmh || 0) / 3.6 : 0;
       o.cadence = o.speed > 0.5 && r.power > 15 ? 86 : 0;
@@ -857,9 +864,9 @@ export class World {
 
     // detail goes to riders near the chase camera (~6 m behind the subject); riders behind
     // the camera count three times as far (mostly out of view)
-    const score = (o) => { const g = o.target - (subj - 6); return g < 0 ? -3 * g : g; };
+    const score = (o) => { const g = roadGap(o.target, subj - 6, lap); return g < 0 ? -3 * g : g; };
     const plan = lodPlan([...this.racers.values()].map(o => ({ id: o.id, gap: score(o) })), {
-      follow: this.follow, full: RACE_FULL, max: RACE_MAX, tags: RACE_TAGS,
+      follow: this.follow, full: this.lod.full, max: RACE_MAX, tags: RACE_TAGS,
       hasModel: [...this.racers.values()].filter(o => o.model).map(o => o.id) });
     const inst = new Set(plan.instanced);
     for (const o of this.racers.values()) {
@@ -868,11 +875,15 @@ export class World {
     }
     for (const o of this.racers.values()) {
       if (plan.full.has(o.id) && !o.model) {
-        o.model = this.racePool.pop() || makeRider();
+        o.model = this.racePool.pop() || makeRider({ detail: 'low' });
         if (!o.model.parent) this.scene.add(o.model);
         o.model.visible = true; o.dir = null;
       }
-      if (o.model && o.model.userData.kit !== o.kit.join()) { o.model.userData.setKit(o.kit[0], o.kit[1]); o.model.userData.kit = o.kit.join(); }
+      // a pooled model may have been someone else's: their whole look goes, not only the kit
+      if (o.model && o.model.userData.lookKey !== o.lookKey) {
+        o.model.userData.setLook(o.look || kitLook(o.kit[0], o.kit[1]));
+        o.model.userData.lookKey = o.lookKey;
+      }
       o.inst = inst.has(o.id);
       o.col = (o.col || new THREE.Color()).set(o.kit[0]);
       if (plan.tags.has(o.id) && !o.tag) { o.tag = nameTag(o.name, o.color); this.scene.add(o.tag); }
@@ -881,6 +892,12 @@ export class World {
     const mine = me && rows.find(r => r.id === me);
     if (mine && !this.meTag) { this.meTag = nameTag(mine.name || 'You', safeColor(mine.color, '#ff6a13')); this.rider.add(this.meTag); }
     if (this.meTag) this.meTag.visible = !!this.follow;
+  }
+  // a group rider or pacer gone for good: off the scene with its materials, textures and tags
+  dropRider(obj) {
+    this.scene.remove(obj);
+    obj.traverse(c => { if (c.isSprite) { c.material.map?.dispose(); c.material.dispose(); } });
+    obj.userData.dispose();
   }
   dropTag(o) { this.scene.remove(o.tag); o.tag.material.map.dispose(); o.tag.material.dispose(); o.tag = null; }
   dropRacer(o) {
@@ -1350,6 +1367,10 @@ export class World {
   frame() {
     const dt = Math.min(0.1, this.clock.getDelta());
     if (this.geo) {
+      // last frame's view, for the other riders' level of detail (the camera moves little in a frame)
+      this.lodFrustum.setFromProjectionMatrix(_lodM.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+      budgetBands(this.lod, this.lodDists, this.lodNow);
+      this.lodDists.length = 0;
       if (this.targetDist !== undefined && !this.preview) {
         // extrapolate with speed, gently pulled toward the server's distance
         this.dist += this.speed * dt + (this.targetDist - this.dist) * Math.min(1, dt * 1.5);
@@ -1364,15 +1385,14 @@ export class World {
         const g = this.placeRider(this.ghost, this.ghostDist, this.lane - Math.sign(this.lane) * 0.9, 'ghostDir', dt).grade;
         // the ghost freewheels where we would (fast and downhill)
         const coast = this.ghostSpeed > 12 && g < -0.03;
-        this.ghost.userData.update(this.ghostSpeed, this.ghostSpeed > 0.5 && !coast ? 88 : 0, dt, g, 3);
+        this.driveRider(this.ghost, this.ghostLod, dt, this.ghostSpeed, this.ghostSpeed > 0.5 && !coast ? 88 : 0, g, 3);
       }
       if (this.others) for (const o of this.others.values()) {
         o.dist += o.speed * dt + (o.target - o.dist) * Math.min(1, dt * 1.5);
         o.target += o.speed * dt;
         // the other riders keep toward the middle of the road from us, in their own line
         const g = this.placeRider(o.obj, o.dist, this.lane - Math.sign(this.lane) * o.lane, o.dirKey, dt).grade;
-        o.obj.userData.update(o.speed, o.cadence, dt, g, o.wkg);
-        if (o.obj.userData.lod) o.obj.userData.lod(this.camera);
+        this.driveRider(o.obj, o.lod, dt, o.speed, o.cadence, g, o.wkg);
       }
       for (const x of this.extras) x.frame(dt);
       let subj = null;
@@ -1390,6 +1410,24 @@ export class World {
     this.renderer.render(this.scene, this.camera);
   }
 
+  // Another rider on the road (race, group ride, pacer, ghost; not our own): pick its detail and
+  // shadow by distance from the camera and animate it, less often far away and out of view.
+  // `st` keeps its state between frames ({} to start). Returns the distance from the camera.
+  driveRider(obj, st, dt, speed, cadence, grade = 0, wkg = 3) {
+    const U = obj.userData, B = this.lodNow, dist = this.camera.position.distanceTo(obj.position);
+    // in view, with a few metres to spare: a rider coming past from behind the camera is at
+    // its detail before it shows (out of view riders count three times as far: low, no shadow)
+    _lodS.set(_lodC.copy(obj.position).setY(obj.position.y + 0.9), 4);
+    const inView = this.lodFrustum.intersectsSphere(_lodS), eff = inView ? dist : dist * 3;
+    this.lodDists.push(eff);
+    U.setDetail(pickDetail(U.detail, eff, B, this.riderDetail));
+    st.shadow = U.detail === 'high' && pickShadow(st.shadow, eff, B);
+    U.setShadow(st.shadow);
+    const step = animStep(st, dt, eff, inView, B);
+    if (step >= 0) U.update(speed, cadence, step, grade, wkg);
+    return dist;
+  }
+
   // Move every competitor; returns the followed one (the camera's subject) if it is on screen.
   frameRace(dt) {
     const dm = this.raceDummy, im = this.raceInst;
@@ -1402,7 +1440,7 @@ export class World {
       if (!obj) continue;                      // beyond RACE_MAX: not drawn
       const pl = this.placeRider(obj, o.dist, o.lane, 'dir', dt, o);
       o.pos.copy(obj.position); o.dirV = pl.dir;
-      if (o.model) o.model.userData.update(o.speed, o.cadence, dt, pl.grade, o.wkg);
+      if (o.model) this.driveRider(o.model, o.lod, dt, o.speed, o.cadence, pl.grade, o.wkg);
       else if (n < RACE_MAX) { dm.updateMatrix(); im.setMatrixAt(n, dm.matrix); im.setColorAt(n, o.col); n++; }
       if (o.tag) {
         o.tag.position.copy(o.pos); o.tag.position.y += 2.55;
