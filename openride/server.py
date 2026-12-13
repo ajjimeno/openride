@@ -41,7 +41,7 @@ from .segments import find_climbs
 from .session import RideSession, update_race_summary
 from .tiles import BING_SOURCE, CesiumBing, DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
-from . import workout_editor
+from . import workout_editor, workout_formats
 from . import zones
 
 log = logging.getLogger("openride.server")
@@ -323,9 +323,15 @@ class App:
         async for part in reader:
             if part.name != "file":
                 continue
-            data = await part.read(decode=False)
+            data = bytearray()
+            while len(data) <= workout_formats.FILE_MAX:
+                chunk = await part.read_chunk(65536)
+                if not chunk:
+                    break
+                data += chunk
             try:
-                w = self.workouts.add(data, source=f"upload:{part.filename or ''}")
+                zwo = workout_formats.to_zwo_bytes(part.filename or "", bytes(data), self.settings.ftp_w)
+                w = self.workouts.add(zwo, source=f"upload:{part.filename or ''}")
                 added.append({"id": w["id"], "name": w["name"]})
             except WorkoutError as e:
                 errors.append(f"{part.filename}: {e}")
@@ -1278,7 +1284,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/workouts", core.upload_workout)
     r.add_post("/api/workouts/import-zwift", core.import_zwift_workouts)
     r.add_delete("/api/workouts/{id}", core.delete_workout)
-    workout_editor.add_routes(r, core.workouts)
+    workout_editor.add_routes(r, core.workouts, lambda: core.settings.ftp_w)
     r.add_get("/api/settings", core.get_settings)
     r.add_put("/api/settings", core.put_settings)
     r.add_get("/api/activities", core.list_activities)
