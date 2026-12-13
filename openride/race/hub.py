@@ -1176,6 +1176,8 @@ class RaceHub:
             p = stored
         else:
             p = replace(p, id=rid)
+            if not trusted:
+                p = replace(p, category=None)      # a fixed category only from the ProfileStore
             if identity is not None and identity.name:
                 p = replace(p, name=identity.name)        # the account's name: no impersonating
             if not trusted:
