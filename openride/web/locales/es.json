@@ -1,0 +1,18 @@
+{
+  "common": {
+    "save": "Guardar",
+    "saved": "Guardado",
+    "cancel": "Cancelar",
+    "delete": "Borrar",
+    "close": "Cerrar"
+  },
+  "settings": {
+    "language": {
+      "label": "Idioma",
+      "auto": "Automático (el del navegador)"
+    }
+  },
+  "errors": {
+    "unknown": "Algo ha fallado"
+  }
+}

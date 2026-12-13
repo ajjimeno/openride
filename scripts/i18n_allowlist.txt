@@ -1,0 +1,5 @@
+# Text scripts/i18n_check.py flags as hard-coded English that really stays the same in every
+# language (brands, units, examples, symbols). One per line:
+#   <file glob> :: <exact text, whitespace collapsed; ${...} written as {…}>
+#   <file glob> :: <start of the text>*
+# Keep it short: most flagged text should get a key instead.

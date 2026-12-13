@@ -157,6 +157,9 @@ class Settings:
     # they unlock. Off: none of it shows and nothing of it is computed.
     motivation_enabled: bool = True
 
+    # Language of the app: "auto" (the browser's), or a code with a file in web/locales ("en", "es").
+    language: str = "auto"
+
     # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
     # set (the app then fills it from the jersey colours it used to keep in the browser).
     look: dict = field(default_factory=dict)

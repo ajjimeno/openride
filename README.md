@@ -124,6 +124,20 @@ on the bars, stay the same; the model's bones are turned to follow them. The mod
 If the file is missing or a bone can't be found, the built-in rider is used (the browser
 console says why). Your look's kit colours don't apply to a model's own textures.
 
+## Languages
+
+openride speaks **English** and **Spanish** (Español). It follows your browser's language; pick
+another one in **Rider → Language** (Automatic, English, Español), and the app switches at once,
+without reloading. Numbers and dates follow the language too (a decimal comma in Spanish). The
+phone companion follows the phone's language, and the accounts site and race server pages follow
+the browser's (or `?lang=es` in their address).
+
+Route, workout and rider names are yours and are never translated. Messages from a server that
+predates translations show in English.
+
+Adding a language, or keeping translations complete when you change the app, is described in
+[CONTRIBUTING.md](CONTRIBUTING.md#translations).
+
 ## Hardware requirements
 
 | | Minimum | Recommended |
@@ -1090,6 +1104,10 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
   edits (node), link import limits (no private addresses, size, time, redirects), Strava /
   Komoot / RideWithGPS parsing, the climb library's integrity, and a built route getting the same
   points and fingerprint as the same road imported from a file.
+- `tests/test_i18n.py`: translations: `scripts/i18n_check.py` on the repository (every key
+  used exists in every language with the same placeholders, no hard-coded English in the UI),
+  the checker on fixtures, `openride/web/i18n.js` under node (placeholders, plurals, fallback,
+  number formats) and the servers' Python helper.
 - `tests/test_core.py`: protocol parsing, physics, routes, workouts, recording and TCX.
 - `tests/test_workout_editor.py`: the workout editor: every built-in workout round-trips
   (`.zwo` → blocks → `.zwo` parses the same), validation messages, and the API (create, edit,

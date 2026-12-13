@@ -10,6 +10,7 @@ import { initBuilder } from './builder.js';
 import { initWorkoutEditor } from './workout-editor.js';
 import { initCompanionSettings } from './companion-settings.js';
 import { initMotivation } from './motivation.js';
+import { t, fmt, LANGUAGES, languagePref, setLanguage, onLanguageChange } from './i18n.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -37,8 +38,8 @@ const app = {
 };
 
 function toast(msg, ms = 3500) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 // ------------------------------------------------------------ websocket --
@@ -473,7 +474,10 @@ async function loadSettings() {
   applyLook(app.look);
   app.ftp = app.settings.ftp_w;
   street.configure(app.settings);
-  $('#settings-form').innerHTML = FIELDS.map(([k, label, type, step]) => type === 'check'
+  if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
+  $('#settings-form').innerHTML = `<label>${t('settings.language.label')}<select name="language">${['auto', ...Object.keys(LANGUAGES)]
+    .map(code => `<option value="${code}" ${(app.settings.language || 'auto') === code ? 'selected' : ''}>${code === 'auto' ? t('settings.language.auto') : LANGUAGES[code]}</option>`).join('')}</select></label>` +
+    FIELDS.map(([k, label, type, step]) => type === 'check'
     ? `<label class="check"><input name="${k}" type="checkbox" ${app.settings[k] ? 'checked' : ''}> ${label}</label>`
     : type === 'select'
     ? `<label>${label}<select name="${k}">${step.map(o => `<option ${app.settings[k] === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`
@@ -523,7 +527,8 @@ $('#settings-form').onsubmit = async (e) => {
   app.settings = await (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
   app.ftp = app.settings.ftp_w;
   street.configure(app.settings);
-  toast('Saved');
+  toast(t('common.saved'));
+  if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
   training.configure(app.settings);
   if (app.settings.look) { app.look = normalizeLook(app.settings.look); applyLook(app.look); }   // locked choices are not taken on
   motivation.configure(app.settings);
@@ -1105,9 +1110,9 @@ $('#g-leave').onclick = async () => { app.group = await (await fetch('/api/group
   }
 }
 world.onProgress = (n) => $('#loading').classList.toggle('hidden', n === 0);
-const tileInfo = fetch('/api/tiles').then(r => r.json()).then(t => {
-  setImageryKind(t.imagery?.kind);
-  $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');
+const tileInfo = fetch('/api/tiles').then(r => r.json()).then(tiles => {
+  setImageryKind(tiles.imagery?.kind);
+  $('#attrib').textContent = Object.values(tiles).map(s => s.attribution).join(' · ');
 }).catch(() => {});
 const pacers = initPacers({ world, send, toast, app });
 const training = initTraining({ app, toast, esc, fmtTime, startRide, showActivity, drawWorkout });
@@ -1118,6 +1123,11 @@ const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
 window.openride = { world, app, sound, race, pacers, builder, workoutEditor, motivation, companion, mockRace: (o) => race.mockRace(o) };
+// A new language: everything drawn from JS draws again (static HTML is done by i18n.js).
+onLanguageChange(() => {
+  renderRoutes(); renderWorkoutFilter(); renderWorkouts(); renderDevices(); updateSelection();
+  loadSettings(); loadActivities();
+});
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();
