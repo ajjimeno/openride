@@ -22,6 +22,8 @@ contact the maintainers first.
 - Run the tests: `python -m pytest -q` and `python scripts/smoke_browser.py`. GitHub Actions is
   off, so local runs are what counts.
 - Keep changes focused, and describe what you changed and why.
+- Add a changelog entry: `changes/<branch>.md` (see [changes/README.md](changes/README.md)).
+  The tests fail on a branch that changes the app without one.
 - Don't commit secrets: no API keys or tokens.
 
 ---
