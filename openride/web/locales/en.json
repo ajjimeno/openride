@@ -38,7 +38,8 @@
       "scenery_from_osm": "Buildings, guardrails, bridges and road widths (OpenStreetMap)",
       "accounts_url": "openride accounts address (empty: no online account)",
       "training_enabled": "Training & progress: Progress tab, FTP estimates and training plans",
-      "motivation_enabled": "Goals & achievements: weekly / monthly goals, achievements and the looks they unlock"
+      "motivation_enabled": "Goals & achievements: weekly / monthly goals, achievements and the looks they unlock",
+      "power_source": "Recorded power (with a power meter)"
     },
     "option": {
       "virtual_shifting": {
@@ -58,6 +59,11 @@
         "off": "off",
         "mapillary": "mapillary",
         "google": "google"
+      },
+      "power_source": {
+        "auto": "auto",
+        "power": "power (the power meter)",
+        "trainer": "trainer"
       }
     },
     "quality": {
@@ -223,13 +229,13 @@
     "race_cant_race": "You can't race in this event",
     "race_route_mismatch": "Your copy of the route differs from the race's; re-join to download it",
     "race_update_openride": "This race server needs a newer openride (one that checks the race's route): update openride and join again",
-    "race_too_many_watchers": "Too many riders and spectators on this event",
     "race_say_too_often": "One message every {s} s",
     "race_only_riders_say": "Only riders in the event can send messages",
     "race_too_many_riders_ip": "Too many riders made from this address today",
     "race_too_many_invites": "Too many invite codes tried from this address: try again later",
     "race_too_many_events": "Too many events created from this address: try again later",
-    "race_too_many_signups": "Too many sign-ups from this address: try again later"
+    "race_too_many_signups": "Too many sign-ups from this address: try again later",
+    "race_too_many_spectators": "too many spectators on this event"
   },
   "progress": {
     "reading": "Reading your rides…",
@@ -1577,6 +1583,9 @@
       },
       "controls2": {
         "title": "Second controller"
+      },
+      "cadence": {
+        "title": "Speed / cadence"
       }
     },
     "state": {
@@ -1596,10 +1605,15 @@
       "trainer": "Use as trainer",
       "power": "Use as power meter",
       "hr": "Use as heart rate",
-      "controls": "Use as controller"
+      "controls": "Use as controller",
+      "cadence": "Use as speed / cadence"
     },
     "connecting": "Connecting {name}…",
-    "not_mapped": "not mapped"
+    "not_mapped": "not mapped",
+    "ant": {
+      "in_use": "ANT+ stick: {used}/{total} channels in use",
+      "install_hint": "ANT+ needs the optional extra: pip install \"openride[ant]\""
+    }
   },
   "activities": {
     "delete_confirm": {
@@ -1827,5 +1841,59 @@
       "hint": "A race server (<code>openride race-server</code>) hosts events for many riders: enter its address, like <code>races.example.org</code>. Leave it empty to race bots on this computer, with no network. On a race server only its organisers add events to the calendar; anyone can create a private ride and share its invite code. Servers that use openride accounts need you signed in (Settings)."
     },
     "loading": "Loading the event calendar…"
+  },
+  "backup": {
+    "title": "Backup &amp; restore",
+    "intro": "One .zip file with your settings, rides, routes, workouts, training plan, goals and look. Map and terrain caches are left out: openride downloads them again.",
+    "download": "Download backup",
+    "include_secrets": "Include API keys and tokens",
+    "secrets_warning": "Anyone with this file can use your Strava, intervals.icu, Mapillary and Cesium keys and your sign-ins. Keep it private.",
+    "count": {
+      "activities": {
+        "one": "{count} activity",
+        "other": "{count} activities"
+      },
+      "routes": {
+        "one": "{count} route",
+        "other": "{count} routes"
+      },
+      "workouts": {
+        "one": "{count} workout",
+        "other": "{count} workouts"
+      }
+    },
+    "part": {
+      "models": "your rider model",
+      "settings": "settings",
+      "plan": "training plan",
+      "goals": "goals & achievements",
+      "ftp_history": "FTP history",
+      "profiles": "rider profiles",
+      "tokens": "API keys and tokens"
+    },
+    "nothing": "nothing",
+    "restore": {
+      "title": "Restore",
+      "finish_ride": "Finish your ride first.",
+      "of": "Backup of {date}:",
+      "here_now": "Here now: {what}",
+      "merge": "Merge: keep what is here and add what is new ({new} new, {conflicts} different here)",
+      "replace": "Replace: your current data is first moved to a dated folder, nothing is deleted",
+      "keep_newer": "Different on both sides: keep the newer",
+      "keep_both": "Different on both sides: keep both",
+      "button": "Restore",
+      "cancel": "Cancel",
+      "confirm_replace": "Replace your data with the backup? The current data is moved to a dated folder in the openride folder.",
+      "done": "Restored. Reloading…"
+    },
+    "auto": {
+      "title": "Automatic backups",
+      "intro": "Once a week, into a folder of your choice (another disk or a synced folder). Never with API keys.",
+      "dir_placeholder": "Full path of a folder (empty = off)",
+      "keep": "Keep",
+      "last": "Last: {when}",
+      "none_yet": "none yet"
+    },
+    "failed": "Backup: {error}"
   }
 }

@@ -88,7 +88,7 @@ export function lodPlan(riders, { me = null, follow = null, full = 24, max = 150
 }
 
 // Why a result is under review (the race server's reasons), in words.
-const REVIEW_REASONS = new Set(['power_5s', 'power_20min', 'speed', 'distance']);
+const REVIEW_REASONS = new Set(['power_5s', 'power_20min', 'speed', 'distance', 'speed_power']);
 export function reviewText(reasons) {
   const what = (reasons || []).filter(r => REVIEW_REASONS.has(r)).map(r => t(`race.review.${r}`));
   return t('race.review.implausible', { what: what.length ? fmt.list(what) : t('race.review.numbers') });

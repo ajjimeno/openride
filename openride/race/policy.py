@@ -58,6 +58,9 @@ class Policy:
     noshow_cooldown_days: int = 7       # ... and no sign-ups for this long
     max_wkg_5s: float = 25.0            # power over 5 s above this is capped and flagged
     max_wkg_20min: float = 7.0          # power held over 20 min above this is flagged
+    speed_power_ratio: float = 1.2      # riding further in a minute than this x the reported power gives
+                                        # (engine power check, generous aero and draft) is flagged; 0: off
+    speed_power_action: str = "flag"    # "flag": under review; "clamp": also held to that distance
     weight_change_kg: float = 2.0       # a bigger weight change ...
     ftp_change_pct: float = 10.0        # ... or FTP change ...
     profile_change_every_days: float = 1.0   # ... only this often
@@ -91,6 +94,8 @@ class Policy:
             else:
                 v = str(v)
             setattr(p, k, v)
+        if p.speed_power_action not in ("flag", "clamp"):
+            raise ValueError("speed_power_action: flag or clamp")
         return p
 
     def to_dict(self) -> dict:
@@ -205,6 +210,8 @@ class Plausibility:
     - "power_20min": average over the last 20 min above max_wkg_20min W/kg
     - "speed": a speed over protocol.MAX_SPEED_KMH
     - "distance": the distance jumped by more than the top speed allows since the last report
+    - "speed_power": (added by the hub from the engine's power check) further than the
+      reported power can take them; ``speed_power`` then holds the evidence
     """
     W5, W20 = 5.0, 1200.0
     BUCKET_S = 10.0
@@ -227,6 +234,7 @@ class Plausibility:
         self.peak_20min = 0.0          # the highest 20 min average, W
         self.top_speed = 0.0           # km/h, as reported
         self.max_jump = 0.0            # m: the biggest distance jump beyond what the top speed allows
+        self.speed_power: Optional[dict] = None    # the engine's power check, when it flagged them
 
     @staticmethod
     def _f(v: Any) -> Optional[float]:
@@ -318,12 +326,13 @@ class Plausibility:
                 "peak_power_w": round(self.peak_power), "peak_wkg": round(self.peak_power / w, 1),
                 "peak_5s_wkg": round(self.peak_5s / w, 1), "peak_20min_wkg": round(self.peak_20min / w, 1),
                 "top_speed_kmh": round(self.top_speed, 1), "max_jump_m": round(self.max_jump),
+                **({"speed_power": self.speed_power} if self.speed_power else {}),
                 "limits": {"max_wkg_5s": self.policy.max_wkg_5s, "max_wkg_20min": self.policy.max_wkg_20min,
                            "max_speed_kmh": round(self.vmax * 3.6)}}
 
 
 REVIEW_TEXT = {"power_5s": "power over 5 s", "power_20min": "power over 20 min",
-               "speed": "speed", "distance": "distance jump"}
+               "speed": "speed", "distance": "distance jump", "speed_power": "speed for the power"}
 
 
 # -------------------------------------------------------------- JSON book files --

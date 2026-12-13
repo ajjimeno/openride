@@ -9,6 +9,7 @@ import { mountRiderPreview } from './rider.js';
 import { initBuilder } from './builder.js';
 import { initWorkoutEditor } from './workout-editor.js';
 import { initCompanionSettings } from './companion-settings.js';
+import { initBackupSettings } from './backup-settings.js';
 import { initMotivation } from './motivation.js';
 import { t, has, fmt, errorText, LANGUAGES, languagePref, setLanguage, onLanguageChange } from './i18n.js';
 
@@ -73,7 +74,7 @@ function onMessage(m) {
     case 'session': if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000); break;
     case 'group': app.group = m; renderGroup(); break;
     case 'live': renderLive(m); break;
-    case 'devices': app.devices = m.devices; renderDevices(); break;
+    case 'devices': app.devices = m.devices; app.ant = m.ant; renderDevices(); break;
     case 'scan': renderScan(m); break;
     case 'control': onControl(m); break;
     case 'finished': showSummary(m); break;
@@ -383,13 +384,18 @@ $('#btn-import-zwift').onclick = async () => {
 const ROLES = () => [['trainer', t('devices.role.trainer.title'), t('devices.role.trainer.hint')],
   ['hr', t('devices.role.hr.title'), t('devices.role.hr.hint')],
   ['power', t('devices.role.power.title'), t('devices.role.power.hint')],
+  ['cadence', t('devices.role.cadence.title'), ''],
   ['controls', t('devices.role.controls.title'), t('devices.role.controls.hint')],
   ['controls2', t('devices.role.controls2.title'), '']];
 const devState = (st) => (has(`devices.state.${st}`) ? t(`devices.state.${st}`) : esc(st));
 
+// openride/ant/node.py INSTALL_HINT, shown in the rider's language; other stick messages are
+// exception texts and stay as they are
+const antText = (msg) => (/^ANT\+ needs the optional extra/.test(msg || '') ? t('devices.ant.install_hint') : msg || '');
+
 function renderDevices() {
   const by = Object.fromEntries(app.devices.map(d => [d.role, d]));
-  $('#dev-slots').innerHTML = ROLES().filter(([role]) => role !== 'controls2' || by[role]).map(([role, title, hint]) => {
+  $('#dev-slots').innerHTML = ROLES().filter(([role]) => (role !== 'controls2' && role !== 'cadence') || by[role]).map(([role, title, hint]) => {
     const d = by[role];
     const ctrl = role.startsWith('controls');
     const extra = d && ctrl ? [d.battery != null ? t('devices.battery', { pct: d.battery }) : '', d.firmware ? `fw ${esc(d.firmware)}` : ''].filter(Boolean).join(' · ') : '';
@@ -413,6 +419,9 @@ function renderDevices() {
     $('#eff-val').title = t('hud.sim_effort_title', { watts: Math.round((tr.ftp || 200) * 0.72 * tr.effort) });
   }
   $('#devstat').textContent = app.devices.map(d => `${d.role}: ${devState(d.state)}`).join(' · ');
+  const ant = app.ant || {};   // the ANT+ USB stick (its messages are English from openride/ant)
+  $('#ant-status').textContent = ant.state === 'ready' ? t('devices.ant.in_use', { used: ant.channels_used, total: ant.channels })
+    : antText(ant.message);
 }
 
 $('#btn-scan').onclick = () => {
@@ -423,12 +432,13 @@ $('#btn-scan').onclick = () => {
 function renderScan(m) {
   $('#btn-scan').disabled = false;
   app.lastScan = m;
-  $('#scan-hint').textContent = m.error || (m.devices.length ? t('devices.scan_pick') : t('devices.scan_none'));
+  $('#scan-hint').textContent = [m.error, antText(m.ant)].filter(Boolean).join(' · ')
+    || (m.devices.length ? t('devices.scan_pick') : t('devices.scan_none'));
   $('#scan-list').innerHTML = m.devices.map(d => `
-    <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.rssi} dBm</div>
+    <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.ant ? 'ANT+' : `${d.rssi} dBm`}</div>
       <div class="row">${(d.kinds.includes('trainer') || d.kinds.includes('zwift') || d.kinds.includes('power') ? ['trainer'] : [])
     .concat(d.kinds.includes('power') ? ['power'] : []).concat(d.kinds.includes('hr') ? ['hr'] : [])
-    .concat(d.kinds.includes('controls') ? ['controls'] : [])
+    .concat(d.kinds.includes('cadence') ? ['cadence'] : []).concat(d.kinds.includes('controls') ? ['controls'] : [])
     .map(role => `<button data-role="${role}" data-addr="${esc(d.address)}" data-name="${esc(d.name)}">${t(`devices.use_as.${role}`)}</button>`).join('')}</div></div>`).join('');
   $$('#scan-list button').forEach(b => b.onclick = () => {
     send({ cmd: 'connect', role: b.dataset.role, address: b.dataset.addr, name: b.dataset.name });
@@ -469,6 +479,7 @@ const FIELDS = [
   ['physical_chainring', 'number', 1],
   ['physical_cog', 'number', 1],
   ['virtual_shifting', 'select', ['equivalent_grade', 'scaled']],
+  ['power_source', 'select', ['auto', 'power', 'trainer']],
   ['elevation_source', 'select', ['auto', 'gpx', 'dem']],
   ['imagery_provider', 'select', ['esri', 'bing']],
   ['cesium_ion_token', 'text'],
@@ -1143,8 +1154,9 @@ const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProf
   outAndBack, fmtTime });
 const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
+const backups = initBackupSettings({ toast });        // Rider tab → Backup & restore
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, race, pacers, builder, workoutEditor, motivation, companion, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
 // A new language: everything drawn from JS draws again (static HTML is done by i18n.js).
 // The HUD catches up on its next update.
 onLanguageChange(() => {

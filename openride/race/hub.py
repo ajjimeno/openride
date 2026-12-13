@@ -65,6 +65,7 @@ import inspect
 import json
 import logging
 import math
+import re
 import secrets
 import time
 from dataclasses import replace
@@ -97,6 +98,8 @@ STRIKE_WINDOW_S = 600.0      # failed requests from an address are remembered th
 SLOW_AFTER = 10              # ... more than this many slow its requests down ...
 BLOCK_AFTER = 60             # ... and this many refuses them (429) until they age out
 ROUTE_SWEEP_EVERY_S = 3600.0 # unused stored routes are looked for this often
+SIGN_IN_CHECKS_PER_MIN = 30  # accounts servers: rider hellos' sign-ins checked per address a minute
+SIGN_IN_SHAPE = re.compile(r"^[A-Za-z0-9_.~+/=-]{16,256}$")    # what a bearer credential looks like
 
 
 class RaceError(Exception):
@@ -145,12 +148,28 @@ def _apply_review(res: dict, rid: str, decision: str) -> None:
                 if isinstance(row, dict):
                     row[key] = i + 1
     if decision == "disqualify":
-        if isinstance(res.get("overall"), list):          # the category tables share pos with overall
+        # gaps: each category's finishers to its (new) winner
+        cat_rows: dict = {}
+        for rows in (res.get("by_category") or {}).values():
+            rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+            times = [r["time_s"] for r in rows if r.get("state") == "finished" and not r.get("disqualified")
+                     and isinstance(r.get("time_s"), (int, float))]
+            win = min(times) if times else None
+            for row in rows:
+                if (win is not None and row.get("state") == "finished" and not row.get("disqualified")
+                        and isinstance(row.get("time_s"), (int, float))):
+                    row["gap_s"] = round(row["time_s"] - win, 1)
+                cat_rows[row.get("id")] = row
+        if isinstance(res.get("overall"), list):          # the category tables share pos with overall ...
             pos = {r.get("id"): r.get("pos") for r in res["overall"] if isinstance(r, dict)}
             for rows in (res.get("by_category") or {}).values():
                 for row in rows if isinstance(rows, list) else []:
                     if isinstance(row, dict) and row.get("id") in pos:
                         row["pos"] = pos[row["id"]]
+            for row in res["overall"]:                   # ... and overall their cat_pos and gap_s
+                c = cat_rows.get(row.get("id")) if isinstance(row, dict) else None
+                if c is not None:
+                    row["cat_pos"], row["gap_s"] = c.get("cat_pos"), c.get("gap_s")
         for table in ("points", "kom"):
             for cat, rows in (res.get(table) or {}).items():
                 if isinstance(rows, list):
@@ -198,7 +217,7 @@ class RaceHub:
     SIGNUPS_PER_HOUR = 120      # per address (HTTP only) ...
     SIGNUPS_PER_EVENT = 20      # ... and per address and event
     SOCKETS_PER_ADDRESS = 32
-    MAX_SUBSCRIBERS = 2000      # per event
+    MAX_SPECTATORS = 2000       # per event; an entrant always gets in (one socket each)
 
     # what builds the race and the bots (tests swap these for fakes)
     engine_factory = staticmethod(_engine_factory)
@@ -248,6 +267,7 @@ class RaceHub:
         self._riders_made: dict = {}         # address -> deque of rider keys issued (a day)
         self._invites: dict = {}             # address -> deque of invite look-ups
         self._strikes: dict = {}             # address -> deque of failed requests
+        self._sign_in_checks: dict = {}      # address -> deque of rider hellos' sign-in checks
         self._state_at: dict = {}            # (event, rider) -> clock of the last state taken
         self._said: dict = {}                # (event, rider) -> clock of their last preset message
         self._plaus: dict = {}               # event -> {rider: policy.Plausibility}
@@ -255,6 +275,10 @@ class RaceHub:
         now = self.clock()
         for ev in self.store.list(now=now):
             if ev.cancelled or ev.finished_at is not None:
+                continue
+            try:
+                ev = self.store.get(ev.id)          # our own copy: list() gives shared, read-only ones
+            except KeyError:
                 continue
             if ev.started_at is not None:     # was racing when the hub stopped: can't resume
                 if ev.status(now) == "live":
@@ -364,6 +388,9 @@ class RaceHub:
         L.bots = self._bots(ev)
         real = [e for e in ev.entrants if not e.is_bot]
         L.engine = self.engine_factory(ev, route, real + L.bots, int(ev.id, 16))
+        if hasattr(L.engine, "speed_power_ratio"):          # the power check, per this server's policy
+            L.engine.speed_power_ratio = max(0.0, float(self.policy.speed_power_ratio))
+            L.engine.speed_power_clamp = self.policy.speed_power_action == "clamp"
         L.preview = None
         L.last = ev.start_at
         ev.started_at = round(now, 3)
@@ -429,6 +456,16 @@ class RaceHub:
         res = L.engine.results()
         res["finished_at"], res["provisional"] = round(now, 3), False
         res["route_hash"] = ev.route_hash          # the road these times were ridden on ("" = unchecked)
+        implausible = getattr(L.engine, "implausible", None)
+        if callable(implausible):                   # the engine's power check joins the other flags
+            book = self._plaus.setdefault(ev.id, {})
+            for rid, evidence in implausible().items():
+                e = ev.entrant(rid)
+                if e is None or e.is_bot:
+                    continue
+                p = book.get(rid) or book.setdefault(rid, Plausibility(e.weight_kg, self.policy, P.MAX_SPEED_KMH))
+                p.reasons.add("speed_power")
+                p.speed_power = evidence
         self._review(ev, res)
         real = {e.id for e in ev.entrants if not e.is_bot}
         for row in res.get("overall") or []:          # signed up, never started: a no-show
@@ -1186,6 +1223,8 @@ class RaceHub:
             p = stored
         else:
             p = replace(p, id=rid)
+            if not trusted:
+                p = replace(p, category=None)      # a fixed category only from the ProfileStore
             if identity is not None and identity.name:
                 p = replace(p, name=identity.name)        # the account's name: no impersonating
             if not trusted:
@@ -1344,10 +1383,10 @@ class RaceHub:
                     except Exception:
                         pass
         subs = self._subs.setdefault(ev.id, [])
-        if len(subs) >= self.MAX_SUBSCRIBERS:
+        if rider_id is None and sum(1 for x in subs if x.rider_id is None) >= self.MAX_SPECTATORS:
             if not subs:
                 del self._subs[ev.id]
-            raise RaceError(429, "too many riders and spectators on this event", "race_too_many_watchers")
+            raise RaceError(429, "too many spectators on this event", "race_too_many_spectators")
         s = _Sub(send, rider_id, on_replaced, route_hash if rider_id else None, on_route_changed,
                  credential if rider_id else "", on_refused)
         subs.append(s)
@@ -1482,13 +1521,20 @@ class RaceHub:
             except Exception:
                 raise RaceError(400, "the body must be JSON") from None
 
+        async def fresh_events():
+            # the event index is re-read off the event loop (only changed files are parsed)
+            if self.store.stale():
+                await asyncio.to_thread(self.store.refresh)
+
         async def index(request):
+            await fresh_events()
             c = self.info()["events"]
             riders = sum(len(s) for s in self._subs.values())
             return web.Response(text=f"{self.name}: {c['upcoming']} upcoming, {c['live']} live, "
                                      f"{c['finished']} finished events; {riders} riders and spectators connected\n")
 
         async def info(request):
+            await fresh_events()
             return web.json_response(self.info())
 
         async def me(request):
@@ -1501,6 +1547,7 @@ class RaceHub:
             return web.json_response(self.register_rider(), status=201)
 
         async def list_events(request):
+            await fresh_events()
             return web.json_response(self.list_events(request.query.get("status") or None,
                                                       request.query.get("limit", 200)))
 
@@ -1683,22 +1730,40 @@ class RaceHub:
             credential = ""
             if rid is not None and self.auth.kind == "accounts":
                 # a rider's sign-in is asked again on every hello (not from the cache): a
-                # disabled account can't come back to a race. Older openrides send none.
+                # disabled account can't come back to a race. A hello without one is refused
+                # (else leaving it out would skip this and the check at the gun). The cheap,
+                # local checks (its shape, the entry and its token) come first, and each
+                # address has only so many sign-in checks a minute: the accounts service is
+                # not asked on behalf of anyone who sends a hello.
                 credential = bearer(hello)
-                if credential:
-                    try:
-                        ident = await self.identify(hello, fresh=True)
-                    except RaceError as e:
-                        if e.status != 503:
-                            await refuse(P.WS_BAD_TOKEN, e.message)
-                            return ws
-                        log.warning("event %s: rider %s's sign-in not checked (%s)", eid, rid, e.message)
-                    else:
-                        if ident is None or ident.id != rid:
-                            await refuse(P.WS_BAD_TOKEN, "that sign-in is not this rider's")
-                            return ws
+                if not credential or not SIGN_IN_SHAPE.match(credential):
+                    self._strike(ip)
+                    await refuse(P.WS_BAD_TOKEN, "sign in with your openride account to race on this server "
+                                                 "(update openride if it doesn't ask you to)")
+                    return ws
+                try:
+                    self._entrant(self._event(eid), rid, hello["token"])
+                except RaceError as e:
+                    self._strike(ip)
+                    await refuse(P.WS_NO_EVENT if e.status == 404 and "signed" not in e.message else P.WS_BAD_TOKEN,
+                                 e.message)
+                    return ws
+                if not self._allow(self._sign_in_checks, ip, SIGN_IN_CHECKS_PER_MIN, 60.0):
+                    await refuse(1013, "too many sign-in checks from this address: try again in a minute")
+                    return ws
+                try:
+                    ident = await self.identify(hello, fresh=True)
+                except RaceError as e:
+                    if e.status != 503:
+                        self._strike(ip)
+                        await refuse(P.WS_BAD_TOKEN, e.message)
+                        return ws
+                    log.warning("event %s: rider %s's sign-in not checked (%s)", eid, rid, e.message)
                 else:
-                    log.info("event %s: rider %s connected without their sign-in (older openride)", eid, rid)
+                    if ident is None or ident.id != rid:
+                        self._strike(ip)
+                        await refuse(P.WS_BAD_TOKEN, "that sign-in is not this rider's")
+                        return ws
             try:
                 unsubscribe = self.subscribe(
                     eid, send, rid, hello["token"],

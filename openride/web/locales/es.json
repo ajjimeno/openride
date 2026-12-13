@@ -38,7 +38,8 @@
       "scenery_from_osm": "Edificios, quitamiedos, puentes y anchos de carretera (OpenStreetMap)",
       "accounts_url": "Dirección de cuentas de openride (vacía: sin cuenta en línea)",
       "training_enabled": "Entrenamiento y progreso: pestaña Progreso, estimaciones de FTP y planes de entrenamiento",
-      "motivation_enabled": "Objetivos y logros: objetivos semanales / mensuales, logros y los aspectos que desbloquean"
+      "motivation_enabled": "Objetivos y logros: objetivos semanales / mensuales, logros y los aspectos que desbloquean",
+      "power_source": "Potencia registrada (con potenciómetro)"
     },
     "option": {
       "virtual_shifting": {
@@ -58,6 +59,11 @@
         "off": "desactivadas",
         "mapillary": "mapillary",
         "google": "google"
+      },
+      "power_source": {
+        "auto": "automática",
+        "power": "potenciómetro",
+        "trainer": "rodillo"
       }
     },
     "quality": {
@@ -223,13 +229,13 @@
     "race_cant_race": "No puedes correr en este evento",
     "race_route_mismatch": "Tu copia de la ruta es distinta de la de la carrera; vuelve a unirte para descargarla",
     "race_update_openride": "Este servidor de carreras necesita un openride más reciente (que compruebe la ruta de la carrera): actualiza openride y vuelve a unirte",
-    "race_too_many_watchers": "Demasiados ciclistas y espectadores en este evento",
     "race_say_too_often": "Un mensaje cada {s} s",
     "race_only_riders_say": "Solo los ciclistas del evento pueden enviar mensajes",
     "race_too_many_riders_ip": "Demasiados ciclistas creados hoy desde esta dirección",
     "race_too_many_invites": "Demasiados códigos de invitación probados desde esta dirección: vuelve a intentarlo más tarde",
     "race_too_many_events": "Demasiados eventos creados desde esta dirección: vuelve a intentarlo más tarde",
-    "race_too_many_signups": "Demasiadas inscripciones desde esta dirección: vuelve a intentarlo más tarde"
+    "race_too_many_signups": "Demasiadas inscripciones desde esta dirección: vuelve a intentarlo más tarde",
+    "race_too_many_spectators": "demasiados espectadores en este evento"
   },
   "progress": {
     "reading": "Leyendo tus salidas…",
@@ -1577,6 +1583,9 @@
       },
       "controls2": {
         "title": "Segundo mando"
+      },
+      "cadence": {
+        "title": "Velocidad / cadencia"
       }
     },
     "state": {
@@ -1596,10 +1605,15 @@
       "trainer": "Usar como rodillo",
       "power": "Usar como potenciómetro",
       "hr": "Usar como pulsómetro",
-      "controls": "Usar como mando"
+      "controls": "Usar como mando",
+      "cadence": "Usar como velocidad / cadencia"
     },
     "connecting": "Conectando {name}…",
-    "not_mapped": "sin asignar"
+    "not_mapped": "sin asignar",
+    "ant": {
+      "in_use": "Llave ANT+: {used}/{total} canales en uso",
+      "install_hint": "ANT+ necesita el extra opcional: pip install \"openride[ant]\""
+    }
   },
   "activities": {
     "delete_confirm": {
@@ -1827,5 +1841,59 @@
       "hint": "Un servidor de carreras (<code>openride race-server</code>) acoge eventos para muchos ciclistas: escribe su dirección, como <code>races.example.org</code>. Déjalo vacío para competir contra bots en este ordenador, sin red. En un servidor de carreras solo sus organizadores añaden eventos al calendario; cualquiera puede crear una salida privada y compartir su código de invitación. Los servidores que usan cuentas de openride necesitan que hayas iniciado sesión (Ciclista)."
     },
     "loading": "Cargando el calendario de eventos…"
+  },
+  "backup": {
+    "title": "Copia de seguridad y restauración",
+    "intro": "Un único archivo .zip con tus ajustes, salidas, rutas, entrenamientos, plan de entrenamiento, objetivos y aspecto. Las cachés de mapas y terreno no se incluyen: openride las vuelve a descargar.",
+    "download": "Descargar copia",
+    "include_secrets": "Incluir claves de API y tokens",
+    "secrets_warning": "Quien tenga este archivo puede usar tus claves de Strava, intervals.icu, Mapillary y Cesium y tus inicios de sesión. Guárdalo en privado.",
+    "count": {
+      "activities": {
+        "one": "{count} salida",
+        "other": "{count} salidas"
+      },
+      "routes": {
+        "one": "{count} ruta",
+        "other": "{count} rutas"
+      },
+      "workouts": {
+        "one": "{count} entrenamiento",
+        "other": "{count} entrenamientos"
+      }
+    },
+    "part": {
+      "models": "tu modelo de ciclista",
+      "settings": "ajustes",
+      "plan": "plan de entrenamiento",
+      "goals": "objetivos y logros",
+      "ftp_history": "historial de FTP",
+      "profiles": "perfiles de ciclista",
+      "tokens": "claves de API y tokens"
+    },
+    "nothing": "nada",
+    "restore": {
+      "title": "Restaurar",
+      "finish_ride": "Termina primero la salida.",
+      "of": "Copia del {date}:",
+      "here_now": "Ahora aquí: {what}",
+      "merge": "Combinar: conservar lo que hay aquí y añadir lo nuevo ({new} nuevos, {conflicts} distintos aquí)",
+      "replace": "Reemplazar: tus datos actuales se mueven antes a una carpeta con fecha; no se borra nada",
+      "keep_newer": "Distintos en ambos lados: conservar el más reciente",
+      "keep_both": "Distintos en ambos lados: conservar ambos",
+      "button": "Restaurar",
+      "cancel": "Cancelar",
+      "confirm_replace": "¿Reemplazar tus datos por la copia? Los datos actuales se mueven a una carpeta con fecha dentro de la carpeta de openride.",
+      "done": "Restaurado. Recargando…"
+    },
+    "auto": {
+      "title": "Copias automáticas",
+      "intro": "Una vez por semana, en la carpeta que elijas (otro disco o una carpeta sincronizada). Nunca con claves de API.",
+      "dir_placeholder": "Ruta completa de una carpeta (vacía = desactivadas)",
+      "keep": "Conservar",
+      "last": "Última: {when}",
+      "none_yet": "aún ninguna"
+    },
+    "failed": "Copia de seguridad: {error}"
   }
 }

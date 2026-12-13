@@ -7,8 +7,12 @@ Roles:
   hr      - heart-rate strap / watch broadcasting the Heart Rate Service.
   power   - optional separate power meter (Cycling Power Service). When
             connected, its power overrides the trainer's.
+  cadence - optional speed / cadence sensor (ANT+); its cadence comes first.
   controls, controls2 - Zwift Ride / Play / Click handlebar buttons (two slots,
             because the Zwift Play's left and right pads are separate devices).
+
+ANT+ devices (openride.ant, through a USB stick) fill the same roles; their addresses
+look like ant:fec:12345.
 """
 from __future__ import annotations
 
@@ -488,6 +492,10 @@ async def scan(timeout: float = 8.0) -> list[dict]:
     return out
 
 
+ROLES = ("trainer", "hr", "power", "cadence", "controls", "controls2")
+POWER_SOURCES = ("auto", "power", "trainer")
+
+
 class DeviceManager:
     """Owns the connected devices and merges their readings."""
 
@@ -496,6 +504,59 @@ class DeviceManager:
         self.devices: dict[str, Device] = {}
         self.on_change: Callable[[], None] = lambda: None
         self.on_button: Callable[[str], None] = lambda _b: None   # controller button pressed
+        # where recorded power comes from: "auto" (the power meter while it reports, else
+        # the trainer), "power" (same) or "trainer" (the trainer's, even with a power meter)
+        self.power_source = "auto"
+        self.user = (75.0, 9.0, 2.1)       # rider kg, bike kg, wheel circumference m (ANT+ FE-C)
+        self.ant = None                     # openride.ant.devices.AntStick, made on first use
+        self.ant_node_factory = None        # tests: a fake ANT node
+
+    def configure(self, power_source: str = "auto", rider_kg: float = 75.0, bike_kg: float = 9.0,
+                  wheel_m: float = 2.1) -> None:
+        self.power_source = power_source if power_source in POWER_SOURCES else "auto"
+        self.user = (float(rider_kg), float(bike_kg), float(wheel_m))
+        tr = self.devices.get("trainer")
+        if tr is not None and hasattr(tr, "set_user"):
+            tr.set_user(*self.user)
+
+    def ant_stick(self):
+        if self.ant is None:
+            from ..ant.devices import AntStick, default_node
+            self.ant = AntStick(self.ant_node_factory or default_node)
+            self.ant.on_change = lambda: self.on_change()
+        return self.ant
+
+    def ant_status(self) -> dict:
+        """The ANT+ stick's state for the Devices tab."""
+        if self.ant is not None and self.ant.state != "off":
+            return self.ant.status()
+        if self.ant_node_factory is None:
+            from ..ant.node import openant_status
+            ok, msg = openant_status()
+            if not ok:
+                return {"state": "unavailable", "message": msg, "channels": 0, "channels_used": 0}
+        return {"state": "off", "message": "", "channels": 0, "channels_used": 0}
+
+    async def scan(self, timeout: float = 8.0, ble: bool = True, ant: bool = True) -> dict:
+        """Bluetooth and ANT+ at once: {"devices": [...], "error": Bluetooth problem,
+        "ant": ANT+ problem or ""}."""
+        async def ble_scan():
+            try:
+                return await scan(timeout), ""
+            except Exception as e:
+                return [], f"Bluetooth unavailable: {e}"
+
+        async def ant_scan():
+            try:
+                return await self.ant_stick().scan(timeout)
+            except Exception as e:
+                log.exception("ANT+ scan failed")
+                return [], f"ANT+ scan failed: {e}"
+        jobs = ([ble_scan()] if ble else []) + ([ant_scan()] if ant else [])
+        res = await asyncio.gather(*jobs)
+        b = res[0] if ble else ([], "")
+        a = res[-1] if ant else ([], "")
+        return {"devices": b[0] + a[0], "error": b[1], "ant": a[1]}
 
     async def attach(self, dev: Device) -> None:
         old = self.devices.pop(dev.role, None)
@@ -513,9 +574,14 @@ class DeviceManager:
             raise ValueError(f"no simulator for {role}")
         if address == "sim":
             dev = SimTrainer(self.metrics, ftp) if role == "trainer" else SimHeartRate(self.metrics, ftp)
+        elif address.startswith("ant:"):
+            from ..ant.devices import make_device
+            dev = make_device(role, address, self.metrics, self.ant_stick(), name, self.user)
         else:
             cls = {"trainer": BleTrainer, "hr": BleHeartRate, "power": BlePowerMeter,
-                   "controls": BleZwiftController, "controls2": BleZwiftController}[role]
+                   "controls": BleZwiftController, "controls2": BleZwiftController}.get(role)
+            if cls is None:
+                raise ValueError(f"no Bluetooth device for {role}")
             dev = cls(self.metrics, address, name)
             dev.role = role
         await self.attach(dev)
@@ -537,6 +603,8 @@ class DeviceManager:
     async def close(self) -> None:
         for role in list(self.devices):
             await self.disconnect(role)
+        if self.ant is not None:
+            await self.ant.close()
 
     @property
     def trainer(self) -> Optional[Device]:
@@ -544,11 +612,16 @@ class DeviceManager:
 
     def readings(self) -> dict:
         m = self.metrics
-        power = m.get("pm_power") if m.has("pm_power") else m.get("trainer_power")
-        cadence = m.get("pm_cadence") if m.has("pm_cadence") else m.get("trainer_cadence")
+        use_pm = m.has("pm_power") and not (self.power_source == "trainer" and m.has("trainer_power"))
+        power = m.get("pm_power") if use_pm else m.get("trainer_power")
+        # cadence: a dedicated sensor, else the power source's, else the other one's
+        order = ("cad_cadence",) + (("pm_cadence", "trainer_cadence") if use_pm else ("trainer_cadence", "pm_cadence"))
+        cadence = next((m.get(k) for k in order if m.has(k)), 0.0)
         hr = m.get("hr") if m.has("hr") else m.get("trainer_hr")
+        # the trainer's wheel speed; a speed sensor (on a classic trainer's wheel) otherwise
+        speed = m.get("trainer_speed") if m.has("trainer_speed") else m.get("cad_speed")
         return {"power": max(0.0, power), "cadence": max(0.0, cadence), "hr": hr,
-                "trainer_speed": m.get("trainer_speed")}
+                "trainer_speed": speed}
 
     def info(self) -> list[dict]:
         return [d.info() for d in self.devices.values()]
