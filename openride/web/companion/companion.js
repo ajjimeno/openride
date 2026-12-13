@@ -17,11 +17,15 @@ function toast(msg, ms = 1800) {
 
 // A short tap you can feel: the vibration API (Android), or the iOS 18+ switch-control tick.
 function haptic() {
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;   // browsers refuse before a real tap
   if (navigator.vibrate) { try { navigator.vibrate(12); return; } catch (e) { /* not allowed */ } }
   if (/iPhone|iPad/.test(navigator.userAgent)) $('#haptic').click();
 }
 
 // ---------------------------------------------------------------- pairing --
+// Paired before? (The token itself is an HttpOnly cookie the page can't read.) Without this
+// flag the page shows the pairing screen straight away instead of probing with a request.
+const PAIRED = 'openride.companion.paired';
 function deviceName() {
   const ua = navigator.userAgent;
   const dev = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Phone';
@@ -39,12 +43,14 @@ async function pair(code) {
   const body = await r.json().catch(() => ({}));
   if (!r.ok) { $('#pair-msg').textContent = body.error || `Pairing failed (${r.status})`; return false; }
   $('#pair-msg').textContent = '';
+  localStorage.setItem(PAIRED, '1');
   toast(`Paired as ${body.device.name}`);
   return true;
 }
 
 function showPair(msg = '') {
   st.paired = false;
+  localStorage.removeItem(PAIRED);
   $('#main').classList.add('hidden');
   $('#pair').classList.remove('hidden');
   $('#pair-msg').textContent = msg;
@@ -336,13 +342,11 @@ async function boot() {
   if (m) {
     history.replaceState(null, '', location.pathname);     // the code is spent: not in the history
     if (await pair(m[1])) { start(); return; }
-    const me = await whoami();
-    if (me) { start(); return; }        // already paired: an old QR code scanned again
+    if (localStorage.getItem(PAIRED) && await whoami()) { start(); return; }   // an old QR code scanned again
     showPair($('#pair-msg').textContent);
     return;
   }
-  const me = await whoami();
-  if (me) start();
-  else showPair(me === undefined ? 'Cannot reach openride: is this phone on the same Wi-Fi and the companion on?' : '');
+  if (localStorage.getItem(PAIRED)) start();       // the socket tells if the phone was removed meanwhile
+  else showPair();
 }
 boot();

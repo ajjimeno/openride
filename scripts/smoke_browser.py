@@ -24,6 +24,9 @@ sample GPX and workout through the HTTP API, then in Chrome:
     spectator and leaves
   * route builder: draws a route with three points (straight lines: no routing service is
     contacted), undo / redo, saves it, rides it; then browses the famous-climb library
+  * phone companion: turns it on in the Rider tab (listening on 127.0.0.1 only here, so no
+    firewall prompt), pairs a second, phone-sized page through the QR code's URL, shifts a gear
+    and pauses / resumes from the phone and sees it on the desktop HUD, ends the ride from the phone
 Any uncaught exception or console.error (other than missing map tiles) fails the run.
 Needs Google Chrome / Chromium. Map tiles need internet, but missing tiles don't fail it.
 """
@@ -187,11 +190,47 @@ class Browser:
             self.proc.terminate()
 
 
+class Tab(Browser):
+    """Another page in the same Chrome (the phone companion), driven the same way."""
+
+    def __init__(self, parent: Browser):
+        self.port, self.proc, self.errors, self.n, self.pending = parent.port, None, parent.errors, 0, {}
+        req = urllib.request.Request(f"http://127.0.0.1:{parent.port}/json/new?about:blank", method="PUT")
+        self.target = json.load(urllib.request.urlopen(req, timeout=10))
+
+    async def start(self, width: int = 390, height: int = 844):
+        self.session = aiohttp.ClientSession()
+        self.ws = await self.session.ws_connect(self.target["webSocketDebuggerUrl"], max_msg_size=0)
+        self.reader = asyncio.create_task(self._read())
+        for m in ("Runtime.enable", "Log.enable", "Page.enable"):
+            await self.cmd(m)
+        await self.viewport(width, height)
+        await self.cmd("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+
+    async def viewport(self, width: int, height: int):
+        await self.cmd("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=2, mobile=True,
+                       screenOrientation={"type": "portraitPrimary" if height > width else "landscapePrimary",
+                                          "angle": 0 if height > width else 90})
+
+    async def close(self):
+        try:
+            self.reader.cancel()
+            await self.ws.close()
+            await self.session.close()
+        finally:
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/close/{self.target['id']}", timeout=5)
+            except Exception:
+                pass
+
+
 async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "medium", max_fps: int = 0,
                 window: str = "1600,900") -> list[str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"))
+    env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"), OPENRIDE_COMPANION_BIND="127.0.0.1")
+    (workdir / "home").mkdir(parents=True, exist_ok=True)       # the phone companion on a free port
+    (workdir / "home" / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}))
     # Log to a file, not a pipe: an unread pipe fills after ~64 KB of access-log lines and then
     # blocks the server's next log write, freezing the whole server mid-test.
     logf = open(workdir / "server.log", "w+", encoding="utf-8")
@@ -299,6 +338,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await pacer_step(b, shots)
         await race_step(b, ids, shots)
         await builder_step(b, shots)
+        await companion_step(b, shots)
         return b.errors
     except Exception:
         if b:
@@ -675,6 +715,93 @@ async def builder_step(b: Browser, shots: Path | None) -> None:
     if shots:
         await b.shot(shots / "link-import.png")
     print("  browsed the famous climbs and opened the link import")
+
+
+async def companion_step(b: Browser, shots: Path | None) -> None:
+    """Pair a phone-sized page with the QR code's URL and ride with it as a remote."""
+    await b.js("document.querySelector('[data-tab=settings]').click();")
+    await b.until("document.querySelector('#cp-toggle')", 20, "the phone companion panel")
+    await b.js("document.querySelector('#cp-toggle').click();")
+    await b.until("window.openride.companion.status.listening && document.querySelector('#cp-pair')", 20, "the companion listening",
+                  diag="window.openride.companion.status")
+    await b.js("document.querySelector('#cp-pair').click();")
+    await b.until("document.querySelector('#companion-panel .cp-qr svg') && document.querySelector('#cp-code')", 20, "the pairing QR code")
+    url = await b.js("return window.openride.companion.status.pairing.urls[0];")
+    code = await b.js("return document.querySelector('#cp-code').textContent;")
+    assert url.endswith("#pair=" + code), f"QR code URL {url} does not carry the code {code}"
+    if shots:
+        await b.js("document.querySelector('#companion-panel').scrollIntoView();")
+        await b.shot(shots / "companion-desktop-pairing.png")
+    # a ride with a workout, started on the computer
+    await b.js("""document.querySelector('[data-tab=workouts]').click();
+      const cards = [...document.querySelectorAll('#workout-list .card')];
+      (cards.find(c => /sweet spot/i.test(c.textContent)) || cards.find(c => c.dataset.id)).click();
+      document.querySelector('#ghost').value = ''; document.querySelector('#btn-ride').click();""")
+    await b.until("window.openride.app.wk", 10, "a workout picked", diag="document.querySelectorAll('#workout-list .card').length")
+    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 2", 40, "riding")
+    phone = Tab(b)
+    try:
+        await phone.start(390, 844)
+        await phone.cmd("Page.navigate", url=url)       # what scanning the QR code opens
+        await phone.until("window.companion && window.companion.connected && window.companion.last && window.companion.last.type === 'state'"
+                          " && !document.querySelector('#main').classList.contains('hidden')", 30, "the phone paired and connected",
+                          diag="{ pair: document.querySelector('#pair-msg') && document.querySelector('#pair-msg').textContent, c: window.companion && window.companion.connected }")
+        assert "#pair=" not in await phone.js("return location.href;"), "the pairing code stays in the address bar"
+        await b.until("(window.openride.companion.refresh(), window.openride.companion.status.devices.some(d => d.connected))", 15, "the phone listed as connected on the computer")
+        await phone.until("document.querySelector('#wk-target').textContent.includes('W') && document.querySelector('#m-power').textContent !== '--'",
+                          15, "the workout and power on the phone")
+        # shift from the phone: the desktop HUD shows the new gear
+        g = await b.js("return window.openride.app.last.gear;")
+        await phone.js("document.querySelector('#b-up').click();")
+        await b.until(f"document.querySelector('#gear').textContent === 'Gear {g + 1}'", 15, "the phone's shift on the desktop HUD")
+        await phone.until(f"document.querySelector('#m-gear').textContent === '{g + 1}'", 10, "the gear on the phone")
+        # pause and resume from the phone
+        await phone.js("document.querySelector('#b-pause').click();")
+        await b.until("window.openride.app.last.state === 'paused' && document.querySelector('#ride-state').textContent === 'Paused'",
+                      15, "paused from the phone")
+        await phone.until("document.querySelector('#b-pause').textContent === 'Resume'", 10, "Resume on the phone")
+        await phone.js("document.querySelector('#b-pause').click();")
+        await b.until("window.openride.app.last.state === 'riding'", 15, "resumed from the phone")
+        await phone.js("document.querySelector('#b-lap').click();")
+        await phone.until("window.companion.last.markers === 1", 10, "a lap marker")
+        print(f"  phone companion: paired, gear {g} -> {g + 1} and pause / resume from the phone on the desktop HUD")
+        await asyncio.sleep(2)
+        if shots:
+            await phone.shot(shots / "companion-phone-ride.png")
+            await phone.js("document.querySelector('nav button[data-tab=screen]').click();")
+            await phone.until("window.companion.route && window.companion.route.points.length > 1", 10, "the route on the phone")
+            await asyncio.sleep(1.5)
+            await phone.shot(shots / "companion-phone-screen.png")
+            await phone.js("document.querySelector('nav button[data-tab=ride]').click();")
+            await phone.viewport(844, 390)
+            await asyncio.sleep(1.5)
+            await phone.shot(shots / "companion-phone-landscape.png")
+            await phone.viewport(390, 844)
+        # end the ride from the phone, after its confirm
+        await phone.js("document.querySelector('#b-end').click();")
+        await phone.until("!document.querySelector('#confirm').classList.contains('hidden')", 5, "the end-ride confirm")
+        if shots:
+            await phone.shot(shots / "companion-phone-confirm.png")
+        await phone.js("document.querySelector('#confirm-yes').click();")
+        await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 30,
+                      "the ride summary on the computer after ending from the phone")
+        await phone.until("window.companion.last.type === 'idle' && !document.querySelector('#idle').classList.contains('hidden')", 10,
+                          "the phone back to waiting")
+        await b.js("document.querySelector('#sum-close').click();")
+        # remove the phone: it is signed out at once
+        await b.js("document.querySelector('[data-tab=settings]').click(); window.confirm = () => true;")
+        await b.until("document.querySelector('[data-revoke]')", 10, "the paired phone in the list")
+        await b.js("document.querySelector('[data-revoke]').click();")
+        await phone.until("!document.querySelector('#pair').classList.contains('hidden')", 15, "the removed phone back on the pairing screen")
+        if shots:
+            await phone.shot(shots / "companion-phone-pair.png")
+        await b.js("document.querySelector('#cp-toggle').click();")
+        await b.until("!window.openride.companion.status.enabled", 10, "the companion off")
+        print("  phone companion: ended the ride from the phone, removed it, turned the companion off")
+    finally:
+        await phone.close()
 
 
 def main() -> int:

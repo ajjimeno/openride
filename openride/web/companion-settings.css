@@ -13,3 +13,4 @@
 #companion-panel .cp-devices td, #companion-panel .cp-devices th { padding: 6px 8px; border-bottom: 1px solid #2b3240; }
 #companion-panel .cp-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #555; margin-right: 8px; }
 #companion-panel .cp-dot.on { background: var(--ok); }
+#companion-panel .cp-pairing > div:last-child { flex: 1; min-width: 240px; }
