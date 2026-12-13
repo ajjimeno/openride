@@ -478,7 +478,7 @@ needs two-step login, and a login from the last 15 minutes.</p>
         ev = self.hub.admin_event(request.match_info["eid"])
         now, hidden = self.hub.clock(), self.hub.moderation.hidden(ev.id)
         st = ev.status(now)
-        reason = '<input name="reason" maxlength="200" placeholder="reason (for the log)">'
+        reason = '<input name="reason" maxlength="200" placeholder="reason (for the log)" aria-label="reason (for the log)">'
         url = f"/admin/events/{ev.id}"
         acts = self._post(s, url + "/hide", "Show again" if hidden else "Hide from everyone",
                           self._hidden(hidden="0" if hidden else "1") + reason)
@@ -555,7 +555,7 @@ needs two-step login, and a login from the last 15 minutes.</p>
 
         def reasons(r):
             return esc(", ".join(REVIEW_TEXT.get(x, str(x)) for x in (r.get("reasons") or [])))
-        note = '<input name="note" maxlength="300" placeholder="note (for the log)">'
+        note = '<input name="note" maxlength="300" placeholder="note (for the log)" aria-label="note (for the log)">'
         rows = "".join(
             f'<tr><td>{esc(r.get("name"))}<br><small class="dim">{esc(r.get("rider_id"))}</small></td>'
             f'<td><a href="/admin/events/{esc(r.get("event_id"))}">{esc(r.get("event_name") or r.get("event_id"))}</a>'
@@ -683,7 +683,7 @@ Create key: {"set" if hub.create_key else "not set"}. Addresses from X-Forwarded
             who = " ".join(x for x in (e.get("rider_id"), e.get("address")) if isinstance(x, str))
             ev = e.get("event_id")
             rest = {k: v for k, v in e.items() if k not in known}
-            extra = "; ".join(f"{k}: {v}" for k, v in rest.items())
+            extra = "; ".join(f"{k}: {when(v) if k == 'until' else v}" for k, v in rest.items())
             link = f'<a href="/admin/events/{esc(ev)}">{esc(ev)}</a>' if isinstance(ev, str) and ev else ""
             rows += (f'<tr><td>{esc(when(e.get("at")))}</td><td>{esc(e.get("action", ""))}</td><td>{esc(e.get("by", ""))}</td>'
                      f'<td>{esc(who)}</td><td>{link}</td>'

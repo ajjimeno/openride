@@ -1521,7 +1521,7 @@ class Accounts:
         elif action == "logout":
             n = await asyncio.to_thread(self.store.delete_sessions, uid)
             if n:
-                await logged("admin_logout_all", f"{n} devices")
+                await logged("admin_logout_all", f"{n} device{'s' if n != 1 else ''}")
                 ok = "logged_out"
         elif action == "apps":
             raw = str(form.get("id", ""))
