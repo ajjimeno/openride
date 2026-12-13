@@ -93,7 +93,7 @@ class FakeHub:
         self.events[ev.id] = ev
         return {"event": ev.to_dict(self.clock()), "admin_token": tok}
 
-    def update_event(self, eid, body, admin_token, trusted=False):
+    def update_event(self, eid, body, admin_token, trusted=False, route=None):
         ev = self._ev(eid)
         if not ev.check_admin(admin_token):
             raise RaceError(403, "not your event")
@@ -135,12 +135,13 @@ class FakeHub:
             raise RaceError(404, "no results yet")
         return self.res[eid]
 
-    def get_route(self, rid):
+    def get_route(self, rid, route_hash=None):
         if rid not in self.routes:
             raise RaceError(404, "no such route")
         return self.routes[rid]
 
-    def subscribe(self, eid, send, rider_id=None, token=None):
+    def subscribe(self, eid, send, rider_id=None, token=None, on_replaced=None, *, route_hash=None,
+                  on_route_changed=None):
         ev = self._ev(eid)
         if rider_id is not None:
             e = ev.entrant(rider_id)
@@ -331,7 +332,8 @@ def test_local_race_calendar_signup_join_view_and_results(tmp_path):
 
         j = await ctl.join(eid)
         start_at = j["event"]["start_at"]
-        assert j["route_id"] == route["id"] and ctl.joined == {"event_id": eid, "role": "rider", "category": "B"}
+        assert j["route_id"] == route["id"] and ctl.joined == {"event_id": eid, "role": "rider", "category": "B",
+                                                     "route_id": route["id"]}
         assert ctl.feed.status == "connected" and abs(ctl.my_start_local() - start_at) < 1e-6
         v = ctl.view(0.0)                     # before the field: the entrants, waiting
         assert [r["id"] for r in v["riders"]] == [ME.id] and v["riders"][0]["state"] == "waiting"

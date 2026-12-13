@@ -7,10 +7,14 @@ A route is stored as JSON with points resampled every ``STEP_M`` metres:
 ``ele`` is the elevation actually used for riding (picked from GPX/DEM by
 the ``elevation_source`` setting); ``ele_dem`` (if available) is what the 3D
 renderer uses so the road sits exactly on the terrain mesh.
+
+Two openrides ride the same road when their routes have the same ``route_fingerprint``
+(races and group rides check it; docs/racing.md, "Same road for everyone").
 """
 from __future__ import annotations
 
 import bisect
+import hashlib
 import json
 import math
 import os
@@ -26,6 +30,12 @@ from .geo import haversine
 STEP_M = 10.0
 GRADE_WINDOW_M = 60.0   # grade is measured over this distance (smooths DEM/GPS noise)
 MAX_GRADE = 30.0
+# How a ride is derived from stored points at load time (Route: grades over GRADE_WINDOW_M,
+# clamped to MAX_GRADE, linear interpolation in ``at``). Bump it whenever that changes in a
+# way that makes the same stored points ride differently: route fingerprints then change,
+# so openrides that would ride a route differently never count as "the same road".
+ROUTE_FORMAT = 1
+ROUTE_HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 class RouteError(ValueError):
@@ -250,6 +260,44 @@ def build_route(data: bytes | str, name: str = "", elevation_source: str = "auto
 
 
 # --------------------------------------------------------------------------
+# Fingerprint
+
+
+def route_fingerprint(data: dict) -> str:
+    """``"sha256:<hex>"`` over exactly what riding a route uses: every point in order
+    (lat / lon to 1e-6 degree, elevation and distance to 1 cm), the loop flag, and
+    ROUTE_FORMAT with the load-time grade parameters. Name, description, place, DEM
+    elevations (drawing only), timestamps and the id are left out, so a renamed copy keeps
+    its fingerprint and any change to the road changes it.
+
+    The encoding is integers in ASCII (rounded with Python's round(), which is exact on
+    IEEE doubles), so it is the same on every platform. Raises ValueError / TypeError /
+    KeyError on data that is not a route."""
+    def q(v, scale: int) -> int:
+        f = float(v)
+        if f != f or f in (float("inf"), float("-inf")):
+            raise ValueError("not a finite number")
+        return int(round(f * scale))
+
+    pts = data["points"]
+    head = (f"openride-route/{ROUTE_FORMAT};grade_window={GRADE_WINDOW_M:g};max_grade={MAX_GRADE:g};"
+            f"loop={1 if data.get('loop') else 0};n={len(pts)}\n")
+    h = hashlib.sha256(head.encode("ascii"))
+    for p in pts:
+        h.update(f"{q(p[0], 10**6)},{q(p[1], 10**6)},{q(p[2], 100)},{q(p[3], 100)}\n".encode("ascii"))
+    return "sha256:" + h.hexdigest()
+
+
+def copy_ids(fingerprint: str) -> tuple[str, str]:
+    """The local ids a copy of another openride's route (race or group ride) may have:
+    taken from its fingerprint, so a second copy of the same road finds the first. The
+    second is used only when a route of the rider's own already has the first."""
+    if not ROUTE_HASH.match(fingerprint or ""):
+        raise ValueError("not a route fingerprint")
+    return fingerprint[7:39], fingerprint[39:71]
+
+
+# --------------------------------------------------------------------------
 # Runtime lookup
 
 
@@ -378,3 +426,82 @@ class RouteStore:
                 "preview": [[p[0], p[1], p[2]] for p in pts[::step]],
             })
         return out
+
+
+class RouteBlobs:
+    """Routes stored by fingerprint (``<dir>/<hex>.json``), as a race server keeps them: two
+    different routes can never share a stored copy, whatever their ids. ``get`` re-checks
+    the fingerprint, so a damaged or edited file is never served as the route."""
+
+    def __init__(self, directory: Path):
+        self.dir = directory
+
+    def _path(self, fingerprint: str) -> Path:
+        if not ROUTE_HASH.match(str(fingerprint or "")):
+            raise KeyError(fingerprint)
+        return self.dir / f"{fingerprint[7:]}.json"
+
+    def put(self, data: dict) -> str:
+        """Store ``data`` (once) and return its fingerprint."""
+        fp = route_fingerprint(data)
+        p = self._path(fp)
+        if not p.exists():
+            self.dir.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, separators=(",", ":")))
+            os.replace(tmp, p)
+        return fp
+
+    def get(self, fingerprint: str) -> dict:
+        p = self._path(fingerprint)
+        try:
+            data = json.loads(p.read_text())
+            ok = route_fingerprint(data) == fingerprint
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as e:
+            raise KeyError(fingerprint) from e
+        if not ok:
+            raise KeyError(fingerprint)
+        return data
+
+
+def same_road(store: RouteStore, rid: str, fingerprint: str) -> Optional[dict]:
+    """This openride's route for another openride's ``rid`` / ``fingerprint``: our route
+    ``rid`` when it is the same road, else a copy we made earlier, else None."""
+    for cand in (rid, *copy_ids(fingerprint)):
+        try:
+            data = store.get(cand)
+            if route_fingerprint(data) == fingerprint:
+                return data
+        except (KeyError, OSError, ValueError, TypeError, IndexError):
+            continue
+    return None
+
+
+def save_copy(store: RouteStore, data: dict, fingerprint: str, label: str) -> dict:
+    """Keep ``data`` (another openride's route, already checked to have ``fingerprint``) as
+    a separate local route: id from the fingerprint, name "<name> (<label>)". The rider's
+    own routes are never overwritten; a copy with the same road is reused."""
+    if route_fingerprint(data) != fingerprint:
+        raise ValueError("the route does not have that fingerprint")
+    free = None
+    for rid in copy_ids(fingerprint):
+        try:
+            old = store.get(rid)
+        except (KeyError, OSError, ValueError):
+            free = free or rid
+            continue
+        try:
+            if route_fingerprint(old) == fingerprint:
+                return old
+        except (KeyError, ValueError, TypeError, IndexError):
+            pass
+        if isinstance(old, dict) and old.get("copy_of"):
+            free = free or rid          # an outdated copy of ours: replaced
+    if free is None:
+        raise ValueError("no free id for a copy of this route")
+    rid = free
+    copy = dict(data)
+    copy.update(id=rid, name=f"{data.get('name') or 'Route'} ({label})"[:120],
+                copy_of={"id": str(data.get("id") or ""), "route_hash": fingerprint})
+    store.save(copy)
+    return copy

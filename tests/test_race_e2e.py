@@ -15,7 +15,7 @@ import openride.server as server
 from openride.race.client import LocalRaceClient, RaceController, RemoteRaceClient
 from openride.race.hub import RaceError, RaceHub
 from openride.race.profiles import JsonProfileStore, RiderProfile
-from openride.route import RouteStore
+from openride.route import RouteStore, route_fingerprint
 
 NOW = 1_800_000_000.0
 
@@ -64,7 +64,10 @@ def test_in_process_race_against_bots_to_the_results(tmp_path, fmt):
         clock.t += 60                                              # the waiting room is open
         await hub.run_once()
         j = await ctl.join(eid)
-        assert j["route_id"] == "e2e0abcd01" and ctl.routes.get("e2e0abcd01")["id"] == "e2e0abcd01"
+        # we have no route e2e0abcd01 here: the race's road is kept as a separate race copy
+        copy = ctl.routes.get(j["route_id"])
+        assert j["route_id"] != "e2e0abcd01" and copy["name"] == "E2E road (race copy)"
+        assert route_fingerprint(copy) == ev["route_hash"] == route_fingerprint(road())
         await hub.run_once()
         v = ctl.view(0.0)
         ids = [r["id"] for r in v["riders"]]
@@ -98,6 +101,7 @@ def test_in_process_race_against_bots_to_the_results(tmp_path, fmt):
                 assert ctl.draft_gaps(me_d) == [] or fmt == "road"
         assert got_results and got_results[0][0] == eid
         res = got_results[0][1]
+        assert res["route_hash"] == ev["route_hash"]                # the road the times were ridden on
         assert len(res["overall"]) == 13 and not res["provisional"]
         mine = next(r for r in res["overall"] if r["id"] == "u-me")
         assert mine["state"] == "finished" and 190 < mine["time_s"] < 215

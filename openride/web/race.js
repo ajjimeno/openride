@@ -866,7 +866,8 @@ export function initRace(ctx) {
         if (i.joined && i.joined.event_id) {
           const role = i.joined.role === 'spectator' ? 'spectator' : 'rider';
           const d = await api('GET', `/api/race/events/${i.joined.event_id}`);
-          await enterRace({ event: d.event, route_id: d.event.route_id, out_and_back: d.event.out_and_back }, role);
+          // the local route we ride it on: our own, or a race copy (docs/racing.md, "Same road for everyone")
+          await enterRace({ event: d.event, route_id: i.joined.route_id || d.event.route_id, out_and_back: d.event.out_and_back }, role);
         }
       } catch { /* no race server, nothing joined */ }
     },

@@ -18,7 +18,7 @@ How to use it (create an event, race bots, host a race server) is in the README,
  rider's openride (server.py)                      race server (hub.RaceHub)
  ┌──────────────────────────────┐   HTTP + ws     ┌──────────────────────────────┐
  │ browser ⇄ /api/race/*, /ws   │ ──────────────▶ │ EventStore  (events/*.json)  │
- │ RaceController (client.py)   │ ◀────────────── │ RouteStore  (routes/*.json)  │
+ │ RaceController (client.py)   │ ◀────────────── │ RouteBlobs (routes/sha256/)  │
  │   RemoteRaceClient ──────────┼─ or ─┐          │ ProfileStore (profiles.py)   │
  │   LocalRaceClient ── RaceHub ┼──────┘ in-proc. │ RaceEngine per live event    │
  │ RideSession (the real rider) │                 │   bots.BotBrain, BikeModel   │
@@ -97,7 +97,7 @@ along the race, laps included (= their `RideSession.distance`). One lap = the ri
 ```json
 {"id": "3f9a0c11b2d4", "name": "Tuesday hill race", "description": "", "format": "road",
  "route_id": "a1b2c3d4", "route_name": "Mt Hotham", "out_and_back": false,
- "route_distance_m": 30500.0, "route_loop": false, "laps": 1, "distance_m": 30500.0,
+ "route_distance_m": 30500.0, "route_loop": false, "route_hash": "sha256:9f2c...", "laps": 1, "distance_m": 30500.0,
  "start_at": 1765562400.0,
  "categories": [{"id": "A", "name": "A (4.0+ W/kg)", "min_wkg": 4.0, "max_wkg": null,
                  "start_offset_s": 0, "bots": 5, "color": "#e63946"}, ...],
@@ -223,7 +223,7 @@ Order classes: finished → racing → waiting → dnf → dns.
 
 ```json
 {"event_id": "3f9a0c11b2d4", "name": "...", "format": "road", "route_id": "a1b2c3d4",
- "route_name": "...", "distance_m": 30500.0, "laps": 1, "start_at": 1765562400.0,
+ "route_name": "...", "route_hash": "sha256:9f2c..." ("" = an old event, unchecked), "distance_m": 30500.0, "laps": 1, "start_at": 1765562400.0,
  "finished_at": 1765567000.0, "provisional": false,
  "categories": [{"id": "A", "name": "A (4.0+ W/kg)", "color": "#e63946"}],
  "overall": [ResultRow, ...],
@@ -353,7 +353,7 @@ Errors are `{"error": "message"}` with the status. All bodies JSON.
 | `DELETE /api/events/{id}/entries/{rider_id}` | `X-Openride-Entry: <entry_token>` | 204; 403, 404 |
 | `GET /api/events/{id}/live` | | `live()`: `{"phase", "t", "server_now", "field", "riders"}` |
 | `GET /api/events/{id}/results` | | Results; 404 until finished |
-| `GET /api/routes/{rid}` | | route data (like the relay); 404 |
+| `GET /api/routes/{rid}?hash=sha256:...` | | route data (like the relay): with `hash` (the event's `route_hash`) exactly that road, whose id must be `rid`; without it the newest coming event's route with that id, else an old by-id route; 404 |
 | `GET /api/race/ws` | websocket | below |
 
 Event ids match `^[a-f0-9]{12}$`, route ids `^[a-f0-9]{6,32}$`, rider ids
@@ -368,7 +368,7 @@ client → hub:
 
 | type | fields | notes |
 |---|---|---|
-| `hello` | `event_id`, `role` (`rider`/`spectator`), `rider_id`, `token` (entry token, riders), `proto` | `protocol.clean_hello`. Bad: close 4400; unknown event 4404; bad token 4401; replaced by a newer connection of the same rider 4409 |
+| `hello` | `event_id`, `role` (`rider`/`spectator`), `rider_id`, `token` (entry token, riders), `proto`, `route_hash` (riders: the fingerprint of the road they ride) | `protocol.clean_hello`. Bad (also a malformed `route_hash`): close 4400; unknown event 4404; bad token 4401; replaced by a newer connection of the same rider 4409; `route_hash` not the event's 4412 (`WS_ROUTE_MISMATCH`, also sent to riders on the old road when the organiser changes the route before the start) |
 | `state` | `rider`: `{state, distance, speed_kmh, power, cadence, hr, elapsed}` | riders only, every SEND_EVERY (0.5 s); `protocol.clean_rider_state` then `engine.update_real` |
 | `ping` | `c`: client time.time() | answered with `pong` |
 | `withdraw` | | rider abandons (DNF / entry removed before the start) |
@@ -394,6 +394,39 @@ offset 0, no pings.
 
 **In-process (LocalRaceClient)**: `hub.subscribe(eid, send, rider_id, token)` delivers the
 same dicts to `send`; `RaceFeed.send_state` calls `hub.rider_state(eid, rider_id, state)`.
+
+### Same road for everyone
+
+A rider's speed comes from their own openride's gradients, so every rider must ride the
+very same road. A route id alone does not ensure it (a stale or edited local copy keeps its
+id), so roads are compared by **fingerprint**: `route.route_fingerprint(data)` =
+`"sha256:<hex>"` over exactly what riding uses: every point in order (lat/lon rounded to
+1e-6 degree, elevation and distance to 0.01 m, as integers), the loop flag, and
+`ROUTE_FORMAT` with the load-time grade parameters (`GRADE_WINDOW_M`, `MAX_GRADE`). Name,
+description, place, DEM heights (drawing only) and timestamps are left out. Bump
+`ROUTE_FORMAT` whenever openride would ride the same stored points differently.
+
+- **Hub.** Routes are stored by fingerprint (`<data>/routes/sha256/<hex>.json`,
+  `route.RouteBlobs`, re-checked on every read), never by id: two creators' different routes
+  with one id never share a copy. A create (or a `PATCH` before the start) that sends a route
+  races exactly that route; one that only names a known id uses the newest coming event's
+  route with that id. The event keeps `route_hash` (public), its results too. Events from
+  before fingerprints (no `route_hash`) still use `<data>/routes/<id>.json`, unchecked
+  (logged).
+- **Joining** (`RaceController._race_route`): our route `route_id` is ridden only when its
+  fingerprint is the event's. Otherwise the server's copy is fetched with `?hash=`, its
+  fingerprint checked (a mismatch is refused, 502: not riding it) and saved as a separate
+  local route `"<name> (race copy)"` (id from the fingerprint, `copy_of` = the original id
+  and hash). The rider's own routes are never overwritten; a copy of the same road is
+  reused. Old events: copied by id only when missing, as before.
+- **Feed.** A rider's hello carries `route_hash`; another road closes 4412 and the race
+  panel shows "Your copy of the route differs from the race's; re-join to download it".
+  Spectators are not checked. A hello without `route_hash` (openride before fingerprints)
+  is accepted and logged.
+- **Group rides** (`group.py`): each rider's state carries `route_hash`; riders are on the
+  same road when fingerprints match (ids only when one has none). *Ride with* checks the
+  host's route against the fingerprint and keeps a `"<name> (group copy)"` when ours
+  differs; a relay keeps routes by fingerprint (`GET /api/routes/{id}?hash=`).
 
 ## Access, limits and abuse (`auth.py`, `policy.py`)
 
@@ -553,7 +586,7 @@ Tokens: `<home>/race_tokens.json`.
 | `PATCH /api/race/events/{id}` / `DELETE` | update body | as the server (uses the kept admin token; 403 without) |
 | `POST /api/race/events/{id}/signup` | `{"category": optional, "invite": optional}` | `{"entry", "allowed_categories"}` |
 | `DELETE /api/race/events/{id}/signup` | | `{}` |
-| `POST /api/race/events/{id}/join` | | `{"event", "route_id", "out_and_back", "start_at_local"}`; route copied locally; a RideSession made (state ready); `{"type": "session", ..., "race": true}` broadcast as for start_route |
+| `POST /api/race/events/{id}/join` | | `{"event", "route_id", "out_and_back", "start_at_local"}`; `route_id` is the local route ridden: ours, or a race copy (*Same road for everyone*); a RideSession made (state ready); `{"type": "session", ..., "race": true}` broadcast as for start_route |
 | `POST /api/race/events/{id}/spectate` | | same shape; no session |
 | `POST /api/race/leave` | | `{}` (rider still racing: withdraw) |
 | `GET /api/race/events/{id}/live` | | live() |
@@ -666,7 +699,11 @@ Readings of points the contract left open (each is also in its module's docstrin
   `is_bot` is forced false for real riders.
 - Websocket: an unknown rider in a rider hello closes 4401; a full event, or a socket 200
   messages behind, closes 1013. `withdraw` after the finish gets an `error` (HTTP: 409).
-  `PATCH /api/events/{id}` may carry a `"route"`.
+  `PATCH /api/events/{id}` may carry a `"route"` (the local server sends ours whenever
+  the body names a route, so an edited route is raced as it is now).
+- Routes are content-addressed rather than refusing a create whose route id exists with
+  other content: an organiser who edits a route and makes a new event with it is not
+  blocked, and no event's road can change under it.
 
 **Client / local server**
 - A bare race server address on the local network (`192.168.1.20`) means port 8768.

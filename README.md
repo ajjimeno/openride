@@ -231,7 +231,8 @@ own computer, with their own trainer.
 2. Everyone else opens the **Group ride** tab, sets the name others will see, enters the host's
    address and code, and presses **Join**.
 3. Riders who are riding show up in the list with **Ride with …**. That copies their route from
-   the host and selects it; press **Ride**.
+   the host and selects it; press **Ride**. If your route of that name differs from theirs, the
+   copy is kept beside it as "*name* (group copy)", so you ride the same road.
 
 On the road you see the others (each in their own kit, name over their head), and a list of the
 riders around you with the gap in metres and their W/kg. **Drafting** works as outside: tuck in
@@ -290,6 +291,12 @@ distance).
   by climb category (HC 20, 15, 12, … down to Cat 4: 1).
 - **Time trial**: riders start one at a time (every 30 s by default), no drafting, ranked by
   time; timing points are splits.
+
+**Same road for everyone.** Every route has a fingerprint of the road it rides. When you join a
+race, your own copy of the route is used only if it matches the race's; otherwise the race
+server's copy is downloaded, checked and kept as "*name* (race copy)" (your route is never
+changed). A rider on another road is refused ("Your copy of the route differs from the race's;
+re-join to download it").
 
 **Racing.** *Sign up* (you can race your category or a harder one), then *Ride* when the
 waiting room opens, 10 minutes before the start: the field by category and a countdown. Your

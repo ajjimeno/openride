@@ -30,6 +30,12 @@ Choices where the contract left room (docs/racing.md):
   waiting room keeps the entry.
 - The activity's ``race`` block: ``of`` is the number of competitors overall (``pos`` is
   overall too).
+- Same road (docs/racing.md, "Same road for everyone"): joining rides our own route when
+  its route.route_fingerprint is the event's ``route_hash``; otherwise the server's copy,
+  fetched by hash, checked (a mismatch is refused: 502) and kept as a separate local route
+  "<name> (race copy)" (route.save_copy), reused by later joins. Our hello carries the
+  fingerprint of what we ride. Events without ``route_hash`` (older servers) copy the
+  route by id only when we have none, as before.
 """
 from __future__ import annotations
 
@@ -48,6 +54,7 @@ from typing import Any, Callable, Optional
 import aiohttp
 
 from .. import group as groups
+from ..route import ROUTE_HASH, route_fingerprint, same_road, save_copy
 from .events import FORMATS, KOM_CATEGORIES, MAX_CATEGORIES, MAX_TIMING_POINTS, ROUTE_ID, STATUSES, TP_KINDS
 from .hub import RaceError, RaceHub   # noqa: F401  (RaceError is part of this module's API)
 from .policy import PRESETS, REVIEW_TEXT
@@ -55,7 +62,7 @@ from .policy import PRESETS, REVIEW_TEXT
 REVIEW_REASONS = tuple(REVIEW_TEXT)
 from .profiles import CATEGORY_ID, COLOUR, PROFILE_ID, RiderProfile, category_for
 from .protocol import (ADMIN_HEADER, CREATE_HEADER, ENTRY_HEADER, EVENT_ID, MAX_RACE_S, PHASES, PROTO, RIDER_STATES, SEND_EVERY,
-                       WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT, WS_REPLACED, clean_field, clean_field_entry, clean_tick,
+                       WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT, WS_REPLACED, WS_ROUTE_MISMATCH, clean_field, clean_field_entry, clean_tick,
                        clean_tick_row)
 
 log = logging.getLogger("openride.race")
@@ -70,6 +77,7 @@ DRAFT_RANGE_M = 15.0
 MAX_RESULT_ROWS = 5000
 SAY_SHOW_S = 8.0              # a preset message stays on screen this long
 INVITE = re.compile(r"^[A-Za-z0-9-]{4,16}$")
+ROUTE_MISMATCH = "Your copy of the route differs from the race's; re-join to download it"   # = hub.ROUTE_MISMATCH
 
 
 # ------------------------------------------------------------------ validation --
@@ -146,11 +154,12 @@ def clean_results(d: Any) -> Optional[dict]:
                     "kind": tp.get("kind") if tp.get("kind") in TP_KINDS else "split",
                     "lap": _int(tp.get("lap"), 1000), "distance_m": _n(tp.get("distance_m"), 0, 5e6),
                     "crossings": cr})
-    eid, rid = str(d.get("event_id") or ""), str(d.get("route_id") or "")
+    eid, rid, rh = str(d.get("event_id") or ""), str(d.get("route_id") or ""), str(d.get("route_hash") or "")
     by_cat = d.get("by_category") if isinstance(d.get("by_category"), dict) else {}
     return {"event_id": eid if EVENT_ID.match(eid) else "", "name": _txt(d.get("name"), 80),
             "format": d.get("format") if d.get("format") in FORMATS else "road",
             "route_id": rid if ROUTE_ID.match(rid) else "", "route_name": _txt(d.get("route_name"), 80),
+            "route_hash": rh if ROUTE_HASH.match(rh) else "",
             "distance_m": _n(d.get("distance_m"), 0, 5e6), "laps": int(_n(d.get("laps"), 1, 1000, 0, 1)),
             "start_at": _n(d.get("start_at"), 0, 1e11, 3), "finished_at": _n(d.get("finished_at"), 0, 1e11, 3, None),
             "provisional": bool(d.get("provisional")), "categories": cats, "overall": rows(d.get("overall")),
@@ -209,6 +218,7 @@ def clean_event(d: Any) -> Optional[dict]:
         "format": fmt, "route_id": d["route_id"], "route_name": _txt(d.get("route_name"), 120),
         "out_and_back": bool(d.get("out_and_back")), "route_distance_m": _n(d.get("route_distance_m"), 0, 5e6),
         "route_loop": bool(d.get("route_loop")), "laps": int(_n(d.get("laps"), 1, 50, 0, 1)),
+        "route_hash": str(d["route_hash"]) if ROUTE_HASH.match(str(d.get("route_hash") or "")) else "",
         "distance_m": _n(d.get("distance_m"), 0, 5e7), "start_at": start, "categories": cats,
         "timing_points": [t for t in map(_clean_tp, _list(d.get("timing_points"))[:MAX_TIMING_POINTS]) if t],
         "drafting": bool(d.get("drafting")) and fmt == "road", "bot_difficulty": _n(d.get("bot_difficulty"), 0.5, 1.5, 2, 1.0),
@@ -393,10 +403,11 @@ class RemoteFeed(RaceFeed):
     """Websocket to a central race server, reconnecting every 3 s until closed."""
 
     def __init__(self, base: str, eid: str, on_message: OnMessage, rider_id: Optional[str] = None,
-                 token: Optional[str] = None):
+                 token: Optional[str] = None, route_hash: Optional[str] = None):
         super().__init__(eid, on_message, rider_id)
         self.url = base + "/api/race/ws"
         self.token = token
+        self.route_hash = route_hash
         self._samples: list[tuple[float, float]] = []    # (rtt, offset)
         self._task: Optional[asyncio.Task] = None
         self._ws = None
@@ -421,6 +432,8 @@ class RemoteFeed(RaceFeed):
     async def _run(self) -> None:
         hello = {"type": "hello", "event_id": self.event_id, "role": self.role, "rider_id": self.rider_id,
                  "token": self.token, "proto": PROTO}
+        if self.rider_id and self.route_hash:
+            hello["route_hash"] = self.route_hash
         while self.status != "closed":
             try:
                 async with aiohttp.ClientSession() as http:
@@ -446,9 +459,10 @@ class RemoteFeed(RaceFeed):
                             for t in tasks:
                                 t.cancel()
                         code = ws.close_code
-                        if code in (WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT, WS_REPLACED):
+                        if code in (WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT, WS_REPLACED, WS_ROUTE_MISMATCH):
                             self.status = "closed"
-                            self.error = self.error or {WS_BAD_TOKEN: "The race server did not accept our entry",
+                            self.error = self.error or {WS_ROUTE_MISMATCH: ROUTE_MISMATCH,
+                                                        WS_BAD_TOKEN: "The race server did not accept our entry",
                                                         WS_NO_EVENT: "The race server has no such event",
                                                         WS_REPLACED: "This rider joined the race from another openride"
                                                         }.get(code, "The race server refused us")
@@ -514,7 +528,8 @@ class RaceClient:
     async def list_events(self, status: Optional[str] = None) -> dict: raise NotImplementedError
     async def get_event(self, eid: str) -> dict: raise NotImplementedError
     async def create_event(self, body: dict, route: Optional[dict] = None) -> dict: raise NotImplementedError
-    async def update_event(self, eid: str, body: dict, admin_token: str) -> dict: raise NotImplementedError
+    async def update_event(self, eid: str, body: dict, admin_token: str, route: Optional[dict] = None) -> dict:
+        raise NotImplementedError
     async def cancel_event(self, eid: str, admin_token: str) -> None: raise NotImplementedError
     async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None,
                      credential: Optional[str] = None, invite: Optional[str] = None) -> dict:
@@ -532,14 +547,16 @@ class RaceClient:
         raise NotImplementedError
     async def live(self, eid: str) -> dict: raise NotImplementedError
     async def results(self, eid: str) -> dict: raise NotImplementedError
-    async def fetch_route(self, rid: str) -> dict:
-        """The event's route (group.clean_route-validated for remote servers)."""
+    async def fetch_route(self, rid: str, route_hash: Optional[str] = None) -> dict:
+        """The event's route (group.clean_route-validated for remote servers); with
+        ``route_hash`` the server's copy with that fingerprint (the caller still checks it)."""
         raise NotImplementedError
 
     async def connect(self, eid: str, on_message: OnMessage, rider_id: Optional[str] = None,
-                      token: Optional[str] = None) -> RaceFeed:
+                      token: Optional[str] = None, route_hash: Optional[str] = None) -> RaceFeed:
         """Open the live feed (spectator when rider_id is None). ``on_message`` gets every
-        clean message dict. Remote: reconnects every 3 s until closed."""
+        clean message dict. Remote: reconnects every 3 s until closed. ``route_hash``: the
+        fingerprint of the road our rider rides (the hub refuses another road)."""
         raise NotImplementedError
 
     async def close(self) -> None: raise NotImplementedError
@@ -577,8 +594,8 @@ class LocalRaceClient(RaceClient):
         # in-process: this computer's own rider organises (public events, private rides)
         return _hub_call(self.hub.create_event, body, route, "", trusted=True)
 
-    async def update_event(self, eid: str, body: dict, admin_token: str) -> dict:
-        return _hub_call(self.hub.update_event, eid, body, admin_token, trusted=True)
+    async def update_event(self, eid: str, body: dict, admin_token: str, route: Optional[dict] = None) -> dict:
+        return _hub_call(self.hub.update_event, eid, body, admin_token, trusted=True, route=route)
 
     async def cancel_event(self, eid: str, admin_token: str) -> None:
         _hub_call(self.hub.cancel_event, eid, admin_token)
@@ -609,13 +626,17 @@ class LocalRaceClient(RaceClient):
     async def results(self, eid: str) -> dict:
         return _hub_call(self.hub.results, eid)
 
-    async def fetch_route(self, rid: str) -> dict:
-        return _hub_call(self.hub.get_route, rid)
+    async def fetch_route(self, rid: str, route_hash: Optional[str] = None) -> dict:
+        return _hub_call(self.hub.get_route, rid, route_hash)
 
     async def connect(self, eid: str, on_message: OnMessage, rider_id: Optional[str] = None,
-                      token: Optional[str] = None) -> RaceFeed:
+                      token: Optional[str] = None, route_hash: Optional[str] = None) -> RaceFeed:
         feed = LocalFeed(self.hub, eid, on_message, rider_id)
-        feed._unsubscribe = _hub_call(self.hub.subscribe, eid, feed._handle, rider_id, token)
+
+        def route_changed() -> None:
+            feed.status, feed.error, feed._unsubscribe = "closed", ROUTE_MISMATCH, None
+        feed._unsubscribe = _hub_call(self.hub.subscribe, eid, feed._handle, rider_id, token,
+                                      route_hash=route_hash if rider_id else None, on_route_changed=route_changed)
         feed.status = "connected"
         return feed
 
@@ -709,8 +730,9 @@ class RemoteRaceClient(RaceClient):
             out["invite_code"] = code
         return out
 
-    async def update_event(self, eid: str, body: dict, admin_token: str) -> dict:
-        d = await self._req("PATCH", f"/api/events/{self._eid(eid)}", body, {ADMIN_HEADER: admin_token})
+    async def update_event(self, eid: str, body: dict, admin_token: str, route: Optional[dict] = None) -> dict:
+        d = await self._req("PATCH", f"/api/events/{self._eid(eid)}", {**body, "route": route} if route else body,
+                            {ADMIN_HEADER: admin_token}, timeout=120)
         return {"event": self._event(d.get("event"))}
 
     async def cancel_event(self, eid: str, admin_token: str) -> None:
@@ -786,17 +808,18 @@ class RemoteRaceClient(RaceClient):
             raise RaceError(502, "the race server sent broken results")
         return res
 
-    async def fetch_route(self, rid: str) -> dict:
+    async def fetch_route(self, rid: str, route_hash: Optional[str] = None) -> dict:
         if not ROUTE_ID.match(str(rid)):
             raise RaceError(404, "no such route")
-        data = groups.clean_route(await self._req("GET", f"/api/routes/{rid}", timeout=120))
+        q = f"?hash={route_hash}" if route_hash and ROUTE_HASH.match(route_hash) else ""
+        data = groups.clean_route(await self._req("GET", f"/api/routes/{rid}{q}", timeout=120))
         if data is None or data["id"] != rid:
             raise RaceError(502, "the race server sent a broken route")
         return data
 
     async def connect(self, eid: str, on_message: OnMessage, rider_id: Optional[str] = None,
-                      token: Optional[str] = None) -> RaceFeed:
-        feed = RemoteFeed(self.url, self._eid(eid), on_message, rider_id, token)
+                      token: Optional[str] = None, route_hash: Optional[str] = None) -> RaceFeed:
+        feed = RemoteFeed(self.url, self._eid(eid), on_message, rider_id, token, route_hash)
         feed.start()
         return feed
 
@@ -1024,8 +1047,10 @@ class RaceController:
             raise RaceError(403, "only the event's creator can change it")
         return tok
 
-    async def update_event(self, eid: str, body: dict) -> dict:
-        return await self.client.update_event(eid, body, self._admin(eid))
+    async def update_event(self, eid: str, body: dict, route: Optional[dict] = None) -> dict:
+        """``route``: our route's data when the body names a route (the server then races
+        exactly that road: a route edited since the event was made is sent again)."""
+        return await self.client.update_event(eid, body, self._admin(eid), route)
 
     async def cancel_event(self, eid: str) -> None:
         await self.client.cancel_event(eid, self._admin(eid))
@@ -1077,28 +1102,56 @@ class RaceController:
         t = self.tokens(eid)
         if role == "rider" and not t.get("entry"):
             raise RaceError(409, "sign up for the event first")
-        await self._copy_route(ev["route_id"])
+        local_id, route_hash = await self._race_route(ev)
         if self.joined:
             await self.leave()
         rider = (t.get("rider_id") or self.rider_id() or self.profile().id) if role == "rider" else None
-        self.feed = await self.client.connect(eid, self._on_message, rider, t.get("entry") if rider else None)
+        self.feed = await self.client.connect(eid, self._on_message, rider, t.get("entry") if rider else None,
+                                              route_hash if rider else None)
         self.event, self.me, self.follow = ev, rider, None
-        self.joined = {"event_id": eid, "role": role, "category": t.get("category") if rider else None}
+        self.joined = {"event_id": eid, "role": role, "category": t.get("category") if rider else None,
+                       "route_id": local_id}
         start = self.my_start_local() if rider else None
         if start is None:
             start = ev["start_at"] - self.feed.offset
-        return {"event": ev, "route_id": ev["route_id"], "out_and_back": ev["out_and_back"],
+        return {"event": ev, "route_id": local_id, "out_and_back": ev["out_and_back"],
                 "start_at_local": round(start, 3)}
 
-    async def _copy_route(self, rid: str) -> None:
+    async def _race_route(self, ev: dict) -> tuple[str, Optional[str]]:
+        """(the id of the local route to ride the event on, its fingerprint). Our own route
+        when it is the event's road, else a verified race copy (see the module docstring).
+        RaceError 502 when the server's copy is not the event's road."""
+        rid, want = ev["route_id"], ev.get("route_hash") or ""
         if self.routes is None:
-            return
+            return rid, want or None
+        if want:
+            mine = same_road(self.routes, rid, want)
+            if mine is not None:
+                return mine["id"], want
+            data = await self.client.fetch_route(rid, want)
+            try:
+                got = route_fingerprint(data)
+            except (KeyError, ValueError, TypeError, IndexError):
+                got = ""
+            if got != want:
+                log.warning("race %s: the server's route %s has fingerprint %s, the event says %s: refused",
+                            ev["id"], rid, got or "(broken)", want)
+                raise RaceError(502, "The race server's copy of the route is not the race's route "
+                                     "(its fingerprint does not match): not riding it")
+            copy = save_copy(self.routes, data, want, "race copy")
+            log.info("race %s: riding a race copy of route %s (%s) as %s", ev["id"], rid, want, copy["id"])
+            return copy["id"], want
+        # an event from before fingerprints: copy by id when we have none (unchecked)
+        log.info("race %s has no route fingerprint: route %s by id, unchecked", ev["id"], rid)
         try:
-            self.routes.get(rid)
-            return
+            data = self.routes.get(rid)
         except KeyError:
-            pass
-        self.routes.save(await self.client.fetch_route(rid))
+            data = await self.client.fetch_route(rid)
+            self.routes.save(data)
+        try:
+            return rid, route_fingerprint(data)
+        except (KeyError, ValueError, TypeError, IndexError):
+            return rid, None
 
     async def join(self, eid: str) -> dict:
         """Ride the event (must be signed up): open the rider feed, copy the route locally.

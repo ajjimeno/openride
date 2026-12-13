@@ -297,6 +297,7 @@ class Event:
     out_and_back: bool = False               # ride the route there and back (route.out_and_back)
     route_distance_m: float = 0.0            # one lap of the ridden route (0 = unknown)
     route_loop: bool = False                 # the route ends where it starts: laps allowed
+    route_hash: str = ""                     # route.route_fingerprint of the stored route ("" = an old event)
     laps: int = 1
     categories: list = field(default_factory=default_categories)
     timing_points: list = field(default_factory=list)
@@ -542,7 +543,7 @@ class Event:
             "id": self.id, "name": self.name, "description": self.description, "format": self.format,
             "route_id": self.route_id, "route_name": self.route_name, "out_and_back": self.out_and_back,
             "route_distance_m": self.route_distance_m, "route_loop": self.route_loop,
-            "laps": self.laps, "distance_m": self.distance_m, "start_at": self.start_at,
+            "route_hash": self.route_hash, "laps": self.laps, "distance_m": self.distance_m, "start_at": self.start_at,
             "categories": [c.to_dict() for c in self.categories],
             "timing_points": [t.to_dict() for t in self.timing_points],
             "drafting": self.drafting, "bot_difficulty": self.bot_difficulty,
@@ -576,6 +577,7 @@ class Event:
             format=d.get("format", "road"), description=str(d.get("description") or ""),
             route_name=str(d.get("route_name") or ""), out_and_back=bool(d.get("out_and_back")),
             route_distance_m=float(d.get("route_distance_m") or 0), route_loop=bool(d.get("route_loop")),
+            route_hash=str(d.get("route_hash") or ""),
             laps=int(d.get("laps") or 1),
             categories=[Category.from_dict(c) for c in d.get("categories") or []] or default_categories(),
             timing_points=[TimingPoint.from_dict(t, None, int(d.get("laps") or 1)) for t in d.get("timing_points") or []],

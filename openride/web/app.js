@@ -1004,12 +1004,13 @@ $('#g-riders').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-ride-with]'); if (!b) return;
   const r = app.group.riders.find(x => x.id === b.dataset.rideWith); if (!r) return;
   b.disabled = true;
-  const res = await fetch('/api/group/route', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route_id: r.route_id }) });
+  const res = await fetch('/api/group/route', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route_id: r.route_id, route_hash: r.route_hash || null }) });
   b.disabled = false;
-  if (!res.ok) { toast((await res.json().catch(() => ({}))).error || 'Could not get that route'); return; }
+  const meta = await res.json().catch(() => ({}));
+  if (!res.ok) { toast(meta.error || 'Could not get that route'); return; }
   await loadRoutes();
   outBackBox.checked = r.out_and_back;
-  await selectRoute(r.route_id);
+  await selectRoute(meta.id || r.route_id);   // ours, or a group copy of their road
   toast(`${r.route_name} selected: press Ride to join ${r.name}`, 5000);
 });
 $('#g-name').onchange = async () => {

@@ -30,7 +30,8 @@ from .race.events import EVENT_ID, STATUSES
 from .race.hub import RaceHub
 from .race.profiles import PROFILE_ID, RiderProfile, load_store, profile_from_settings
 from .controls import UI_ACTIONS, ButtonMapper
-from .route import Route, RouteError, RouteStore, build_route, out_and_back
+from .route import (ROUTE_HASH, Route, RouteError, RouteStore, build_route, out_and_back, route_fingerprint,
+                    same_road, save_copy)
 from . import upload as uploads
 from .segments import find_climbs
 from .session import RideSession, update_race_summary
@@ -121,9 +122,21 @@ class App:
             return {"id": self.rider_id, "name": name, "state": "menu", "look": self.settings.look or None}
         snap = s.snapshot()
         return {"id": self.rider_id, "name": name, "route_id": s.route.id, "route_name": s.route.name,
+                "route_hash": self._session_route_hash(s),
                 "out_and_back": bool(s.route.data.get("out_and_back")), "state": snap["state"],
                 "distance": snap["distance"], "speed_kmh": snap["speed_kmh"], "power": snap["power"],
                 "wkg": snap["wkg"], "elapsed": snap["elapsed"], "look": self.settings.look or None}
+
+    def _session_route_hash(self, s: RideSession) -> Optional[str]:
+        """The fingerprint of the stored route a ride is on (worked out once per ride)."""
+        h = getattr(s, "route_hash", False)
+        if h is False:
+            try:
+                h = route_fingerprint(self.routes.get(s.route.id))
+            except (KeyError, OSError, ValueError, TypeError, IndexError):
+                h = None
+            s.route_hash = h
+        return h
 
     def group_riders(self) -> list[dict]:
         """Everyone in the group ride (us included), from the host we joined or the one we are."""
@@ -148,8 +161,10 @@ class App:
     def riding_with(self, snap: dict) -> list[dict]:
         """The other riders on this ride's road, for the 3D view and the HUD."""
         oab = bool(self.session.route.data.get("out_and_back")) if self.session else False
+        mine = {"route_id": snap["route_id"],
+                "route_hash": self._session_route_hash(self.session) if self.session else None}
         return [{**r, "gap_m": round(r["distance"] - snap["distance"], 1)} for r in self.group_riders()
-                if r["id"] != self.rider_id and r.get("route_id") == snap["route_id"]
+                if r["id"] != self.rider_id and groups.same_route(r, mine)
                 and r["out_and_back"] == oab and r["state"] in ("ready", "riding", "paused")]
 
     async def ticker(self) -> None:
@@ -477,20 +492,43 @@ class App:
         return web.json_response(self.group_info())
 
     async def group_route(self, request):
-        """Make sure we have the route another rider is on (copied from the host if needed)."""
-        rid = str((await request.json()).get("route_id") or "")
+        """Make sure we have the route another rider is on (copied from the host if needed).
+        Answers the local route to ride: ours, or a group copy (its id may differ)."""
+        d = await request.json()
+        rid, fp = str(d.get("route_id") or ""), str(d.get("route_hash") or "")
         try:
-            return web.json_response(self._route_meta(self.routes.get(rid)))
+            return web.json_response(await self.copy_group_route(rid, fp if ROUTE_HASH.match(fp) else None))
         except KeyError:
-            pass
-        if self.link is None:
             raise web.HTTPNotFound()
-        try:
-            data = await self.link.fetch_route(rid)
+        except ValueError:
+            return web.json_response({"error": "the route the host sent is not the one that rider is on"}, status=502)
         except Exception:
             return web.json_response({"error": "could not copy the route from the host"}, status=502)
-        self.routes.save(data)
-        return web.json_response(self._route_meta(data))
+
+    async def copy_group_route(self, rid: str, route_hash: Optional[str]) -> dict:
+        """The local route for another rider's ``rid`` / ``route_hash``: our own when it is the
+        same road, else a copy from the host, checked against ``route_hash`` (ValueError) and
+        kept as "<name> (group copy)". Without a hash (an older openride): ours by id, else
+        the host's copy as is. KeyError: nobody to copy from."""
+        if route_hash:
+            mine = same_road(self.routes, rid, route_hash)
+            if mine is not None:
+                return self._route_meta(mine)
+        else:
+            try:
+                return self._route_meta(self.routes.get(rid))
+            except KeyError:
+                pass
+        if self.link is None:
+            raise KeyError(rid)
+        data = await self.link.fetch_route(rid, route_hash)
+        if not route_hash:
+            self.routes.save(data)
+            return self._route_meta(data)
+        if route_fingerprint(data) != route_hash:
+            log.warning("group ride: the host's route %s is not %s: refused", rid, route_hash)
+            raise ValueError("fingerprint mismatch")
+        return self._route_meta(save_copy(self.routes, data, route_hash, "group copy"))
 
     @staticmethod
     def _route_meta(r: dict) -> dict:
@@ -678,7 +716,15 @@ class App:
         return web.json_response(await (await self.race()).get_event(self._eid(request)))
 
     async def race_update(self, request):
-        return web.json_response(await (await self.race()).update_event(self._eid(request), await self._body(request)))
+        body = await self._body(request)
+        body.pop("route", None)            # the route comes from our own store, not the page
+        route = None
+        if body.get("route_id"):
+            try:
+                route = self.routes.get(str(body["route_id"]))
+            except KeyError:
+                pass                       # not ours: the race server may know it (else 400 there)
+        return web.json_response(await (await self.race()).update_event(self._eid(request), body, route))
 
     async def race_cancel(self, request):
         await (await self.race()).cancel_event(self._eid(request))

@@ -44,6 +44,13 @@ Choices where the contract left room:
   and how far ahead; text rules on names and titles; preset messages only; plausibility
   checks that flag results "under review"; a no-show cooldown; event and server bans;
   hidden events; per-address slowdown after failed requests.
+- Same road for everyone (docs/racing.md, "Same road for everyone"): routes are stored by
+  their route.route_fingerprint (RouteBlobs, ``<data>/routes/sha256``), never by id, so two
+  creators' different routes with one id can't be mixed up: an uploaded route is always
+  the one an event uses, even when another event has a route with that id. The event keeps
+  ``route_hash``; a rider's hello must carry the same hash (else WS_ROUTE_MISMATCH). Events
+  from before fingerprints (no ``route_hash``) still use ``<data>/routes/<id>.json``,
+  unchecked.
 """
 from __future__ import annotations
 
@@ -61,7 +68,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Union
 
 from ..group import clean_route
-from ..route import Route, RouteStore, out_and_back
+from ..route import ROUTE_HASH, Route, RouteBlobs, RouteStore, out_and_back, route_fingerprint
 from . import protocol as P
 from .auth import AuthUnavailable, Identity, RiderKeyAuth, bearer
 from .events import ROUTE_ID, STATUSES, Entrant, Event, EventError, EventStore, check_token
@@ -148,10 +155,15 @@ def _apply_review(res: dict, rid: str, decision: str) -> None:
 
 
 class _Sub:
-    __slots__ = ("send", "rider_id", "on_replaced")
+    __slots__ = ("send", "rider_id", "on_replaced", "route_hash", "on_route_changed")
 
-    def __init__(self, send: Send, rider_id: Optional[str], on_replaced: Optional[Callable[[], None]] = None):
+    def __init__(self, send: Send, rider_id: Optional[str], on_replaced: Optional[Callable[[], None]] = None,
+                 route_hash: Optional[str] = None, on_route_changed: Optional[Callable[[], None]] = None):
         self.send, self.rider_id, self.on_replaced = send, rider_id, on_replaced
+        self.route_hash, self.on_route_changed = route_hash, on_route_changed
+
+
+ROUTE_MISMATCH = "Your copy of the route differs from the race's; re-join to download it"
 
 
 class _Live:
@@ -191,7 +203,8 @@ class RaceHub:
         self.dir = Path(data_dir)
         (self.dir / "routes").mkdir(parents=True, exist_ok=True)
         self.store = EventStore(self.dir / "events")
-        self.routes = RouteStore(self.dir / "routes")
+        self.routes = RouteStore(self.dir / "routes")              # old events' routes, by id
+        self.route_blobs = RouteBlobs(self.dir / "routes" / "sha256")   # routes by fingerprint
         self.profiles = profiles
         self.clock = clock
         self.create_key = create_key or ""
@@ -329,6 +342,7 @@ class RaceHub:
         ev = L.event
         res = L.engine.results()
         res["finished_at"], res["provisional"] = round(now, 3), False
+        res["route_hash"] = ev.route_hash          # the road these times were ridden on ("" = unchecked)
         self._review(ev, res)
         real = {e.id for e in ev.entrants if not e.is_bot}
         for row in res.get("overall") or []:          # signed up, never started: a no-show
@@ -407,26 +421,55 @@ class RaceHub:
         except (OSError, ValueError) as e:
             raise KeyError(rid) from e
 
+    def _event_route(self, ev: Event) -> dict:
+        """The stored route an event is ridden on: the copy with its route_hash (checked
+        again on reading), or for an event from before fingerprints the route by id. KeyError."""
+        if ev.route_hash:
+            try:
+                return self.route_blobs.get(ev.route_hash)
+            except KeyError:
+                log.warning("event %s: no stored route with %s (missing or damaged)", ev.id, ev.route_hash)
+                raise
+        log.info("event %s has no route_hash: route %s by id, not checked", ev.id, ev.route_id)
+        return self._route_data(ev.route_id)
+
     def _route(self, ev: Event) -> Route:
-        data = self._route_data(ev.route_id)
+        data = self._event_route(ev)
         return Route(out_and_back(data) if ev.out_and_back else data)
+
+    def _known_route(self, rid: str) -> dict:
+        """A route named only by id (no upload): the newest coming event's copy of route
+        ``rid``, else an old by-id file. KeyError."""
+        for ev in sorted(self._pending.values(), key=lambda e: e.created_at, reverse=True):
+            if ev.route_id == rid and ev.route_hash:
+                try:
+                    return self.route_blobs.get(ev.route_hash)
+                except KeyError:
+                    continue
+        return self._route_data(rid)
 
     @staticmethod
     def _check_route(route: Any, rid: str) -> dict:
         data = clean_route(route)
         if data is None or data["id"] != rid:
             raise RaceError(400, "the route is not valid (or not the one route_id names)")
+        try:
+            route_fingerprint(data)
+        except (KeyError, ValueError, TypeError, IndexError):
+            raise RaceError(400, "the route is not valid") from None
         return data
 
-    def _keep_route(self, route: Any, rid: str) -> dict:
-        """A route sent by a creator: validated and stored, unless we have it already."""
-        try:
-            return self._route_data(rid)
-        except KeyError:
-            pass
-        data = self._check_route(route, rid)
-        self.routes.save(data)
-        return data
+    def _route_changed(self, ev: Event) -> None:
+        """The event's route_hash changed (before the start): riders connected with the old
+        road are told and dropped (WS_ROUTE_MISMATCH); they re-join to download the new one."""
+        for s in [x for x in self._subs.get(ev.id, ()) if x.rider_id and x.route_hash and x.route_hash != ev.route_hash]:
+            self._deliver(ev.id, s, {"type": "error", "message": ROUTE_MISMATCH})
+            self._drop(ev.id, s)
+            if s.on_route_changed is not None:
+                try:
+                    s.on_route_changed()
+                except Exception:
+                    pass
 
     @staticmethod
     def _allow(book: dict, key: str, limit: int, window: float = 3600.0, record: bool = True) -> bool:
@@ -773,14 +816,16 @@ class RaceHub:
         rid = str(body.get("route_id") or "")
         if not ROUTE_ID.match(rid):
             raise RaceError(400, "route_id: the id of an imported route")
-        try:
-            data, new_route = self._route_data(rid), False
-        except KeyError:
-            if route is None:
-                raise RaceError(400, "unknown route") from None
+        if route is not None:        # what the creator sent is what is raced (stored by fingerprint)
             data, new_route = self._check_route(route, rid), True
+        else:
+            try:
+                data, new_route = self._known_route(rid), False
+            except KeyError:
+                raise RaceError(400, "unknown route") from None
         try:      # the event is checked before the route is written: a bad one stores nothing
             ev, token = Event.create(body, now, data)
+            ev.route_hash = route_fingerprint(data)
             if identity is not None:
                 ev.owner_id = identity.id
             if private:
@@ -788,24 +833,27 @@ class RaceHub:
                 if not trusted:
                     ev.max_real = self.policy.private_max_riders
             self._check_event(ev, now, trusted)
-            if new_route:
-                self.routes.save(data)
+            self.route_blobs.put(data)          # also an old by-id route: from now on by fingerprint
             self.store.create(ev)
         except EventError as e:
             raise RaceError(e.status, str(e)) from None
         if private and ip and not trusted:
             self._allow(self._private, ip, self.policy.private_per_day_per_address, 86400.0)
         self._pending[ev.id] = ev
-        log.info("event %s (%s, %s) created for %s", ev.id, ev.name, ev.visibility,
-                 time.strftime("%Y-%m-%d %H:%M", time.gmtime(ev.start_at)))
+        log.info("event %s (%s, %s) created for %s, route %s %s%s", ev.id, ev.name, ev.visibility,
+                 time.strftime("%Y-%m-%d %H:%M", time.gmtime(ev.start_at)), ev.route_id, ev.route_hash,
+                 "" if new_route else " (known)")
         out = {"event": ev.to_dict(now), "admin_token": token}
         if private:
             out["invite_code"] = ev.invite_code
         return out
 
-    def update_event(self, eid: str, body: Any, admin_token: str, trusted: bool = False) -> dict:
+    def update_event(self, eid: str, body: Any, admin_token: str, trusted: bool = False,
+                     route: Optional[dict] = None) -> dict:
         """{"event": EventPublic}. 403 bad token, 409 started; the same limits as creating.
-        Visibility can't change (400)."""
+        Visibility can't change (400). ``route`` (the route data, as for create) replaces
+        the event's road: its route_hash changes and riders connected with the old one are
+        dropped (WS_ROUTE_MISMATCH)."""
         ev, now = self._event(eid, hidden_ok=True), self.clock()
         if not ev.check_admin(admin_token):
             raise RaceError(403, "wrong admin token")
@@ -814,22 +862,33 @@ class RaceHub:
         if body.get("visibility") not in (None, "", ev.visibility):
             raise RaceError(400, "an event can't change between public and private: create a new one")
         rid = str(body.get("route_id") or ev.route_id)
-        try:
-            data = self._route_data(rid)
-        except KeyError:
-            if rid != ev.route_id:
-                raise RaceError(400, "unknown route") from None
-            data = None
+        if route is not None:
+            data = self._check_route(route, rid)
+        else:
+            try:
+                data = self._event_route(ev) if rid == ev.route_id else self._known_route(rid)
+            except KeyError:
+                if rid != ev.route_id:
+                    raise RaceError(400, "unknown route") from None
+                data = None
         before = Event.from_dict(ev.to_dict(private=True))
         try:
             ev.update(body, now, data)
+            if data is not None and (route is not None or rid != before.route_id or before.route_hash):
+                ev.route_hash = route_fingerprint(data)     # an old event keeps its unchecked route
             self._check_event(ev, now, trusted)
         except (EventError, RaceError) as e:
             ev.__dict__.update(before.__dict__)          # the limits refused it: as it was
             if isinstance(e, RaceError):
                 raise
             raise RaceError(e.status, str(e)) from None
+        if ev.route_hash and data is not None:
+            self.route_blobs.put(data)
         self.store.update(ev)
+        if ev.route_hash != before.route_hash:
+            log.info("event %s: route %s %s (was %s %s)", ev.id, ev.route_id, ev.route_hash,
+                     before.route_id, before.route_hash or "unchecked")
+            self._route_changed(ev)
         L = self._live.get(ev.id)
         if L is not None and L.engine is None:
             self._refresh_field(L)
@@ -1124,28 +1183,52 @@ class RaceHub:
             raise RaceError(404, "no results yet")
         return res
 
-    def get_route(self, rid: str) -> dict:
-        """A stored route's data (same shape as openride's /api/routes/{id}). 404."""
+    def get_route(self, rid: str, route_hash: Optional[str] = None) -> dict:
+        """A stored route's data (same shape as openride's /api/routes/{id}). With
+        ``route_hash`` (an event's): exactly that road, whose id must be ``rid``; without
+        it (older openrides): the newest coming event's route with that id. 404."""
         try:
-            return self._route_data(rid)
+            if route_hash:
+                if not ROUTE_HASH.match(str(route_hash)):
+                    raise KeyError(route_hash)
+                data = self.route_blobs.get(route_hash)
+                if data.get("id") != rid:
+                    raise KeyError(rid)
+                return data
+            return self._known_route(rid)
         except KeyError:
             raise RaceError(404, "no such route") from None
 
     # ---- live feed (websocket handler and LocalRaceClient both use these) ------------------
     def subscribe(self, eid: str, send: Send, rider_id: Optional[str] = None,
-                  token: Optional[str] = None, on_replaced: Optional[Callable[[], None]] = None) -> Callable[[], None]:
+                  token: Optional[str] = None, on_replaced: Optional[Callable[[], None]] = None, *,
+                  route_hash: Optional[str] = None,
+                  on_route_changed: Optional[Callable[[], None]] = None) -> Callable[[], None]:
         """Follow an event's live messages: immediately "welcome", then "field" (if the
         waiting room is open), then every "field" / "tick" / "results" / "cancelled" (see
         docs/racing.md, "Websocket"). With rider_id+token the subscriber also speaks for
         that rider (rider_state); bad token: RaceError 403. 404 unknown event. Returns the
         unsubscribe function. ``send`` may be sync or async; one that raises is dropped.
         A rider subscribing again replaces their older subscription: it gets an "error",
-        is dropped and its ``on_replaced`` is called (the websocket closes)."""
+        is dropped and its ``on_replaced`` is called (the websocket closes).
+
+        A rider's ``route_hash`` (the fingerprint of the road their openride rides) must be
+        the event's: else RaceError 412 (websocket WS_ROUTE_MISMATCH). None (an openride
+        from before fingerprints) or an event without route_hash: not checked, logged.
+        Spectators are not checked. If the event's road changes later, the rider gets an
+        "error", is dropped and ``on_route_changed`` is called."""
         ev, now = self._event(eid), self.clock()
         if rider_id is not None:
             self._entrant(ev, rider_id, token)
             if self.moderation.rider_banned(rider_id) or rider_id in ev.banned:
                 raise RaceError(403, "you can't race in this event")
+            if ev.route_hash and route_hash and route_hash != ev.route_hash:
+                log.info("event %s: rider %s refused, route %s is not the event's %s", ev.id, rider_id,
+                         route_hash, ev.route_hash)
+                raise RaceError(412, ROUTE_MISMATCH)
+            if not (ev.route_hash and route_hash):
+                log.info("event %s: rider %s joined without a route check (%s)", ev.id, rider_id,
+                         "old event" if not ev.route_hash else "old openride")
             for old in [x for x in self._subs.get(ev.id, ()) if x.rider_id == rider_id]:
                 self._deliver(ev.id, old, {"type": "error", "message": "connected again from another openride"})
                 self._drop(ev.id, old)
@@ -1159,7 +1242,7 @@ class RaceHub:
             if not subs:
                 del self._subs[ev.id]
             raise RaceError(429, "too many riders and spectators on this event")
-        s = _Sub(send, rider_id, on_replaced)
+        s = _Sub(send, rider_id, on_replaced, route_hash if rider_id else None, on_route_changed)
         subs.append(s)
         L = self._live.get(ev.id)
         eng = L and (L.engine or L.preview)
@@ -1342,14 +1425,8 @@ class RaceHub:
         async def patch_event(request):
             eid = request.match_info["eid"]
             b = await body(request)
-            if isinstance(b, dict) and b.get("route") is not None:
-                ev = self._event(eid, hidden_ok=True)
-                if not ev.check_admin(request.headers.get(P.ADMIN_HEADER, "")):
-                    raise RaceError(403, "wrong admin token")
-                self._keep_route(b.pop("route"), str(b.get("route_id") or ev.route_id))
-            elif isinstance(b, dict):
-                b.pop("route", None)
-            return web.json_response(self.update_event(eid, b, request.headers.get(P.ADMIN_HEADER, "")))
+            route = b.pop("route", None) if isinstance(b, dict) else None
+            return web.json_response(self.update_event(eid, b, request.headers.get(P.ADMIN_HEADER, ""), route=route))
 
         async def delete_event(request):
             self.cancel_event(request.match_info["eid"], request.headers.get(P.ADMIN_HEADER, ""))
@@ -1408,7 +1485,7 @@ class RaceHub:
             return web.json_response(self.results(request.match_info["eid"]))
 
         async def route(request):
-            return web.json_response(self.get_route(request.match_info["rid"]))
+            return web.json_response(self.get_route(request.match_info["rid"], request.query.get("hash") or None))
 
         async def on_startup(app):
             await self.start()
@@ -1496,9 +1573,12 @@ class RaceHub:
                 unsubscribe = self.subscribe(
                     eid, send, rid, hello["token"],
                     on_replaced=lambda: asyncio.ensure_future(
-                        ws.close(code=P.WS_REPLACED, message=b"connected again from another openride")))
+                        ws.close(code=P.WS_REPLACED, message=b"connected again from another openride")),
+                    route_hash=hello.get("route_hash"),
+                    on_route_changed=lambda: asyncio.ensure_future(
+                        ws.close(code=P.WS_ROUTE_MISMATCH, message=b"the race's route changed")))
             except RaceError as e:
-                code = {404: P.WS_NO_EVENT, 403: P.WS_BAD_TOKEN}.get(e.status, 1013)
+                code = {404: P.WS_NO_EVENT, 403: P.WS_BAD_TOKEN, 412: P.WS_ROUTE_MISMATCH}.get(e.status, 1013)
                 if e.status == 404 and rid is not None and "signed" in e.message:
                     code = P.WS_BAD_TOKEN       # an unknown rider is a bad credential
                 await refuse(code, e.message)
