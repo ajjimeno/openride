@@ -7,6 +7,7 @@ import { initTraining } from './training.js';
 import { mountLookEditor, kitLook, normalizeLook } from './look.js';
 import { mountRiderPreview } from './rider.js';
 import { initBuilder } from './builder.js';
+import { initWorkoutEditor } from './workout-editor.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -308,14 +309,19 @@ function renderWorkouts() {
     <div class="card ${w.id === app.workoutId ? 'selected' : ''}" data-id="${w.id}">
       ${w.builtin ? '' : '<button class="del" title="Delete">✕</button>'}
       <h3>${esc(w.name)}</h3>
-      <div class="meta">${Math.round(w.duration_s / 60)} min${w.tss != null ? ` · TSS ${w.tss}` : ''}${w.category ? ` · ${esc(w.category)}` : ''}${w.builtin ? '' : ' · imported'}</div>
+      <div class="meta">${Math.round(w.duration_s / 60)} min${w.tss != null ? ` · TSS ${w.tss}` : ''}${w.category ? ` · ${esc(w.category)}` : ''}${w.builtin ? '' : w.source === 'editor' ? ' · mine' : ' · imported'}</div>
       <canvas></canvas>
       <div class="desc">${esc(w.description)}</div>
+      <div class="wk-acts">${w.builtin ? '' : '<button data-wact="edit">Edit</button>'}<button data-wact="dup">Duplicate</button></div>
     </div>`).join('');
   $$('#workout-list .card').forEach(c => {
     const w = app.workouts.find(x => x.id === c.dataset.id);
     if (w) drawWorkout(c.querySelector('canvas'), w.segments);
     c.onclick = () => { app.workoutId = c.dataset.id || null; renderWorkouts(); updateSelection(); };
+    c.querySelectorAll('[data-wact]').forEach(b => b.onclick = (e) => {
+      e.stopPropagation();
+      workoutEditor.open(w.id, { duplicate: b.dataset.wact === 'dup' });
+    });
     const del = c.querySelector('.del');
     if (del) del.onclick = async (e) => {
       e.stopPropagation();
@@ -326,6 +332,10 @@ function renderWorkouts() {
     };
   });
 }
+
+const workoutEditor = initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, categories: WORKOUT_CATEGORIES, loadWorkouts,
+  updateSelection: () => updateSelection() });
+$('#btn-new-workout').onclick = () => workoutEditor.open();
 
 $('#btn-import-zwift').onclick = async () => {
   const j = await (await fetch('/api/workouts/import-zwift', { method: 'POST' })).json();
@@ -1079,7 +1089,7 @@ const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProf
   outAndBack, fmtTime });
 const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, race, pacers, builder, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, race, pacers, builder, workoutEditor, mockRace: (o) => race.mockRace(o) };
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();

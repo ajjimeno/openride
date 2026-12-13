@@ -69,8 +69,9 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 - **Workouts**: 27 built-in sessions, from a 30-minute recovery spin and 2 hours of zone 2 to
   tempo, sweet spot, threshold, VO2max (30/15, 40/20, 5×3, 6×2), anaerobic, sprints, cadence
   drills, a ramp test and a 20-minute FTP test. They can be filtered by category and show their
-  length and estimated TSS. You can also import any `.zwo` file, or the custom workouts in your
-  Zwift folder in one click. Intensity `[` `]`, skip segment `S`, ERG on/off `E`.
+  length and estimated TSS. Make your own in the **workout editor**, or import any `.zwo` file,
+  or the custom workouts in your Zwift folder in one click. Intensity `[` `]`, skip segment `S`,
+  ERG on/off `E`.
 - **Training & progress (optional)**: power curve, FTP estimates from hard efforts (you
   accept them, or not), fitness / fatigue / form and weekly totals, and adaptive multi-week
   training plans with today's workout one click away. Off unless you turn it on.
@@ -766,6 +767,29 @@ link, share token or privacy code is stored).
   export them.
 - Zwift's own built-in workout library is Zwift's content and is not bundled.
 
+### Workout editor
+
+Workouts → **New workout**, or **Edit** / **Duplicate** on a workout card (built-in workouts are
+read-only: *Duplicate* one to make it yours).
+
+- A workout is a list of blocks: **warm-up** and **cool-down** (ramps), **steady**, **ramp**,
+  **intervals** (on/off × repeats), **free ride** (the trainer follows the road) and **max effort**.
+  Each has a duration (`m:ss`, `h:mm:ss`, or `5m` / `30s` / `1h`; a plain number is minutes), a
+  target in % FTP (0–300%, with the watts for your FTP alongside) and an optional cadence.
+- Add a block with the buttons above the list (it goes after the selected block), then remove,
+  duplicate or move it with its buttons, by dragging ⠿ (mouse or finger), or with
+  **Alt+↑ / Alt+↓**. **Ctrl+S** saves, **Esc** closes. Tap the chart to jump to a block.
+- The chart, total time, estimated TSS and IF update as you type; mistakes are marked on the
+  field with a message, and the server checks everything again.
+- **Save** writes a standard `.zwo` to `~/.openride/workouts/` (with the parsed copy openride
+  rides from), selects it, and it is ready to ride. **Export .zwo** downloads it for Zwift,
+  TrainerRoad, intervals.icu and friends.
+- Opening and saving a workout keeps everything openride reads from a `.zwo` (name, author,
+  description, tags, every block's powers and cadences). Text events are not kept.
+- API: `POST /api/workouts` (JSON) creates, `PUT /api/workouts/{id}` updates,
+  `GET /api/workouts/{id}/edit` returns the blocks, `GET /api/workouts/{id}.zwo` downloads and
+  `POST /api/workouts/zwo` turns blocks into a `.zwo` without saving.
+
 ## Training & progress (optional)
 
 Off by default: tick *Training & progress* in the Rider tab. While it is off nothing of it
@@ -863,7 +887,7 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | --- | --- |
 | `settings.json` | rider, trainer, devices, street-view and map-tile settings |
 | `routes/` | imported routes |
-| `workouts/` | imported workouts |
+| `workouts/` | your workouts: imported or made in the editor (`.zwo` plus the parsed `.json`) |
 | `activities/` | each ride as `.json` (every second + intervals) and `.tcx` |
 | `cache/tiles/` | elevation and imagery cache: a route ridden once works offline |
 | `cache/routing/` | road routing answers for the route builder and climb library |
@@ -954,6 +978,9 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
   Komoot / RideWithGPS parsing, the climb library's integrity, and a built route getting the same
   points and fingerprint as the same road imported from a file.
 - `tests/test_core.py`: protocol parsing, physics, routes, workouts, recording and TCX.
+- `tests/test_workout_editor.py`: the workout editor: every built-in workout round-trips
+  (`.zwo` → blocks → `.zwo` parses the same), validation messages, and the API (create, edit,
+  update, export, read-only built-ins, path traversal, oversized and invalid input).
 - `tests/test_server.py`: the browser's code paths over real HTTP and WebSocket: uploads every
   sample GPX and workout as multipart, rejects bad files with 400, rides a workout with
   simulated devices, then checks the saved activity and TCX.
@@ -965,8 +992,9 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
   (HTTP and websocket), the client, the UI's pure helpers, and `test_race_e2e.py` with the
   real parts together (in-process and over the network).
 - `scripts/smoke_browser.py`: loads the real page in headless Chrome, builds the 3D world for
-  every route, rides, ends the ride, races a ghost, turns training & progress on (Progress
-  tab, a plan, today's workout) and off again, then rides a race against ~30 bots
+  every route, rides, ends the ride, races a ghost, makes a workout in the workout editor and
+  rides it, turns training & progress on (Progress tab, a plan, today's workout) and off
+  again, then rides a race against ~30 bots
   (waiting room, gun, leaderboard, follow a rider, abandon, watch), builds a route on the map
   (straight lines), saves and rides it, browses the famous climbs, and fails on any
   JavaScript error. Run it from pytest with

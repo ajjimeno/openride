@@ -11,6 +11,7 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * selects every route (3D world + preview) and checks the route geometry loads
   * starts a ride with a workout, checks the HUD updates and the rider moves
   * ends the ride and opens the saved activity
+  * makes a workout in the workout editor, saves it, reopens it and rides it
   * races a ghost of that ride
   * training & progress: turns it on, opens the Progress tab, starts a plan, finds today's
     workout on the Workouts tab, quits the plan and turns it off again
@@ -285,6 +286,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         print("  raced the recorded ride as a ghost")
         if shots:
             await b.shot(shots / "smoke-activity.png")
+        await workout_editor_step(b, shots)
         await training_step(b, shots)
         await pacer_step(b, shots)
         await race_step(b, ids, shots)
@@ -332,6 +334,69 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         elif "Traceback" in (out or ""):
             print(out)
             raise AssertionError("server raised an exception (see log above)")
+
+
+async def workout_editor_step(b: Browser, shots: Path | None) -> None:
+    """Make a workout in the editor, save it, find it in the list, ride it."""
+    await b.js("document.querySelector('[data-tab=workouts]').click(); document.querySelector('#btn-new-workout').click();")
+    await b.until("!document.querySelector('#workout-editor').classList.contains('hidden') && document.querySelector('#we-blocks .we-block')",
+                  10, "the workout editor")
+    await b.js("""const dlg = document.querySelector('#workout-editor');
+      const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true }));
+                               el.dispatchEvent(new Event('change', { bubbles: true })); };
+      set(dlg.querySelector('#we-name'), 'Smoke intervals');
+      set(dlg.querySelector('#we-cat'), 'VO2 max');
+      dlg.querySelector('.we-block[data-i="1"]').click();  /* select the steady block */
+      dlg.querySelector('[data-add=intervals]').click();  /* goes after the selected block */
+      const row = dlg.querySelector('.we-block[data-i="2"]');
+      set(row.querySelector('[data-f=repeat]'), '3');
+      set(row.querySelector('[data-f=on_duration]'), '1:30');
+      set(row.querySelector('[data-f=on_power]'), '115');
+      set(row.querySelector('[data-f=cadence]'), '100');
+      dlg.querySelector('.we-block[data-i="0"] [data-act=dup]').click();
+      dlg.querySelector('.we-block[data-i="1"] [data-act=del]').click();  /* and remove the copy again */
+      dlg.querySelector('.we-block[data-i="2"] [data-act=up]').click();  /* intervals before the steady block */""")
+    m = await b.js("return window.openride.workoutEditor.model;")
+    assert [x["type"] for x in m["blocks"]] == ["warmup", "intervals", "steady", "cooldown"], m["blocks"]
+    assert m["blocks"][1]["on_duration"] == 90 and m["blocks"][1]["on_power"] == 1.15, m["blocks"][1]
+    summ = await b.js("return document.querySelector('#we-sum').textContent;")
+    assert "TSS" in summ and "IF" in summ, summ
+    # a bad value is caught before saving, with a message
+    await b.js("""const i = document.querySelector('.we-block[data-i="1"] [data-f=on_power]');
+      i.value = '450'; i.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#workout-editor [data-act=save]').click();""")
+    await b.until("/300% FTP/.test(document.querySelector('#we-errs').textContent)", 10, "validation message")
+    if shots:
+        await b.shot(shots / "workout-editor-error.png")
+    await b.js("""const i = document.querySelector('.we-block[data-i="1"] [data-f=on_power]');
+      i.value = '115'; i.dispatchEvent(new Event('input', { bubbles: true }));""")
+    if shots:
+        await b.shot(shots / "workout-editor.png")
+    await b.js("document.querySelector('#workout-editor [data-act=save]').click();")
+    await b.until("document.querySelector('#workout-editor').classList.contains('hidden')"
+                  " && [...document.querySelectorAll('#workout-list .card')].some(c => c.textContent.includes('Smoke intervals'))",
+                  15, "the saved workout in the list")
+    wid = await b.js("return window.openride.app.workouts.find(w => w.name === 'Smoke intervals').id;")
+    assert await b.js("return window.openride.app.workoutId;") == wid, "the new workout is not selected"
+    # open it again: the editor shows what was saved
+    await b.js(f"document.querySelector('#workout-list .card[data-id=\"{wid}\"] [data-wact=edit]').click();")
+    await b.until("!document.querySelector('#workout-editor').classList.contains('hidden') && document.querySelectorAll('#we-blocks .we-block').length === 4"
+                  " && document.querySelector('#we-name').value === 'Smoke intervals'", 10, "the workout back in the editor")
+    await b.js("document.querySelector('#workout-editor [data-act=cancel]').click();")
+    await b.until("document.querySelector('#workout-editor').classList.contains('hidden')", 5, "editor closed")
+    print("  made a workout in the editor, saved it, reopened it")
+    # and ride it
+    await b.js("document.querySelector('#btn-ride').click();")
+    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "editor workout ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until(f"window.openride.app.last.state === 'riding' && window.openride.app.last.workout && window.openride.app.last.workout.id === '{wid}'"
+                  " && window.openride.app.last.workout.target_w > 0 && /W/.test(document.querySelector('#wk-target').textContent)",
+                  30, "the editor workout driving the ride")
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 60, "editor workout summary")
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+    print("  rode the workout made in the editor")
 
 
 async def training_step(b: Browser, shots: Path | None) -> None:

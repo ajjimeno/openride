@@ -1,0 +1,67 @@
+/* Workout editor (workout-editor.js) and the Edit / Duplicate buttons on workout cards. */
+.card .wk-acts { display: flex; gap: 6px; margin-top: 8px; }
+.card .wk-acts button { padding: 3px 10px; font-size: .8rem; }
+
+#workout-editor .we-box { width: min(1040px, 96vw); display: flex; flex-direction: column; gap: 10px; }
+#workout-editor h2 { margin-bottom: 0; }
+.we-meta { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; }
+.we-meta .we-full { grid-column: 1 / -1; }
+.we-meta textarea { font: inherit; background: #1c222c; color: var(--fg); border: 1px solid #3a4352; border-radius: 8px; padding: 8px; resize: vertical; }
+/* the chart stays in view while the block list scrolls */
+.we-preview { background: #1e232c; border-radius: var(--radius); padding: 10px 12px; position: sticky; top: -24px; z-index: 2;
+  box-shadow: 0 6px 12px rgba(22,27,34,.9); }
+.we-preview canvas { width: 100%; height: 110px; display: block; cursor: pointer; touch-action: manipulation; }
+.we-sum { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; color: var(--dim); font-size: .9rem; align-items: baseline; }
+.we-sum b { color: var(--fg); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.we-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.we-add button { padding: 6px 12px; font-size: .9rem; }
+
+.we-blocks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.we-block { display: flex; align-items: stretch; gap: 8px; background: rgba(255,255,255,.04); border: 2px solid transparent;
+  border-radius: 10px; padding: 8px; }
+.we-block.sel { border-color: #6b7a90; background: rgba(255,255,255,.06); }
+.we-block.dragging { opacity: .75; border-color: var(--accent); box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+.we-handle { display: flex; align-items: center; padding: 0 4px; cursor: grab; color: var(--dim); font-size: 1.3rem; user-select: none;
+  touch-action: none; min-width: 24px; justify-content: center; }
+.we-block.dragging .we-handle { cursor: grabbing; }
+.we-sw { width: 6px; border-radius: 3px; flex: none; }
+.we-main { flex: 1; min-width: 0; }
+.we-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.we-head .we-tot { color: var(--dim); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.we-fields { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: flex-start; }
+.we-f { display: flex; flex-direction: column; gap: 2px; font-size: .75rem; color: var(--dim); }
+.we-f small { font-size: .75rem; min-height: 1em; font-variant-numeric: tabular-nums; }
+.we-note { align-self: center; font-size: .85rem; padding-top: 14px; }
+#workout-editor input, #workout-editor select { font: inherit; background: #1c222c; color: var(--fg); border: 1px solid #3a4352;
+  border-radius: 8px; padding: 7px 8px; min-height: 36px; box-sizing: border-box; }
+#workout-editor input:focus, #workout-editor select:focus, #workout-editor textarea:focus, #workout-editor button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px; }
+.we-dur { width: 5.6em; font-variant-numeric: tabular-nums; }
+.we-pct { display: flex; align-items: center; gap: 3px; }
+.we-pct input { width: 5em; }
+.we-pct i { font-style: normal; color: var(--dim); }
+.we-cad input { width: 4.6em; }
+.we-rep input { width: 4em; }
+#workout-editor .invalid { border-color: var(--bad); background: rgba(231,76,60,.12); }
+.we-err { color: #ff9b8f; font-size: .8rem; margin-top: 4px; }
+.we-err:empty { display: none; }
+.we-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-content: center; }
+.we-tools button { padding: 4px 8px; min-width: 36px; min-height: 32px; font-size: .9rem; }
+.we-tools button[data-act=del]:hover { color: var(--bad); }
+.we-errs { margin: 0; padding-left: 18px; color: #ff9b8f; font-size: .9rem; }
+.we-errs:empty { display: none; }
+.we-keys { margin: 0; }
+.we-foot { display: flex; gap: 10px; align-items: center; }
+.we-foot .sep { flex: 1; }
+.we-empty { padding: 10px; }
+
+@media (max-width: 720px) {
+  .we-meta { grid-template-columns: 1fr 1fr; }
+  .we-meta .we-wide { grid-column: 1 / -1; }
+  #workout-editor .we-box { padding: 16px; }
+}
+@media (pointer: coarse) {   /* tablets: bigger targets */
+  #workout-editor input, #workout-editor select { min-height: 42px; }
+  .we-tools button { min-height: 40px; min-width: 44px; }
+  .we-add button { padding: 10px 14px; }
+}
