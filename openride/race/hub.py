@@ -143,12 +143,28 @@ def _apply_review(res: dict, rid: str, decision: str) -> None:
                 if isinstance(row, dict):
                     row[key] = i + 1
     if decision == "disqualify":
-        if isinstance(res.get("overall"), list):          # the category tables share pos with overall
+        # gaps: each category's finishers to its (new) winner
+        cat_rows: dict = {}
+        for rows in (res.get("by_category") or {}).values():
+            rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+            times = [r["time_s"] for r in rows if r.get("state") == "finished" and not r.get("disqualified")
+                     and isinstance(r.get("time_s"), (int, float))]
+            win = min(times) if times else None
+            for row in rows:
+                if (win is not None and row.get("state") == "finished" and not row.get("disqualified")
+                        and isinstance(row.get("time_s"), (int, float))):
+                    row["gap_s"] = round(row["time_s"] - win, 1)
+                cat_rows[row.get("id")] = row
+        if isinstance(res.get("overall"), list):          # the category tables share pos with overall ...
             pos = {r.get("id"): r.get("pos") for r in res["overall"] if isinstance(r, dict)}
             for rows in (res.get("by_category") or {}).values():
                 for row in rows if isinstance(rows, list) else []:
                     if isinstance(row, dict) and row.get("id") in pos:
                         row["pos"] = pos[row["id"]]
+            for row in res["overall"]:                   # ... and overall their cat_pos and gap_s
+                c = cat_rows.get(row.get("id")) if isinstance(row, dict) else None
+                if c is not None:
+                    row["cat_pos"], row["gap_s"] = c.get("cat_pos"), c.get("gap_s")
         for table in ("points", "kom"):
             for cat, rows in (res.get(table) or {}).items():
                 if isinstance(rows, list):

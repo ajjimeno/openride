@@ -307,3 +307,28 @@ def test_accounts_hellos_need_a_sign_in_and_a_valid_entry_before_introspection(t
             await acc.close()
             await auth.close()
     asyncio.run(go())
+
+
+# ------------------------------------------------------- results after a DQ --
+def test_disqualification_recomputes_gaps_and_category_places():
+    from openride.race.hub import _apply_review
+    from test_race_engine import engine, rider, road
+    eng = engine(road(5000), real=[(rider("me", ftp=250, weight=75.0), None)], bots_per_category=3, drafting=False)
+    while not eng.done:
+        eng.tick(0.5)
+        r = eng._by_id["me"]
+        eng.update_real("me", {"state": "riding", "distance": r.rep_d + 25, "speed_kmh": 50, "power": 300})
+    res = json.loads(json.dumps(eng.results()))
+    cat = next(x["category"] for x in res["overall"] if x["id"] == "me")
+    assert res["by_category"][cat][0]["id"] == "me"
+    _apply_review(res, "me", "disqualify")
+    rows = res["by_category"][cat]
+    fin = [r for r in rows if r["state"] == "finished"]
+    assert fin[0]["cat_pos"] == 1 and fin[0]["gap_s"] == 0.0
+    for r in fin:
+        assert r["gap_s"] == round(r["time_s"] - fin[0]["time_s"], 1)
+    me = next(r for r in rows if r["id"] == "me")
+    assert me["disqualified"] and me["gap_s"] is None and me["cat_pos"] == len(rows)
+    overall = {r["id"]: r for r in res["overall"]}
+    for r in rows:
+        assert (overall[r["id"]]["cat_pos"], overall[r["id"]]["gap_s"]) == (r["cat_pos"], r["gap_s"])
