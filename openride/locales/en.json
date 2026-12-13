@@ -57,7 +57,8 @@
       "at": "at <strong>{origin}</strong>",
       "confirm": "Confirmation links work once, for one hour, and only in the same browser where you signed up{at}. Opening it in another browser, a private window or another app's built-in browser doesn't work.",
       "loopback": "On this computer, <strong>localhost</strong> and <strong>127.0.0.1</strong> are different addresses to a browser: if you signed up at the other one, sign up again at {origin}.",
-      "again": "<a href=\"{url}\">Sign up again</a> with the same email address, in the browser you will open the email in, to get a new link."
+      "again": "<a href=\"{url}\">Sign up again</a> with the same email address, in the browser you will open the email in, to get a new link.",
+      "admin": "Links from an administrator work once, for a week, and a newer one replaces an older one. Ask the service's administrator for a new link."
     },
     "login": {
       "title": "Log in",
@@ -195,7 +196,14 @@
       "admin_logout_all": "An administrator logged the account out on every device",
       "admin_app_revoked": "An administrator disconnected apps",
       "admin_2fa_reset": "An administrator turned two-step login off",
-      "admin_action": "You made an administrator change"
+      "admin_action": "You made an administrator change",
+      "admin_invited": "An administrator invited this address",
+      "admin_confirm_sent": "An administrator sent a new confirmation link",
+      "admin_email_confirmed": "An administrator marked the email address confirmed",
+      "admin_email_change": "An administrator sent a link to move the account to a new email address",
+      "admin_granted": "An administrator made the account an administrator",
+      "admin_revoked": "An administrator removed the account's administrator role",
+      "invite_accepted": "Account set up from an emailed link"
     },
     "connect_app": {
       "title": "Connect openride",
@@ -288,13 +296,12 @@
     },
     "admin": {
       "who": "Administrator: {name} (acct-{id})",
-      "find": "Find an account",
-      "find_another": "Find another account",
       "your_account": "Your account",
       "state": {
         "disabled": "disabled",
         "unconfirmed": "unconfirmed",
-        "active": "active"
+        "active": "active",
+        "invited": "invited"
       },
       "two_step": "two-step",
       "col": {
@@ -302,13 +309,13 @@
         "name": "Name",
         "email": "Email",
         "created": "Created",
-        "state": "State"
+        "state": "State",
+        "last_login": "Last login"
       },
       "no_match": "No account matches “{q}”.",
       "title": "Accounts admin",
       "heading": "Accounts",
       "search_label": "Email, account id (acct-12) or name",
-      "search": "Find",
       "reason": "Reason (shown in the log)",
       "disabled_since": "Disabled {when}",
       "enable": "Enable the account again",
@@ -340,7 +347,63 @@
       "apps": "Apps ({count})",
       "revoke_all": "Revoke every app",
       "log": "Security log",
-      "log_lead": "What the rider sees on their security page. Administrators' changes show there as\n“An administrator …”."
+      "log_lead": "What the rider sees on their security page. Administrators' changes show there as\n“An administrator …”.",
+      "role": {
+        "owner": "owner",
+        "admin": "admin"
+      },
+      "never": "never",
+      "no_accounts": "No accounts.",
+      "previous": "Previous",
+      "next": "Next",
+      "page_of": "Page {page} of {pages} ({accounts})",
+      "count": {
+        "one": "{count} account",
+        "other": "{count} accounts"
+      },
+      "local_mail": "Mail goes to 127.0.0.1:1025, the local test inbox: confirmation and password reset emails are not really going out. Set up the mail server.",
+      "show_label": "Show",
+      "sort_label": "Sort",
+      "show": "Show",
+      "only": {
+        "all": "All accounts",
+        "unconfirmed": "Email not confirmed",
+        "disabled": "Disabled",
+        "admins": "Administrators",
+        "two_step_on": "Two-step login on",
+        "two_step_off": "Two-step login off"
+      },
+      "sort": {
+        "created": "Newest first",
+        "created_old": "Oldest first",
+        "last_login": "Last login"
+      },
+      "invite_heading": "Invite someone",
+      "invite_lead": "They get a link to choose their password, valid for a week. The account is confirmed once they do.",
+      "invite_name": "Name (optional)",
+      "invite_submit": "Send invitation",
+      "default_name": "Rider",
+      "invited": "invited {when}",
+      "resend": "Send a new confirmation link",
+      "resend_hint": "The link confirms the address and asks for a new password, for a week.",
+      "mark_confirmed": "Mark the address confirmed",
+      "move_email": "Move the account to a new address",
+      "move_email_hint": "A link goes to the new address; the account moves there when it is opened, and its logins end.",
+      "move_email_submit": "Send the link",
+      "email_heading": "Email address",
+      "role_heading": "Administrator",
+      "role_owner": "Owner: named in OPENRIDE_ACCOUNTS_ADMINS. Only the service's settings change that.",
+      "role_since": "Administrator since {when}",
+      "role_given_by": "(given by {who})",
+      "role_needs_two_step": "Needs two-step login to use the admin pages.",
+      "role_none": "Not an administrator.",
+      "grant_role": "Make an administrator",
+      "revoke_role": "Remove the administrator role",
+      "delete_heading": "Delete",
+      "delete_text": "Deletes the account and everything about it: profile, logins, apps, security log. It can't be undone.",
+      "delete_confirm": "To delete it, type the account's email address",
+      "delete": "Delete the account",
+      "all_accounts": "All accounts"
     },
     "notes": {
       "password_changed": "Your password has been changed. Every other device has been logged out.",
@@ -360,7 +423,14 @@
       "logged_out": "The account was logged out everywhere.",
       "apps": "Apps disconnected.",
       "two_step": "Two-step login is off for this account.",
-      "nothing": "Nothing to change."
+      "nothing": "Nothing to change.",
+      "invited": "Invitation sent: the link lets them choose a password, for a week.",
+      "resent": "A new link was sent: it confirms the address and lets them choose a password, for a week.",
+      "confirmed": "The email address is marked confirmed.",
+      "email_sent": "A link was sent to the new address: the account moves there when it is opened.",
+      "granted": "The account is an administrator now. It needs two-step login to use the admin pages.",
+      "revoked": "The account is no longer an administrator.",
+      "deleted": "The account was deleted."
     },
     "msg": {
       "other_address": "You opened this page at {here}, but this service's address is {origin}: its emailed links open there, and a sign-up only works in the same browser at the same address. Use {origin} instead.",
@@ -423,7 +493,80 @@
       "not_found": "Page not found",
       "not_found_text": "There is nothing at this address.",
       "too_large": "Too much data",
-      "too_large_text": "That form was too large."
+      "too_large_text": "That form was too large.",
+      "too_many_mails": "Too many emails sent. Wait an hour and try again.",
+      "admin_owner_only": "This account is one of the service's owners (OPENRIDE_ACCOUNTS_ADMINS): only another owner can change it.",
+      "admin_address_taken_by": "acct-{id} already has this address.",
+      "admin_address_taken": "Another account has this address.",
+      "admin_grant_needs": "Only an enabled account with a confirmed address can be an administrator.",
+      "owners_only": "Only the service's owners",
+      "owners_only_mail": "Only the administrators named in OPENRIDE_ACCOUNTS_ADMINS can change the mail server: whoever controls it can read every sign-in link the service sends.",
+      "new_email_title": "Email address changed",
+      "new_email_text": "Your account uses this address now. Log in again on your devices."
+    },
+    "mail_notes": {
+      "saved": "Saved. New mail goes out with these settings.",
+      "reset": "The saved settings are gone: mail uses the environment's settings again."
+    },
+    "mail_form": {
+      "bad_host": "Enter the mail server's name or address, e.g. smtp.example.org.",
+      "bad_port": "Enter a port from 1 to 65535 (usually 587, or 465 for ssl).",
+      "bad_tls": "Choose auto, starttls, ssl or none.",
+      "bad_user": "That login is too long.",
+      "bad_sender": "Enter an address, e.g. openride <no-reply@example.org>.",
+      "bad_password": "That password can't be used."
+    },
+    "mail_test": {
+      "sent": "Test email sent to {email}. Check that inbox (and its spam folder).",
+      "failed": "Not sent: {error}",
+      "failed_type": "Not sent ({error})."
+    },
+    "startup": {
+      "local_mail": "that is the local test inbox: confirmation emails are not really going out. Set the mail server at /admin/mail or with OPENRIDE_SMTP_HOST"
+    },
+    "welcome": {
+      "title": "Set up your account",
+      "lead": "Choose a password for <strong>{email}</strong>.",
+      "submit": "Set up my account"
+    },
+    "new_email": {
+      "title": "Confirm email",
+      "heading": "Confirm your new email address",
+      "text": "Use {email} for your openride account? Every device logged in to it will be logged out.",
+      "submit": "Confirm the new address"
+    },
+    "mail_page": {
+      "title": "Mail server",
+      "lead": "Confirmation, password reset and security emails go out through this server. Settings saved here take effect at once and win over the environment's (OPENRIDE_SMTP_HOST, …), field by field. A field never saved here follows the environment. Mail never leaves this machine unencrypted.",
+      "now": "Now: {source}.",
+      "source": {
+        "saved": "saved here",
+        "env": "from the environment ({var})",
+        "default": "the built-in default"
+      },
+      "host": "Server",
+      "port": "Port",
+      "tls_label": "Encryption",
+      "user": "Login",
+      "user_hint": "Leave empty for a server without a login.",
+      "password_set": "Set. Leave empty to keep it.",
+      "password_unset": "Not set.",
+      "clear_password": "Clear the password",
+      "sender": "From address",
+      "sender_hint": "e.g. openride <no-reply@example.org>",
+      "tls": {
+        "auto": "Automatic (from the port: ssl on 465, else starttls; none on this machine)",
+        "starttls": "STARTTLS",
+        "ssl": "SSL/TLS",
+        "none": "None (only to a server on this machine)"
+      },
+      "save": "Save",
+      "owners_only": "Only the administrators named in OPENRIDE_ACCOUNTS_ADMINS can change these.",
+      "reset": "Forget the saved settings (use the environment's)",
+      "fixed": "This service was started with its own mailer (a test or a simulation): settings saved here are kept but not used until it runs normally.",
+      "test_heading": "Test",
+      "test_text": "Send a test email to your own address, {email}, with the settings in use now.",
+      "test_submit": "Send test email"
     }
   },
   "mail": {
@@ -483,6 +626,32 @@
     "disabled": {
       "subject": "Your openride account was disabled",
       "body": "An administrator has disabled your openride account: you can't log in, and apps signed in as you were disconnected.\n\nIf you think this is a mistake, reply to this email or contact the service's operator."
+    },
+    "invitation": {
+      "subject": "Your openride account is waiting",
+      "body": "Hi {name},\n\nAn administrator of openride has made an account for this email address. Choose your\npassword to finish setting it up:\n\n{link}\n\nThe link works once, for a week. If you weren't expecting this, ignore this email:\nwithout the link, nobody can use the account.\n"
+    },
+    "admin_email_change": {
+      "subject": "Confirm your new openride email",
+      "body": "Hi {name},\n\nAn administrator of openride has asked to move your account to this email address.\nOpen this link to confirm it; the account changes only then:\n\n{link}\n\nThe link works once, for a week. If you weren't expecting this, ignore this email.\n"
+    },
+    "admin_email_changed": {
+      "subject": "Your openride email changed",
+      "body": "The email address on your account has changed, at an administrator's request. Contact the service's operator if this was unexpected."
+    },
+    "admin_deleted": {
+      "subject": "Your openride account was deleted",
+      "body": "An administrator has deleted your openride account. Local rides on your computer are unchanged.\n\nIf you think this is a mistake, reply to this email or contact the service's operator."
+    },
+    "admin_role": {
+      "subject_on": "You are an openride administrator",
+      "body_on": "Hi {name},\n\nAn administrator has made your openride account an administrator. The admin pages need\ntwo-step login, turned on from your security page:\n\n{base}/admin\n{base}/account/security\n\nIf you weren't expecting this, contact the service's operator.\n",
+      "subject_off": "You are no longer an openride administrator",
+      "body_off": "Hi {name},\n\nAn administrator has removed your openride account's administrator role.\n"
+    },
+    "test": {
+      "subject": "openride test email",
+      "body": "This is a test email from the openride accounts service at {base}.\n\nIts mail server settings work: confirmation and password reset emails can reach riders.\n"
     }
   }
 }

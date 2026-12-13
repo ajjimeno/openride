@@ -175,6 +175,24 @@ MIGRATIONS = [
     ALTER TABLE users ADD COLUMN disabled_reason TEXT NOT NULL DEFAULT '';
     ALTER TABLE events ADD COLUMN actor TEXT NOT NULL DEFAULT '';
     """,
+    # 9: managing accounts from /admin. last_login_at for sorting; invited_at keeps an
+    #    invitation (or an administrator's new confirmation link) from being purged as a stale
+    #    sign-up; admin_granted_at is the administrator role given from the admin pages (the
+    #    ones in OPENRIDE_ACCOUNTS_ADMINS never need it). settings holds what administrators
+    #    change without a restart (the mail server); a secret in it is sealed with the vault.
+    """
+    ALTER TABLE users ADD COLUMN last_login_at INTEGER;
+    ALTER TABLE users ADD COLUMN invited_at INTEGER;
+    ALTER TABLE users ADD COLUMN admin_granted_at INTEGER;
+    ALTER TABLE users ADD COLUMN admin_granted_by TEXT NOT NULL DEFAULT '';
+    UPDATE users SET last_login_at = (SELECT MAX(at) FROM events WHERE events.user_id = users.id AND kind = 'login');
+    CREATE TABLE settings (
+        key        TEXT PRIMARY KEY,
+        value      TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        updated_by TEXT NOT NULL DEFAULT ''
+    );
+    """,
 ]
 
 VERIFY_TTL_S = 3600            # an emailed confirmation link works for an hour
@@ -191,6 +209,7 @@ APP_TOKEN_TTL_S = 180 * 86400  # an app (openride on a computer) stays connected
 APP_CODE_TTL_S = 120           # the code carried back to the app is exchanged within two minutes
 APP_TOUCH_S = 300              # how often an app's use is written down
 APP_KEEP_S = 30 * 86400        # ended app tokens are forgotten a month later
+INVITE_TTL_S = 7 * 86400       # a link an administrator sends (invitation, new address) works for a week
 
 
 class SchemaError(RuntimeError):
@@ -415,6 +434,7 @@ class Store:
             self.db.execute("INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at, user_agent, ip) "
                             "VALUES (?, ?, ?, ?, ?, ?, ?)",
                             (user_id, token_hash(token), now, now, now + SESSION_TTL_S, user_agent[:200], ip[:64]))
+            self.db.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now, user_id))
         return token
 
     def sessions(self, user_id: int) -> list[sqlite3.Row]:
@@ -798,8 +818,9 @@ class Store:
         """Forget sign-ups that were never confirmed, and links and logins that have ended."""
         now = int(self.now())
         with self._lock:
-            n = self.db.execute("DELETE FROM users WHERE email_verified_at IS NULL AND created_at < ?",
-                                (now - UNVERIFIED_TTL_S,)).rowcount
+            n = self.db.execute("DELETE FROM users WHERE email_verified_at IS NULL AND created_at < ? "
+                                "AND (invited_at IS NULL OR invited_at < ?)",
+                                (now - UNVERIFIED_TTL_S, now - INVITE_TTL_S)).rowcount
             self.db.execute("DELETE FROM email_tokens WHERE expires_at < ? OR used_at IS NOT NULL", (now,))
             self.db.execute("DELETE FROM sessions WHERE expires_at < ? OR last_seen_at < ?", (now, now - SESSION_IDLE_S))
             self.db.execute("DELETE FROM attempts WHERE at < ?", (now - ATTEMPTS_KEEP_S,))
@@ -883,7 +904,50 @@ class Store:
     # --------------------------------------------------------------- admin --
     # What OPENRIDE_ACCOUNTS_ADMINS may do (app.Accounts.admin_*): find accounts, disable them,
     # end their logins and apps, turn their two-step login off.
-    ADMIN_COLUMNS = "id, email, display_name, created_at, email_verified_at, disabled_at, totp_enabled_at"
+    ADMIN_COLUMNS = ("id, email, display_name, created_at, email_verified_at, disabled_at, totp_enabled_at, "
+                     "last_login_at, invited_at, admin_granted_at")
+    LIST_FILTERS = {
+        "unconfirmed": "email_verified_at IS NULL", "disabled": "disabled_at IS NOT NULL",
+        "two_step_on": "totp_enabled_at IS NOT NULL", "two_step_off": "totp_enabled_at IS NULL",
+    }
+    LIST_SORTS = {"created": "created_at DESC, id DESC", "created_old": "created_at, id",
+                  "last_login": "last_login_at IS NULL, last_login_at DESC, id DESC"}
+
+    def list_users(self, q: str = "", only: str = "", sort: str = "created", page: int = 1, per_page: int = 50,
+                   owners: tuple = ()) -> tuple[list[sqlite3.Row], int]:
+        """A page of accounts and how many match in all. ``q`` searches as ``find_users``
+        does; ``only`` is one of LIST_FILTERS or "admins" (``owners``: the administrators
+        named in the settings, as acct-12 or an email, who have no role in the database)."""
+        where, args = [], []
+        q = " ".join(str(q or "").split())[:254]
+        if q:
+            m = re.fullmatch(r"(?:acct-)?([0-9]{1,18})", q, re.I)
+            like = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            if m:
+                where.append("id = ?")
+                args.append(int(m.group(1)))
+            elif "@" in q:
+                where.append("email LIKE ? ESCAPE '\\'")
+                args.append(like.lower() + "%")
+            else:
+                where.append("(display_name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\')")
+                args += ["%" + like + "%", like.lower() + "%"]
+        if only == "admins":
+            ids = [int(o[5:]) for o in owners if o.startswith("acct-")]
+            emails = [o for o in owners if not o.startswith("acct-")]
+            where.append("(admin_granted_at IS NOT NULL OR id IN (%s) OR email IN (%s))"
+                         % (",".join("?" * len(ids)) or "NULL", ",".join("?" * len(emails)) or "NULL"))
+            args += ids + emails
+        elif only in self.LIST_FILTERS:
+            where.append(self.LIST_FILTERS[only])
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        order = self.LIST_SORTS.get(sort, self.LIST_SORTS["created"])
+        page = max(1, int(page))
+        with self._lock:
+            total = self.db.execute(f"SELECT COUNT(*) FROM users{clause}", args).fetchone()[0]
+            rows = self.db.execute(f"SELECT {self.ADMIN_COLUMNS} FROM users{clause} ORDER BY {order} LIMIT ? OFFSET ?",
+                                   (*args, per_page, (page - 1) * per_page)).fetchall()
+        return rows, total
 
     def find_users(self, q: str, limit: int = 50) -> list[sqlite3.Row]:
         """Accounts by id (acct-12 or 12), by email (exact, or the start of one) or by name (any part)."""
@@ -934,3 +998,161 @@ class Store:
             self.db.execute("UPDATE app_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", (now, user_id))
             self.db.execute("DELETE FROM app_codes WHERE user_id = ?", (user_id,))
         return n
+
+    def mark_confirmed(self, user_id: int) -> bool:
+        """An administrator vouches for the address. Its pending links stop working."""
+        now = int(self.now())
+        with self._lock:
+            n = self.db.execute("UPDATE users SET email_verified_at = ?, invited_at = NULL "
+                                "WHERE id = ? AND email_verified_at IS NULL", (now, user_id)).rowcount
+            if n:
+                self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose IN ('verify', 'invite')", (user_id,))
+        return n == 1
+
+    def delete_user(self, user_id: int) -> bool:
+        """Delete an account, as its owner can (``delete_account``): everything about it goes with it
+        (logins, apps, links, its security log)."""
+        with self._lock:
+            return self.db.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount == 1
+
+    def set_admin(self, user_id: int, on: bool, by: str = "") -> bool:
+        """Give or take back the administrator role kept here. Returns whether anything changed."""
+        with self._lock:
+            if on:
+                return self.db.execute("UPDATE users SET admin_granted_at = ?, admin_granted_by = ? "
+                                       "WHERE id = ? AND admin_granted_at IS NULL", (int(self.now()), by[:40], user_id)).rowcount == 1
+            return self.db.execute("UPDATE users SET admin_granted_at = NULL, admin_granted_by = '' "
+                                   "WHERE id = ? AND admin_granted_at IS NOT NULL", (user_id,)).rowcount == 1
+
+    def invite(self, email: str, display_name: str) -> tuple[str, Optional[int], Optional[str]]:
+        """An account made by an administrator, or a new link for one that never confirmed its
+        address. Returns ``(outcome, user id, token)``: ``("exists", id, None)`` when a
+        confirmed account has the address, else ``("new" | "again", id, token)``. The link
+        lets whoever holds the inbox choose the password (``accept_invite``)."""
+        now = int(self.now())
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self.db.execute("SELECT id, email_verified_at FROM users WHERE email = ?", (email,)).fetchone()
+                if row and row["email_verified_at"]:
+                    self.db.execute("COMMIT")
+                    return "exists", row["id"], None
+                if row:
+                    uid, outcome = row["id"], "again"
+                else:
+                    uid, outcome = self._insert_rider(email, display_name, "", now, ""), "new"
+                    self.db.execute("UPDATE users SET terms_accepted_at = 0 WHERE id = ?", (uid,))
+                self.db.execute("UPDATE users SET invited_at = ? WHERE id = ?", (now, uid))
+                self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose IN ('verify', 'invite')", (uid,))
+                token = self._new_token(uid, "invite", INVITE_TTL_S, now)
+                self.db.execute("COMMIT")
+                return outcome, uid, token
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    def accept_invite(self, token: str, display_name: str, password_hash: str, terms_version: str) -> Optional[sqlite3.Row]:
+        """Use an invitation link: the address is confirmed and gets this name and password.
+        Whatever an earlier, never-confirmed sign-up attached (a provider, a second step) is
+        dropped, as when an address signs up again. Works once; None if the link is unknown,
+        used, expired, or the account has meanwhile confirmed its address another way."""
+        now, h = int(self.now()), token_hash(token)
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self.db.execute("SELECT t.user_id FROM email_tokens t JOIN users u ON u.id = t.user_id "
+                                      "WHERE t.token_hash = ? AND t.purpose = 'invite' AND t.used_at IS NULL "
+                                      "AND t.expires_at > ? AND u.email_verified_at IS NULL", (h, now)).fetchone()
+                if not row:
+                    self.db.execute("COMMIT")
+                    return None
+                uid = row["user_id"]
+                self._forget_unconfirmed(uid)
+                self.db.execute("UPDATE users SET display_name = ?, password_hash = ?, password_changed_at = ?, "
+                                "email_verified_at = ?, terms_version = ?, terms_accepted_at = ?, invited_at = NULL, "
+                                "must_change_password = 0 WHERE id = ?",
+                                (display_name, password_hash, now, now, terms_version, now, uid))
+                user = self.db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+                self.db.execute("COMMIT")
+                return user
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    def admin_request_email(self, user_id: int, email: str) -> Optional[str]:
+        """An administrator moves an account to a new address: the link goes there, and the
+        address changes only when it is confirmed. None if another account has the address."""
+        now = int(self.now())
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                if self.db.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+                    self.db.execute("COMMIT")
+                    return None
+                self.db.execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'admin_email'", (user_id,))
+                token = self._new_token(user_id, "admin_email", INVITE_TTL_S, now)
+                self.db.execute("UPDATE email_tokens SET new_email = ? WHERE token_hash = ?", (email, token_hash(token)))
+                self.db.execute("COMMIT")
+                return token
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    def admin_email_pending(self, token: str) -> Optional[str]:
+        """The new address a live administrator's link would set (it is not used up by asking)."""
+        with self._lock:
+            row = self.db.execute("SELECT new_email FROM email_tokens WHERE token_hash = ? AND purpose = 'admin_email' "
+                                  "AND used_at IS NULL AND expires_at > ?", (token_hash(token), int(self.now()))).fetchone()
+        return row["new_email"] if row else None
+
+    def admin_change_email(self, token: str) -> Optional[tuple[sqlite3.Row, str]]:
+        """Use the link: the account takes the new, now confirmed, address and every login of
+        it ends. Returns ``(user, old address)``, or None."""
+        now, h = int(self.now()), token_hash(token)
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self.db.execute(
+                    "SELECT t.user_id, t.new_email, u.email FROM email_tokens t JOIN users u ON u.id = t.user_id "
+                    "WHERE t.token_hash = ? AND t.purpose = 'admin_email' AND t.used_at IS NULL AND t.expires_at > ? "
+                    "AND NOT EXISTS (SELECT 1 FROM users WHERE email = t.new_email)", (h, now)).fetchone()
+                if not row:
+                    self.db.execute("COMMIT")
+                    return None
+                uid = row["user_id"]
+                self.db.execute("UPDATE users SET email = ?, email_verified_at = ?, invited_at = NULL WHERE id = ?",
+                                (row["new_email"], now, uid))
+                self.db.execute("DELETE FROM email_tokens WHERE user_id = ?", (uid,))
+                self.db.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
+                self.db.execute("DELETE FROM oauth_states WHERE user_id = ?", (uid,))
+                user = self.db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+                self.db.execute("COMMIT")
+                return user, row["email"]
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    # ------------------------------------------------------------ settings --
+    def settings(self, prefix: str) -> dict[str, str]:
+        with self._lock:
+            return {r["key"]: r["value"] for r in
+                    self.db.execute("SELECT key, value FROM settings WHERE key LIKE ? ESCAPE '\\'",
+                                    (prefix.replace("_", "\\_") + "%",))}
+
+    def save_settings(self, values: dict[str, str], by: str = "") -> None:
+        now = int(self.now())
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.db.executemany("INSERT INTO settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) "
+                                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, "
+                                    "updated_by = excluded.updated_by", [(k, v, now, by[:40]) for k, v in values.items()])
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    def forget_settings(self, prefix: str) -> int:
+        with self._lock:
+            return self.db.execute("DELETE FROM settings WHERE key LIKE ? ESCAPE '\\'",
+                                   (prefix.replace("_", "\\_") + "%",)).rowcount
