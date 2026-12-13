@@ -221,3 +221,23 @@ def test_spectators_cannot_lock_entrants_out(hub, monkeypatch):
     got = []
     hub.subscribe(eid, got.append, ANN.id, tok)          # the entrant still gets in
     assert got[0]["type"] == "welcome" and got[0]["role"] == "rider"
+
+
+# ------------------------------------------------------- the same road for all --
+def test_race_rolling_resistance_ignores_local_surfaces_and_settings(tmp_path):
+    from openride.ble.devices import DeviceManager
+    from openride.config import Settings
+    from openride.route import Route
+    from openride.session import RACE_CRR, RideSession
+    from test_race_engine import road
+    from openride.race.bots import CRR
+    st = Settings()
+    st.crr = 0.0025                                     # someone's fast tyres
+    s = RideSession(Route(road(2000)), st, DeviceManager(), tmp_path)
+    s.scenery = {"surface": [[0, 1e6, "gravel"]]}       # as if their OSM cache had it
+    s.state = "riding"
+    s.tick(0.1)
+    assert s.bike.crr > st.crr * 2 and s.crr_factor(100) > 1    # a free ride: the surface counts
+    s.race_event_id = "00000000abcd"
+    s.tick(0.1)
+    assert s.bike.crr == RACE_CRR == CRR and s.crr_factor(100) == 1.0
