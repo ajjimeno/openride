@@ -600,6 +600,55 @@ this computer never does. Touch screens get bigger buttons and on-screen version
 keyboard shortcut. Touch-only devices start on the **tablet** graphics preset, the lightest one,
 meant for Amazon Fire and other budget tablets. Connect Strava from the computer, not the tablet.
 
+### Phone companion
+
+Use your phone as a remote and a second screen while you ride. In **Rider → Phone companion**
+press **Turn on**, then **Pair a phone** and scan the QR code with the phone's camera (or open
+the address shown on the phone and type the 6-digit code). The phone page shows power, heart
+rate, cadence, speed, gear, grade, time and distance, the workout step with its target and
+countdown, and has big buttons for: shift up / down (virtual gears; the phone gives a short
+vibration where the browser allows it), ERG target ± (or workout intensity ± in a workout),
+ERG on / off, pause / resume, skip a workout step (tap twice), lap marker and end ride (with a
+confirm). The **Screen** tab draws the elevation profile with your position, a map, and the
+standings in a race or group ride. It works in iOS Safari and Android Chrome, portrait or
+landscape, updates about once a second and reconnects by itself. Browsers only let a web page
+keep the screen on (Wake Lock) on https pages, so over the local network set Auto-Lock /
+Screen timeout longer while you ride. Phone volume keys can't be used by web pages.
+
+**Security model.**
+
+- It uses **your local network only**: the phone talks straight to this computer over Wi-Fi.
+  Nothing goes through the internet or a cloud service.
+- openride's own server listens on `127.0.0.1` only, as always (unless you start it with
+  `serve --lan` for a tablet, see above, which has its own PIN). Only while the companion is on
+  does openride open a **second, separate listener** on the local network (port 8769). That
+  listener serves the phone page and the companion API, nothing else: the desktop UI, settings,
+  routes, activities and every other API are not reachable from the network, with or without a
+  phone's token.
+- Apart from the phone page itself and the pairing request, everything there needs a **device
+  token**. A phone gets one by presenting the pairing code, which is valid for 2 minutes, works
+  once, and is burnt after 5 wrong guesses. Pairing is rate limited: 5 wrong codes from one
+  address lock it out for 5 minutes, and at most 20 pairing attempts a minute are accepted
+  overall. The token is 256 random bits, kept by the phone as an HttpOnly cookie and stored on
+  the computer only as a SHA-256 hash (`companion.json`). **Remove** in the list of paired phones
+  signs that phone out at once; **Turn off** closes the listener.
+- The connection is **plain HTTP** (no certificates to install on a phone), so someone else on
+  the same network could read what is sent: your ride numbers and the token. Use it at home or
+  on a network you trust, not on public Wi-Fi.
+
+**Troubleshooting.**
+
+- The phone must be on the **same Wi-Fi** as the computer, not a guest network (those often
+  keep devices apart), and not on mobile data. A VPN on either side can also get in the way.
+- **macOS** asks once whether Python / openride may "accept incoming network connections":
+  choose *Allow* (System Settings → Network → Firewall → Options if you missed it).
+  **Windows** shows a Defender Firewall prompt: allow *Private networks*; if your Wi-Fi is set
+  to *Public*, switch it to *Private* or allow the app for public networks.
+- "Could not listen on port 8769": another program uses it; set `"port"` in
+  `~/.openride/companion.json` to another number and turn the companion off and on.
+- If the address shown starts with an unexpected number (several network adapters), open the
+  phone page with the computer's Wi-Fi address instead: `http://<address>:8769/companion/`.
+
 ### Try it without hardware
 
 ```bash
@@ -960,6 +1009,7 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `plan.json` | your training plan and how it has adapted |
 | `motivation.json` | goals & achievements: your goals, the achievements you earned (date and ride) and the goal streak |
 | `account.json` | your openride accounts app token, if you signed in (Settings) |
+| `companion.json` | phone companion: on / off, its port, paired phones (token hashes only) |
 | `race-server/` | `openride race-server`'s data (events, results, routes) |
 | `models/` | optional: your own rider model, `rider.glb` (see *Your look*) |
 

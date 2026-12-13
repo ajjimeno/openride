@@ -82,6 +82,7 @@ class RideSession:
         self.hr_n = 0
         self.climbed = 0.0
         self.samples: list[dict] = []
+        self.markers: list[dict] = []     # lap / marker presses (phone companion), in the summary
         self.started_at: Optional[float] = None
         self.activity_id: Optional[str] = None
         self.on_finish: Callable[["RideSession"], None] = lambda s: None
@@ -132,6 +133,12 @@ class RideSession:
 
     def shift(self, delta: int) -> None:
         self.gear = max(GEAR_MIN, min(GEAR_MAX, self.gear + delta))
+
+    def mark(self) -> int:
+        """A lap / marker at this point of the ride. Returns how many there are now."""
+        if self.state in ("riding", "paused"):
+            self.markers.append({"el": round(self.elapsed, 1), "distance_m": round(self.distance, 1)})
+        return len(self.markers)
 
     def set_mode(self, mode: str, watts: Optional[float] = None) -> None:
         if mode in ("sim", "erg"):
@@ -421,6 +428,7 @@ class RideSession:
             "draft": round(self.draft * 100),
             "surface": self.surface(),
             "pacers": self.pacers.state(self.elapsed, self.distance) if self.pacers else None,
+            "markers": len(self.markers),
         }
 
     def summary(self) -> dict:
@@ -447,6 +455,7 @@ class RideSession:
             "workout_id": self.workout.id if self.workout else None,
             "workout_scale": self.workout_scale if self.workout else None,
             **({"race": self.race} if self.race else {}),
+            **({"markers": self.markers} if self.markers else {}),
             **({"pacers": self.pacers.summary(self.elapsed, self.distance, self._at_finish())}
                if self.pacers and self.pacers.pacers else {}),
         }
