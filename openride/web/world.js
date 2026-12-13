@@ -29,6 +29,7 @@ export const QUALITY = {
 const ROAD_HALF = 3.2;
 // competitions: instanced figures and name tags at most; how many rider models depends on the
 // graphics quality (lod.js LOD_BANDS full)
+const GROUP_ADD_M = 2000, GROUP_DROP_M = 2200;   // group riders: drawn within / dropped past
 const RACE_MAX = 150, RACE_TAGS = 12, RACE_VIEW_M = 2000;
 const _lodC = new THREE.Vector3(), _lodS = new THREE.Sphere(), _lodM = new THREE.Matrix4();
 
@@ -754,9 +755,11 @@ export class World {
     if (!this.others) this.others = new Map();
     const now = performance.now() / 1000, seen = new Set();
     for (const r of list || []) {
-      if (Math.abs(r.gap_m) > 2000) continue;      // too far away to see
-      seen.add(r.id);
       let o = this.others.get(r.id);
+      // too far away to see: drawn from 2 km, dropped past 2.2 km (no rebuild at every message
+      // from a rider riding at the edge)
+      if (Math.abs(r.gap_m) > (o ? GROUP_DROP_M : GROUP_ADD_M)) continue;
+      seen.add(r.id);
       if (!o) {
         if (this.others.size >= 24) continue;
         const [k1, k2] = groupKit(r.id);
@@ -780,7 +783,7 @@ export class World {
     }
     for (const [id, o] of this.others) {
       if (seen.has(id)) continue;
-      this.scene.remove(o.obj);
+      this.dropRider(o.obj);
       delete this[o.dirKey];
       this.others.delete(id);
     }
@@ -888,6 +891,12 @@ export class World {
     const mine = me && rows.find(r => r.id === me);
     if (mine && !this.meTag) { this.meTag = nameTag(mine.name || 'You', safeColor(mine.color, '#ff6a13')); this.rider.add(this.meTag); }
     if (this.meTag) this.meTag.visible = !!this.follow;
+  }
+  // a group rider or pacer gone for good: off the scene with its materials, textures and tags
+  dropRider(obj) {
+    this.scene.remove(obj);
+    obj.traverse(c => { if (c.isSprite) { c.material.map?.dispose(); c.material.dispose(); } });
+    obj.userData.dispose();
   }
   dropTag(o) { this.scene.remove(o.tag); o.tag.material.map.dispose(); o.tag.material.dispose(); o.tag = null; }
   dropRacer(o) {

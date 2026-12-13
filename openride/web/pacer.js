@@ -99,8 +99,7 @@ export function initPacers({ world, send, toast, app }) {
 
   function drop(id) {
     const o = objs.get(id); if (!o) return;
-    world.scene.remove(o.obj);
-    o.tag.material.map.dispose(); o.tag.material.dispose();
+    world.dropRider(o.obj);      // its tag is a child: disposed with it
     objs.delete(id);
   }
 

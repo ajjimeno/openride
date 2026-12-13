@@ -16,7 +16,7 @@
 //
 // obj.userData: update(speed m/s, cadence rpm, dt s, grade, w/kg), setKit(primary, secondary),
 // setLook(look), getLook(), posture(), force(posture|null), gesture('lookback'|'glance'),
-// setDetail(detail), setShadow(on), lod(camera|distance), detail.
+// setDetail(detail), setShadow(on), lod(camera|distance), dispose(), detail.
 import * as THREE from 'three';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, SKIN_TONES, normalizeLook, kitLook } from './look.js';
@@ -1256,6 +1256,13 @@ export function makeRider(opts = {}) {
   U.force = (p) => motion.force(p);                 // for screenshots and tests
   U.gesture = (g) => motion.gesture(g);
   U.setDetail = (d) => { if (DETAILS.includes(d) && d !== detail) show(d); };
+  // free the GPU side (materials, canvas textures) of a rider that is gone for good
+  U.dispose = () => {
+    for (const k of Object.keys(variants)) { root.remove(variants[k].group); variants[k].dispose(); delete variants[k]; }
+    for (const m of fadedCopies.values()) m.dispose();
+    fadedCopies.clear();
+    active = null; modelApply = null;
+  };
   U.setShadow = (on) => { on = !!on && !fade; if (on !== shadow) { shadow = on; for (const v of Object.values(variants)) castShadows(v); } };
   // pick the detail by distance (pass the camera or a distance in metres); with hysteresis
   U.lod = (cam) => {
