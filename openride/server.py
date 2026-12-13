@@ -1061,6 +1061,9 @@ class App:
             return await self.leave_race()     # out of the race too: DNF unless finished
         elif op == "end" and s:
             aid = await s.stop()
+            if s.save_error:      # not written: keep the ride (paused) so ending it again retries
+                return {"type": "error", "message": f"Couldn't save the ride ({s.save_error}). "
+                                                    "It is paused: end it again to retry."}
             self.session = None
             if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
                 asyncio.get_running_loop().create_task(self.auto_upload(aid))

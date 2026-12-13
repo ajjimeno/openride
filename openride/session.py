@@ -85,6 +85,7 @@ class RideSession:
         self.markers: list[dict] = []     # lap / marker presses (phone companion), in the summary
         self.started_at: Optional[float] = None
         self.activity_id: Optional[str] = None
+        self.save_error: Optional[str] = None    # why the last attempt to save the ride failed
         self.on_finish: Callable[["RideSession"], None] = lambda s: None
         # races (docs/racing.md): the event this ride is in, where its finish line is (a loop
         # raced over laps ends there, not at the route's end), and the "race" summary block
@@ -126,10 +127,24 @@ class RideSession:
                 pass
             self._task = None
         if self.state != "finished":
-            self.state = "finished"
-            self.save()
+            prev, self.state = self.state, "finished"
+            if not self._final_save(prev):
+                return None
             self.on_finish(self)
         return self.activity_id
+
+    def _final_save(self, prev: str) -> bool:
+        """Write the ride at its end. If that fails (disk full...) the ride is not finished:
+        it goes back to paused so ending it again retries, and save_error says why."""
+        try:
+            self.save()
+        except Exception as e:
+            log.exception("saving the ride failed")
+            self.save_error = str(e) or type(e).__name__
+            self.state = "paused" if prev in ("riding", "paused", "finished") else prev
+            return False
+        self.save_error = None
+        return True
 
     def shift(self, delta: int) -> None:
         self.gear = max(GEAR_MIN, min(GEAR_MAX, self.gear + delta))
@@ -193,8 +208,8 @@ class RideSession:
             except Exception:
                 log.exception("tick failed")
             if self.state == "finished":
-                self.save()
-                self.on_finish(self)
+                if self._final_save("paused"):
+                    self.on_finish(self)
                 return
 
     @property
@@ -420,7 +435,7 @@ class RideSession:
             "elapsed": round(self.elapsed, 1), "moving": round(self.moving, 1),
             "avg_power": round(self.energy_j / self.elapsed) if self.elapsed > 0 else 0,
             "climbed": round(self.climbed), "kj": round(self.energy_j / 1000),
-            "wkg": round(r["power"] / self.settings.rider_weight_kg, 2),
+            "wkg": round(r["power"] / max(1.0, self.settings.rider_weight_kg), 2),
             "activity_id": self.activity_id,
             "workout": self.workout_target()[1] or None,
             "ghost": self.ghost.state(self.elapsed, self.distance) if self.ghost else None,
@@ -429,6 +444,7 @@ class RideSession:
             "surface": self.surface(),
             "pacers": self.pacers.state(self.elapsed, self.distance) if self.pacers else None,
             "markers": len(self.markers),
+            **({"save_error": self.save_error} if self.save_error else {}),
         }
 
     def summary(self) -> dict:
@@ -501,19 +517,54 @@ class RideSession:
             r["pr"] = pb is None or r["time_s"] < pb["time_s"]
         return out
 
+    def _new_activity_id(self) -> str:
+        """YYYYMMDD-HHMMSS of the start, local time. Never one that is already on disk: on the
+        night the clocks go back the same local second comes twice, so bump it a second."""
+        t = int(self.started_at or time.time())
+        for k in range(3600):
+            aid = datetime.fromtimestamp(t + k).strftime("%Y%m%d-%H%M%S")
+            if not any((self.activities_dir / f"{aid}{ext}").exists()
+                       for ext in (".json", ".tcx", ".json.part")):
+                return aid
+        return datetime.fromtimestamp(t).strftime("%Y%m%d-%H%M%S")
+
+    def _minimal_summary(self, aid: str) -> dict:
+        """What can be said about the ride without the full summary (when that fails)."""
+        powers = [x.get("power", 0) for x in self.samples]
+        return {
+            "id": aid, "route_id": self.route.id, "route_name": self.route.name,
+            "start": self.started_at, "distance_m": round(self.distance, 1),
+            "elapsed_s": round(self.elapsed, 1), "moving_s": round(self.moving, 1),
+            "avg_power": round(sum(powers) / len(powers)) if powers else 0,
+            "max_power": max(powers, default=0), "climbed_m": round(self.climbed),
+            "kj": round(self.energy_j / 1000), "ftp": self.settings.ftp_w,
+            "weight_kg": self.settings.rider_weight_kg,
+            "workout": self.workout.name if self.workout else None,
+            "workout_id": self.workout.id if self.workout else None,
+            "partial_summary": True,
+        }
+
     def save(self) -> Optional[str]:
+        """Write <id>.json (summary, intervals, samples) and <id>.tcx. The samples are always
+        written, even if the summary can't be made; activity_id is set only once the file is
+        on disk. Raises OSError when it can't be written."""
         if not self.samples:
             return None
-        if self.activity_id is None:
-            ts = datetime.fromtimestamp(self.started_at or time.time())
-            self.activity_id = ts.strftime("%Y%m%d-%H%M%S")
-        base = self.activities_dir / self.activity_id
-        intervals = self.intervals()
-        doc = {"summary": self.summary(), "intervals": intervals, "samples": self.samples,
+        aid = self.activity_id or self._new_activity_id()
+        base = self.activities_dir / aid
+        try:
+            intervals = self.intervals()
+            summary = self.summary()
+            summary["id"] = aid
+        except Exception:
+            log.exception("ride summary failed; saving the samples with a minimal summary")
+            intervals, summary = [], self._minimal_summary(aid)
+        doc = {"summary": summary, "intervals": intervals, "samples": self.samples,
                "workout": self.workout.data if self.workout else None}
         tmp = base.with_suffix(".json.part")
         tmp.write_text(json.dumps(doc, separators=(",", ":")))
         tmp.replace(base.with_suffix(".json"))
+        self.activity_id = aid
         base.with_suffix(".tcx").write_text(to_tcx(self.samples, self.route.name, intervals,
                                                    self.workout.name if self.workout else ""))
         return self.activity_id
