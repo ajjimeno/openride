@@ -306,6 +306,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
           w.send(JSON.stringify({ cmd: 'button', button: 'shift_up_right' }));
           await new Promise(r => setTimeout(r, 300)); w.close();""")
         await b.until("document.querySelector('#gear').textContent.includes('13')", 30, "controller shift on the HUD")
+        await b.until("/Z\\d/.test(document.querySelector('#m-wkg').textContent) && document.querySelector('#m-wkg .zsw')", 10, "power zone on the HUD")
         await b.until("(window.openride.app.lastButton || '').startsWith('shift_up_right')", 30, "controller press in the UI")
         await asyncio.sleep(4)
         if shots:
@@ -319,6 +320,8 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         print("  summary:", await b.js("return document.querySelector('#mot-sum h3').textContent;"))
         await b.js("document.querySelector('#sum-detail').click();")
         await b.until("document.querySelector('#act-chart') && document.querySelectorAll('table.iv tr').length > 1", 20, "activity view")
+        await b.until("document.querySelectorAll('#summary .zones-sum .zrow').length >= 7", 10, "time in zone in the activity view")
+        await b.until("document.querySelector('#activity-list .zstrip i')", 10, "time in zone in the Activities list")
         await b.until("document.querySelector('#summary [data-upload=strava]') && document.querySelector('#summary [data-upload=intervals]')", 10, "upload buttons")
         await b.until("/not connected|add your API/.test(document.querySelector('#strava-state').textContent)", 10, "Strava status in settings")
         print("  ride recorded and activity view rendered")
@@ -464,11 +467,21 @@ async def training_step(b: Browser, shots: Path | None) -> None:
     toggle = """document.querySelector('[data-tab=settings]').click();
       const f = document.querySelector('#settings-form'); f.elements.training_enabled.checked = %s;
       f.querySelector('button[type=submit]').click();"""
+    # zones in the Rider tab: a boundary lower than the one before is refused with a message
+    await b.js("""document.querySelector('[data-tab=settings]').click();
+      document.querySelector('[data-zone=power]').value = '200';
+      document.querySelector('#settings-form button[type=submit]').click();""")
+    await b.until("/higher than the one before/.test(document.querySelector('#zones-err').textContent)", 10, "zone validation")
+    await b.js("document.querySelector('[data-zact=power-reset]').click(); document.querySelector('[data-zact=hr-del]').click();"
+               "document.querySelector('.zones-ed [name=max_hr]').value = '190';")
     await b.js(toggle % "true")
     await b.until("!document.querySelector('nav [data-tab=progress]').classList.contains('hidden')", 10, "Progress tab after turning it on")
+    zs = await b.js("return [window.openride.app.settings.power_zones.length, window.openride.app.settings.hr_zones.length, window.openride.app.settings.max_hr];")
+    assert zs == [6, 3, 190], f"zone settings not saved: {zs}"
     await b.js("document.querySelector('nav [data-tab=progress]').click();")
     await b.until("document.querySelector('#tr-curve') && document.querySelector('#tr-pmc') && document.querySelector('.tr-tiles')"
                   " && document.querySelector('#tr-plan [data-tpl]')", 20, "the Progress tab")
+    await b.until("document.querySelector('.tr-zones .zstrip i')", 10, "weekly time in zone on the Progress tab")
     rides = await b.js("return document.querySelector('#progress-body > p.hint:last-child').textContent;")
     await b.js("document.querySelector('[data-unit=wkg]').click(); document.querySelector('[data-days=\"42\"]').click();")
     await b.until("document.querySelector('[data-unit=wkg]').classList.contains('on')", 5, "W/kg toggle")

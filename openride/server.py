@@ -362,6 +362,9 @@ class App:
         if not isinstance(data, dict):
             return web.json_response({"error": "Expected settings"}, status=400)
         data.pop("tile_sources", None)  # edit settings.json by hand for those
+        for k in ("max_hr", "lthr"):
+            if data.get(k) in ("", None) and k in data:
+                data[k] = 0
         bad = zones.check_settings(data)
         if bad:
             return web.json_response({"error": bad}, status=400)

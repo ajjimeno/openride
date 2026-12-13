@@ -3,6 +3,8 @@
 // workout on the Workouts tab and "how hard was it" after a plan ride. Off: nothing here shows
 // and the server's /api/training endpoints answer 404.
 
+import { zoneStrip } from './zones.js';
+
 const COL = { all: '#e8600f', recent: '#3a8ee6', ctl: '#3a8ee6', atl: '#e0527f', tsb: '#b88a20' };
 const INK = 'rgba(255,255,255,.62)', GRID = 'rgba(255,255,255,.08)';
 const FEEL = [['easy', 'Easy'], ['right', 'About right'], ['hard', 'Hard']];
@@ -87,6 +89,7 @@ export function initTraining({ app, toast, esc, fmtTime, startRide, showActivity
           <span><i style="background:${COL.tsb}"></i>Form (TSB)</span><span><i style="background:rgba(255,255,255,.25)"></i>Daily TSS</span></div>
         <p class="hint">Fitness and fatigue are 42- and 7-day weighted averages of each day's training stress (TSS); form is fitness minus fatigue going into the day.</p></section>
       <section class="tr-sec"><h3>Weekly totals</h3><canvas id="tr-weeks" class="tr-chart short"></canvas>${weeksTable()}</section>
+      ${weekZones()}
       ${d.ftp_history.length ? `<section class="tr-sec"><h3>FTP history</h3><table class="iv tr-table"><tr><th>Date</th><th>FTP</th><th>From</th></tr>
         ${d.ftp_history.slice().reverse().map(h => `<tr><td>${fmtDay(h.date)}</td><td>${h.from} → <b>${h.to} W</b></td><td>${esc(methodName(h.method))}</td></tr>`).join('')}</table></section>` : ''}
       <p class="hint">${d.rides} ride${d.rides === 1 ? '' : 's'} · computed in ${d.index.ms} ms${d.index.read ? ` (${d.index.read} read)` : ''}</p>`;
@@ -264,6 +267,16 @@ export function initTraining({ app, toast, esc, fmtTime, startRide, showActivity
         `${(w.distance_m / 1000).toFixed(0)} km, ${w.climbed_m} m up`, `TSS ${w.tss}`], W);
     };
     paint(null); hover(cv, paint);
+  }
+
+  // time in power / HR zone per week (rides saved with zones; zones.js colours)
+  function weekZones() {
+    const wk = data.weekly.slice(-6).reverse().filter(w => (w.power_zones || []).some(x => x) || (w.hr_zones || []).some(x => x));
+    if (!wk.length) return '';
+    const hasHr = wk.some(w => (w.hr_zones || []).some(x => x));
+    return `<section class="tr-sec"><h3>Time in zone by week</h3><table class="iv tr-table tr-zones"><tr><th>Week of</th><th>Power</th>${hasHr ? '<th>Heart rate</th>' : ''}</tr>
+      ${wk.map(w => `<tr><td>${fmtDay(w.week)}</td><td>${zoneStrip(w.power_zones)}</td>${hasHr ? `<td>${zoneStrip(w.hr_zones, 'hr')}</td>` : ''}</tr>`).join('')}</table>
+      <p class="hint">Hover a bar for the time in each zone. Zones are those you had when each ride was saved.</p></section>`;
   }
 
   function weeksTable() {

@@ -1,7 +1,10 @@
 """Power and heart-rate zones: settings validation, time in zone, ride summaries, lazy backfill."""
 import asyncio
 import json
+import shutil
+import subprocess
 from datetime import date
+from pathlib import Path
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -141,3 +144,26 @@ def test_weekly_totals_sum_time_in_zone(home):
     assert week["power_zones"] == [60, 0, 0, 30, 0, 0, 0]
     assert week["hr_zones"] == [0, 0, 90, 0, 0]          # 140 bpm = 74 % of 190: Z3
     assert week["rides"] == 3
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_browser_zones_agree_with_the_server(tmp_path):
+    """zones.js puts values in the same zones as zones.py and has a colour for every zone."""
+    root = Path(__file__).parent.parent
+    edges = zones.power_edges(Settings(), 250)
+    values = [0, 137.5, 137.6, 200, 262.5, 300, 375, 375.1, 900]
+    script = tmp_path / "z.mjs"
+    script.write_text(f"""
+      import {{ zoneOf, ZONE_COLORS, POWER_DEFAULT, HR_DEFAULT, configureZones, powerZone, zoneStrip, zonesBlock }} from {json.dumps((root / 'openride/web/zones.js').as_uri())};
+      configureZones({{ ftp_w: 250 }});
+      console.log(JSON.stringify({{ zones: {json.dumps(values)}.map(v => zoneOf(v, {json.dumps(edges)})),
+        hud: {json.dumps(values)}.map(powerZone), colours: ZONE_COLORS.length, power: POWER_DEFAULT, hr: HR_DEFAULT,
+        strip: zoneStrip([10, 0, 5]).split('<i ').length - 1, empty: zoneStrip([0, 0]) + zonesBlock({{}}) }}));""")
+    r = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    want = [zones.zone_of(v, edges) for v in values]
+    assert got["zones"] == want and got["hud"] == want
+    assert got["colours"] == zones.ZONES_MAX
+    assert got["power"] == zones.POWER_DEFAULT and got["hr"] == zones.HR_DEFAULT
+    assert got["strip"] == 2 and got["empty"] == ""

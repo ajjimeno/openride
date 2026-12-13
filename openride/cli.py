@@ -178,6 +178,7 @@ def cmd_route(a) -> None:
 
 
 def cmd_workout(a) -> None:
+    from . import workout_formats
     from .workout import WorkoutError, WorkoutStore, import_zwift_folder, zwift_workout_dirs
 
     store = WorkoutStore(config.workouts_dir())
@@ -187,7 +188,8 @@ def cmd_workout(a) -> None:
     elif a.action == "add":
         for f in a.args:
             try:
-                w = store.add(Path(f).read_bytes(), source=str(Path(f).resolve()))
+                zwo = workout_formats.to_zwo_bytes(f, Path(f).read_bytes(), config.Settings.load().ftp_w)
+                w = store.add(zwo, source=str(Path(f).resolve()))
                 print(f"  {w['id']}  {w['duration_s'] / 60:.0f} min  {w['name']}")
             except (OSError, WorkoutError) as e:
                 print(f"  {f}: {e}")
