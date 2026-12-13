@@ -152,3 +152,54 @@ def test_activity_ids_never_overwrite_another_ride(tmp_path):
     assert a != b and len(b) == len(a)
     assert (tmp_path / f"{a}.json").exists() and (tmp_path / f"{b}.json").exists()
     assert second.save() == b                  # a later checkpoint keeps its own id
+
+
+# ------------------------------------------------------------ loop routes ---
+
+from openride import segments  # noqa: E402
+
+
+def _loop_gpx():
+    """A ~4 km loop: 2 km north climbing 80 m, 2 km back south on a road 45 m east."""
+    pts = [(-36.80 + i * 0.0018, 147.0, 100 + i * 8) for i in range(11)]
+    pts += [(-36.782 - i * 0.0018, 147.0005, 180 - i * 8) for i in range(11)]
+    body = "".join(f'<trkpt lat="{a:.6f}" lon="{b:.6f}"><ele>{e}</ele></trkpt>' for a, b, e in pts)
+    return f'<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>{body}</trkseg></trk></gpx>'
+
+
+def test_loop_routes_keep_their_surface_after_the_first_lap(tmp_path):
+    route = Route(build_route(_loop_gpx()))
+    assert route.loop
+    sess = RideSession(route, Settings(), DeviceManager(), tmp_path)
+    sess.scenery = {"surface": [[0, 500, "gravel"]]}
+    L = route.length
+    assert sess.surface(100) == "gravel" and sess.surface(L + 100) == "gravel"
+    assert sess.surface(2 * L + 100) == "gravel" and sess.surface(L + 900) == "paved"
+    assert sess.crr_factor(L + 100) == sess.crr_factor(100) > 1
+
+
+def test_loop_routes_time_climbs_on_every_lap(tmp_path):
+    route = Route(build_route(_loop_gpx()))
+    climbs = segments.find_climbs(route.data["points"])
+    assert climbs
+    c, L = climbs[0], route.length
+    # lap 1 slow, lap 2 fast, both over the climb
+    samples, t, d = [], 0.0, 0.0
+    while d < 2 * L:
+        on = c["start_m"] <= d % L < c["end_m"]
+        v = 2.0 if d < L else 5.0
+        d += v if on else 10.0
+        t += 1
+        samples.append({"el": t, "dist": d, "power": 200, "hr": 0})
+    lap1_only = segments.time_segments(samples, climbs)[0]["time_s"]
+    best = segments.time_segments(samples, climbs, lap_m=L)[0]["time_s"]
+    assert best < lap1_only * 0.6
+    tracker = segments.SegmentTracker(climbs, {}, lambda aid: None, lap_m=L)
+    mid = (c["start_m"] + c["end_m"]) / 2
+    assert tracker.state(10, mid)["phase"] == "on"
+    on2 = tracker.state(500, L + mid)
+    assert on2["phase"] == "on" and on2["id"] == c["id"] and on2["time_s"] == 0      # a fresh lap
+    nxt = tracker.state(600, L + c["end_m"] + 10)
+    assert nxt["phase"] == "next" and nxt["in_m"] > 0
+    sess = RideSession(route, Settings(), DeviceManager(), tmp_path)
+    assert sess.segment_tracker.lap_m == L

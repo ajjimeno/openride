@@ -50,7 +50,8 @@ class RideSession:
         self.climbs = segments.find_climbs(route.data["points"])
         self.segment_bests = segments.best_times(activities_dir, route.id, self.climbs) if self.climbs else {}
         self.segment_tracker = segments.SegmentTracker(
-            self.climbs, self.segment_bests, lambda aid: segments.load_track(activities_dir, aid))
+            self.climbs, self.segment_bests, lambda aid: segments.load_track(activities_dir, aid),
+            lap_m=self._lap_m(route))
         self.settings = settings
         self.devices = devices
         self.activities_dir = activities_dir
@@ -299,8 +300,16 @@ class RideSession:
         q = self.gear_factor
         return max(0.0, q * self.road_force(grade, q * v_t) / base)
 
+    @staticmethod
+    def _lap_m(route: Route) -> Optional[float]:
+        """A loop route's lap length (distance keeps growing past it), else None."""
+        return route.length if route.loop and route.length > 0 else None
+
     def surface(self, d: Optional[float] = None) -> str:
         d = self.distance if d is None else d
+        lap = self._lap_m(self.route)
+        if lap:                        # loops: the same road every lap, like Route.at
+            d %= lap
         turn = self.route.data.get("turnaround_m")
         if turn and d > turn:          # out and back: the same road, ridden in reverse
             d = 2 * turn - d
@@ -510,7 +519,7 @@ class RideSession:
 
     def segment_results(self) -> list[dict]:
         """Climbs completed on this ride, with your previous best and whether this beat it."""
-        out = segments.time_segments(self.samples, self.climbs)
+        out = segments.time_segments(self.samples, self.climbs, self._lap_m(self.route))
         for r in out:
             pb = self.segment_bests.get(r["id"])
             r["pb_s"] = pb["time_s"] if pb else None
