@@ -325,7 +325,7 @@ sends; bots come from the store (`is_bot`) or are generated. Data folder: `<data
 route counts even when it fails; the route is only written once the event is valid),
 SIGNUPS_PER_HOUR (120) per address and SIGNUPS_PER_EVENT (20) per address and event,
 SOCKETS_PER_ADDRESS,
-MAX_SUBSCRIBERS per event, ws `max_msg_size` 64 KB, HTTP body 16 MB (routes), state
+MAX_SPECTATORS per event (entrants always get in), ws `max_msg_size` 64 KB, HTTP body 16 MB (routes), state
 messages over 10/s from one rider dropped (per rider, not per socket). One connection per
 rider and event: a second rider hello for the same rider closes the older socket with 4409. `trust_proxy`: take the address from
 X-Forwarded-For (last), like `group.Relay`.
