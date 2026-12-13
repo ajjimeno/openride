@@ -457,3 +457,70 @@ def test_drafting_saves_air_and_lightens_the_trainer(tmp_path):
     assert extrapolate(r, 0.5)["distance"] == pytest.approx(110)
     assert extrapolate({**r, "state": "paused"}, 5)["distance"] == 100
 
+
+# ------------------------------------------------------- simulated trainer ---
+
+def _sim_avg(tr, grade, ratio, speed, steps=120, dt=0.5):
+    from statistics import mean
+    out = []
+    for _ in range(steps):
+        tr.observe_ride(grade, ratio, speed)
+        out.append(tr.step(dt))
+    tail = out[steps // 2:]
+    return mean(p for p, _ in tail), mean(c for _, c in tail)
+
+
+def test_sim_trainer_pedals_the_gear_and_the_road():
+    import random
+    from openride.ble.devices import Metrics, SimTrainer
+    random.seed(1)
+    tr = SimTrainer(Metrics(), ftp=250)
+    v90 = 90 / 60 * 2.4 * 2.1                                  # 90 rpm in a 2.40 gear
+    p, c = _sim_avg(tr, 0, 2.4, v90)
+    assert c == pytest.approx(90, abs=2) and p == pytest.approx(0.72 * 250, rel=0.06)
+    p, c = _sim_avg(tr, 10, 2.4, v90)                          # steep climb: near FTP
+    assert p == pytest.approx(0.95 * 250, rel=0.06)
+    p, c = _sim_avg(tr, 4, 2.4, v90)
+    assert 0.78 * 250 < p < 0.88 * 250
+    # the same road speed in a taller gear: lower cadence; grinding at 40 rpm costs power
+    p_grind, c = _sim_avg(tr, 8, 5.4, 40 / 60 * 5.4 * 2.1)
+    assert c == pytest.approx(40, abs=2) and p_grind < 0.8 * 0.95 * 250
+    # spinning past 110 rpm caps it; spun out (150+) it stops pedalling
+    p_spin, c = _sim_avg(tr, 0, 1.0, 130 / 60 * 1.0 * 2.1)
+    assert c > 120 and p_spin < 0.6 * 0.72 * 250
+    p, c = _sim_avg(tr, -8, 1.0, 170 / 60 * 2.1)
+    assert p == 0 and c == 0
+    # effort scales it; ERG holds the target whatever the gear
+    tr.effort = 1.5
+    p, _ = _sim_avg(tr, 0, 2.4, v90)
+    assert p == pytest.approx(1.5 * 0.72 * 250, rel=0.06)
+    tr.target = 300
+    p, _ = _sim_avg(tr, 0, 1.0, 50 / 60 * 2.1)
+    assert p == pytest.approx(300, rel=0.05)
+
+
+def test_sim_trainer_without_a_ride_spins_as_before():
+    import random
+    from statistics import mean
+    from openride.ble.devices import Metrics, SimTrainer
+    random.seed(2)
+    tr = SimTrainer(Metrics(), ftp=200)
+    out = [tr.step(0.5) for _ in range(60)][30:]
+    assert mean(c for _, c in out) == pytest.approx(88, abs=2)
+    assert mean(p for p, _ in out) == pytest.approx(144, rel=0.06)
+
+
+def test_sim_heart_rate_follows_power_with_lag_and_a_ceiling():
+    from openride.ble.devices import Metrics, SimHeartRate
+    h = SimHeartRate(Metrics(), ftp=200, max_hr=190)
+    assert h.target(0) == 60 and h.target(200) == pytest.approx(172, abs=1) and h.target(600) == 190
+    h.hr = 100.0
+    for _ in range(30):                                        # 30 s at FTP: ~63 % of the way
+        h.step(200, 1.0)
+    assert 140 < h.hr < 150
+    for _ in range(600):
+        h.step(500, 1.0)
+    assert h.hr <= 190 and h.hr > 188
+    for _ in range(60):                                        # recovery is slower than the rise
+        h.step(0, 1.0)
+    assert 100 < h.hr < 120

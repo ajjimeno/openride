@@ -295,6 +295,9 @@ class RideSession:
         self.bike.cda = self.base_cda * (1.0 - self.draft)
         self.bike.crr = self.base_crr * SURFACE_CRR.get(self.surface(), 1.0)
         pos = self.route.at(self.distance)
+        tr = self.devices.trainer
+        if tr is not None:   # the simulated rider rides this road in this gear (real trainers: no-op)
+            tr.observe_ride(pos.grade, self.gear_ratio, self.speed)
         r = self.devices.readings()
         power = r["power"]
         self.speed = self.bike.step(self.speed, power, pos.grade, dt, pos.ele)
