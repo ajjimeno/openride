@@ -122,7 +122,7 @@ class OpenAntNode(AntNode):
         except DriverNotFound:
             raise AntNoStick("no ANT+ USB stick found") from None
         except usb.core.NoBackendError:
-            raise AntUnavailable("libusb is missing: macOS `brew install libusb`, Linux `sudo apt install "
+            raise AntUnavailable("ANT+ needs libusb: macOS `brew install libusb`, Linux `sudo apt install "
                                  "libusb-1.0-0`, Windows: install the WinUSB driver with Zadig (see README)") from None
         except (usb.core.USBError, ValueError, OSError) as e:
             raise AntError(_usb_error_message(e)) from None

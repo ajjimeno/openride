@@ -123,7 +123,7 @@ def cmd_scan(a) -> None:
     if res["error"]:
         print(f"{res['error']}\n(On WSL2 run openride from Windows instead, or attach the adapter with usbipd.)")
     if res["ant"]:
-        print(f"ANT+: {res['ant']}")
+        print(res['ant'])
     if not found:
         print("No fitness devices found. Wake the trainer up (pedal) and make sure no other app is connected to it.")
     for d in found:

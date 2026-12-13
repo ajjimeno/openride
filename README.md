@@ -763,7 +763,7 @@ ant:pwr:NUMBER`; the number is on the device's packaging, or in its app).
 ### Troubleshooting
 
 - **"ANT+ needs the optional extra"**: install `openride[ant]` (see above) and restart openride.
-- **"libusb is missing"**: install libusb for your system (see above).
+- **"ANT+ needs libusb"**: install libusb for your system (see above).
 - **"no ANT+ USB stick found"**: plug it in (openride keeps looking every few seconds); on Windows
   check the WinUSB driver with Zadig.
 - **"permission denied"** (Linux): add the udev rule above, then unplug and replug the stick.

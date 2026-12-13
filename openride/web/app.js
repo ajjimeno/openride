@@ -396,7 +396,7 @@ function renderDevices() {
   $('#devstat').textContent = app.devices.map(d => `${d.role}: ${d.state}`).join(' · ');
   const ant = app.ant || {};   // the ANT+ USB stick
   $('#ant-status').textContent = ant.state === 'ready' ? `ANT+ stick: ${ant.channels_used}/${ant.channels} channels in use`
-    : ant.message ? `ANT+: ${ant.message}` : '';
+    : ant.message || '';
 }
 
 $('#btn-scan').onclick = () => {
@@ -406,7 +406,7 @@ $('#btn-scan').onclick = () => {
 
 function renderScan(m) {
   $('#btn-scan').disabled = false;
-  $('#scan-hint').textContent = [m.error, m.ant ? `ANT+: ${m.ant}` : ''].filter(Boolean).join(' · ')
+  $('#scan-hint').textContent = [m.error, m.ant].filter(Boolean).join(' · ')
     || (m.devices.length ? 'Pick a role for each device.' : 'Nothing found. Wake the trainer by pedalling and make sure Zwift/other apps are closed.');
   $('#scan-list').innerHTML = m.devices.map(d => `
     <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.ant ? 'ANT+' : `${d.rssi} dBm`}</div>
