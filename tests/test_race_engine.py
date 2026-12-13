@@ -311,10 +311,9 @@ def test_drafting_behind_bots_only_in_road_races():
         eng = engine(road(20000), real=[(rider(), "B")], format=fmt, tt_interval_s=5,
                      categories=[{"id": "B", "bots": 1}])
         bot = next(r for r in eng.racers if r.bot)
-        for _ in range(240):
+        for _ in range(240):       # riding on the bot's wheel (a first report can't jump ahead)
             eng.tick(0.25)
-        me = eng._by_id["me"]
-        eng.update_real("me", {"state": "riding", "distance": max(0.0, bot.dist - 1.5), "speed_kmh": bot.v * 3.6})
+            eng.update_real("me", {"state": "riding", "distance": max(0.0, bot.dist - 1.5), "speed_kmh": bot.v * 3.6})
         assert (eng.draft_for("me") > 0.2) is expect
         assert eng.draft_for("nobody") == 0.0
 

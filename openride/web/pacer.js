@@ -89,8 +89,7 @@ export function initPacers({ world, send, toast, app }) {
         // beside your line, toward the middle of the road, one lane each
         const lane = world.lane - Math.sign(world.lane) * (0.8 + 0.7 * (o.slot ?? i));
         const g = world.placeRider(o.obj, o.dist, lane, 'dir', dt, o).grade;
-        o.obj.userData.update(o.speed, o.speed > 0.5 && o.power > 15 ? 88 : 0, dt, g, o.wkg);
-        if (o.obj.userData.lod) o.obj.userData.lod(world.camera);
+        world.driveRider(o.obj, o.lod, dt, o.speed, o.speed > 0.5 && o.power > 15 ? 88 : 0, g, o.wkg);   // detail by distance
         o.tag.visible = o.obj.position.distanceToSquared(world.camera.position) > 9;
         i++;
       }
@@ -100,8 +99,7 @@ export function initPacers({ world, send, toast, app }) {
 
   function drop(id) {
     const o = objs.get(id); if (!o) return;
-    world.scene.remove(o.obj);
-    o.tag.material.map.dispose(); o.tag.material.dispose();
+    world.dropRider(o.obj);      // its tag is a child: disposed with it
     objs.delete(id);
   }
 
@@ -111,10 +109,10 @@ export function initPacers({ world, send, toast, app }) {
       seen.add(p.id);
       let o = objs.get(p.id);
       if (!o) {
-        const obj = makeRider({ lod: { near: world.riderDetail, far: 'low', at: 40 } });
+        const obj = makeRider({ detail: 'low' });
         const tag = liveTag(); obj.add(tag);
         world.scene.add(obj);
-        o = { obj, tag, dist: p.distance, target: p.distance, speed: 0, kit: '' };
+        o = { obj, tag, dist: p.distance, target: p.distance, speed: 0, kit: '', lod: {} };
         objs.set(p.id, o);
       }
       const k = kit(p, i);

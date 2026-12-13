@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .look import clean_look
+from .zones import HR_DEFAULT, HR_RANGE, POWER_DEFAULT, POWER_RANGE, clean_edges
 
 
 def home() -> Path:
@@ -72,6 +73,15 @@ class Settings:
     crr: float = 0.004
     drivetrain_efficiency: float = 0.97
 
+    # Training zones (openride/zones.py): upper edges of each power zone but the last as
+    # fractions of FTP (default Coggan's 7), and of the heart-rate zones as fractions of max
+    # HR or threshold HR (hr_zone_basis "max" | "lthr"); max_hr / lthr 0 = not set
+    power_zones: list = field(default_factory=lambda: list(POWER_DEFAULT))
+    hr_zone_basis: str = "max"
+    hr_zones: list = field(default_factory=lambda: list(HR_DEFAULT["max"]))
+    max_hr: int = 0
+    lthr: int = 0
+
     # Trainer behaviour
     trainer_difficulty: float = 0.5   # like Zwift's slider: fraction of the route grade felt
     # Virtual gears on a smart trainer: "equivalent_grade" sends the whole force of the
@@ -87,6 +97,13 @@ class Settings:
     # Virtual gear ratios are felt relative to it; 36x15 = 2.40 makes gear 12 neutral.
     physical_chainring: int = 36
     physical_cog: int = 15
+    # ERG at low cadence (openride/erg.py): ease the target when cadence drops below the
+    # threshold so the rider doesn't stall against the trainer, then ramp back over
+    # erg_ramp_s; workout step-ups are spread over erg_step_ramp_s (0 = at once)
+    erg_ease: bool = True
+    erg_low_cadence_rpm: float = 55.0
+    erg_ramp_s: float = 5.0
+    erg_step_ramp_s: float = 3.0
 
     # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
     elevation_source: str = "auto"
@@ -97,10 +114,13 @@ class Settings:
     routing_url: str = "https://brouter.de/brouter"
     routing_profile: str = "fastbike"
 
-    # Remembered devices (BLE addresses / ids)
+    # Remembered devices (BLE addresses / ids; ANT+ devices as ant:<profile>:<device number>)
     trainer_address: str = ""
     hr_address: str = ""
-    power_address: str = ""   # optional separate power meter (Cycling Power Service)
+    power_address: str = ""   # optional separate power meter (Cycling Power Service / ANT+ power)
+    cadence_address: str = ""   # optional ANT+ speed / cadence sensor
+    # recorded power: "auto" (the power meter while it reports, else the trainer), "power", "trainer"
+    power_source: str = "auto"
     controls_address: str = ""    # Zwift Ride / Play / Click controller(s)
     controls2_address: str = ""
     # remap controller buttons, e.g. {"y": "skip"}; see openride/controls.py
@@ -157,6 +177,11 @@ class Settings:
     # they unlock. Off: none of it shows and nothing of it is computed.
     motivation_enabled: bool = True
 
+    # Automatic weekly backups (backup.py): a full path to a folder ("" = off) and how many
+    # to keep there. They never include API keys or tokens.
+    auto_backup_dir: str = ""
+    auto_backup_keep: int = 4
+
     # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
     # set (the app then fills it from the jersey colours it used to keep in the browser).
     look: dict = field(default_factory=dict)
@@ -195,6 +220,10 @@ class Settings:
                 v = float(v)
             elif isinstance(cur, str):
                 v = str(v)
+            elif k == "power_zones":
+                v = clean_edges(v, POWER_DEFAULT, *POWER_RANGE)
+            elif k == "hr_zones":
+                v = clean_edges(v, HR_DEFAULT["max"], *HR_RANGE)
             elif k == "look":
                 v = clean_look(v) if isinstance(v, dict) and v else {}
             elif isinstance(cur, dict):
