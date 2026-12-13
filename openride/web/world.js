@@ -723,9 +723,27 @@ export class World {
     for (const m of [this.near, this.far, this.horizon]) { for (const t of m.values()) this.disposeTile(t); m.clear(); }
     purgeQueue();
     this.tileFails.clear(); this.retryAt = Infinity;
-    for (const o of [this.road, this.shoulder, this.startArch, this.finishArch, ...(this.furniture || [])]) if (o) { this.scene.remove(o); }
+    for (const o of [this.road, this.shoulder, this.startArch, this.finishArch, ...(this.furniture || [])]) if (o) this.dropObject(o);
     this.furniture = [];
-    this.road = this.shoulder = null;
+    this.road = this.shoulder = this.startArch = this.finishArch = null;
+  }
+
+  // Take a route's object out of the scene and free its GPU memory: geometries, materials and
+  // their textures, InstancedMesh instance buffers. Shared things (the ground detail texture)
+  // are kept.
+  dropObject(o) {
+    this.scene.remove(o);
+    const mats = new Set(), geos = new Set();
+    o.traverse((x) => {
+      if (x.geometry) geos.add(x.geometry);
+      for (const m of [].concat(x.material || [])) mats.add(m);
+      if (x.isInstancedMesh) x.dispose();
+    });
+    for (const g of geos) g.dispose();
+    for (const m of mats) {
+      for (const k of ['map', 'alphaMap', 'normalMap', 'emissiveMap']) if (m[k] && m[k] !== this.detail) m[k].dispose();
+      m.dispose();
+    }
   }
 
   // Ghost rider: a translucent second cyclist replaying an earlier ride, half a lane over.
@@ -756,7 +774,8 @@ export class World {
     if (!this.geo || !sc || !sc.version) return;
     this.scenery = sc;
     this.geo.applyScenery(sc);
-    for (const o of [this.road, this.shoulder, ...(this.furniture || [])]) if (o) this.scene.remove(o);
+    for (const o of [this.road, this.shoulder]) if (o) this.scene.remove(o);
+    for (const o of this.furniture || []) this.dropObject(o);
     this.road.geometry.dispose(); this.shoulder.geometry.dispose();
     this.road.geometry = ribbon(this.geo, 0, 0.12, 12);
     this.shoulder.geometry = ribbon(this.geo, 0.9, 0.02, 12);
