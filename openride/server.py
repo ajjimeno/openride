@@ -19,6 +19,7 @@ import aiohttp
 from aiohttp import WSMsgType, web
 
 from . import account as accounts
+from . import backup_api
 from . import builder
 from . import companion as companions
 from . import config, places
@@ -1046,6 +1047,8 @@ class App:
         s = self.session
         log.debug("ws command %s (session %s)", op, s.state if s else None)
         if op == "start_route":
+            if getattr(self, "backup", None) is not None and self.backup.restoring:
+                return {"type": "error", "message": "A restore is running: try again in a moment"}
             if s and s.race_event_id:
                 await self.leave_race()        # a free ride instead: out of the race (DNF if racing)
             elif s and s.state != "finished":
@@ -1334,6 +1337,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_delete("/api/account", core.account_sign_out)
     builder.register(r, core)      # route builder, link import, climb library (builder.py)
     core.companion = companions.register(app, core)    # phone companion (companion.py): its own LAN listener
+    core.backup = backup_api.register(app, core)       # Settings → Backup & restore, weekly backups
     r.add_static("/static", WEB)
 
     async def lag_probe():   # debug aid: report event-loop stalls with the blocking stack
