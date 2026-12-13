@@ -17,7 +17,7 @@ from typing import Callable, Optional
 SENSOR_KEYS = {
     "trainer": ("trainer_power", "trainer_cadence", "trainer_speed"),
     "power": ("pm_power", "trainer_power"),
-    "cadence": ("pm_cadence", "trainer_cadence"),
+    "cadence": ("cad_cadence", "pm_cadence", "trainer_cadence"),
     "hr": ("hr", "trainer_hr"),
 }
 FRESH_S = 2.0          # data this recent counts as "reporting" (seen, or back after a dropout)
@@ -46,6 +46,7 @@ class SensorWatch:
         self.seen: dict[str, str] = {}            # sensor -> the key it reports through
         self.active: dict[str, dict] = {}         # sensor -> the open dropout
         self.events: list[dict] = []              # closed dropouts: sensor, why, el, s
+        self.epochs: dict[int, int] = {}          # id(device) -> its connection count last seen
 
     # -- what the devices say --------------------------------------------------
     def _age(self, key: str, now: float) -> Optional[float]:
@@ -57,8 +58,17 @@ class SensorWatch:
         devs = getattr(self.devices, "devices", None) or {}
         if sensor == "trainer" or key.startswith("trainer_"):
             return devs.get("trainer"), "trainer" in devs
-        role = "hr" if sensor == "hr" else "power"
+        role = "hr" if sensor == "hr" else "cadence" if key.startswith("cad_") else "power"
         return devs.get(role), role in devs
+
+    def _reconnected(self, dev) -> bool:
+        """Whether the device connected again since the last look (its epoch moved on)."""
+        epoch = getattr(dev, "epoch", None)
+        if not isinstance(epoch, int):
+            return False
+        last = self.epochs.get(id(dev))
+        self.epochs[id(dev)] = epoch
+        return last is not None and epoch > last
 
     def _from_trainer(self, sensor: str) -> bool:
         return sensor != "trainer" and self.seen.get(sensor, "").startswith("trainer_")
@@ -88,6 +98,9 @@ class SensorWatch:
                 continue
             if dev is not None and getattr(dev, "state", "connected") != "connected":
                 down[sensor] = "disconnected"
+            elif dev is not None and self._reconnected(dev) and sensor not in self.active:
+                # dropped and back between two looks: a dropout all the same (no length known)
+                self.events.append({"sensor": sensor, "why": "disconnected", "el": round(el, 1), "s": 0.0})
             elif age is None or age > (self.after_s if sensor not in self.active else FRESH_S):
                 down[sensor] = "no data"
         if "trainer" in down:

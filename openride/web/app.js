@@ -12,6 +12,7 @@ import { initCompanionSettings } from './companion-settings.js';
 import { initBackupSettings } from './backup-settings.js';
 import { initMotivation } from './motivation.js';
 import { initRideAssist } from './ride-assist.js';
+import { ZONE_COLORS, zoneOf, zoneColor, configureZones, powerZone, powerZoneColor, zonesBlock, zoneStrip, zonesEditorHtml, bindZonesEditor, readZonesEditor } from './zones.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -75,7 +76,7 @@ function onMessage(m) {
     case 'session': if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000); break;
     case 'group': app.group = m; renderGroup(); break;
     case 'live': renderLive(m); break;
-    case 'devices': app.devices = m.devices; renderDevices(); break;
+    case 'devices': app.devices = m.devices; app.ant = m.ant; renderDevices(); break;
     case 'scan': renderScan(m); break;
     case 'control': onControl(m); break;
     case 'finished': showSummary(m); break;
@@ -245,7 +246,7 @@ function updateSelection() {
 
 async function uploadFiles(files) {
   for (const f of files) {
-    const isZwo = /\.zwo$/i.test(f.name);
+    const isZwo = /\.(zwo|erg|mrc|fit)$/i.test(f.name);   // workouts; anything else is a route
     const fd = new FormData(); fd.append('file', f, f.name);
     toast(`Importing ${f.name}…${isZwo ? '' : ' (fetching terrain elevation)'}`, 20000);
     const r = await fetch(isZwo ? '/api/workouts' : '/api/routes', { method: 'POST', body: fd });
@@ -271,8 +272,6 @@ async function loadWorkouts() {
   app.workouts = await (await fetch('/api/workouts')).json();
   renderWorkouts();
 }
-
-const zoneColor = (f) => f == null ? '#8892a6' : f < 0.6 ? '#7f8c8d' : f < 0.76 ? '#3498db' : f < 0.9 ? '#2ecc71' : f < 1.05 ? '#f1c40f' : f < 1.19 ? '#e67e22' : '#e74c3c';
 
 function drawWorkout(canvas, segments, progress = null) {
   const dpr = window.devicePixelRatio || 1;
@@ -367,12 +366,13 @@ $('#btn-import-zwift').onclick = async () => {
 const ROLES = [['trainer', 'Smart trainer', 'FTMS trainers: Zwift Hub, Wahoo KICKR, Tacx, Elite, Saris…'],
   ['hr', 'Heart rate', 'Any Bluetooth HR strap or watch broadcasting HR'],
   ['power', 'Power meter', 'Optional: overrides trainer power'],
+  ['cadence', 'Speed / cadence', ''],
   ['controls', 'Controller', 'Zwift Ride, Zwift Play or Zwift Click buttons: shift, pause, ERG…'],
   ['controls2', 'Second controller', '']];
 
 function renderDevices() {
   const by = Object.fromEntries(app.devices.map(d => [d.role, d]));
-  $('#dev-slots').innerHTML = ROLES.filter(([role]) => role !== 'controls2' || by[role]).map(([role, title, hint]) => {
+  $('#dev-slots').innerHTML = ROLES.filter(([role]) => (role !== 'controls2' && role !== 'cadence') || by[role]).map(([role, title, hint]) => {
     const d = by[role];
     const ctrl = role.startsWith('controls');
     const extra = d && ctrl ? [d.battery != null ? `battery ${d.battery}%` : '', d.firmware ? `fw ${esc(d.firmware)}` : ''].filter(Boolean).join(' · ') : '';
@@ -396,6 +396,9 @@ function renderDevices() {
     $('#eff-val').title = `Simulated rider effort: about ${Math.round((tr.ftp || 200) * 0.72 * tr.effort)} W on the flat, more on climbs (100% = 72% of FTP)`;
   }
   $('#devstat').textContent = app.devices.map(d => `${d.role}: ${d.state}`).join(' · ');
+  const ant = app.ant || {};   // the ANT+ USB stick
+  $('#ant-status').textContent = ant.state === 'ready' ? `ANT+ stick: ${ant.channels_used}/${ant.channels} channels in use`
+    : ant.message || '';
 }
 
 $('#btn-scan').onclick = () => {
@@ -405,12 +408,13 @@ $('#btn-scan').onclick = () => {
 
 function renderScan(m) {
   $('#btn-scan').disabled = false;
-  $('#scan-hint').textContent = m.error || (m.devices.length ? 'Pick a role for each device.' : 'Nothing found. Wake the trainer by pedalling and make sure Zwift/other apps are closed.');
+  $('#scan-hint').textContent = [m.error, m.ant].filter(Boolean).join(' · ')
+    || (m.devices.length ? 'Pick a role for each device.' : 'Nothing found. Wake the trainer by pedalling and make sure Zwift/other apps are closed.');
   $('#scan-list').innerHTML = m.devices.map(d => `
-    <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.rssi} dBm</div>
+    <div class="card"><h3>${esc(d.name)}</h3><div class="meta">${esc(d.kinds.join(', '))} · ${d.ant ? 'ANT+' : `${d.rssi} dBm`}</div>
       <div class="row">${(d.kinds.includes('trainer') || d.kinds.includes('zwift') || d.kinds.includes('power') ? ['trainer'] : [])
     .concat(d.kinds.includes('power') ? ['power'] : []).concat(d.kinds.includes('hr') ? ['hr'] : [])
-    .concat(d.kinds.includes('controls') ? ['controls'] : [])
+    .concat(d.kinds.includes('cadence') ? ['cadence'] : []).concat(d.kinds.includes('controls') ? ['controls'] : [])
     .map(role => `<button data-role="${role}" data-addr="${esc(d.address)}" data-name="${esc(d.name)}">Use as ${role === 'controls' ? 'controller' : role}</button>`).join('')}</div></div>`).join('');
   $$('#scan-list button').forEach(b => b.onclick = () => {
     send({ cmd: 'connect', role: b.dataset.role, address: b.dataset.addr, name: b.dataset.name });
@@ -446,9 +450,14 @@ const FIELDS = [
   ['ftp_w', 'FTP (W)', 'number', 1], ['trainer_difficulty', 'Trainer difficulty (0–1, share of real grade)', 'number', 0.05],
   ['max_trainer_grade', 'Max grade sent to trainer (%)', 'number', 0.5], ['min_trainer_grade', 'Min grade sent to trainer (%)', 'number', 0.5],
   ['cda_m2', 'CdA (m²)', 'number', 0.01], ['crr', 'Rolling resistance Crr', 'number', 0.0005],
+  ['erg_ease', 'ERG: ease the target when cadence drops (no stall)', 'check'],
+  ['erg_low_cadence_rpm', 'ERG: low cadence below (rpm)', 'number', 1],
+  ['erg_ramp_s', 'ERG: ramp back to the target over (s)', 'number', 0.5],
+  ['erg_step_ramp_s', 'ERG: spread workout step-ups over (s, 0 = at once)', 'number', 0.5],
   ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1],
   ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1],
   ['virtual_shifting', 'Virtual shifting on the trainer', 'select', ['equivalent_grade', 'scaled']],
+  ['power_source', 'Recorded power (with a power meter)', 'select', ['auto', 'power', 'trainer']],
   ['elevation_source', 'Route elevation', 'select', ['auto', 'gpx', 'dem']],
   ['imagery_provider', 'Aerial imagery on the terrain', 'select', ['esri', 'bing']],
   ['cesium_ion_token', 'Cesium ion access token (for Bing imagery)', 'text'],
@@ -478,6 +487,7 @@ async function loadSettings() {
   app.look = normalizeLook(app.settings.look);
   applyLook(app.look);
   app.ftp = app.settings.ftp_w;
+  configureZones(app.settings);
   street.configure(app.settings);
   $('#settings-form').innerHTML = FIELDS.map(([k, label, type, step]) => type === 'check'
     ? `<label class="check"><input name="${k}" type="checkbox" ${app.settings[k] ? 'checked' : ''}> ${label}</label>`
@@ -486,12 +496,16 @@ async function loadSettings() {
     : type === 'text' ? `<label>${label}<input name="${k}" type="password" autocomplete="off" value="${esc(app.settings[k])}"></label>`
     : type === 'url' ? `<label>${label}<input name="${k}" type="url" autocomplete="off" placeholder="https://accounts.example.org" value="${esc(app.settings[k] || '')}"></label>`
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`).join('') +
+    zonesEditorHtml(app.settings) +
     `<p class="hint full">Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−): 24 gears with the same ratios as Zwift's virtual shifting
      (0.75 to 5.49). Leave the chain in one real gear and enter it under "Real gear for virtual shifting"; gear 12 then feels like 36×15.
      Virtual shifting <b>equivalent_grade</b> sends the whole force of the virtual gear as one grade, so harder gears feel harder on every trainer;
      <b>scaled</b> is the old model (grade, rolling resistance and air drag scaled by the gear; many trainers ignore the last two).
      Difficulty only scales the route's grade, never the gear.
      "Route elevation" applies to newly imported routes: auto uses the file's elevation if present, otherwise terrain data.</p>
+    <p class="hint full">ERG at low cadence: when your cadence stays under the threshold for 2 s (or falls fast while the watts fall short),
+     openride lowers the ERG target so the trainer stops dragging your legs down, then ramps back to the full target once you spin up.
+     Stop pedalling and the resistance is released. Rides record when ERG was eased.</p>
     <p class="hint full">Aerial imagery: <b>esri</b> needs nothing. <b>bing</b> needs a free Cesium ion access token
      (ion.cesium.com → Access Tokens; non-commercial use) and is often sharper, but some places were photographed
      in low sun with long shadows. Changing it reloads the page.</p>
@@ -512,6 +526,7 @@ async function loadSettings() {
      address above, save, then press Sign in: your browser opens the accounts site to approve this openride. openride keeps
      only an app token for it on this computer; Sign out revokes it.</p>
      <div class="full"><button class="primary" type="submit">Save</button></div>`;
+  bindZonesEditor($('#settings-form'));
   if (lookEditor) lookEditor.dispose();
   lookEditor = mountLookEditor($('#look-editor'), app.look, (l) => { app.look = l; applyLook(l); }, touchOnly ? null : mountRiderPreview);
   rideAssist.mountSettings($('#ra-settings'));
@@ -528,8 +543,16 @@ $('#settings-form').onsubmit = async (e) => {
   if (q !== quality) { localStorage.setItem('openride.quality', q); }
   const before = [app.settings.imagery_provider, app.settings.cesium_ion_token];
   data.look = app.look;
-  app.settings = await (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
+  const z = readZonesEditor();
+  $('#zones-err').textContent = z.error || '';
+  if (z.error) { toast(z.error, 6000); return; }
+  Object.assign(data, z);
+  const r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  const saved = await r.json().catch(() => ({}));
+  if (!r.ok) { $('#zones-err').textContent = saved.error || ''; toast(saved.error || 'Could not save', 6000); return; }
+  app.settings = saved;
   app.ftp = app.settings.ftp_w;
+  configureZones(app.settings);
   street.configure(app.settings);
   toast('Saved');
   training.configure(app.settings);
@@ -555,9 +578,9 @@ async function deleteActivities(ids) {
 async function loadActivities() {
   const list = await (await fetch('/api/activities')).json();
   $('#activity-list').innerHTML = list.length ? `<div class="row"><button id="act-del-sel" class="danger" disabled>Delete selected</button></div>
-    <table class="acts"><tr><th><input type="checkbox" id="act-all" title="Select all"></th><th>Date</th><th>Route / workout</th><th>Distance</th><th>Time</th><th>Avg W</th><th>NP</th><th>TSS</th><th>Avg HR</th><th></th></tr>${list.map(a => `
+    <table class="acts"><tr><th><input type="checkbox" id="act-all" title="Select all"></th><th>Date</th><th>Route / workout</th><th>Distance</th><th>Time</th><th>Avg W</th><th>NP</th><th>TSS</th><th>Avg HR</th><th>Zones</th><th></th></tr>${list.map(a => `
     <tr data-id="${a.id}"><td class="pick"><input type="checkbox" data-id="${a.id}"></td><td>${new Date(a.start * 1000).toLocaleString()}</td><td>${esc(a.route_name)}${a.workout ? `<br><small class="hint">${esc(a.workout)}</small>` : ''}</td>
-    <td>${(a.distance_m / 1000).toFixed(1)} km</td><td>${fmtTime(a.elapsed_s)}</td><td>${a.avg_power}</td><td>${a.np ?? '--'}</td><td>${a.tss ?? '--'}</td><td>${a.avg_hr || '--'}</td>
+    <td>${(a.distance_m / 1000).toFixed(1)} km</td><td>${fmtTime(a.elapsed_s)}</td><td>${a.avg_power}</td><td>${a.np ?? '--'}</td><td>${a.tss ?? '--'}</td><td>${a.avg_hr || '--'}</td><td>${zoneStrip(a.zones?.power?.s)}</td>
     <td><a href="/api/activities/${a.id}.tcx" onclick="event.stopPropagation()">TCX</a> <button class="del-row" data-id="${a.id}" title="Delete ride">✕</button></td></tr>`).join('')}</table>
     <p class="hint">Click a ride for charts and interval details. Upload the TCX to Strava, intervals.icu, TrainingPeaks or Garmin Connect (workout intervals become laps).</p>` : '<p class="hint">No rides yet.</p>';
   $$('#activity-list tr[data-id]').forEach(tr => tr.onclick = () => showActivity(tr.dataset.id));
@@ -662,7 +685,7 @@ function statsGrid(s) {
     </div>`;
 }
 
-function drawActivityChart(canvas, samples) {
+function drawActivityChart(canvas, samples, edges = null) {
   const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
   canvas.width = W * dpr; canvas.height = H * dpr;
   const g = canvas.getContext('2d'); g.scale(dpr, dpr);
@@ -674,29 +697,34 @@ function drawActivityChart(canvas, samples) {
   g.lineTo(x(n - 1), H); g.fill();
   const maxP = Math.max(100, ...samples.map(s => Math.max(s.power, s.target || 0))) * 1.1;
   const yp = (p) => H - 10 - (H - 30) * p / maxP;
-  const line = (key, color, smoothN = 1) => {
+  // byZone: the power line takes the colour of the zone it is in (edges in W from the ride)
+  const line = (key, color, smoothN = 1, byZone = null) => {
     g.strokeStyle = color; g.lineWidth = 1.4; g.beginPath();
-    let started = false;
+    let started = false, prev = null;
     for (let i = 0; i < n; i++) {
       let v = 0, c = 0;
       for (let k = Math.max(0, i - smoothN + 1); k <= i; k++) { const sv = samples[k][key]; if (sv != null) { v += sv; c++; } }
-      if (!c) { started = false; continue; }
+      if (!c) { started = false; prev = null; continue; }
       const Y = key === 'hr' ? H - 10 - (H - 30) * (v / c - 40) / 170
         : key === 'gear' ? H - 10 - (H - 30) * (v / c - 1) / 23 : yp(v / c);
+      if (byZone) {
+        if (prev) { g.beginPath(); g.strokeStyle = byZone(v / c); g.moveTo(prev[0], prev[1]); g.lineTo(x(i), Y); g.stroke(); }
+        prev = [x(i), Y]; continue;
+      }
       if (!started) { g.moveTo(x(i), Y); started = true; } else g.lineTo(x(i), Y);
     }
-    g.stroke();
+    if (!byZone) g.stroke();
   };
   if (samples.some(s => s.target != null)) { g.setLineDash([4, 3]); line('target', '#ffd166'); g.setLineDash([]); }
   const gears = samples.some(s => s.gear != null);   // rides recorded before gears were kept have none
   if (gears) line('gear', '#7fb3ff', 1);
-  line('power', '#ff6a13', 3);
+  line('power', '#ff6a13', 3, edges ? (p) => ZONE_COLORS[Math.min(zoneOf(p, edges), ZONE_COLORS.length - 1)] : powerZoneColor);
   line('hr', '#e74c3c', 1);
   g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '11px system-ui';
   g.fillText(`${Math.round(maxP / 1.1)} W`, 2, yp(maxP / 1.1) + 4); g.fillText('0', 2, H - 8);
   g.fillText(`0:00`, 40, H - 1); g.fillText(fmtTime(samples[n - 1].el ?? n), W - 80, H - 1);
-  g.fillStyle = '#ff6a13'; g.fillText('■ power', W - 230, 14); g.fillStyle = '#ffd166'; g.fillText('■ target', W - 170, 14);
-  if (gears) { g.fillStyle = '#7fb3ff'; g.fillText('■ gear', W - 280, 14); }
+  g.fillStyle = 'rgba(255,255,255,.6)'; g.fillText('power (zones)', W - 255, 14); g.fillStyle = '#ffd166'; g.fillText('■ target', W - 170, 14);
+  if (gears) { g.fillStyle = '#7fb3ff'; g.fillText('■ gear', W - 300, 14); }
   g.fillStyle = '#e74c3c'; g.fillText('■ HR', W - 110, 14); g.fillStyle = 'rgba(255,255,255,.4)'; g.fillText('■ elevation', W - 70, 14);
 }
 
@@ -710,11 +738,12 @@ async function showActivity(id) {
     ${statsGrid(s)}
     ${rideAssist.summaryBlock(s)}
     <canvas id="act-chart" style="width:100%;height:180px"></canvas>
+    ${zonesBlock(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(a.intervals)}
     <div class="row"><a class="upload primary" href="/api/activities/${id}.tcx">Download TCX</a><a class="upload" href="/api/activities/${id}.json">Download JSON</a> ${uploadButtons(id, s)}
     <span class="sep" style="flex:1"></span><button id="act-del" class="danger">Delete</button><button id="act-close">Close</button></div></div>`;
-  drawActivityChart($('#act-chart'), a.samples);
+  drawActivityChart($('#act-chart'), a.samples, s.zones?.power?.edges);
   $('#act-close').onclick = () => m.classList.add('hidden');
   $('#act-del').onclick = async () => { if (await deleteActivities([id])) m.classList.add('hidden'); };
 }
@@ -849,10 +878,20 @@ function drawMinimap(s, dots = null) {
   g.strokeStyle = '#ff6a13'; g.lineWidth = 2; g.stroke();
 }
 
+// the HUD hint while ERG is eased (s.erg_eased.why: low | stopped | ramp | step)
+const ERG_HINT = { low: 'Cadence low: easing ERG', stopped: 'Spin up', ramp: 'ERG back to' };
+function updateErgHint(e) {
+  const el = $('#erg-hint'), text = e && ERG_HINT[e.why];
+  el.className = `rider-only ${text ? e.why : 'hidden'}`;
+  if (!text) return;
+  el.textContent = e.why === 'ramp' ? `${text} ${e.target_w} W` : `${text} · ${e.cmd_w} / ${e.target_w} W`;
+}
+
 let lastProfileDraw = 0;
 function updateHud(s) {
   $('#m-power').textContent = s.power;
-  $('#m-wkg').textContent = `${s.wkg.toFixed(1)} W/kg`;
+  const z = powerZone(s.power);   // the zone, in its colour, beside the W/kg (same colours as the charts)
+  $('#m-wkg').innerHTML = `<i class="zsw" style="background:${powerZoneColor(s.power)}"></i>Z${z + 1} · ${s.wkg.toFixed(1)} W/kg`;
   $('#m-hr').textContent = s.hr || '--';
   $('#m-cad').textContent = s.cadence;
   $('#m-speed').textContent = s.speed_kmh.toFixed(1);
@@ -863,7 +902,8 @@ function updateHud(s) {
   const ge = $('#m-grade'); ge.textContent = s.grade.toFixed(1);
   ge.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
   $('#m-tgrade').textContent = s.mode === 'erg' || (s.workout && s.workout.erg && !s.workout.done && s.workout.kind !== 'free')
-    ? 'ERG' : `trainer ${s.trainer_grade.toFixed(1)}%`;
+    ? (s.erg_eased ? `ERG ${s.erg_eased.cmd_w} W` : 'ERG') : `trainer ${s.trainer_grade.toFixed(1)}%`;
+  updateErgHint(s.erg_eased);
   $('#gear').textContent = `Gear ${s.gear}`;
   // the ratio, then what it does to your legs: at the same cadence, speed × gear_factor and
   // watts × gear_effort (air drag makes that grow faster than the ratio)
@@ -996,6 +1036,7 @@ function showSummary(m) {
     ${motivation.summaryBlock(s, m.activity_id)}
     ${statsGrid(s)}
     ${rideAssist.summaryBlock(s)}
+    ${zonesBlock(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
     <div class="row">${m.activity_id ? `<span class="hint">Saved.</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">Download TCX</a> <button id="sum-detail">Charts</button> ${uploadButtons(m.activity_id, s)}` : '<p class="hint">Nothing was recorded.</p>'}

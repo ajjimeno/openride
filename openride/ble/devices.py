@@ -7,8 +7,12 @@ Roles:
   hr      - heart-rate strap / watch broadcasting the Heart Rate Service.
   power   - optional separate power meter (Cycling Power Service). When
             connected, its power overrides the trainer's.
+  cadence - optional speed / cadence sensor (ANT+); its cadence comes first.
   controls, controls2 - Zwift Ride / Play / Click handlebar buttons (two slots,
             because the Zwift Play's left and right pads are separate devices).
+
+ANT+ devices (openride.ant, through a USB stick) fill the same roles; their addresses
+look like ant:fec:12345.
 """
 from __future__ import annotations
 
@@ -60,8 +64,12 @@ class Device:
         self.error = ""
         self.controllable = False
         self.on_change: Callable[[], None] = lambda: None
+        # bumped on every (re)connection: a trainer that reconnected has lost its last command
+        self.epoch = 0
 
     def _set_state(self, state: str, error: str = "") -> None:
+        if state == "connected" and self.state != "connected":
+            self.epoch += 1
         self.state, self.error = state, error
         self.on_change()
 
@@ -76,9 +84,9 @@ class Device:
     # simulated rider uses it (to pedal that road in that gear); real devices ignore it.
     def observe_ride(self, grade: float, gear_ratio: float, speed: float) -> None: ...
 
-    # Trainer control (no-ops for non-trainers)
-    async def set_grade(self, grade: float, crr: float, cw: float) -> None: ...
-    async def set_target_power(self, watts: float) -> None: ...
+    # Trainer control (no-ops for non-trainers). False: the trainer did not take it.
+    async def set_grade(self, grade: float, crr: float, cw: float) -> Optional[bool]: ...
+    async def set_target_power(self, watts: float) -> Optional[bool]: ...
 
 
 # --------------------------------------------------------------- real BLE --
@@ -135,6 +143,7 @@ class BleDevice(Device):
                 delay = 2.0
                 await self._lost.wait()
                 log.info("%s %s disconnected", self.role, self.name)
+                self._set_state("connecting")    # not "connected" through the backoff
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # device off, out of range, OS refused...
@@ -246,11 +255,11 @@ class BleTrainer(BlePowerMeter):
         else:
             raise RuntimeError("device has neither FTMS nor Cycling Power service")
 
-    async def set_grade(self, grade: float, crr: float, cw: float) -> None:
-        await self._write_cp(P.cp_simulation(grade, 0.0, crr, cw))
+    async def set_grade(self, grade: float, crr: float, cw: float) -> bool:
+        return await self._write_cp(P.cp_simulation(grade, 0.0, crr, cw))
 
-    async def set_target_power(self, watts: float) -> None:
-        await self._write_cp(P.cp_target_power(watts))
+    async def set_target_power(self, watts: float) -> bool:
+        return await self._write_cp(P.cp_target_power(watts))
 
 
 class BleZwiftController(BleDevice):
@@ -305,6 +314,9 @@ class BleZwiftController(BleDevice):
 
 EFFORT_MIN, EFFORT_MAX = 0.5, 1.5     # the simulated rider's effort level (easier/harder: 10 % steps)
 SIM_WHEEL_M = 2.1
+ERG_TORQUE_FTP = 1.6    # the simulated legs' torque limit in ERG: 1.6 x FTP's torque at 90 rpm
+ERG_MIN_RPM = 25.0      # a trainer's brake at a crawl: below this the torque stops rising
+ERG_SINK_RPM_S = 25.0   # how fast the cadence sinks when the trainer asks for too much
 
 
 def sim_power_share(grade: float) -> float:
@@ -332,8 +344,14 @@ class SimTrainer(Device):
     Riding (the session tells it the road, the virtual gear and the road speed through
     observe_ride), it pedals at the cadence that gear and speed give and puts out an effort
     level x a share of FTP that grows with the climb, minus what grinding or spinning out
-    costs; shift to keep the cadence sensible. With no ride, it spins at ~88 rpm. In ERG
-    mode it holds the target. ``effort`` (50-150 %) is the easier/harder buttons."""
+    costs; shift to keep the cadence sensible. With no ride, it spins at ~88 rpm.
+    ``effort`` (50-150 %) is the easier/harder buttons.
+
+    In ERG on a ride the gear does not matter: the rider spins at ``erg_cadence`` and the trainer
+    brakes with torque = target / cadence. The legs give at most effort x ERG_TORQUE_FTP x
+    (FTP at 90 rpm); asked for more, the cadence sinks, which raises the torque further:
+    the low-cadence stall real trainers have (power falls short of the target on the way
+    down, and from a standstill the pedals only turn again under a light target)."""
 
     role = "trainer"
     kind = "sim"
@@ -345,6 +363,7 @@ class SimTrainer(Device):
         self.target: Optional[float] = None
         self.effort = 1.0
         self.pedalling = True         # False: the virtual rider stops pedalling (testing auto-pause)
+        self.erg_cadence = 88.0       # the cadence the rider turns in ERG when the legs allow it
         self.ride: Optional[tuple[float, float, float]] = None   # (road grade, gear ratio, speed)
         self._ride_at = -1e9
         self.power = 0.0
@@ -380,11 +399,11 @@ class SimTrainer(Device):
         k = 1.0 - math.exp(-dt / 1.5)                 # legs respond within a couple of seconds
         if self.riding():
             grade, ratio, speed = self.ride
-            rpm = speed / (max(0.3, ratio) * SIM_WHEEL_M) * 60.0
-            self.cadence += (rpm - self.cadence) * k
             if self.target is not None:
-                want = self.target                    # ERG: the trainer makes the watts happen
+                want = self._erg_step(dt, k)
             else:
+                rpm = speed / (max(0.3, ratio) * SIM_WHEEL_M) * 60.0
+                self.cadence += (rpm - self.cadence) * k
                 want = self.ftp * sim_power_share(grade) * self.effort * cadence_factor(self.cadence)
         else:
             self.cadence += (88.0 - self.cadence) * k
@@ -401,6 +420,22 @@ class SimTrainer(Device):
         self.power = power
         return power, cad
 
+    def max_torque(self) -> float:
+        """The most torque (N m) the legs hold in ERG."""
+        return self.effort * ERG_TORQUE_FTP * self.ftp / (90.0 * math.pi / 30.0)
+
+    def _erg_step(self, dt: float, k: float) -> float:
+        """ERG: move the cadence (sinking when the trainer asks for more torque than the
+        legs have) and return the watts produced."""
+        w = max(0.0, self.cadence) * math.pi / 30.0
+        t_max = self.max_torque()
+        t_req = self.target / max(w, ERG_MIN_RPM * math.pi / 30.0)
+        if t_req > t_max:
+            self.cadence = max(0.0, self.cadence - ERG_SINK_RPM_S * dt * min(1.0, 2.0 * (t_req / t_max - 1.0)))
+        else:
+            self.cadence += (self.erg_cadence - self.cadence) * k
+        return min(self.target, t_max * max(0.0, self.cadence) * math.pi / 30.0)
+
     async def _run(self) -> None:
         last = time.monotonic()
         while True:
@@ -412,11 +447,13 @@ class SimTrainer(Device):
                 self.metrics.set("trainer_cadence", round(cad))
             await asyncio.sleep(0.5)
 
-    async def set_grade(self, grade: float, crr: float, cw: float) -> None:
+    async def set_grade(self, grade: float, crr: float, cw: float) -> bool:
         self.grade, self.target = grade, None
+        return True
 
-    async def set_target_power(self, watts: float) -> None:
+    async def set_target_power(self, watts: float) -> bool:
         self.target = watts
+        return True
 
 
 class SimHeartRate(Device):
@@ -494,6 +531,10 @@ async def scan(timeout: float = 8.0) -> list[dict]:
     return out
 
 
+ROLES = ("trainer", "hr", "power", "cadence", "controls", "controls2")
+POWER_SOURCES = ("auto", "power", "trainer")
+
+
 class DeviceManager:
     """Owns the connected devices and merges their readings."""
 
@@ -502,6 +543,59 @@ class DeviceManager:
         self.devices: dict[str, Device] = {}
         self.on_change: Callable[[], None] = lambda: None
         self.on_button: Callable[[str], None] = lambda _b: None   # controller button pressed
+        # where recorded power comes from: "auto" (the power meter while it reports, else
+        # the trainer), "power" (same) or "trainer" (the trainer's, even with a power meter)
+        self.power_source = "auto"
+        self.user = (75.0, 9.0, 2.1)       # rider kg, bike kg, wheel circumference m (ANT+ FE-C)
+        self.ant = None                     # openride.ant.devices.AntStick, made on first use
+        self.ant_node_factory = None        # tests: a fake ANT node
+
+    def configure(self, power_source: str = "auto", rider_kg: float = 75.0, bike_kg: float = 9.0,
+                  wheel_m: float = 2.1) -> None:
+        self.power_source = power_source if power_source in POWER_SOURCES else "auto"
+        self.user = (float(rider_kg), float(bike_kg), float(wheel_m))
+        tr = self.devices.get("trainer")
+        if tr is not None and hasattr(tr, "set_user"):
+            tr.set_user(*self.user)
+
+    def ant_stick(self):
+        if self.ant is None:
+            from ..ant.devices import AntStick, default_node
+            self.ant = AntStick(self.ant_node_factory or default_node)
+            self.ant.on_change = lambda: self.on_change()
+        return self.ant
+
+    def ant_status(self) -> dict:
+        """The ANT+ stick's state for the Devices tab."""
+        if self.ant is not None and self.ant.state != "off":
+            return self.ant.status()
+        if self.ant_node_factory is None:
+            from ..ant.node import openant_status
+            ok, msg = openant_status()
+            if not ok:
+                return {"state": "unavailable", "message": msg, "channels": 0, "channels_used": 0}
+        return {"state": "off", "message": "", "channels": 0, "channels_used": 0}
+
+    async def scan(self, timeout: float = 8.0, ble: bool = True, ant: bool = True) -> dict:
+        """Bluetooth and ANT+ at once: {"devices": [...], "error": Bluetooth problem,
+        "ant": ANT+ problem or ""}."""
+        async def ble_scan():
+            try:
+                return await scan(timeout), ""
+            except Exception as e:
+                return [], f"Bluetooth unavailable: {e}"
+
+        async def ant_scan():
+            try:
+                return await self.ant_stick().scan(timeout)
+            except Exception as e:
+                log.exception("ANT+ scan failed")
+                return [], f"ANT+ scan failed: {e}"
+        jobs = ([ble_scan()] if ble else []) + ([ant_scan()] if ant else [])
+        res = await asyncio.gather(*jobs)
+        b = res[0] if ble else ([], "")
+        a = res[-1] if ant else ([], "")
+        return {"devices": b[0] + a[0], "error": b[1], "ant": a[1]}
 
     async def attach(self, dev: Device) -> None:
         old = self.devices.pop(dev.role, None)
@@ -519,9 +613,14 @@ class DeviceManager:
             raise ValueError(f"no simulator for {role}")
         if address == "sim":
             dev = SimTrainer(self.metrics, ftp) if role == "trainer" else SimHeartRate(self.metrics, ftp)
+        elif address.startswith("ant:"):
+            from ..ant.devices import make_device
+            dev = make_device(role, address, self.metrics, self.ant_stick(), name, self.user)
         else:
             cls = {"trainer": BleTrainer, "hr": BleHeartRate, "power": BlePowerMeter,
-                   "controls": BleZwiftController, "controls2": BleZwiftController}[role]
+                   "controls": BleZwiftController, "controls2": BleZwiftController}.get(role)
+            if cls is None:
+                raise ValueError(f"no Bluetooth device for {role}")
             dev = cls(self.metrics, address, name)
             dev.role = role
         await self.attach(dev)
@@ -543,6 +642,8 @@ class DeviceManager:
     async def close(self) -> None:
         for role in list(self.devices):
             await self.disconnect(role)
+        if self.ant is not None:
+            await self.ant.close()
 
     @property
     def trainer(self) -> Optional[Device]:
@@ -550,11 +651,16 @@ class DeviceManager:
 
     def readings(self) -> dict:
         m = self.metrics
-        power = m.get("pm_power") if m.has("pm_power") else m.get("trainer_power")
-        cadence = m.get("pm_cadence") if m.has("pm_cadence") else m.get("trainer_cadence")
+        use_pm = m.has("pm_power") and not (self.power_source == "trainer" and m.has("trainer_power"))
+        power = m.get("pm_power") if use_pm else m.get("trainer_power")
+        # cadence: a dedicated sensor, else the power source's, else the other one's
+        order = ("cad_cadence",) + (("pm_cadence", "trainer_cadence") if use_pm else ("trainer_cadence", "pm_cadence"))
+        cadence = next((m.get(k) for k in order if m.has(k)), 0.0)
         hr = m.get("hr") if m.has("hr") else m.get("trainer_hr")
+        # the trainer's wheel speed; a speed sensor (on a classic trainer's wheel) otherwise
+        speed = m.get("trainer_speed") if m.has("trainer_speed") else m.get("cad_speed")
         return {"power": max(0.0, power), "cadence": max(0.0, cadence), "hr": hr,
-                "trainer_speed": m.get("trainer_speed")}
+                "trainer_speed": speed}
 
     def info(self) -> list[dict]:
         return [d.info() for d in self.devices.values()]

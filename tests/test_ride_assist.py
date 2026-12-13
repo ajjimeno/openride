@@ -326,3 +326,72 @@ def test_sim_command_drives_the_simulators_and_refuses_real_devices(tmp_path, mo
         finally:
             await core.devices.close()
     asyncio.run(go())
+
+
+# ----------------------------------------------- with ERG easing and epochs --
+def test_auto_pause_releases_erg_and_resumes_eased_from_a_standstill(tmp_path):
+    from openride.route import build_route
+    sess = RideSession(straight(), Settings(), DeviceManager(), tmp_path, mode="erg", erg_watts=250)
+    sent = []
+
+    class Tr:
+        controllable, state, epoch = True, "connected", 1
+
+        async def set_target_power(self, w):
+            sent.append(w)
+
+        async def set_grade(self, *a):
+            sent.append(("grade",) + a)
+
+        def observe_ride(self, *a):
+            pass
+    sess.devices.devices["trainer"] = Tr()
+    sess.state = "riding"
+    clock = {"t": 0.0}
+    sess.clock = lambda: clock["t"]
+
+    async def drive(seconds, power, cadence):
+        sess.devices.readings = lambda: {"power": power, "cadence": cadence, "hr": 0}
+        for _ in range(round(seconds / DT)):
+            clock["t"] += DT
+            sess.tick(DT)
+            await sess._drive_trainer()
+            await asyncio.sleep(0)
+
+    async def go():
+        await drive(2, 250, 90)
+        assert sent and sent[-1] == 250
+        sess.speed = 0.0
+        await drive(4, 0, 0)                       # stopped: auto-paused
+        assert sess.autopause.paused
+        await sess._release_task
+        assert sent[-1][0] == "grade" and sent[-1][1] == 0.0     # resistance off, ERG off
+        n = len(sent)
+        await drive(5, 0, 0)
+        assert len(sent) == n                      # nothing sent while auto-paused
+        await drive(DT, 60, 30)                    # pedalling again: resumes, ERG eased from the floor
+        assert not sess.autopause.paused
+        assert isinstance(sent[-1], (int, float)) and sent[-1] < 250
+        await drive(20, 250, 90)
+        assert sent[-1] == 250                     # and back to the full target
+    asyncio.run(go())
+
+
+def test_a_reconnect_between_two_looks_is_still_recorded_once():
+    rig = Rig()
+    rig.dm.devices["trainer"].epoch = 1
+    w = SensorWatch(rig.dm, after_s=5.0, clock=rig.clock)
+    rig.step(w, el=1, trainer_power=200, trainer_cadence=90, hr=140)
+    rig.dm.devices["trainer"].epoch = 2          # dropped and came back within a tick
+    assert rig.step(w, el=2, trainer_power=200, trainer_cadence=90, hr=140) == []
+    rig.step(w, el=3, trainer_power=200, trainer_cadence=90, hr=140)
+    assert w.events == [{"sensor": "trainer", "why": "disconnected", "el": 2.0, "s": 0.0}]
+
+
+def test_a_cadence_sensor_is_watched_on_its_own():
+    rig = Rig(("trainer", "cadence"))
+    w = SensorWatch(rig.dm, after_s=3.0, clock=rig.clock)
+    rig.step(w, el=1, trainer_power=200, trainer_cadence=88, cad_cadence=90)
+    rig.dm.devices["cadence"].state = "connecting"
+    lost = rig.step(w, el=2, trainer_power=200, trainer_cadence=88)
+    assert [(d["sensor"], d["why"]) for d in lost] == [("cadence", "disconnected")]
