@@ -5,6 +5,7 @@ import { initRace } from './race.js';
 import { initPacers } from './pacer.js';
 import { mountLookEditor, kitLook, normalizeLook } from './look.js';
 import { mountRiderPreview } from './rider.js';
+import { initBuilder } from './builder.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -1067,8 +1068,9 @@ const tileInfo = fetch('/api/tiles').then(r => r.json()).then(t => {
 const pacers = initPacers({ world, send, toast, app });
 const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, loadRoutes, selectRoute,
   outAndBack, fmtTime });
+const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, race, pacers, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, race, pacers, builder, mockRace: (o) => race.mockRace(o) };
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();
