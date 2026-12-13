@@ -159,6 +159,23 @@ def test_settings_roundtrip(env):
 
 # ----------------------------------------------------------- full ride ---
 
+def test_end_without_a_session_still_answers(env):
+    # e.g. openride restarted mid-ride: the page's End ride must get an answer to leave its HUD
+    async def go():
+        c = await client(sim=True)
+        try:
+            ws = await c.ws_connect("/ws")
+            await ws.send_json({"cmd": "end"})
+            while True:
+                msg = json.loads((await ws.receive(timeout=5)).data)
+                if msg["type"] == "finished":
+                    break
+            assert msg["activity_id"] is None and msg["summary"] == {}
+        finally:
+            await c.close()
+    run(go())
+
+
 def test_full_ride_over_websocket_with_workout(env, monkeypatch):
     monkeypatch.setattr("openride.session.TICK_S", 0.02)   # run the 4 Hz loop faster
 

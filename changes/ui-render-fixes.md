@@ -1,0 +1,23 @@
+---
+type: fixed
+---
+- Terrain that failed to download during a short network outage is downloaded again, so the ground and distant mountains come back once the connection does.
+- Aerial imagery from a provider whose maximum zoom is below 17 now shows around the rider instead of plain green tiles.
+- Without WebGL the app still works (routes, settings, devices, activities and riding with the HUD) and says the 3D view is unavailable.
+- Forests are much lighter to draw: distant trees use simpler shapes and the farthest are thinned, about six times fewer triangles on the medium preset.
+- Trees near the road stand on the ground instead of floating over cuttings or sinking into embankments.
+- Changing route or loading OpenStreetMap scenery no longer leaks graphics memory.
+- On loop routes the HUD's elevation profile and minimap follow the current lap.
+- The Rider tab refuses empty or impossible numbers (such as a weight of 0) with a message, and shows the server's reason when a save is refused.
+- After riding today's plan workout, the next ride is the one the menu shows, not the plan workout again.
+- Keys pressed in a dialog or form field during a ride no longer shift gears, pause or skip.
+- End ride and the HUD no longer hang when openride was restarted mid-ride or could not end the ride.
+- Editing an event whose route is not on this computer keeps the event's route.
+- Importing several files where one fails (for example one over 25 MB) shows that file's error and imports the rest.
+- Clicking a route deleted from another device says it no longer exists instead of leaving Ride unresponsive.
+- The phone companion's two-tap Skip can no longer skip on a single tap.
+- Deleting your last own workout shows all workouts again instead of an empty list.
+- Escape closes dialogs, keyboard focus stays inside them, and in a race Escape over a dialog no longer moves the camera.
+- The HUD status line shows device states instead of old readings, and starting a ride with no trainer warns you.
+- On 1024×600 tablets the control bar no longer covers the elevation profile.
+- Backup & restore: the file picker no longer resets while the panel refreshes, so a picked backup file is never lost.

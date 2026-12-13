@@ -26,6 +26,12 @@ const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(point
 const quality = localStorage.getItem('openride.quality') || (touchOnly || /Silk\//.test(navigator.userAgent) ? 'tablet' : 'medium');
 // localStorage['openride.maxfps'] caps the frame rate (e.g. 30 on a laptop on battery)
 const world = new World($('#view'), quality, Number(localStorage.getItem('openride.maxfps')) || 0);
+// the control bar wraps onto more rows on tablets: the HUD's profile sits above whatever it takes
+new ResizeObserver(() => {
+  const h = $('.controls').offsetHeight;
+  if (h) document.documentElement.style.setProperty('--controls-h', `${h}px`);
+}).observe($('.controls'));
+if (world.noGL) { $('#no3d').classList.remove('hidden'); console.warn('openride: no WebGL, 3D view off:', world.noGL); }
 // Your look (Rider tab) lives in settings.json. Until the settings load, and to migrate them
 // there once, use the two jersey colours this browser used to keep.
 const oldKit = () => [localStorage.getItem('openride.kit1'), localStorage.getItem('openride.kit2')];
@@ -50,9 +56,13 @@ let ws;
 const outbox = [];   // commands sent while (re)connecting are delivered once the socket is open
 function connectWs() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { while (outbox.length && ws.readyState === 1) ws.send(outbox.shift()); };
+  ws.onopen = () => { connectWs.lost = false; while (outbox.length && ws.readyState === 1) ws.send(outbox.shift()); };
   ws.onmessage = (e) => onMessage(JSON.parse(e.data));
-  ws.onclose = () => setTimeout(connectWs, 1500);
+  ws.onclose = () => {
+    if (app.riding && !connectWs.lost) toast('Lost the connection to openride: reconnecting…', 6000);
+    connectWs.lost = true;
+    setTimeout(connectWs, 1500);
+  };
 }
 function send(cmd) {
   const msg = JSON.stringify(cmd);
@@ -63,7 +73,7 @@ function send(cmd) {
 function onMessage(m) {
   switch (m.type) {
     case 'state':
-      app.last = m;
+      app.last = m; app.stateAt = performance.now();
       if (app.riding) {
         world.setState(m);
         if (m.race && race.active) race.onView(m.race, m); else world.setGroup(m.group);
@@ -75,7 +85,7 @@ function onMessage(m) {
     case 'race': if (app.spectating) race.onView(m); break;   // watching a race: no session
     case 'session': if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000); break;
     case 'group': app.group = m; renderGroup(); break;
-    case 'live': renderLive(m); break;
+    case 'live': renderLive(m); if (app.riding) noSession(); break;
     case 'devices': app.devices = m.devices; app.ant = m.ant; renderDevices(); break;
     case 'scan': renderScan(m); break;
     case 'control': onControl(m); break;
@@ -183,8 +193,16 @@ function renderRoutes() {
 async function selectRoute(id) {
   app.routeId = id;
   renderRoutes(); updateSelection();
-  const r = await (await fetch(`/api/routes/${id}`)).json();
+  const res = await fetch(`/api/routes/${id}`).catch(() => null);
   if (app.routeId !== id) return;   // another route was picked meanwhile
+  if (!res || !res.ok) {            // deleted from another tab or device, or the server is away
+    if (res && res.status === 404) { toast('That route no longer exists'); app.routeId = null; app.route = null; loadRoutes(); }
+    else toast('Could not load the route');
+    updateSelection();
+    return;
+  }
+  const r = await res.json();
+  if (app.routeId !== id) return;
   app.route = r;
   updateSelection();   // now with the route's climbs
   world.setRoute(r);
@@ -249,9 +267,13 @@ async function uploadFiles(files) {
     const isZwo = /\.(zwo|erg|mrc|fit)$/i.test(f.name);   // workouts; anything else is a route
     const fd = new FormData(); fd.append('file', f, f.name);
     toast(`Importing ${f.name}…${isZwo ? '' : ' (fetching terrain elevation)'}`, 20000);
-    const r = await fetch(isZwo ? '/api/workouts' : '/api/routes', { method: 'POST', body: fd });
-    const j = await r.json();
-    if (!r.ok) { toast(`${f.name}: ${j.error}`, 6000); continue; }
+    // one file failing (too large, not a route, server error) must not stop the others
+    let r, j;
+    try {
+      r = await fetch(isZwo ? '/api/workouts' : '/api/routes', { method: 'POST', body: fd });
+      j = await r.json().catch(() => ({ error: r.status === 413 ? 'file too large' : `${r.status} ${r.statusText}` }));
+    } catch { r = { ok: false }; j = { error: 'no answer from openride' }; }
+    if (!r.ok) { toast(`${f.name}: ${j.error || 'could not be imported'}`, 6000); await new Promise(ok => setTimeout(ok, 1500)); continue; }
     if (isZwo) { toast(`Workout imported: ${j.added.map(a => a.name).join(', ')}`); await loadWorkouts(); }
     else { toast(`Route imported: ${j.name} — ${(j.distance_m / 1000).toFixed(1)} km, ${Math.round(j.ascent_m)} m climbing`); await loadRoutes(); selectRoute(j.id); }
   }
@@ -310,7 +332,7 @@ const catRank = (w) => { const i = WORKOUT_CATEGORIES.indexOf(w.category); retur
 function renderWorkoutFilter() {
   const present = new Set(app.workouts.map(w => w.builtin ? w.category : 'Mine'));
   const cats = ['All', ...WORKOUT_CATEGORIES.filter(c => present.has(c)), ...(present.has('Mine') ? ['Mine'] : [])];
-  app.workoutCat ??= 'All';
+  if (!cats.includes(app.workoutCat)) app.workoutCat = 'All';   // e.g. your last own workout was deleted
   $('#workout-filter').innerHTML = cats.map(c => `<button class="chip ${c === app.workoutCat ? 'on' : ''}" data-cat="${esc(c)}">${c === 'Mine' ? 'My workouts' : esc(c)}</button>`).join('');
   $$('#workout-filter .chip').forEach(b => b.onclick = () => { app.workoutCat = b.dataset.cat; renderWorkouts(); });
 }
@@ -395,10 +417,15 @@ function renderDevices() {
     $('#eff-val').textContent = `${Math.round(tr.effort * 100)}%`;
     $('#eff-val').title = `Simulated rider effort: about ${Math.round((tr.ftp || 200) * 0.72 * tr.effort)} W on the flat, more on climbs (100% = 72% of FTP)`;
   }
-  $('#devstat').textContent = app.devices.map(d => `${d.role}: ${d.state}`).join(' · ');
+  renderDevstat();
   const ant = app.ant || {};   // the ANT+ USB stick
   $('#ant-status').textContent = ant.state === 'ready' ? `ANT+ stick: ${ant.channels_used}/${ant.channels} channels in use`
     : ant.message || '';
+}
+// the HUD's device line: each device's state (the live numbers are the HUD's big ones)
+function renderDevstat() {
+  const tr = app.devices.find(d => d.role === 'trainer');
+  $('#devstat').textContent = [tr ? '' : 'trainer: not connected', ...app.devices.map(d => `${d.role}: ${d.state}`)].filter(Boolean).join(' · ');
 }
 
 $('#btn-scan').onclick = () => {
@@ -438,24 +465,24 @@ function renderLive(m) {
   const tr = app.devices.find(d => d.role === 'trainer');
   if (!$('#tab-devices').classList.contains('hidden') && app.devices.length) {
     $('#scan-hint').dataset.live = `${Math.round(m.power)} W · ${Math.round(m.cadence)} rpm · ${m.hr ? Math.round(m.hr) + ' bpm' : '-- bpm'}`;
-    $('#devstat').textContent = $('#scan-hint').dataset.live;
     const slots = $$('#dev-slots .slot .st.connected');
     if (slots.length && tr) slots[0].title = $('#scan-hint').dataset.live;
   }
 }
 
 // ------------------------------------------------------------- settings --
+// number fields: [name, label, 'number', step, [lowest, highest] accepted]
 const FIELDS = [
-  ['rider_weight_kg', 'Rider weight (kg)', 'number', 0.1], ['bike_weight_kg', 'Bike weight (kg)', 'number', 0.1],
-  ['ftp_w', 'FTP (W)', 'number', 1], ['trainer_difficulty', 'Trainer difficulty (0–1, share of real grade)', 'number', 0.05],
-  ['max_trainer_grade', 'Max grade sent to trainer (%)', 'number', 0.5], ['min_trainer_grade', 'Min grade sent to trainer (%)', 'number', 0.5],
-  ['cda_m2', 'CdA (m²)', 'number', 0.01], ['crr', 'Rolling resistance Crr', 'number', 0.0005],
+  ['rider_weight_kg', 'Rider weight (kg)', 'number', 0.1, [20, 250]], ['bike_weight_kg', 'Bike weight (kg)', 'number', 0.1, [1, 40]],
+  ['ftp_w', 'FTP (W)', 'number', 1, [30, 2000]], ['trainer_difficulty', 'Trainer difficulty (0–1, share of real grade)', 'number', 0.05, [0, 1]],
+  ['max_trainer_grade', 'Max grade sent to trainer (%)', 'number', 0.5, [-40, 40]], ['min_trainer_grade', 'Min grade sent to trainer (%)', 'number', 0.5, [-40, 40]],
+  ['cda_m2', 'CdA (m²)', 'number', 0.01, [0.05, 2]], ['crr', 'Rolling resistance Crr', 'number', 0.0005, [0, 0.1]],
   ['erg_ease', 'ERG: ease the target when cadence drops (no stall)', 'check'],
-  ['erg_low_cadence_rpm', 'ERG: low cadence below (rpm)', 'number', 1],
-  ['erg_ramp_s', 'ERG: ramp back to the target over (s)', 'number', 0.5],
-  ['erg_step_ramp_s', 'ERG: spread workout step-ups over (s, 0 = at once)', 'number', 0.5],
-  ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1],
-  ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1],
+  ['erg_low_cadence_rpm', 'ERG: low cadence below (rpm)', 'number', 1, [0, 150]],
+  ['erg_ramp_s', 'ERG: ramp back to the target over (s)', 'number', 0.5, [0, 120]],
+  ['erg_step_ramp_s', 'ERG: spread workout step-ups over (s, 0 = at once)', 'number', 0.5, [0, 120]],
+  ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1, [10, 80]],
+  ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1, [8, 60]],
   ['virtual_shifting', 'Virtual shifting on the trainer', 'select', ['equivalent_grade', 'scaled']],
   ['power_source', 'Recorded power (with a power meter)', 'select', ['auto', 'power', 'trainer']],
   ['elevation_source', 'Route elevation', 'select', ['auto', 'gpx', 'dem']],
@@ -539,6 +566,15 @@ $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target).entries());
   for (const [k, , type] of FIELDS) if (type === 'check') data[k] = e.target.elements[k].checked;
+  for (const [k, label, type, , range] of FIELDS) {   // an empty or impossible number is refused here, with a reason
+    if (type !== 'number' || !range) continue;
+    const v = Number(data[k]);
+    if (String(data[k]).trim() === '' || !isFinite(v) || v < range[0] || v > range[1]) {
+      toast(`${label}: enter a number from ${range[0]} to ${range[1]}`, 6000);
+      e.target.elements[k].focus();
+      return;
+    }
+  }
   const q = $('#quality').value;
   if (q !== quality) { localStorage.setItem('openride.quality', q); }
   const before = [app.settings.imagery_provider, app.settings.cesium_ion_token];
@@ -547,9 +583,16 @@ $('#settings-form').onsubmit = async (e) => {
   $('#zones-err').textContent = z.error || '';
   if (z.error) { toast(z.error, 6000); return; }
   Object.assign(data, z);
-  const r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  let r;
+  try { r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); }
+  catch { toast('Not saved: no answer from openride', 6000); return; }
   const saved = await r.json().catch(() => ({}));
-  if (!r.ok) { $('#zones-err').textContent = saved.error || ''; toast(saved.error || 'Could not save', 6000); return; }
+  if (!r.ok) {    // the server refused something: say what, and keep the form as typed
+    const why = saved.error || saved.message || `${r.status} ${r.statusText}`;
+    $('#zones-err').textContent = saved.error || '';
+    toast(`Not saved: ${why}`, 8000);
+    return;
+  }
   app.settings = saved;
   app.ftp = app.settings.ftp_w;
   configureZones(app.settings);
@@ -754,8 +797,11 @@ $('#btn-ride').onclick = () => startRide();
 async function startRide() {
   if (!app.routeId) return;
   if (!app.route || app.route.id !== app.routeId) await selectRoute(app.routeId);
+  if (!app.route || app.route.id !== app.routeId) return;   // it could not be loaded (selectRoute said why)
   const back = outBackBox.checked && !app.route.loop;
   const ghostId = $('.ghost-pick').classList.contains('hidden') ? '' : ghostSel.value;
+  const tr = app.devices.find(d => d.role === 'trainer');
+  if (!tr || tr.state !== 'connected') toast('No trainer connected: power and speed stay at 0. Connect one (or the simulator) on the Devices tab.', 8000);
   send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null,
          pacers: pacers.forStart() });
   world.setGhost(!!ghostId);
@@ -775,6 +821,7 @@ function enterHud(rideRoute, { workout = null, spectator = false, racing = false
   app.endSent = false; app.rideOpenedAt = performance.now();
   app.last = null;   // the previous ride's final state must not drive this one
   app.wk = workout;
+  renderDevstat();
   $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
   $('#hud').classList.toggle('spectating', spectator);
   $('#workout-panel').classList.toggle('hidden', !app.wk);
@@ -799,6 +846,9 @@ function leaveHud() {
   pacers.leave();
   $('#group-panel').classList.add('hidden');
   world.setPreview(true);
+  // today's plan workout ("Ride it") is for that one ride: the next Ride is what the menu shows
+  if (app.extraWorkout && app.workoutId === app.extraWorkout.id) { app.workoutId = null; renderWorkouts(); }
+  app.extraWorkout = null;
   updateSelection();   // this ride is now a ghost you can race
 }
 
@@ -931,7 +981,7 @@ function updateHud(s) {
   $('#erg-box').classList.toggle('hidden', s.mode !== 'erg' || !!s.workout);
   $('#erg-w').textContent = `${Math.round(s.erg_watts)} W`;
   $('#btn-erg').classList.toggle('primary', s.mode === 'erg');
-  if (s.state === 'finished' && !app.endSent) { app.endSent = true; send({ cmd: 'end' }); }
+  if (s.state === 'finished' && !app.endSent) sendEnd();
   // auto-start when the rider starts pedalling
   // auto-start when the rider starts pedalling, once the terrain around them has loaded
   // (or after 30 s on a slow connection); Start / Space always starts immediately
@@ -944,8 +994,10 @@ function updateHud(s) {
   else if (now - lastProfileDraw > 1000) {
     lastProfileDraw = now;
     const r = app.rideRoute || app.route;
-    pacers.drawOnProfile($('#profile'), drawHudProfile(s.distance), r && r.loop ? r.distance_m : 0);
-    drawMinimap(s, pacers.dots());
+    // a loop is ridden lap after lap: the profile and map show where you are on this lap
+    const lapD = r && r.loop && r.distance_m > 0 ? s.distance % r.distance_m : s.distance;
+    pacers.drawOnProfile($('#profile'), drawHudProfile(lapD), r && r.loop ? r.distance_m : 0);
+    drawMinimap({ ...s, distance: lapD }, pacers.dots());
   }
   const w = s.workout;
   if (w && app.wk) {
@@ -959,6 +1011,29 @@ function updateHud(s) {
   }
 }
 
+// Riding, but the server has had no ride for a while (it restarted, or the ride ended there):
+// leave the HUD instead of showing frozen numbers. (A race's rider has a session from joining.)
+function noSession() {
+  const since = Math.max(app.stateAt || 0, app.rideOpenedAt || 0);
+  if (app.racing || performance.now() - since < 6000) return;
+  toast('This ride is no longer running in openride (was it restarted?). Back to the menu.', 8000);
+  leaveHud();
+}
+
+// End ride: the HUD closes on the server's 'finished'. If that never comes (the server failed
+// to end the ride), offer the way out instead of leaving the rider stuck.
+function sendEnd() {
+  app.endSent = true;
+  send({ cmd: 'end' });
+  clearTimeout(sendEnd.t);
+  const ride = app.rideOpenedAt;
+  sendEnd.t = setTimeout(() => {
+    if (!app.riding || app.rideOpenedAt !== ride) return;
+    if (confirm('openride did not end this ride (the ride may not be saved). Go back to the menu anyway?')) leaveHud();
+    else app.endSent = false;
+  }, 15000);   // saving a long ride takes a few seconds on a slow computer
+}
+
 function togglePause() {
   sound.start();
   const st = app.last?.state;
@@ -968,7 +1043,7 @@ function togglePause() {
 $('#btn-go').onclick = togglePause;
 $('#btn-end').onclick = () => {
   const msg = app.racing && app.last?.state !== 'finished' ? 'Abandon the race (you will be DNF) and save the ride?' : 'End this ride and save it?';
-  if (confirm(msg)) send({ cmd: 'end' });
+  if (confirm(msg)) sendEnd();
 };
 $('#btn-up').onclick = () => send({ cmd: 'shift', delta: 1 });
 $('#btn-down').onclick = () => send({ cmd: 'shift', delta: -1 });
@@ -1004,8 +1079,42 @@ $('#street').addEventListener('click', (e) => {
   if (!$('#street').classList.contains('google')) $('#street').classList.toggle('big');   // Street View handles its own taps
 });
 
+// Dialogs (.modal): Escape closes the topmost one (with its own close button, so whatever
+// closing does still happens), Tab stays inside it, and focus moves into it when it opens.
+const openModal = () => $$('.modal:not(.hidden)').pop() || null;
+const CLOSERS = '#sum-close, #act-close, #res-close, #er-close, #su-no, #cl-close, [data-act=cancel], [data-act=done]';
+const typing = (el) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable;
 window.addEventListener('keydown', (e) => {
-  if (!app.riding || e.target.tagName === 'INPUT') return;
+  const m = openModal(); if (!m) return;
+  if (e.key === 'Escape') {
+    if (m.id === 'workout-editor') return;    // the editor asks before throwing changes away
+    e.preventDefault(); e.stopImmediatePropagation();
+    const c = m.querySelector(CLOSERS);
+    if (c) c.click(); else m.classList.add('hidden');
+  } else if (e.key === 'Tab') {
+    const f = [...m.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter(x => !x.disabled && x.offsetParent !== null);
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === f.length - 1)) {
+      e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus();
+    }
+  }
+}, true);   // capture: before the ride and race keys
+new MutationObserver((recs) => {
+  for (const r of recs) {
+    const m = r.target;
+    if (m.classList.contains('modal') && !m.classList.contains('hidden') && !m.contains(document.activeElement)) {
+      // a field to fill in, else the way out (never Delete by accident)
+      const f = m.querySelector('input:not([type=hidden]):not([type=checkbox]), select, textarea') || m.querySelector(CLOSERS) || m.querySelector('button');
+      if (f) f.focus({ preventScroll: true });
+    }
+  }
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], childList: false });
+
+window.addEventListener('keydown', (e) => {
+  // keys typed into a form field, or used in a dialog, don't ride the bike
+  if (!app.riding || typing(e.target) || openModal()) return;
   const k = e.key.toLowerCase();
   if (k === ' ') { e.preventDefault(); togglePause(); }
   else if (k === 'arrowup' || k === '+' || k === '=') send({ cmd: 'shift', delta: 1 });
@@ -1025,6 +1134,8 @@ window.addEventListener('keydown', (e) => {
 function showSummary(m) {
   const s = m.summary || {};
   if (app.spectating) return;   // not ours
+  if (!app.riding && $('#hud').classList.contains('hidden')) return;   // no ride on this page
+  clearTimeout(sendEnd.t);
   app.riding = false; app.autoStarted = false;
   sound.update(0, 0, false);
   $('#hud').classList.add('hidden');
@@ -1159,7 +1270,7 @@ $('#g-leave').onclick = async () => { app.group = await (await fetch('/api/group
 }
 world.onProgress = (n) => $('#loading').classList.toggle('hidden', n === 0);
 const tileInfo = fetch('/api/tiles').then(r => r.json()).then(t => {
-  setImageryKind(t.imagery?.kind);
+  setImageryKind(t.imagery?.kind, Number(t.imagery?.max_zoom));
   $('#attrib').textContent = Object.values(t).map(s => s.attribution).join(' · ');
 }).catch(() => {});
 const pacers = initPacers({ world, send, toast, app });

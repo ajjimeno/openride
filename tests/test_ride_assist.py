@@ -398,3 +398,20 @@ def test_a_cadence_sensor_is_watched_on_its_own():
     rig.dm.devices["cadence"].state = "connecting"
     lost = rig.step(w, el=2, trainer_power=200, trainer_cadence=88)
     assert [(d["sensor"], d["why"]) for d in lost] == [("cadence", "disconnected")]
+
+
+def test_a_ride_held_by_a_failed_save_is_not_auto_paused(tmp_path):
+    legs = Legs()
+    sess = RideSession(straight(), Settings(), legs, tmp_path)
+    sess.state = "riding"
+    ride(sess, 5)
+    stop_until_still(sess, legs)
+    assert sess.autopause.paused
+
+    def broken():
+        raise OSError("disk full")
+    sess.save = broken
+    assert asyncio.run(sess.stop()) is None
+    snap = sess.snapshot()
+    assert snap["state"] == "paused" and snap["save_error"] and not snap["auto_pause"]["paused"]
+    assert "paused_s" in sess.summary() and sess.summary()["auto_pauses"] == 1

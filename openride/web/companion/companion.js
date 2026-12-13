@@ -285,12 +285,15 @@ $('#b-pause').onclick = () => { haptic(); send({ cmd: st.last && st.last.state =
 $('#b-lap').onclick = () => { haptic(); send({ cmd: 'lap' }); };
 $('#b-skip').onclick = () => {     // two taps, like the handlebar button: no skipping by accident
   const b = $('#b-skip');
-  if (performance.now() - st.skipArmed > 3000) {
+  // one timer: an older one must not show the button unarmed while it still is
+  clearTimeout(st.skipTimer);
+  const disarm = () => { st.skipArmed = 0; b.classList.remove('armed'); b.textContent = 'Skip step'; };
+  if (!st.skipArmed || performance.now() - st.skipArmed > 3000) {
     st.skipArmed = performance.now(); b.classList.add('armed'); b.textContent = 'Tap again to skip';
-    setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Skip step'; }, 3000);
+    st.skipTimer = setTimeout(disarm, 3000);
     return;
   }
-  st.skipArmed = 0; b.classList.remove('armed'); b.textContent = 'Skip step';
+  disarm();
   send({ cmd: 'skip' });
 };
 $('#b-end').onclick = () => {

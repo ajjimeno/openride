@@ -379,10 +379,13 @@ class App:
         return web.json_response(self.settings_view())
 
     async def put_settings(self, request):
-        data = await request.json()
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
         if not isinstance(data, dict):
-            return web.json_response({"error": "Expected settings"}, status=400)
-        for k in self.SETTINGS_FILE_ONLY:
+            return web.json_response({"error": "settings must be a JSON object"}, status=400)
+        for k in self.SETTINGS_FILE_ONLY:     # edit settings.json by hand for those
             data.pop(k, None)
         for k in ("max_hr", "lthr"):
             if data.get(k) in ("", None) and k in data:
@@ -392,7 +395,10 @@ class App:
             return web.json_response({"error": bad}, status=400)
         if isinstance(data.get("look"), dict) and self.motivation is not None:   # no locked unlockables
             data["look"] = self.motivation.enforce_look(data["look"], self.settings.look)
-        self.settings.update(data)
+        try:
+            self.settings.update(data, strict=True)     # all or nothing
+        except config.SettingsError as e:
+            return web.json_response({"error": f"Not saved: {e}", "fields": e.errors}, status=400)
         self.settings.save()
         self._configure_devices()
         return web.json_response(self.settings_view())
@@ -496,6 +502,9 @@ class App:
             return web.json_response({"error": str(e)}, status=400)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             return web.json_response({"error": f"Couldn't reach {service}: {e or 'timeout'}"}, status=502)
+        except Exception as e:      # anything unexpected from the service: a message, not a bare 500
+            log.exception("upload to %s failed", service)
+            return web.json_response({"error": f"Upload to {service} failed: {e or type(e).__name__}"}, status=502)
         return web.json_response(res)
 
     async def auto_upload(self, aid: str) -> None:
@@ -508,8 +517,11 @@ class App:
                 res = await uploads.upload_activity(self.settings, aid, service)
                 await self.broadcast({"type": "uploaded", "service": service, "activity_id": aid, **res,
                                       "message": f"Uploaded to {label}" + (" (already there)" if res.get("duplicate") else "")})
-            except (uploads.UploadError, aiohttp.ClientError, asyncio.TimeoutError) as e:
-                log.warning("auto upload to %s failed: %s", service, e)
+            except Exception as e:     # one service failing (however) must not skip the next one
+                if isinstance(e, (uploads.UploadError, aiohttp.ClientError, asyncio.TimeoutError)):
+                    log.warning("auto upload to %s failed: %s", service, e)
+                else:
+                    log.exception("auto upload to %s failed", service)
                 await self.broadcast({"type": "uploaded", "service": service, "activity_id": aid, "error": True,
                                       "message": f"{label} upload failed: {e or 'timeout'}"})
 
@@ -1101,10 +1113,17 @@ class App:
             return await self.leave_race()     # out of the race too: DNF unless finished
         elif op == "end" and s:
             aid = await s.stop()
+            if s.save_error:      # not written: keep the ride (paused) so ending it again retries
+                return {"type": "error", "message": f"Couldn't save the ride ({s.save_error}). "
+                                                    "It is paused: end it again to retry."}
             self.session = None
             if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
                 asyncio.get_running_loop().create_task(self.auto_upload(aid))
             return {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
+        elif op == "end":
+            # no ride here (openride restarted mid-ride, or it already ended): say so, so the
+            # page can leave its HUD instead of waiting for an answer that never comes
+            return {"type": "finished", "activity_id": None, "summary": {}, "intervals": []}
         elif op == "shift" and s:
             s.shift(int(c.get("delta", 0)))
         elif op == "mode" and s:
