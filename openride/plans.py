@@ -4,14 +4,17 @@ the rider. The state is one file, ``~/.openride/plan.json``.
 
 How a plan adapts (all deterministic, see tests/test_training.py):
 * every plan workout is ridden as workout id ``plan-<plan id>-<entry id>``, so the ride that
-  completes it is known exactly; another ride on the same day with at least 60 % of the planned
-  TSS also counts. A planned day that passes without either is *missed*.
+  completes it is known exactly (ridden to the end, or at least 60 % of the planned TSS: a
+  session stopped after a minute doesn't count); once the day is over, another ride that day
+  with at least 60 % of the planned TSS also counts (the plan ride, if it comes later, still
+  replaces it). A planned day that passes without either is *missed*.
 * after a plan workout the rider says how it felt: *easy* raises the plan's intensity 3 %,
   *hard* lowers it 3 % (between 85 % and 110 %); two *hard* in a row also swap the next hard
   session for an endurance ride of the same length.
 * a finished week in which at least half the sessions were missed is repeated (at most twice
   in a plan): the copy starts the day after the week (or today if that has passed) and the
-  later weeks move back.
+  later weeks move back. Not when a later session was already ridden (the plan was opened
+  late): rides that happened stay on their days.
 * workouts are in fractions of FTP, so an accepted FTP change rescales every target; an
   intensity above 100 % (rides kept feeling easy, i.e. FTP was low) is folded into the new FTP.
 * pause keeps the plan where it is; resume moves the remaining sessions by the days paused.
@@ -270,7 +273,8 @@ def resolve(plan: dict, entry: dict, store) -> dict:
     w = base_workout(entry, store)
     scale = entry["scale"] if entry.get("status") == "done" and entry.get("scale") else plan.get("scale", 1.0)
     segs = scale_segments(w["segments"], scale)
-    return {**w, "id": workout_id(plan, entry), "segments": segs, "duration_s": sum(s["duration"] for s in segs),
+    # base_id: the library workout this session is (an FTP test is recognised by it)
+    return {**w, "id": workout_id(plan, entry), "base_id": w.get("id"), "segments": segs, "duration_s": sum(s["duration"] for s in segs),
             "tss": estimate_tss([Segment(**s) for s in segs]), "plan": True, "plan_scale": scale,
             "plan_entry": entry["id"], "plan_week": entry["week"], "builtin": True,
             "category": w.get("category") or "Plan"}
@@ -302,6 +306,18 @@ def find_entry(plan: dict, wid: str) -> Optional[dict]:
 
 # ---------------------------------------------------------------- adapting --
 
+class _Lazy:
+    """A value computed on first use (an entry's planned TSS resolves its workout)."""
+
+    def __init__(self, fn):
+        self.fn, self.done, self.v = fn, False, None
+
+    def __call__(self):
+        if not self.done:
+            self.v, self.done = self.fn(), True
+        return self.v
+
+
 def _shift(entries: list[dict], days: int) -> None:
     for e in entries:
         e["date"] = (_d(e["date"]) + timedelta(days=days)).isoformat()
@@ -314,17 +330,29 @@ def refresh(plan: dict, rides: list[dict], today: date, store) -> bool:
         return False
     changed = False
     used = {e["activity_id"] for e in plan["entries"] if e.get("activity_id")}
-    by_wid = {r.get("workout_id"): r for r in rides if r.get("workout_id")}
+    by_wid: dict[str, list[dict]] = {}
+    for r in rides:
+        if r.get("workout_id"):
+            by_wid.setdefault(r["workout_id"], []).append(r)
     for e in plan["entries"]:
-        if e["status"] in ("done", "skipped"):
+        if e["status"] == "skipped":
             continue
-        r = by_wid.get(workout_id(plan, e))
+        planned = _Lazy(lambda e=e: resolve(plan, e, store)["tss"])
+        # the plan workout itself, ridden to the end (or most of its load): a minute of it isn't the session
+        r = next((x for x in by_wid.get(workout_id(plan, e), []) if x["id"] not in used
+                  and (x.get("workout_done") or float(x.get("tss") or 0) >= SUBSTITUTE_TSS * planned())), None)
+        if e["status"] == "done":
+            if r is not None and e.get("done_with") == "other ride":     # the real session beats a stand-in
+                used.discard(e.get("activity_id"))
+                e.update(activity_id=r["id"], done_with="plan", tss=r.get("tss"))
+                used.add(r["id"])
+                changed = True
+            continue
         how = "plan"
-        if r is None and _d(e["date"]) <= today:
-            planned = resolve(plan, e, store)["tss"]
+        if r is None and _d(e["date"]) < today:      # another ride stands in only once the day is over
             r = next((x for x in rides if x["date"] == e["date"] and x["id"] not in used
                       and not str(x.get("workout_id") or "").startswith("plan-")
-                      and float(x.get("tss") or 0) >= SUBSTITUTE_TSS * planned), None)
+                      and float(x.get("tss") or 0) >= SUBSTITUTE_TSS * planned()), None)
             how = "other ride"
         if r is not None and r["id"] not in used:
             e.update(status="done", activity_id=r["id"], done_with=how, scale=plan.get("scale", 1.0),
@@ -352,7 +380,12 @@ def refresh(plan: dict, rides: list[dict], today: date, store) -> bool:
         missed = sum(1 for e in ents if e["status"] == "missed")
         later = [x for x in plan["weeks"] if x["n"] > w["n"]]
         if missed * 2 >= len(ents) and plan.get("repeats", 0) < MAX_REPEATS and later:
-            _repeat_week(plan, w, ents, today)
+            # checked late, with later sessions already ridden: the rider has moved on, and a
+            # repeat would push rides that happened into the future (unridden ones may move)
+            if any(e["status"] == "done" for e in plan["entries"] if e["week"] > w["n"]):
+                _log(plan, today, f"Week {w['n']} was mostly missed, but later sessions are ridden: not repeating it")
+            else:
+                _repeat_week(plan, w, ents, today)
     if all(e["status"] in ("done", "missed", "skipped") for e in plan["entries"]):
         plan["status"] = "done"
         _log(plan, today, "Plan finished")

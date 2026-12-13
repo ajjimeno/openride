@@ -65,18 +65,13 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
         for wanted in ("trkpt", "rtept", "wpt"):
             for el in root.iter():
                 if _local(el.tag) == wanted:
-                    try:
-                        lat = float(el.get("lat"))
-                        lon = float(el.get("lon"))
-                    except (TypeError, ValueError):
+                    lat, lon = _num(el.get("lat")), _num(el.get("lon"))
+                    if lat is None or lon is None:
                         continue
                     ele = None
                     for ch in el:
-                        if _local(ch.tag) == "ele" and ch.text:
-                            try:
-                                ele = float(ch.text)
-                            except ValueError:
-                                pass
+                        if _local(ch.tag) == "ele":
+                            ele = _num(ch.text)
                     pts.append((lat, lon, ele))
             if len(pts) >= 2:
                 break
@@ -93,11 +88,11 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
             for ch in el.iter():
                 t = _local(ch.tag)
                 if t == "LatitudeDegrees":
-                    lat = float(ch.text)
+                    lat = _num(ch.text)
                 elif t == "LongitudeDegrees":
-                    lon = float(ch.text)
+                    lon = _num(ch.text)
                 elif t == "AltitudeMeters":
-                    ele = float(ch.text)
+                    ele = _num(ch.text)      # empty or junk: no elevation for this point
             if lat is not None and lon is not None:
                 pts.append((lat, lon, ele))
         for el in root.iter():
@@ -110,6 +105,34 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
     if len(pts) < 2:
         raise RouteError("The file has fewer than two track points")
     return name, pts
+
+
+def _num(text) -> Optional[float]:
+    """A finite number from an element's text or attribute, else None."""
+    try:
+        x = float(text)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def _fill_elevations(ele: list, cum: list[float]) -> Optional[list[float]]:
+    """Missing elevations interpolated from the neighbours by distance (the ends take the
+    nearest one). None when most points have none: then the file has no real profile."""
+    known = [i for i, e in enumerate(ele) if e is not None]
+    if not known or len(known) * 2 < len(ele):
+        return None
+    out = list(ele)
+    for i in range(known[0]):
+        out[i] = ele[known[0]]
+    for i in range(known[-1] + 1, len(ele)):
+        out[i] = ele[known[-1]]
+    for a, b in zip(known, known[1:]):
+        span = cum[b] - cum[a]
+        for i in range(a + 1, b):
+            f = 0.0 if span <= 0 else (cum[i] - cum[a]) / span
+            out[i] = ele[a] + (ele[b] - ele[a]) * f
+    return out
 
 
 def _cumulative(pts) -> list[float]:
@@ -136,7 +159,10 @@ def resample(pts, step: float = STEP_M):
     if total - targets[-1] > 1.0:
         targets.append(total)
 
-    has_ele = all(p[2] is not None for p in clean)
+    filled = _fill_elevations([p[2] for p in clean], cum)
+    has_ele = filled is not None
+    if has_ele:
+        clean = [(p[0], p[1], e) for p, e in zip(clean, filled)]
     lat, lon, ele = [], [], []
     j = 0
     for t in targets:

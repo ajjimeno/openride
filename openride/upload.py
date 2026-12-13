@@ -66,6 +66,16 @@ def strava_disconnect() -> None:
         pass
 
 
+async def _body(r: aiohttp.ClientResponse) -> dict:
+    """The response's JSON object, or {} when it is not one (an HTML error page from a
+    proxy, an empty body, a list...): callers then go by the status alone."""
+    try:
+        body = await r.json(content_type=None)
+    except (ValueError, aiohttp.ContentTypeError, UnicodeDecodeError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
 # ------------------------------------------------------------------ strava --
 _pending_states: dict[str, float] = {}
 
@@ -88,7 +98,7 @@ async def strava_exchange(settings: config.Settings, code: str) -> dict:
         async with http.post(STRAVA_API + "/oauth/token", data={
                 "client_id": settings.strava_client_id, "client_secret": settings.strava_client_secret,
                 "code": code, "grant_type": "authorization_code"}) as r:
-            body = await r.json(content_type=None)
+            body = await _body(r)
             if r.status != 200 or "access_token" not in body:
                 raise UploadError(f"Strava refused the authorisation: {body.get('message') or r.status}")
     ath = body.get("athlete") or {}
@@ -107,7 +117,7 @@ async def _strava_access(http: aiohttp.ClientSession, settings: config.Settings)
         async with http.post(STRAVA_API + "/oauth/token", data={
                 "client_id": settings.strava_client_id, "client_secret": settings.strava_client_secret,
                 "grant_type": "refresh_token", "refresh_token": tok["refresh_token"]}) as r:
-            body = await r.json(content_type=None)
+            body = await _body(r)
             if r.status != 200 or "access_token" not in body:
                 raise UploadError("Strava sign-in expired: connect Strava again")
         tok.update(access_token=body["access_token"], refresh_token=body["refresh_token"],
@@ -127,9 +137,11 @@ async def upload_strava(settings: config.Settings, tcx: bytes, name: str, descri
                      ("sport_type", "VirtualRide"), ("external_id", external_id)):
             form.add_field(k, v)
         async with http.post(STRAVA_API + "/api/v3/uploads", data=form, headers=auth) as r:
-            body = await r.json(content_type=None)
+            body = await _body(r)
             if r.status not in (200, 201):
-                raise UploadError(f"Strava upload failed: {body.get('message') or r.status}")
+                msg = body.get("message")
+                raise UploadError(f"Strava upload failed ({r.status})" + (f": {msg}" if msg else ""))
+        upload_id = body.get("id") or body.get("id_str")
         deadline = time.monotonic() + max_wait_s
         while True:
             dup = re.search(r"duplicate of .*?(\d{5,})", body.get("error") or "")
@@ -141,9 +153,16 @@ async def upload_strava(settings: config.Settings, tcx: bytes, name: str, descri
                 return _strava_result(body["activity_id"])
             if time.monotonic() > deadline:
                 raise UploadError("Strava is still processing the ride; check strava.com in a minute")
+            if not upload_id:
+                raise UploadError("Strava didn't say where the upload went; check strava.com in a minute")
             await asyncio.sleep(poll_s)
-            async with http.get(f"{STRAVA_API}/api/v3/uploads/{body['id']}", headers=auth) as r:
-                body = await r.json(content_type=None)
+            async with http.get(f"{STRAVA_API}/api/v3/uploads/{upload_id}", headers=auth) as r:
+                if r.status == 429 or r.status >= 500:
+                    body = {}          # busy or rate limited: ask again until the deadline
+                elif r.status != 200:
+                    raise UploadError(f"Strava couldn't report on the upload ({r.status})")
+                else:
+                    body = await _body(r)
 
 
 def _strava_result(activity_id, duplicate: bool = False) -> dict:
@@ -164,11 +183,11 @@ async def upload_intervals(api_key: str, tcx: bytes, name: str, description: str
                              headers={"Authorization": f"Basic {basic}"}) as r:
             if r.status in (401, 403):
                 raise UploadError("intervals.icu rejected the API key")
-            body = await r.json(content_type=None) if r.status == 200 else {}
             if r.status != 200:
                 raise UploadError(f"intervals.icu upload failed ({r.status})")
+            body = await _body(r)
     acts = body.get("activities") or []
-    aid = (acts[0].get("id") if acts else None) or body.get("id")
+    aid = (acts[0].get("id") if isinstance(acts, list) and acts and isinstance(acts[0], dict) else None) or body.get("id")
     return {"id": str(aid), "url": f"https://intervals.icu/activities/{aid}" if aid else "https://intervals.icu"}
 
 

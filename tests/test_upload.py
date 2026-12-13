@@ -187,3 +187,91 @@ def test_upload_endpoints(env, monkeypatch):
             await c.close()
             await fc.close()
     asyncio.run(go())
+
+
+def _broken_strava(monkeypatch, upload_status=502, poll=None):
+    """Strava's edge answering with an HTML error page (or a poll that is rate limited)."""
+    async def html_error(self, request):
+        await request.post()
+        return web.Response(status=upload_status, text="<html>Bad gateway</html>", content_type="text/html")
+    if upload_status:
+        monkeypatch.setattr(FakeServices, "strava_upload", html_error)
+    if poll:
+        monkeypatch.setattr(FakeServices, "strava_poll", poll)
+
+
+def test_strava_html_error_page_is_an_upload_error(env, monkeypatch):
+    _broken_strava(monkeypatch)
+
+    async def go():
+        svc, c = await fake(monkeypatch)
+        try:
+            s = settings()
+            up._save_token({"access_token": "acc1", "refresh_token": "r", "expires_at": int(time.time()) + 9999})
+            with pytest.raises(up.UploadError, match=r"Strava upload failed \(502\)"):
+                await up.upload_activity(s, AID, "strava")
+        finally:
+            await c.close()
+    asyncio.run(go())
+
+
+def test_strava_poll_survives_rate_limits_and_empty_bodies(env, monkeypatch):
+    seen = []
+
+    async def poll(self, request):
+        seen.append(request.match_info["id"])
+        if len(seen) == 1:
+            return web.json_response({"message": "Rate Limit Exceeded"}, status=429)
+        if len(seen) == 2:
+            return web.Response(status=200, text="")
+        return web.json_response({"id": 7, "error": None, "activity_id": 55555})
+    _broken_strava(monkeypatch, upload_status=None, poll=poll)
+
+    async def go():
+        svc, c = await fake(monkeypatch)
+        try:
+            up._save_token({"access_token": "acc1", "refresh_token": "r", "expires_at": int(time.time()) + 9999})
+            res = await up.upload_strava(settings(), b"<x/>", "n", "d", "e", poll_s=0.01)
+            assert res["id"] == "55555" and seen == ["7", "7", "7"]
+        finally:
+            await c.close()
+    asyncio.run(go())
+
+
+def test_auto_upload_goes_on_to_intervals_when_strava_breaks(env, monkeypatch):
+    _broken_strava(monkeypatch)
+
+    async def boom(*a, **k):      # even an unexpected error must not stop the next service
+        raise RuntimeError("weird")
+
+    async def go():
+        svc, fc = await fake(monkeypatch)
+        app = server.make_app(sim=True)
+        core = app[server.CORE]
+        sent = []
+
+        async def broadcast(msg):
+            sent.append(msg)
+        core.broadcast = broadcast
+        core.settings.strava_client_id, core.settings.strava_client_secret = "123", "sec"
+        core.settings.intervals_api_key = "icu-key"
+        core.settings.auto_upload_strava = core.settings.auto_upload_intervals = True
+        up._save_token({"access_token": "acc1", "refresh_token": "r", "expires_at": int(time.time()) + 9999})
+        try:
+            await core.auto_upload(AID)
+            assert sent[0]["service"] == "strava" and sent[0]["error"] and "502" in sent[0]["message"]
+            assert sent[1]["service"] == "intervals" and not sent[1].get("error") and sent[1]["id"] == "i777"
+            sent.clear()
+            monkeypatch.setattr(up, "upload_strava", boom)
+            await core.auto_upload(AID)
+            assert [m["service"] for m in sent] == ["strava", "intervals"] and sent[0]["error"]
+            c = TestClient(TestServer(app))
+            await c.start_server()
+            try:
+                r = await c.post(f"/api/activities/{AID}/upload", json={"service": "strava"})
+                assert r.status == 502 and "weird" in (await r.json())["error"]
+            finally:
+                await c.close()
+        finally:
+            await fc.close()
+    asyncio.run(go())

@@ -7,6 +7,7 @@ and the map/elevation tile cache.
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
@@ -86,6 +87,21 @@ DEFAULT_TILE_SOURCES = {
         "attribution": "Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
     },
 }
+
+
+class SettingsError(ValueError):
+    """Some settings were not valid; ``errors`` maps each field to what is wrong with it."""
+
+    def __init__(self, errors: dict):
+        super().__init__("; ".join(f"{k}: {v}" for k, v in errors.items()))
+        self.errors = errors
+
+
+# Numbers that must be above zero (they divide: W/kg, IF/TSS, gear ratios...) and those
+# that must not be negative
+_POSITIVE = {"rider_weight_kg", "ftp_w", "cda_m2", "drivetrain_efficiency",
+             "physical_chainring", "physical_cog"}
+_NON_NEGATIVE = {"bike_weight_kg", "crr", "trainer_difficulty"}
 
 
 @dataclass
@@ -227,39 +243,71 @@ class Settings:
         if path.exists():
             try:
                 data = json.loads(path.read_text())
-                s.update(data)
             except (ValueError, OSError):
-                pass
+                data = None
+            if isinstance(data, dict):
+                s.update(data)      # a bad or null value keeps its default; the rest still load
         return s
 
     def save(self) -> None:
         write_private(home() / "settings.json", json.dumps(asdict(self), indent=2))
 
-    def update(self, data: dict) -> None:
-        names = {f.name: f for f in fields(self)}
+    def _convert(self, k: str, v):
+        """`v` as the type of field `k`; ValueError/TypeError when it can't be."""
+        cur = getattr(self, k)
+        if k == "power_zones":
+            return clean_edges(v, POWER_DEFAULT, *POWER_RANGE)
+        if k == "hr_zones":
+            return clean_edges(v, HR_DEFAULT["max"], *HR_RANGE)
+        if isinstance(cur, bool):
+            if isinstance(v, str):
+                return v.strip().lower() in ("1", "true", "on", "yes")
+            return bool(v)
+        if isinstance(cur, (int, float)):
+            if isinstance(v, bool) or v is None or (isinstance(v, str) and not v.strip()):
+                raise ValueError("a number is needed")
+            x = float(v)
+            if not math.isfinite(x):
+                raise ValueError("a number is needed")
+            if k in _POSITIVE and x <= 0:
+                raise ValueError("must be more than 0")
+            if k in _NON_NEGATIVE and x < 0:
+                raise ValueError("can't be negative")
+            return int(x) if isinstance(cur, int) else x
+        if isinstance(cur, str):
+            if v is None:
+                return ""
+            if isinstance(v, (dict, list)):
+                raise TypeError("text is needed")
+            return str(v)
+        if k == "look":
+            return clean_look(v) if isinstance(v, dict) and v else {}
+        if isinstance(cur, dict):
+            if v is not None and not isinstance(v, dict):
+                raise TypeError("an object is needed")
+            merged = dict(cur)
+            merged.update(v or {})
+            return merged
+        return v
+
+    def update(self, data: dict, strict: bool = False) -> dict:
+        """Apply the known fields of `data`. A value that isn't valid keeps the current one
+        and is reported in the returned {field: reason}. strict: if any is invalid, raise
+        SettingsError and change nothing (no half-applied form)."""
+        names = {f.name for f in fields(self)}
+        new, errors = {}, {}
         for k, v in data.items():
             if k not in names:
                 continue
-            cur = getattr(self, k)
-            if isinstance(cur, bool):
-                v = bool(v)
-            elif isinstance(cur, int) and not isinstance(cur, bool):
-                v = int(float(v))
-            elif isinstance(cur, float):
-                v = float(v)
-            elif isinstance(cur, str):
-                v = str(v)
-            elif k == "power_zones":
-                v = clean_edges(v, POWER_DEFAULT, *POWER_RANGE)
-            elif k == "hr_zones":
-                v = clean_edges(v, HR_DEFAULT["max"], *HR_RANGE)
-            elif k == "look":
-                v = clean_look(v) if isinstance(v, dict) and v else {}
-            elif isinstance(cur, dict):
-                merged = dict(cur)
-                merged.update(v or {})
-                v = merged
+            try:
+                new[k] = self._convert(k, v)
+            except (TypeError, ValueError) as e:
+                errors[k] = str(e) or "not valid"
+        if strict and errors:
+            raise SettingsError(errors)
+        for k, v in new.items():
             setattr(self, k, v)
+        return errors
 
     def to_dict(self) -> dict:
         return asdict(self)
