@@ -39,7 +39,11 @@
       "accounts_url": "openride accounts address (empty: no online account)",
       "training_enabled": "Training & progress: Progress tab, FTP estimates and training plans",
       "motivation_enabled": "Goals & achievements: weekly / monthly goals, achievements and the looks they unlock",
-      "power_source": "Recorded power (with a power meter)"
+      "power_source": "Recorded power (with a power meter)",
+      "erg_ease": "ERG: ease the target when cadence drops (no stall)",
+      "erg_low_cadence_rpm": "ERG: low cadence below (rpm)",
+      "erg_ramp_s": "ERG: ramp back to the target over (s)",
+      "erg_step_ramp_s": "ERG: spread workout step-ups over (s, 0 = at once)"
     },
     "option": {
       "virtual_shifting": {
@@ -79,7 +83,8 @@
       "street": "Street-level photos follow you along the route next to the 3D view. Mapillary is open and free (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills Street View loads beyond its free monthly quota. Coverage on remote roads varies.",
       "graphics": "Graphics: <b>tablet</b> for Amazon Fire and other budget tablets, <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent integrated graphics, <b>high</b> for gaming GPUs / Apple M-series (sharper imagery, larger shadows). Changing it reloads the page.",
       "uploads": "Uploads: for Strava, create your own API application at strava.com/settings/api (any name and website; callback domain <code>localhost</code>), paste its client ID and secret above, save, then press Connect. For intervals.icu, copy the API key from intervals.icu → Settings → Developer. Rides are uploaded as TCX with power, cadence, HR and climbs.",
-      "account": "An openride account lets race servers that use openride accounts know it is you. Enter the accounts address above, save, then press Sign in: your browser opens the accounts site to approve this openride. openride keeps only an app token for it on this computer; Sign out revokes it."
+      "account": "An openride account lets race servers that use openride accounts know it is you. Enter the accounts address above, save, then press Sign in: your browser opens the accounts site to approve this openride. openride keeps only an app token for it on this computer; Sign out revokes it.",
+      "erg": "ERG at low cadence: when your cadence stays under the threshold for 2 s (or falls fast while the watts fall short), openride lowers the ERG target so the trainer stops dragging your legs down, then ramps back to the full target once you spin up. Stop pedalling and the resistance is released. Rides record when ERG was eased."
     },
     "account": {
       "title": "openride account",
@@ -1744,7 +1749,12 @@
     "sound_on": "Sound on",
     "sound_off": "Sound off",
     "sim_effort_title": "Simulated rider effort: about {watts} W on the flat, more on climbs (100% = 72% of FTP)",
-    "message_not_sent": "Message not sent"
+    "message_not_sent": "Message not sent",
+    "erg_hint": {
+      "low": "Cadence low: easing ERG",
+      "stopped": "Spin up",
+      "ramp": "ERG back to"
+    }
   },
   "controls": {
     "start": "Start",

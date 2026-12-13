@@ -39,7 +39,11 @@
       "accounts_url": "Dirección de cuentas de openride (vacía: sin cuenta en línea)",
       "training_enabled": "Entrenamiento y progreso: pestaña Progreso, estimaciones de FTP y planes de entrenamiento",
       "motivation_enabled": "Objetivos y logros: objetivos semanales / mensuales, logros y los aspectos que desbloquean",
-      "power_source": "Potencia registrada (con potenciómetro)"
+      "power_source": "Potencia registrada (con potenciómetro)",
+      "erg_ease": "ERG: suavizar el objetivo cuando baja la cadencia (sin atascarse)",
+      "erg_low_cadence_rpm": "ERG: cadencia baja por debajo de (rpm)",
+      "erg_ramp_s": "ERG: volver al objetivo en (s)",
+      "erg_step_ramp_s": "ERG: repartir las subidas de bloque en (s, 0 = de golpe)"
     },
     "option": {
       "virtual_shifting": {
@@ -79,7 +83,8 @@
       "street": "Las fotos a pie de calle te acompañan por la ruta junto a la vista 3D. Mapillary es abierto y gratuito (token en mapillary.com/dashboard/developers). Google usa tu propia clave de la API Maps JavaScript; Google cobra las cargas de Street View que pasen de su cuota mensual gratuita. La cobertura en carreteras apartadas varía.",
       "graphics": "Gráficos: <b>tableta</b> para Amazon Fire y otras tabletas económicas, <b>baja</b> para portátiles antiguos (sin sombras, menos área, menos árboles), <b>media</b> para gráficos integrados recientes, <b>alta</b> para tarjetas gráficas para juegos / Apple serie M (imágenes más nítidas, sombras más amplias). Cambiarla recarga la página.",
       "uploads": "Subidas: para Strava, crea tu propia aplicación de API en strava.com/settings/api (cualquier nombre y web; dominio de retorno <code>localhost</code>), pega arriba su ID y secreto de cliente, guarda y pulsa Conectar. Para intervals.icu, copia la clave de API de intervals.icu → Settings → Developer. Las salidas se suben como TCX con potencia, cadencia, frecuencia cardiaca y subidas.",
-      "account": "Una cuenta de openride permite a los servidores de carreras que usan cuentas de openride saber que eres tú. Escribe arriba la dirección de cuentas, guarda y pulsa Iniciar sesión: el navegador abre el sitio de cuentas para que apruebes este openride. openride solo guarda un token de app en este ordenador; Cerrar sesión lo revoca."
+      "account": "Una cuenta de openride permite a los servidores de carreras que usan cuentas de openride saber que eres tú. Escribe arriba la dirección de cuentas, guarda y pulsa Iniciar sesión: el navegador abre el sitio de cuentas para que apruebes este openride. openride solo guarda un token de app en este ordenador; Cerrar sesión lo revoca.",
+      "erg": "ERG con cadencia baja: si tu cadencia se queda por debajo del umbral 2 s (o cae deprisa sin llegar a los vatios), openride baja el objetivo ERG para que el rodillo no te frene las piernas, y vuelve al objetivo completo cuando recuperas la cadencia. Si dejas de pedalear, se quita la resistencia. Las salidas registran cuándo se suavizó el ERG."
     },
     "account": {
       "title": "Cuenta de openride",
@@ -1744,7 +1749,12 @@
     "sound_on": "Sonido activado",
     "sound_off": "Sonido desactivado",
     "sim_effort_title": "Esfuerzo del ciclista simulado: unos {watts} W en llano, más en las subidas (100 % = 72 % del FTP)",
-    "message_not_sent": "Mensaje no enviado"
+    "message_not_sent": "Mensaje no enviado",
+    "erg_hint": {
+      "low": "Cadencia baja: ERG suavizado",
+      "stopped": "Pedalea",
+      "ramp": "ERG volviendo a"
+    }
   },
   "controls": {
     "start": "Empezar",

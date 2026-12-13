@@ -167,6 +167,11 @@ table.iv td.pr { color: #ffd166; font-weight: 700; }
 #drop { position: fixed; inset: 0; background: rgba(255,106,19,.25); border: 4px dashed var(--accent); display: flex; align-items: center; justify-content: center; font-size: 2rem; z-index: 50; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #222a35; padding: 10px 18px; border-radius: 10px; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 60; max-width: 80vw; }
 #toast.show { opacity: 1; }
+/* ERG eased at low cadence: a hint under the top bar that never takes a click */
+#hud > #erg-hint { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); pointer-events: none; z-index: 5;
+  background: rgba(214, 120, 20, .92); color: #fff; padding: 6px 16px; border-radius: 999px; font-weight: 600; }
+#erg-hint.stopped { background: rgba(200, 50, 40, .92); }
+#erg-hint.ramp { background: rgba(40, 120, 200, .9); }
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 40; }
 .modal .box { background: #161b22; border-radius: 16px; padding: 24px 28px; min-width: 340px; }
 .modal h2 { margin-top: 0; }

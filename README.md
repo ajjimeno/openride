@@ -59,7 +59,8 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   **race server** (`openride race-server`). See [Competitions](#competitions).
 - **Smart trainer control (FTMS)**: simulation mode sends the real gradient, scaled by a
   difficulty slider like Zwift's, plus **24 virtual gears** (`+`/`−`) with the same ratios as
-  Zwift's virtual shifting (0.75 to 5.49). ERG mode holds a target wattage.
+  Zwift's virtual shifting (0.75 to 5.49). ERG mode holds a target wattage, and eases off
+  when your cadence drops so you don't stall against the trainer (see [ERG mode](#erg-mode)).
 - **Climb segments**: climbs are found automatically on any route and categorised (Cat 4 to HC).
   The HUD shows the climb you're on, the distance to the top, and your time against your best
   on it, metre by metre. After the ride every completed climb gets its time, watts and VAM, with
@@ -677,6 +678,9 @@ virtual gear: its cadence follows the road speed and the gear, it holds about 72
 flat rising to 95% on steep climbs, loses power grinding below ~60 rpm and spins out past
 ~110 rpm, so shift as you would on a bike. The *easier / harder* buttons change its effort
 (50–150%, in 10% steps). Its heart rate follows the power with a lag, up to 190 bpm.
+In ERG it spins at ~88 rpm whatever the gear, and its legs hold a limited torque: ask for more
+watts than they can push (a high target, or *easier* a few times) and the cadence sinks under
+the trainer's growing resistance until it stalls, as on a real trainer, unless ERG easing is on.
 
 ## First ride
 
@@ -923,6 +927,35 @@ link, share token or privacy code is stored).
   Free `.zwo` files are easy to find online, and TrainerRoad / intervals.icu / WhatsOnZwift can
   export them.
 - Zwift's own built-in workout library is Zwift's content and is not bundled.
+
+### ERG mode
+
+In ERG the trainer holds the watts whatever your cadence, so it brakes harder as your legs slow
+down: at 40 rpm a 250 W target takes twice the torque it does at 80 rpm, the legs slow further and
+you grind to a halt (the "spiral of death"; some trainers also drop out of ERG then). openride
+watches the cadence and eases the target before that happens (Settings, the *ERG* fields next to
+the trainer ones):
+
+- **Low cadence**: below the threshold (default 55 rpm) for 2 s at a target of half your FTP or
+  more, or cadence falling fast while the watts fall short, the target sent to the trainer drops
+  with the cadence (target × (cadence / 90)², never below 25% of FTP). The HUD shows
+  *Cadence low: easing ERG* with what the trainer is asked for and the full target.
+- **Ramp back**: once you spin above the threshold + 5 rpm for a second, the target climbs back
+  over the ramp time (default 5 s; never faster than 100 W/s), with *ERG back to …* on the HUD.
+- **Full stop**: no cadence and no power for a second releases the resistance (25% of FTP) and
+  shows *Spin up*; pedal again and it ramps back from there.
+- **Workout step-ups** are spread over a few seconds (default 3 s, 0 = at once); drops go out at
+  once. Small rises (ramps, +10 W) are not touched.
+- A trainer that reports no cadence is only released on a full stop (no watts). Turn easing
+  off to get the plain ERG of before.
+- **Pause / end**: the trainer is set to a flat road with no ERG, and the target goes back on
+  when you resume. ERG is also sent again every 5 s and after the trainer reconnects, so a
+  trainer that dropped out of ERG picks it up again.
+
+Rides record when ERG was eased: each second's sample keeps the planned `target` and adds
+`eased` (`low`, `stopped`, `ramp` or `step`) and `erg_w` (what the trainer was asked for); the
+summary has `erg_eased_s` and each interval `eased_s`, so a missed interval reads as eased, not
+as a weak one.
 
 ### Workout editor
 
@@ -1218,6 +1251,9 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/openride serve --sim
 ```
 
+- `tests/test_erg.py`: ERG at low cadence: easing after 2 s or a fast fall, full stops,
+  rate-limited ramps back, workout step-ups, easing off = plain ERG, the simulated trainer
+  stalling without easing and recovering with it, and what the ride records.
 - `tests/test_controls.py`: Zwift controller messages, the handshake (fake BLE client),
   button actions, and presses reaching the ride over the WebSocket.
 - `tests/test_accounts.py`: the accounts service: migrations, password rules, sign-up with

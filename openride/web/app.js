@@ -476,6 +476,10 @@ const FIELDS = [
   ['ftp_w', 'number', 1], ['trainer_difficulty', 'number', 0.05],
   ['max_trainer_grade', 'number', 0.5], ['min_trainer_grade', 'number', 0.5],
   ['cda_m2', 'number', 0.01], ['crr', 'number', 0.0005],
+  ['erg_ease', 'check'],
+  ['erg_low_cadence_rpm', 'number', 1],
+  ['erg_ramp_s', 'number', 0.5],
+  ['erg_step_ramp_s', 'number', 0.5],
   ['physical_chainring', 'number', 1],
   ['physical_cog', 'number', 1],
   ['virtual_shifting', 'select', ['equivalent_grade', 'scaled']],
@@ -521,6 +525,7 @@ async function loadSettings() {
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`;
     }).join('') +
     `<p class="hint full">${t('settings.hint.trainer')}</p>
+    <p class="hint full">${t('settings.hint.erg')}</p>
     <p class="hint full">${t('settings.hint.imagery')}</p>
     <p class="hint full">${t('settings.hint.street')}</p>
      <div id="look-editor" class="full"></div>
@@ -877,6 +882,15 @@ function drawMinimap(s, dots = null) {
   g.strokeStyle = '#ff6a13'; g.lineWidth = 2; g.stroke();
 }
 
+// the HUD hint while ERG is eased (s.erg_eased.why: low | stopped | ramp | step)
+const ERG_HINTS = new Set(['low', 'stopped', 'ramp']);
+function updateErgHint(e) {
+  const el = $('#erg-hint'), text = e && ERG_HINTS.has(e.why) && t(`hud.erg_hint.${e.why}`);
+  el.className = `rider-only ${text ? e.why : 'hidden'}`;
+  if (!text) return;
+  el.textContent = e.why === 'ramp' ? `${text} ${fmt.int(e.target_w)} W` : `${text} · ${fmt.int(e.cmd_w)} / ${fmt.int(e.target_w)} W`;
+}
+
 let lastProfileDraw = 0;
 function updateHud(s) {
   $('#m-power').textContent = s.power;
@@ -891,7 +905,8 @@ function updateHud(s) {
   const ge = $('#m-grade'); ge.textContent = fmt.num(s.grade, 1);
   ge.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
   $('#m-tgrade').textContent = s.mode === 'erg' || (s.workout && s.workout.erg && !s.workout.done && s.workout.kind !== 'free')
-    ? 'ERG' : t('hud.trainer_grade', { grade: fmt.num(s.trainer_grade, 1) });
+    ? (s.erg_eased ? `ERG ${fmt.int(s.erg_eased.cmd_w)} W` : 'ERG') : t('hud.trainer_grade', { grade: fmt.num(s.trainer_grade, 1) });
+  updateErgHint(s.erg_eased);
   $('#gear').textContent = t('hud.gear', { gear: s.gear });
   // the ratio, then what it does to your legs: at the same cadence, speed × gear_factor and
   // watts × gear_effort (air drag makes that grow faster than the ratio)
