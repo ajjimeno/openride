@@ -8,6 +8,7 @@
 //
 // Coverage varies: on remote roads there may be no imagery for stretches;
 // the panel says so and keeps the last photo.
+import { t } from './i18n.js';
 
 const R = 6371008.8;
 const toRad = (d) => d * Math.PI / 180;
@@ -39,8 +40,8 @@ export class StreetView {
     this.gKey = settings.google_maps_key;
     this.lastPos = null;
     this.el.classList.toggle('google', p === 'google');
-    if (p === 'mapillary' && !this.mlyToken) this.say('Add a Mapillary token in Rider settings');
-    if (p === 'google' && !this.gKey) this.say('Add a Google Maps API key in Rider settings');
+    if (p === 'mapillary' && !this.mlyToken) this.say(t('street.need_mapillary'));
+    if (p === 'google' && !this.gKey) this.say(t('street.need_google'));
   }
 
   get enabled() { return this.provider !== 'off'; }
@@ -68,7 +69,7 @@ export class StreetView {
       `&fields=id,thumb_2048_url,computed_compass_angle,compass_angle,computed_geometry,geometry,captured_at,is_pano` +
       `&bbox=${lon - d},${lat - d},${lon + d},${lat + d}&limit=60`;
     const r = await fetch(url);
-    if (!r.ok) throw new Error(`Mapillary: HTTP ${r.status}${r.status === 401 ? ' (check the token)' : ''}`);
+    if (!r.ok) throw new Error(t(r.status === 401 ? 'street.mapillary_token' : 'street.mapillary_http', { status: r.status }));
     const data = (await r.json()).data || [];
     let best = null, bestScore = Infinity;
     for (const im of data) {
@@ -82,7 +83,7 @@ export class StreetView {
       const score = dist + diff * 0.6 + Math.min(10, ageYears) * 1.5;
       if (score < bestScore) { bestScore = score; best = im; }
     }
-    if (!best) { this.say('No Mapillary photos here'); return; }
+    if (!best) { this.say(t('street.no_mapillary')); return; }
     await this.show(best.thumb_2048_url, `Mapillary · ${new Date(best.captured_at).getFullYear()}`);
   }
 
@@ -109,7 +110,7 @@ export class StreetView {
         const s = document.createElement('script');
         s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(this.gKey)}&v=weekly&callback=__openrideGmaps`;
         s.async = true;
-        s.onerror = () => reject(new Error('Could not load Google Maps (check the key / network)'));
+        s.onerror = () => reject(new Error(t('street.google_load')));
         document.head.appendChild(s);
       });
     }
@@ -129,7 +130,7 @@ export class StreetView {
     }
     const res = await this.svc.getPanorama({ location: { lat, lng: lon }, radius: 60, source: gm.StreetViewSource.OUTDOOR })
       .catch(() => null);
-    if (!res || !res.data?.location?.pano) { this.say('No Street View here'); return; }
+    if (!res || !res.data?.location?.pano) { this.say(t('street.no_google')); return; }
     if (res.data.location.pano !== this.lastPano) {
       this.lastPano = res.data.location.pano;
       this.pano.setPano(this.lastPano);

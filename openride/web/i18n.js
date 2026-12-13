@@ -112,7 +112,7 @@ const resolvePref = (p) => (p && p !== 'auto' && p in LANGUAGES ? p : browserLan
 async function load(code) {
   if (dicts[code]) return;
   try {
-    const r = await fetch(`/static/locales/${code}.json`);
+    const r = await fetch(new URL(`locales/${code}.json`, import.meta.url));   // next to this file: /static/ or /companion/
     dicts[code] = r.ok ? await r.json() : {};
   } catch { dicts[code] = {}; }
 }

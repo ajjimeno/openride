@@ -13,7 +13,12 @@
     }
   },
   "errors": {
-    "unknown": "Something went wrong"
+    "unknown": "Something went wrong",
+    "companion_too_many": "Too many tries: wait a few minutes and make a new code",
+    "companion_wrong_code": "Wrong code",
+    "companion_no_code": "No pairing code is active: press Pair a phone in openride's Settings",
+    "companion_full": "{max} phones are paired already: remove one in openride's Settings",
+    "companion_off": "Turn the phone companion on first"
   },
   "progress": {
     "reading": "Reading your rides…",
@@ -898,5 +903,334 @@
       "slower": "{time} slower",
       "faster": "{time} faster"
     }
+  },
+  "builder": {
+    "build": "Build a route",
+    "build_title": "Draw a route on a map, following roads",
+    "leaflet_failed": "the map library did not load",
+    "link": {
+      "button": "Import from link",
+      "button_title": "RideWithGPS, Strava, Komoot, or a link to a GPX / TCX file",
+      "url_placeholder": "https://ridewithgps.com/routes/…, strava.com/routes/…, komoot.com/tour/…, or …/file.gpx",
+      "name_placeholder": "Name (optional)",
+      "import": "Import",
+      "hint": "Fetched by openride on this computer. Strava needs Connect Strava (Rider tab).",
+      "importing": "Importing the link… (fetching the route and terrain elevation)",
+      "imported": "Route imported: {name} — {km} km, {gain} m climbing"
+    },
+    "title": "Build a route",
+    "name_placeholder": "Route name",
+    "max": "max",
+    "follow_roads": "Follow roads",
+    "follow_roads_off": "(off: straight lines)",
+    "undo": "Undo",
+    "undo_title": "Undo (Ctrl+Z)",
+    "redo": "Redo",
+    "redo_title": "Redo (Ctrl+Shift+Z)",
+    "reverse": "Reverse",
+    "out_back": "Out and back",
+    "out_back_title": "Back to the start the same way",
+    "loop": "Close loop",
+    "loop_title": "Back to the start by road",
+    "fit": "Zoom to route",
+    "clear": "Clear",
+    "clear_confirm": "Remove every point?",
+    "help": "Click the map to add a point · drag a point to move it · click the line to add a point there · right-click (or long-press) a point to remove it.",
+    "cfg": {
+      "title": "Routing service",
+      "url": "Service URL",
+      "url_placeholder": "empty: straight lines only",
+      "profile": "Profile (BRouter)",
+      "save": "Save",
+      "hint": "Only the two ends of each leg are sent; answers are kept on this computer. Default: brouter.de with the <code>fastbike</code> profile. An OSRM URL (with <code>/route/v1/</code>) works too.",
+      "save_failed": "Could not save the routing settings",
+      "saved": "Routing service saved"
+    },
+    "close": "Close",
+    "close_confirm": "Close the builder? The route is not saved.",
+    "save": "Save route",
+    "saving": "Saving the route… (terrain elevation)",
+    "saved": "Route saved: {name} — {km} km, {gain} m climbing",
+    "routing_failed": {
+      "one": "Routing failed for {count} leg, drawn straight: {error}",
+      "other": "Routing failed for {count} legs, drawn straight: {error}"
+    },
+    "no_elevation": "No terrain elevation here yet (offline?): the profile is flat until it loads.",
+    "climbs": {
+      "button": "Famous climbs",
+      "button_title": "Alpe d'Huez, Ventoux, Stelvio and more",
+      "title": "Famous climbs",
+      "search": "Search climbs",
+      "all_countries": "All countries",
+      "sort": {
+        "country": "By country",
+        "name": "By name",
+        "length": "Longest",
+        "gain": "Most climbing",
+        "grade": "Steepest"
+      },
+      "col": {
+        "climb": "Climb",
+        "from": "From",
+        "country": "Country",
+        "length": "Length",
+        "gain": "Climbing",
+        "avg": "Avg"
+      },
+      "hint": "Published length and climbing. The road is routed from OpenStreetMap by the routing service when you add a climb (that needs a connection), then it is a route like any other. Short, steep walls ride a little gentler than published: terrain data smooths them.",
+      "select": "Select",
+      "add": "Add",
+      "adding": "Adding…",
+      "none": "No climb matches.",
+      "load_failed": "Could not load the climbs",
+      "building": "Building {name} from {from}… (routing the road and fetching terrain)",
+      "added": "Added {name} — {km} km, {gain} m climbing"
+    }
+  },
+  "editor": {
+    "type": {
+      "warmup": "Warm-up",
+      "steady": "Steady",
+      "ramp": "Ramp",
+      "intervals": "Intervals",
+      "cooldown": "Cool-down",
+      "free": "Free ride",
+      "max": "Max effort"
+    },
+    "what": {
+      "duration": "duration",
+      "on_time": "on time",
+      "off_time": "off time",
+      "power": "power",
+      "on_power": "on power",
+      "off_power": "off power",
+      "start_power": "start power",
+      "end_power": "end power",
+      "cadence": "cadence",
+      "on_cadence": "on cadence",
+      "off_cadence": "off cadence"
+    },
+    "err": {
+      "name_long": "Name is too long (at most {max} characters)",
+      "author_long": "Author is too long (at most {max} characters)",
+      "description_long": "Description is too long (at most {max} characters)",
+      "name_control": "Name contains control characters",
+      "author_control": "Author contains control characters",
+      "description_control": "Description contains control characters",
+      "name_missing": "Give the workout a name",
+      "tags": "Tags must be text of at most {max} characters",
+      "no_blocks": "Add at least one block",
+      "too_many_blocks": "Too many blocks (at most {max})",
+      "block": "Block {n} ({type}): {message}",
+      "duration": "{what} must be between {min} and {max}",
+      "power": "{what} must be between 0 and {max}% FTP",
+      "cadence": "{what} must be {min}–{max} rpm, or empty",
+      "repeats": "repeats must be a whole number from 1 to {max}",
+      "too_long": "The workout is too long ({total}; at most {max})",
+      "too_many_segments": "Too many intervals ({n} segments; at most {max})"
+    },
+    "open_failed": "Could not open that workout",
+    "copy": "copy",
+    "discard": "Discard the changes to this workout?",
+    "title": {
+      "edit": "Edit workout",
+      "duplicate": "Duplicate workout",
+      "new": "New workout"
+    },
+    "name": "Name",
+    "category": "Category",
+    "author": "Author",
+    "optional": "optional",
+    "description": "Description",
+    "description_placeholder": "What the session is for, how to ride it",
+    "chart_label": "Workout profile",
+    "add_label": "Add a block",
+    "add": "Add a {type} block",
+    "add_after": "Add a {type} block after the selected one",
+    "blocks_label": "Blocks",
+    "keys": "Durations as m:ss (or 5m, 30s, 1h). Drag ⠿ or Alt+↑/↓ to reorder · Ctrl+S saves · Esc closes. Watts for your FTP of {ftp} W.",
+    "export": "Export .zwo",
+    "export_title": "Download this workout as a .zwo file",
+    "cancel": "Cancel",
+    "save": "Save",
+    "save_new": "Save workout",
+    "field_label": "Block {n} {field}",
+    "dur_placeholder": "m:ss",
+    "any": "any",
+    "cad_label": "{label} (rpm, optional)",
+    "f": {
+      "repeats": "Repeats",
+      "on": "On",
+      "on_power": "On power",
+      "off": "Off",
+      "off_power": "Off power",
+      "on_rpm": "On rpm",
+      "off_rpm": "Off rpm",
+      "duration": "Duration",
+      "from": "From",
+      "to": "To",
+      "power": "Power",
+      "cadence": "Cadence"
+    },
+    "note": {
+      "free": "Trainer follows the road (no ERG)",
+      "max": "All out, no ERG"
+    },
+    "drag": "Drag to reorder",
+    "type_label": "Block {n} type",
+    "up": "Move up (Alt+↑)",
+    "up_label": "Move block {n} up",
+    "down": "Move down (Alt+↓)",
+    "down_label": "Move block {n} down",
+    "dup": "Duplicate",
+    "dup_label": "Duplicate block {n}",
+    "del": "Remove",
+    "del_label": "Remove block {n}",
+    "empty": "No blocks yet: add one above.",
+    "sum": {
+      "total": "{time} total",
+      "blocks": {
+        "one": "{n} block",
+        "other": "{n} blocks"
+      },
+      "est": "est. at FTP {ftp} W"
+    },
+    "save_failed": "Save failed ({status})",
+    "export_failed": "Export failed",
+    "saved": "Workout saved: {name}"
+  },
+  "companion": {
+    "page_title": "openride · phone",
+    "connection": "connection",
+    "pair": {
+      "intro": "Pair this phone with openride on your computer: open <b>Rider → Phone companion</b>, press <b>Pair a phone</b> and scan the QR code, or type the 6-digit code here.",
+      "code_label": "Pairing code",
+      "button": "Pair",
+      "privacy": "Your phone talks straight to your computer over your own Wi-Fi. Nothing goes through the internet.",
+      "pairing": "Pairing…",
+      "unreachable": "Cannot reach openride: is this phone on the same Wi-Fi?",
+      "failed": "Pairing failed ({status})",
+      "paired": "Paired as {name}",
+      "six_digits": "The code has 6 digits",
+      "removed": "This phone was removed in openride. Pair it again to use it.",
+      "again": "Pair this phone again to use it."
+    },
+    "tab": {
+      "ride": "Ride",
+      "screen": "Screen"
+    },
+    "idle": "No ride yet: start one on your computer.",
+    "metric": {
+      "watts": "watts",
+      "grade": "% grade",
+      "time": "time"
+    },
+    "gear": {
+      "easier": "easier",
+      "harder": "harder",
+      "easier_label": "Easier gear",
+      "harder_label": "Harder gear",
+      "label": "gear"
+    },
+    "easier": "Easier",
+    "harder": "Harder",
+    "erg_on": "ERG on",
+    "erg_off": "ERG off",
+    "start": "Start",
+    "pause": "Pause",
+    "resume": "Resume",
+    "lap": "Lap",
+    "skip": "Skip step",
+    "skip_again": "Tap again to skip",
+    "end": "End ride",
+    "cancel": "Cancel",
+    "reconnecting": "Not connected: reconnecting…",
+    "not_done": "Not done",
+    "awake_hint": "This browser can only keep the screen on for https pages: set Auto-Lock / Screen timeout longer while you ride. (Tap to hide)",
+    "confirm": {
+      "end": "End this ride and save it?",
+      "leave_race": "Leave the race (DNF unless you finished) and save the ride?"
+    },
+    "workout": {
+      "complete": "Workout complete",
+      "free": "Free ride",
+      "ramp": "Ramp",
+      "steady": "Steady",
+      "step": "step {n}",
+      "by_feel": "by feel",
+      "next": "Next: {label}{target} for {time}"
+    },
+    "screen": {
+      "elevation": "Elevation",
+      "map": "Map",
+      "riders": "Riders",
+      "group": "Group ride",
+      "you": "You",
+      "alone": "Riding alone: races and group rides show the riders here.",
+      "no_ride": "No ride yet.",
+      "profile_label": "{lo}–{hi} m · {km} km to go"
+    },
+    "race": {
+      "race": "Race",
+      "starts_in": "starts in {time}",
+      "you_name": "{name} (you)",
+      "of_riders": {
+        "one": "{count} rider",
+        "other": "{count} riders"
+      },
+      "phase": {
+        "waiting": "waiting",
+        "racing": "racing",
+        "finished": "finished"
+      }
+    },
+    "settings": {
+      "title": "Phone companion",
+      "intro": "Use your phone as a remote and second screen while you ride: gears, ERG and workout intensity, pause, laps, and your numbers, the elevation profile, the map and the race around you. <b>It uses your local network only</b>: the phone talks straight to this computer over your Wi-Fi, nothing goes through the internet or any cloud service. The connection is plain HTTP on that network, so only turn it on at home or on a network you trust.",
+      "turn_on": "Turn on",
+      "turn_off": "Turn off",
+      "on_listening": "On · phones on your Wi-Fi can open {url}",
+      "port": "port {port}",
+      "on_not_listening": "On, but not listening",
+      "off": "Off · openride is only reachable from this computer",
+      "new_code": "New code",
+      "pair": "Pair a phone",
+      "no_network": "No local network found: connect this computer to Wi-Fi or Ethernet.",
+      "scan": "Scan with the phone's camera, or open {url} on the phone and enter",
+      "expires": "The code works once and expires in {seconds} s. Phone and computer must be on the same Wi-Fi.",
+      "phones": "Paired phones",
+      "paired": "Paired",
+      "last_seen": "Last seen",
+      "connected": "connected",
+      "remove": "Remove",
+      "help": "Removing a phone signs it out at once. If the phone can't connect: both on the same Wi-Fi (not a guest network), and allow openride / Python when macOS or Windows asks about incoming connections.",
+      "remove_confirm": "Remove {name}? It has to be paired again to use it.",
+      "this_phone": "this phone",
+      "error": "Phone companion: {message}",
+      "paired_toast": "Paired: {name}",
+      "never": "never",
+      "just_now": "just now",
+      "min_ago": {
+        "one": "{count} min ago",
+        "other": "{count} min ago"
+      },
+      "hours_ago": {
+        "one": "{count} h ago",
+        "other": "{count} h ago"
+      },
+      "days_ago": {
+        "one": "{count} day ago",
+        "other": "{count} days ago"
+      }
+    }
+  },
+  "street": {
+    "need_mapillary": "Add a Mapillary token in Rider settings",
+    "need_google": "Add a Google Maps API key in Rider settings",
+    "mapillary_http": "Mapillary: HTTP {status}",
+    "mapillary_token": "Mapillary: HTTP {status} (check the token)",
+    "no_mapillary": "No Mapillary photos here",
+    "google_load": "Could not load Google Maps (check the key / network)",
+    "no_google": "No Street View here"
   }
 }

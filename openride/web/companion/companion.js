@@ -1,18 +1,21 @@
 // openride phone companion: pairs with openride on the computer (same Wi-Fi), then shows the
 // ride and sends the rider's taps over one WebSocket (about one update a second).
+// Its language is the phone's (i18n.js, "Automatic"); the files come from /companion/.
+import { t, fmt, errorText, onLanguageChange } from '../i18n.js';
+
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const fmtTime = (s) => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
-const fmtGap = (m) => Math.abs(m) < 1000 ? `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(Math.round(m))} m` : `${m > 0 ? '+' : '−'}${(Math.abs(m) / 1000).toFixed(1)} km`;
+const fmtGap = (m) => Math.abs(m) < 1000 ? `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(Math.round(m))} m` : `${m > 0 ? '+' : '−'}${fmt.num(Math.abs(m) / 1000, 1)} km`;
 
 const st = { ws: null, last: null, route: null, routeFor: null, backoff: 1000, tab: 'ride', gearShown: null, gearHold: 0,
   skipArmed: 0, connected: false, retry: null, paired: false };
 window.companion = st;      // for the browser smoke test
 
 function toast(msg, ms = 1800) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 // A short tap you can feel: the vibration API (Android), or the iOS 18+ switch-control tick.
@@ -34,17 +37,17 @@ function deviceName() {
 }
 
 async function pair(code) {
-  $('#pair-msg').textContent = 'Pairing…';
+  $('#pair-msg').textContent = t('companion.pair.pairing');
   let r;
   try {
     r = await fetch('api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code: String(code).trim(), name: deviceName() }) });
-  } catch (e) { $('#pair-msg').textContent = 'Cannot reach openride: is this phone on the same Wi-Fi?'; return false; }
+  } catch (e) { $('#pair-msg').textContent = t('companion.pair.unreachable'); return false; }
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) { $('#pair-msg').textContent = body.error || `Pairing failed (${r.status})`; return false; }
+  if (!r.ok) { $('#pair-msg').textContent = errorText(body, t('companion.pair.failed', { status: r.status })); return false; }
   $('#pair-msg').textContent = '';
   localStorage.setItem(PAIRED, '1');
-  toast(`Paired as ${body.device.name}`);
+  toast(t('companion.pair.paired', { name: body.device.name }));
   return true;
 }
 
@@ -59,7 +62,7 @@ function showPair(msg = '') {
 $('#pair-form').onsubmit = async (e) => {
   e.preventDefault();
   const code = $('#pair-code').value.replace(/\D/g, '');
-  if (code.length !== 6) { $('#pair-msg').textContent = 'The code has 6 digits'; return; }
+  if (code.length !== 6) { $('#pair-msg').textContent = t('companion.pair.six_digits'); return; }
   if (await pair(code)) start();
 };
 
@@ -82,9 +85,9 @@ function connect() {
   ws.onclose = async (e) => {
     if (st.ws !== ws) return;
     st.connected = false; $('#conn').classList.remove('on');
-    if (e.code === 4401) { showPair('This phone was removed in openride. Pair it again to use it.'); return; }
+    if (e.code === 4401) { showPair(t('companion.pair.removed')); return; }
     const me = await whoami();
-    if (me === null) { showPair('Pair this phone again to use it.'); return; }
+    if (me === null) { showPair(t('companion.pair.again')); return; }
     st.retry = setTimeout(connect, st.backoff);
     st.backoff = Math.min(st.backoff * 2, 8000);
   };
@@ -92,7 +95,7 @@ function connect() {
 
 function send(cmd) {
   if (st.ws && st.ws.readyState === 1) { st.ws.send(JSON.stringify(cmd)); return true; }
-  toast('Not connected: reconnecting…');
+  toast(t('companion.reconnecting'));
   connect();
   return false;
 }
@@ -100,7 +103,7 @@ function send(cmd) {
 function onMessage(m) {
   if (m.type === 'state' || m.type === 'idle') { st.last = m; render(m); }
   else if (m.type === 'ack') {
-    if (!m.ok) toast(m.message || 'Not done');
+    if (!m.ok) toast(m.message || t('companion.not_done'));
     else if (m.cmd !== 'shift' && m.message) toast(m.message);
   }
 }
@@ -120,28 +123,31 @@ function render(s) {
   $('#m-power').textContent = s.power;
   $('#m-hr').textContent = s.hr || '--';
   $('#m-cad').textContent = s.cadence;
-  $('#m-speed').textContent = (s.speed_kmh || 0).toFixed(1);
-  const g = $('#m-grade'); g.textContent = (s.grade || 0).toFixed(1); g.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
+  $('#m-speed').textContent = fmt.num(s.speed_kmh || 0, 1);
+  const g = $('#m-grade'); g.textContent = fmt.num(s.grade || 0, 1); g.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
   $('#m-time').textContent = fmtTime(s.elapsed);
-  $('#m-dist').textContent = (s.distance / 1000).toFixed(2);
+  $('#m-dist').textContent = fmt.num(s.distance / 1000, 2);
   // the gear we just asked for stays shown until the computer confirms it (no flicker back)
   if (performance.now() > st.gearHold || s.gear === st.gearShown) { st.gearShown = s.gear; $('#m-gear').textContent = s.gear; }
-  $('#b-pause').textContent = s.state === 'riding' ? 'Pause' : s.state === 'ready' ? 'Start' : 'Resume';
+  $('#b-pause').textContent = t(s.state === 'riding' ? 'companion.pause' : s.state === 'ready' ? 'companion.start' : 'companion.resume');
   $('#b-pause').classList.toggle('primary', s.state !== 'riding');
   const w = s.workout;
   const wkOn = !!w && !w.done;
   $('#workout').classList.toggle('hidden', !w);
   if (w) {
-    $('#wk-label').textContent = w.done ? 'Workout complete' : (w.label || (w.kind === 'free' ? 'Free ride' : w.kind === 'ramp' ? 'Ramp' : 'Steady'));
-    $('#wk-step').textContent = w.done ? '' : `step ${w.index + 1}`;
-    $('#wk-target').textContent = w.done ? '' : w.target_w != null ? `${w.target_w} W` : 'by feel';
+    $('#wk-label').textContent = w.done ? t('companion.workout.complete')
+      : (w.label || t(w.kind === 'free' ? 'companion.workout.free' : w.kind === 'ramp' ? 'companion.workout.ramp' : 'companion.workout.steady'));
+    $('#wk-step').textContent = w.done ? '' : t('companion.workout.step', { n: w.index + 1 });
+    $('#wk-target').textContent = w.done ? '' : w.target_w != null ? `${w.target_w} W` : t('companion.workout.by_feel');
     $('#wk-left').textContent = w.done ? '' : fmtTime(w.remaining);
-    $('#wk-next').textContent = w.next ? `Next: ${w.next.label || w.next.kind}${w.next.target_w != null ? ` ${w.next.target_w} W` : ''} for ${fmtTime(w.next.duration)}` : '';
+    $('#wk-next').textContent = w.next ? t('companion.workout.next', { label: w.next.label || w.next.kind,
+      target: w.next.target_w != null ? ` ${w.next.target_w} W` : '', time: fmtTime(w.next.duration) }) : '';
   }
   $('#b-skip').classList.toggle('hidden', !wkOn);
   // the +/- pair: workout intensity, the ERG target, or nothing until ERG is on
   const ergOn = w ? w.erg : s.mode === 'erg';
-  $('#b-erg').textContent = w ? `${Math.round((w.scale || 1) * 100)}% · ERG ${ergOn ? 'on' : 'off'}` : ergOn ? `ERG ${Math.round(s.erg_watts)} W` : 'ERG off';
+  $('#b-erg').textContent = w ? `${Math.round((w.scale || 1) * 100)}% · ${t(ergOn ? 'companion.erg_on' : 'companion.erg_off')}`
+    : ergOn ? `ERG ${Math.round(s.erg_watts)} W` : t('companion.erg_off');
   const adjOk = !!w || ergOn;
   $('#b-minus').disabled = $('#b-plus').disabled = !adjOk || s.state === 'finished';
   if (st.tab === 'screen') drawScreen(s);
@@ -196,7 +202,8 @@ function drawProfile(s, dots) {
   const [X, Y] = at(d);
   g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(X, 0, W - X, H);
   g.fillStyle = '#fff'; g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fill();
-  $('#pr-label').textContent = `${Math.round(lo)}–${Math.round(hi)} m · ${Math.max(0, (s.route_length - s.distance) / 1000).toFixed(1)} km to go`;
+  $('#pr-label').textContent = t('companion.screen.profile_label', { lo: Math.round(lo), hi: Math.round(hi),
+    km: fmt.num(Math.max(0, (s.route_length - s.distance) / 1000), 1) });
 }
 
 function drawMap(s, dots) {
@@ -221,6 +228,9 @@ function drawMap(s, dots) {
   g.strokeStyle = '#ff6a13'; g.lineWidth = 2.5; g.stroke();
 }
 
+const PHASES = { waiting: 'companion.race.phase.waiting', racing: 'companion.race.phase.racing', finished: 'companion.race.phase.finished' };
+const tPhase = (p) => (PHASES[p] ? t(PHASES[p]) : p);
+
 function drawStandings(s) {
   const ol = $('#standings'); ol.textContent = '';
   const row = (pos, name, right, { me = false, color = null } = {}) => {
@@ -233,21 +243,24 @@ function drawStandings(s) {
   };
   if (s && s.race) {
     const R = s.race;
-    $('#st-title').textContent = `${R.name || 'Race'} · ${R.phase === 'waiting' && R.countdown_s > 0 ? `starts in ${fmtTime(R.countdown_s)}` : R.phase}`;
+    const phase = R.phase === 'waiting' && R.countdown_s > 0 ? t('companion.race.starts_in', { time: fmtTime(R.countdown_s) })
+      : tPhase(R.phase);
+    $('#st-title').textContent = `${R.name || t('companion.race.race')} · ${phase}`;
     let prev = null;
     for (const r of R.riders) {
       if (prev != null && r.pos != null && prev != null && r.pos > prev + 1) row('', '…', '');
-      row(r.pos ? `${r.pos}.` : '', r.me ? `${r.name} (you)` : r.name, r.me ? `${R.of} riders` : fmtGap(r.gap_m), { me: r.me, color: r.color });
+      row(r.pos ? `${r.pos}.` : '', r.me ? t('companion.race.you_name', { name: r.name }) : r.name,
+        r.me ? t('companion.race.of_riders', { count: R.of }) : fmtGap(r.gap_m), { me: r.me, color: r.color });
       prev = r.pos;
     }
   } else if (s && s.group && s.group.length) {
-    $('#st-title').textContent = 'Group ride';
-    const rows = [...s.group.map(r => ({ ...r, me: false })), { name: 'You', gap_m: 0, me: true }].sort((a, b) => b.gap_m - a.gap_m);
-    rows.forEach((r, i) => row(`${i + 1}.`, r.name, r.me ? (s.wkg != null ? `${s.wkg.toFixed(1)} W/kg` : '') : fmtGap(r.gap_m), { me: r.me }));
+    $('#st-title').textContent = t('companion.screen.group');
+    const rows = [...s.group.map(r => ({ ...r, me: false })), { name: t('companion.screen.you'), gap_m: 0, me: true }].sort((a, b) => b.gap_m - a.gap_m);
+    rows.forEach((r, i) => row(`${i + 1}.`, r.name, r.me ? (s.wkg != null ? `${fmt.num(s.wkg, 1)} W/kg` : '') : fmtGap(r.gap_m), { me: r.me }));
   } else {
-    $('#st-title').textContent = 'Riders';
+    $('#st-title').textContent = t('companion.screen.riders');
     const li = document.createElement('li'); li.className = 'empty';
-    li.textContent = s ? 'Riding alone: races and group rides show the riders here.' : 'No ride yet.';
+    li.textContent = s ? t('companion.screen.alone') : t('companion.screen.no_ride');
     ol.append(li);
   }
 }
@@ -281,15 +294,15 @@ $('#b-lap').onclick = () => { haptic(); send({ cmd: 'lap' }); };
 $('#b-skip').onclick = () => {     // two taps, like the handlebar button: no skipping by accident
   const b = $('#b-skip');
   if (performance.now() - st.skipArmed > 3000) {
-    st.skipArmed = performance.now(); b.classList.add('armed'); b.textContent = 'Tap again to skip';
-    setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Skip step'; }, 3000);
+    st.skipArmed = performance.now(); b.classList.add('armed'); b.textContent = t('companion.skip_again');
+    setTimeout(() => { b.classList.remove('armed'); b.textContent = t('companion.skip'); }, 3000);
     return;
   }
-  st.skipArmed = 0; b.classList.remove('armed'); b.textContent = 'Skip step';
+  st.skipArmed = 0; b.classList.remove('armed'); b.textContent = t('companion.skip');
   send({ cmd: 'skip' });
 };
 $('#b-end').onclick = () => {
-  $('#confirm-text').textContent = st.last && st.last.race ? 'Leave the race (DNF unless you finished) and save the ride?' : 'End this ride and save it?';
+  $('#confirm-text').textContent = t(st.last && st.last.race ? 'companion.confirm.leave_race' : 'companion.confirm.end');
   $('#confirm').classList.remove('hidden');
 };
 $('#confirm-no').onclick = () => $('#confirm').classList.add('hidden');
@@ -312,7 +325,7 @@ async function keepAwake() {
   if (!('wakeLock' in navigator)) {
     if (!localStorage.getItem('openride.companion.awakeHint')) {
       const b = $('#banner');
-      b.textContent = 'This browser can only keep the screen on for https pages: set Auto-Lock / Screen timeout longer while you ride. (Tap to hide)';
+      b.textContent = t('companion.awake_hint');
       b.classList.remove('hidden');
       b.onclick = () => { b.classList.add('hidden'); localStorage.setItem('openride.companion.awakeHint', '1'); };
     }
@@ -329,6 +342,8 @@ document.addEventListener('visibilitychange', () => {
 document.addEventListener('pointerdown', () => { if (st.paired) keepAwake(); }, { passive: true });
 
 // ------------------------------------------------------------------- boot --
+onLanguageChange(() => { if (st.last) render(st.last); });
+
 function start() {
   st.paired = true;
   $('#pair').classList.add('hidden');

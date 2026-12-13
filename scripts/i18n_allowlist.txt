@@ -16,3 +16,14 @@ openride/web/race.js :: Cat 2
 openride/web/race.js :: Cat 1
 # the default category names are event data and must match openride/race/events.py
 openride/web/race.js :: D (under 2.5 W/kg)
+# workout-editor.js: segment labels mirror the server's .zwo parser (data, English like the server's)
+openride/web/workout-editor.js :: Free ride
+openride/web/workout-editor.js :: Max effort
+openride/web/workout-editor.js :: Recover
+openride/web/workout-editor.js :: Interval {…}/{…}
+openride/web/workout-editor.js :: Surge {…}/{…}
+# street.js: the photo credit is Google's product name
+openride/web/street.js :: Google Street View
+# builder.js: a BRouter profile name, and the map library's name in the attribution
+openride/web/builder.js :: placeholder="fastbike"
+openride/web/builder.js :: Leaflet

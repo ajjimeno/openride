@@ -13,7 +13,12 @@
     }
   },
   "errors": {
-    "unknown": "Algo ha fallado"
+    "unknown": "Algo ha fallado",
+    "companion_too_many": "Demasiados intentos: espera unos minutos y genera un código nuevo",
+    "companion_wrong_code": "Código incorrecto",
+    "companion_no_code": "No hay ningún código de emparejamiento activo: pulsa Emparejar un móvil en los ajustes de openride",
+    "companion_full": "Ya hay {max} móviles emparejados: quita uno en los ajustes de openride",
+    "companion_off": "Activa primero el móvil como mando"
   },
   "progress": {
     "reading": "Leyendo tus salidas…",
@@ -898,5 +903,334 @@
       "slower": "{time} más lento",
       "faster": "{time} más rápido"
     }
+  },
+  "builder": {
+    "build": "Crear una ruta",
+    "build_title": "Dibuja una ruta en un mapa, siguiendo las carreteras",
+    "leaflet_failed": "no se ha cargado la biblioteca del mapa",
+    "link": {
+      "button": "Importar de un enlace",
+      "button_title": "RideWithGPS, Strava, Komoot o un enlace a un archivo GPX / TCX",
+      "url_placeholder": "https://ridewithgps.com/routes/…, strava.com/routes/…, komoot.com/tour/… o …/archivo.gpx",
+      "name_placeholder": "Nombre (opcional)",
+      "import": "Importar",
+      "hint": "Lo descarga openride en este ordenador. Strava necesita Conectar Strava (pestaña Ciclista).",
+      "importing": "Importando el enlace… (descargando la ruta y la altitud del terreno)",
+      "imported": "Ruta importada: {name} — {km} km, {gain} m de desnivel"
+    },
+    "title": "Crear una ruta",
+    "name_placeholder": "Nombre de la ruta",
+    "max": "máx.",
+    "follow_roads": "Seguir carreteras",
+    "follow_roads_off": "(desactivado: líneas rectas)",
+    "undo": "Deshacer",
+    "undo_title": "Deshacer (Ctrl+Z)",
+    "redo": "Rehacer",
+    "redo_title": "Rehacer (Ctrl+Mayús+Z)",
+    "reverse": "Invertir",
+    "out_back": "Ida y vuelta",
+    "out_back_title": "Volver a la salida por el mismo camino",
+    "loop": "Cerrar circuito",
+    "loop_title": "Volver a la salida por carretera",
+    "fit": "Ver toda la ruta",
+    "clear": "Borrar",
+    "clear_confirm": "¿Quitar todos los puntos?",
+    "help": "Haz clic en el mapa para añadir un punto · arrastra un punto para moverlo · haz clic en la línea para añadir un punto ahí · clic derecho (o pulsación larga) en un punto para quitarlo.",
+    "cfg": {
+      "title": "Servicio de rutas",
+      "url": "URL del servicio",
+      "url_placeholder": "vacío: solo líneas rectas",
+      "profile": "Perfil (BRouter)",
+      "save": "Guardar",
+      "hint": "Solo se envían los dos extremos de cada tramo; las respuestas se guardan en este ordenador. Por defecto: brouter.de con el perfil <code>fastbike</code>. También vale una URL de OSRM (con <code>/route/v1/</code>).",
+      "save_failed": "No se han podido guardar los ajustes del servicio de rutas",
+      "saved": "Servicio de rutas guardado"
+    },
+    "close": "Cerrar",
+    "close_confirm": "¿Cerrar el editor de rutas? La ruta no está guardada.",
+    "save": "Guardar ruta",
+    "saving": "Guardando la ruta… (altitud del terreno)",
+    "saved": "Ruta guardada: {name} — {km} km, {gain} m de desnivel",
+    "routing_failed": {
+      "one": "No se ha podido trazar {count} tramo; va en línea recta: {error}",
+      "other": "No se han podido trazar {count} tramos; van en línea recta: {error}"
+    },
+    "no_elevation": "Aún no hay altitud del terreno aquí (¿sin conexión?): el perfil es llano hasta que se cargue.",
+    "climbs": {
+      "button": "Puertos míticos",
+      "button_title": "Alpe d'Huez, Ventoux, Stelvio y muchos más",
+      "title": "Puertos míticos",
+      "search": "Buscar puertos",
+      "all_countries": "Todos los países",
+      "sort": {
+        "country": "Por país",
+        "name": "Por nombre",
+        "length": "Más largos",
+        "gain": "Más desnivel",
+        "grade": "Más duros"
+      },
+      "col": {
+        "climb": "Puerto",
+        "from": "Desde",
+        "country": "País",
+        "length": "Longitud",
+        "gain": "Desnivel",
+        "avg": "Media"
+      },
+      "hint": "Longitud y desnivel publicados. Al añadir un puerto, el servicio de rutas traza la carretera con OpenStreetMap (hace falta conexión) y desde ese momento es una ruta como cualquier otra. Los muros cortos y empinados salen algo más suaves que lo publicado: los datos del terreno los suavizan.",
+      "select": "Elegir",
+      "add": "Añadir",
+      "adding": "Añadiendo…",
+      "none": "Ningún puerto coincide.",
+      "load_failed": "No se han podido cargar los puertos",
+      "building": "Creando {name} desde {from}… (trazando la carretera y descargando el terreno)",
+      "added": "Añadido {name} — {km} km, {gain} m de desnivel"
+    }
+  },
+  "editor": {
+    "type": {
+      "warmup": "Calentamiento",
+      "steady": "Constante",
+      "ramp": "Rampa",
+      "intervals": "Intervalos",
+      "cooldown": "Vuelta a la calma",
+      "free": "Rodada libre",
+      "max": "Esfuerzo máximo"
+    },
+    "what": {
+      "duration": "la duración",
+      "on_time": "el tiempo de trabajo",
+      "off_time": "el tiempo de descanso",
+      "power": "la potencia",
+      "on_power": "la potencia de trabajo",
+      "off_power": "la potencia de descanso",
+      "start_power": "la potencia inicial",
+      "end_power": "la potencia final",
+      "cadence": "la cadencia",
+      "on_cadence": "la cadencia de trabajo",
+      "off_cadence": "la cadencia de descanso"
+    },
+    "err": {
+      "name_long": "El nombre es demasiado largo (como mucho {max} caracteres)",
+      "author_long": "El autor es demasiado largo (como mucho {max} caracteres)",
+      "description_long": "La descripción es demasiado larga (como mucho {max} caracteres)",
+      "name_control": "El nombre contiene caracteres de control",
+      "author_control": "El autor contiene caracteres de control",
+      "description_control": "La descripción contiene caracteres de control",
+      "name_missing": "Ponle un nombre al entrenamiento",
+      "tags": "Las etiquetas deben ser texto de como mucho {max} caracteres",
+      "no_blocks": "Añade al menos un bloque",
+      "too_many_blocks": "Demasiados bloques (como mucho {max})",
+      "block": "Bloque {n} ({type}): {message}",
+      "duration": "{what} debe estar entre {min} y {max}",
+      "power": "{what} debe estar entre 0 y {max}% del FTP",
+      "cadence": "{what} debe ser de {min}–{max} rpm, o quedar vacía",
+      "repeats": "las repeticiones deben ser un número entero de 1 a {max}",
+      "too_long": "El entrenamiento es demasiado largo ({total}; como mucho {max})",
+      "too_many_segments": "Demasiados intervalos ({n} segmentos; como mucho {max})"
+    },
+    "open_failed": "No se ha podido abrir ese entrenamiento",
+    "copy": "copia",
+    "discard": "¿Descartar los cambios de este entrenamiento?",
+    "title": {
+      "edit": "Editar entrenamiento",
+      "duplicate": "Duplicar entrenamiento",
+      "new": "Nuevo entrenamiento"
+    },
+    "name": "Nombre",
+    "category": "Categoría",
+    "author": "Autor",
+    "optional": "opcional",
+    "description": "Descripción",
+    "description_placeholder": "Para qué sirve la sesión y cómo hacerla",
+    "chart_label": "Perfil del entrenamiento",
+    "add_label": "Añadir un bloque",
+    "add": "Añadir un bloque de tipo {type}",
+    "add_after": "Añadir un bloque de tipo {type} tras el seleccionado",
+    "blocks_label": "Bloques",
+    "keys": "Duraciones como m:ss (o 5m, 30s, 1h). Arrastra ⠿ o usa Alt+↑/↓ para reordenar · Ctrl+S guarda · Esc cierra. Vatios para tu FTP de {ftp} W.",
+    "export": "Exportar .zwo",
+    "export_title": "Descargar este entrenamiento como archivo .zwo",
+    "cancel": "Cancelar",
+    "save": "Guardar",
+    "save_new": "Guardar entrenamiento",
+    "field_label": "Bloque {n}: {field}",
+    "dur_placeholder": "m:ss",
+    "any": "libre",
+    "cad_label": "{label} (rpm, opcional)",
+    "f": {
+      "repeats": "Repeticiones",
+      "on": "Trabajo",
+      "on_power": "Potencia trabajo",
+      "off": "Descanso",
+      "off_power": "Potencia descanso",
+      "on_rpm": "rpm trabajo",
+      "off_rpm": "rpm descanso",
+      "duration": "Duración",
+      "from": "Desde",
+      "to": "Hasta",
+      "power": "Potencia",
+      "cadence": "Cadencia"
+    },
+    "note": {
+      "free": "El rodillo sigue la carretera (sin ERG)",
+      "max": "A tope, sin ERG"
+    },
+    "drag": "Arrastra para reordenar",
+    "type_label": "Tipo del bloque {n}",
+    "up": "Subir (Alt+↑)",
+    "up_label": "Subir el bloque {n}",
+    "down": "Bajar (Alt+↓)",
+    "down_label": "Bajar el bloque {n}",
+    "dup": "Duplicar",
+    "dup_label": "Duplicar el bloque {n}",
+    "del": "Quitar",
+    "del_label": "Quitar el bloque {n}",
+    "empty": "Aún no hay bloques: añade uno arriba.",
+    "sum": {
+      "total": "{time} en total",
+      "blocks": {
+        "one": "{n} bloque",
+        "other": "{n} bloques"
+      },
+      "est": "estimado con FTP de {ftp} W"
+    },
+    "save_failed": "No se ha podido guardar ({status})",
+    "export_failed": "No se ha podido exportar",
+    "saved": "Entrenamiento guardado: {name}"
+  },
+  "companion": {
+    "page_title": "openride · móvil",
+    "connection": "conexión",
+    "pair": {
+      "intro": "Empareja este móvil con openride en tu ordenador: abre <b>Ciclista → Móvil como mando</b>, pulsa <b>Emparejar un móvil</b> y escanea el código QR, o escribe aquí el código de 6 cifras.",
+      "code_label": "Código de emparejamiento",
+      "button": "Emparejar",
+      "privacy": "Tu móvil habla directamente con tu ordenador por tu propia wifi. Nada pasa por internet.",
+      "pairing": "Emparejando…",
+      "unreachable": "No se puede contactar con openride: ¿está este móvil en la misma wifi?",
+      "failed": "No se ha podido emparejar ({status})",
+      "paired": "Emparejado como {name}",
+      "six_digits": "El código tiene 6 cifras",
+      "removed": "Este móvil se ha quitado en openride. Vuelve a emparejarlo para usarlo.",
+      "again": "Vuelve a emparejar este móvil para usarlo."
+    },
+    "tab": {
+      "ride": "Salida",
+      "screen": "Pantalla"
+    },
+    "idle": "Aún no hay salida: empieza una en tu ordenador.",
+    "metric": {
+      "watts": "vatios",
+      "grade": "% pendiente",
+      "time": "tiempo"
+    },
+    "gear": {
+      "easier": "más suave",
+      "harder": "más dura",
+      "easier_label": "Marcha más suave",
+      "harder_label": "Marcha más dura",
+      "label": "marcha"
+    },
+    "easier": "Más suave",
+    "harder": "Más duro",
+    "erg_on": "ERG activo",
+    "erg_off": "ERG apagado",
+    "start": "Empezar",
+    "pause": "Pausa",
+    "resume": "Seguir",
+    "lap": "Vuelta",
+    "skip": "Saltar paso",
+    "skip_again": "Toca otra vez para saltar",
+    "end": "Terminar",
+    "cancel": "Cancelar",
+    "reconnecting": "Sin conexión: reconectando…",
+    "not_done": "No se ha hecho",
+    "awake_hint": "Este navegador solo mantiene la pantalla encendida en páginas https: alarga el bloqueo automático / tiempo de pantalla mientras ruedas. (Toca para ocultar)",
+    "confirm": {
+      "end": "¿Terminar esta salida y guardarla?",
+      "leave_race": "¿Dejar la carrera (DNF si no has terminado) y guardar la salida?"
+    },
+    "workout": {
+      "complete": "Entrenamiento completado",
+      "free": "Rodada libre",
+      "ramp": "Rampa",
+      "steady": "Constante",
+      "step": "paso {n}",
+      "by_feel": "a sensaciones",
+      "next": "Siguiente: {label}{target} durante {time}"
+    },
+    "screen": {
+      "elevation": "Perfil",
+      "map": "Mapa",
+      "riders": "Ciclistas",
+      "group": "Salida en grupo",
+      "you": "Tú",
+      "alone": "Ruedas solo: en carreras y salidas en grupo aquí ves a los demás ciclistas.",
+      "no_ride": "Aún no hay salida.",
+      "profile_label": "{lo}–{hi} m · faltan {km} km"
+    },
+    "race": {
+      "race": "Carrera",
+      "starts_in": "sale en {time}",
+      "you_name": "{name} (tú)",
+      "of_riders": {
+        "one": "{count} ciclista",
+        "other": "{count} ciclistas"
+      },
+      "phase": {
+        "waiting": "esperando",
+        "racing": "en carrera",
+        "finished": "terminada"
+      }
+    },
+    "settings": {
+      "title": "Móvil como mando",
+      "intro": "Usa tu móvil como mando y segunda pantalla mientras ruedas: marchas, ERG e intensidad del entrenamiento, pausa, vueltas, y tus datos, el perfil, el mapa y la carrera a tu alrededor. <b>Solo usa tu red local</b>: el móvil habla directamente con este ordenador por tu wifi, nada pasa por internet ni por ningún servicio en la nube. La conexión es HTTP sin cifrar en esa red, así que actívalo solo en casa o en una red de confianza.",
+      "turn_on": "Activar",
+      "turn_off": "Desactivar",
+      "on_listening": "Activado · los móviles de tu wifi pueden abrir {url}",
+      "port": "puerto {port}",
+      "on_not_listening": "Activado, pero sin escuchar",
+      "off": "Desactivado · solo se puede acceder a openride desde este ordenador",
+      "new_code": "Código nuevo",
+      "pair": "Emparejar un móvil",
+      "no_network": "No se encuentra ninguna red local: conecta este ordenador a una wifi o por cable.",
+      "scan": "Escanea con la cámara del móvil, o abre {url} en el móvil e introduce",
+      "expires": "El código sirve una sola vez y caduca en {seconds} s. El móvil y el ordenador deben estar en la misma wifi.",
+      "phones": "Móviles emparejados",
+      "paired": "Emparejado",
+      "last_seen": "Última conexión",
+      "connected": "conectado",
+      "remove": "Quitar",
+      "help": "Al quitar un móvil se le cierra la sesión al momento. Si el móvil no conecta: los dos en la misma wifi (no una red de invitados), y permite openride / Python cuando macOS o Windows pregunten por conexiones entrantes.",
+      "remove_confirm": "¿Quitar {name}? Habrá que volver a emparejarlo para usarlo.",
+      "this_phone": "este móvil",
+      "error": "Móvil como mando: {message}",
+      "paired_toast": "Emparejado: {name}",
+      "never": "nunca",
+      "just_now": "ahora mismo",
+      "min_ago": {
+        "one": "hace {count} min",
+        "other": "hace {count} min"
+      },
+      "hours_ago": {
+        "one": "hace {count} h",
+        "other": "hace {count} h"
+      },
+      "days_ago": {
+        "one": "hace {count} día",
+        "other": "hace {count} días"
+      }
+    }
+  },
+  "street": {
+    "need_mapillary": "Añade un token de Mapillary en los ajustes de Ciclista",
+    "need_google": "Añade una clave de API de Google Maps en los ajustes de Ciclista",
+    "mapillary_http": "Mapillary: HTTP {status}",
+    "mapillary_token": "Mapillary: HTTP {status} (revisa el token)",
+    "no_mapillary": "No hay fotos de Mapillary aquí",
+    "google_load": "No se ha podido cargar Google Maps (revisa la clave / la red)",
+    "no_google": "No hay Street View aquí"
   }
 }

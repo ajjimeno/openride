@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 from . import config
+from .i18n import api_error
 
 log = logging.getLogger("openride.companion")
 WEB = Path(__file__).parent / "web" / "companion"
@@ -264,6 +265,9 @@ class Companion:
         r.add_get("/", self.to_page)
         r.add_get("/companion", self.to_page)
         r.add_get("/companion/", self.page)
+        # translations: companion.js imports ../i18n.js, which fetches ./locales/<lang>.json
+        r.add_get("/companion/i18n.js", self.i18n_js)
+        r.add_static("/companion/locales", WEB.parent / "locales")
         r.add_static("/companion/static", WEB)
         r.add_post("/companion/api/pair", self.pair_endpoint)
         r.add_get("/companion/api/me", self.me)
@@ -276,7 +280,8 @@ class Companion:
     def is_open(request) -> bool:
         """The requests a phone that is not paired yet may make."""
         p, m = request.path, request.method
-        if m in ("GET", "HEAD") and (p in ("/", "/companion", "/companion/") or p.startswith("/companion/static/")):
+        if m in ("GET", "HEAD") and (p in ("/", "/companion", "/companion/", "/companion/i18n.js")
+                                     or p.startswith(("/companion/static/", "/companion/locales/"))):
             return True
         return m == "POST" and p == "/companion/api/pair"
 
@@ -298,7 +303,8 @@ class Companion:
             h["X-Frame-Options"] = "DENY"
             h["X-Content-Type-Options"] = "nosniff"
             h["Referrer-Policy"] = "no-referrer"
-            h["Cache-Control"] = "no-cache" if request.path.startswith("/companion/static/") or request.path == "/companion/" else "no-store"
+            h["Cache-Control"] = ("no-cache" if request.path.startswith(("/companion/static/", "/companion/locales/"))
+                                  or request.path in ("/companion/", "/companion/i18n.js") else "no-store")
             if request.path == "/companion/":
                 h["Content-Security-Policy"] = ("default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; "
                                                 "style-src 'self'; script-src 'self'; frame-ancestors 'none'")
@@ -310,10 +316,13 @@ class Companion:
     async def page(self, request):
         return web.FileResponse(WEB / "index.html")
 
+    async def i18n_js(self, request):
+        return web.FileResponse(WEB.parent / "i18n.js")
+
     async def pair_endpoint(self, request):
         ip = request.remote or "?"
         if self.limit.blocked(ip):
-            return web.json_response({"error": "Too many tries: wait a few minutes and make a new code"}, status=429)
+            return api_error("companion_too_many", "Too many tries: wait a few minutes and make a new code", 429)
         self.limit.attempt(ip)
         try:
             body = await request.json()
@@ -326,7 +335,11 @@ class Companion:
             if err == "Wrong code":
                 self.limit.fail(ip)
                 await asyncio.sleep(PAIR_FAIL_DELAY_S)
-            return web.json_response({"error": err}, status=401 if err == "Wrong code" or "No pairing" in err else 409)
+            if err == "Wrong code":
+                return api_error("companion_wrong_code", err, 401)
+            if "No pairing" in err:
+                return api_error("companion_no_code", err, 401)
+            return api_error("companion_full", err, 409, max=MAX_DEVICES)
         resp = web.json_response({"device": {"id": dev["id"], "name": dev["name"]}})
         resp.set_cookie(COOKIE, token, max_age=365 * 86400, httponly=True, samesite="Strict", path="/companion")
         return resp
@@ -516,7 +529,7 @@ def register(app: web.Application, core) -> Companion:
 
     async def pairing(request):
         if comp.bound is None:
-            return web.json_response({"error": "Turn the phone companion on first"}, status=409)
+            return api_error("companion_off", "Turn the phone companion on first", 409)
         comp.new_code()
         return web.json_response(comp.status())
 
