@@ -760,6 +760,9 @@ function leaveHud() {
   pacers.leave();
   $('#group-panel').classList.add('hidden');
   world.setPreview(true);
+  // today's plan workout ("Ride it") is for that one ride: the next Ride is what the menu shows
+  if (app.extraWorkout && app.workoutId === app.extraWorkout.id) { app.workoutId = null; renderWorkouts(); }
+  app.extraWorkout = null;
   updateSelection();   // this ride is now a ghost you can race
 }
 
