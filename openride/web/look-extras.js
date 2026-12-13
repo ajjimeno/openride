@@ -2,7 +2,7 @@
 // patterns, helmet designs and frame finishes. rider.js calls these from its own drawing code
 // (drawJersey, drawHelmet, materials), so everything stays procedural: canvas drawing on the
 // textures rider.js already has, and material parameters. No images, nothing new to load.
-import { t } from './i18n.js';
+import { t, fmt } from './i18n.js';
 
 // Draws an extra jersey pattern on the jersey part of the atlas (y from 0 at the collar to
 // hem at the hem). False when the pattern isn't one of these (rider.js draws its own).
@@ -101,7 +101,9 @@ export function flatColors(L) {
 export const BADGES = {
   first: '1st', century: '100', everest: '8848', climber: 'KOM', podium: 'P3', winner: 'WIN', streak: '12W', power: '4W', globe: '40K',
 };
+// distances in a badge's title, in the chosen units
+const BADGE_PARAMS = { century: () => ({ dist: fmt.distance(100000, 0) }), globe: () => ({ dist: fmt.distance(40075000, 0) }) };
 export function badgeHtml(look) {
   const b = look && BADGES[look.badge];
-  return b ? ` <span class="mot-badge b-${look.badge}" title="${t(`look.badges.${look.badge}`)}">${b}</span>` : '';
+  return b ? ` <span class="mot-badge b-${look.badge}" title="${t(`look.badges.${look.badge}`, BADGE_PARAMS[look.badge]?.())}">${b}</span>` : '';
 }

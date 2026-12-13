@@ -6,12 +6,24 @@
 import { EXTRAS_HIDDEN } from './look.js';
 import { badgeHtml } from './look-extras.js';
 import { lookValue } from './look.js';
-import { t, tOr, fmt, errorText, onLanguageChange } from './i18n.js';
+import { t, tOr, fmt, errorText, onLanguageChange, toUnit, unitInput, readUnitInput } from './i18n.js';
 
 // What the server sends in English is shown in the user's language by its stable id.
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
-const achName = (id, name) => tOr(`achievements.list.${id}.name`, name);
-const achDesc = (id, desc) => tOr(`achievements.list.${id}.desc`, desc);
+// the distances and heights in achievement texts are metric milestones, shown in the chosen units
+const D = (m) => ({ dist: fmt.distance(m, 0) }), E = (m) => ({ height: fmt.elevation(m) });
+const ACH_PARAMS = {
+  'dist-100': () => D(100000), 'dist-1000': () => D(1000000), 'dist-5000': () => D(5000000), 'dist-10000': () => D(10000000),
+  'dist-40075': () => D(40075000), 'ride-50k': () => D(50000), century: () => D(100000), 'ride-200k': () => D(200000),
+  'climb-1k': () => E(1000), 'climb-10k': () => E(10000), 'climb-100k': () => E(100000),
+  'ride-climb-1000': () => E(1000), 'ride-climb-2500': () => E(2500), everesting: () => E(8848),
+};
+const achName = (id, name) => tOr(`achievements.list.${id}.name`, name, ACH_PARAMS[id]?.());
+const achDesc = (id, desc) => tOr(`achievements.list.${id}.desc`, desc, ACH_PARAMS[id]?.());
+// goals and achievement progress come in km and m (and h, W...): km and m in the chosen units
+const QTY = { km: 'distanceKm', m: 'height' };
+const qVal = (v, unit) => (QTY[unit] ? toUnit(QTY[unit], v) : v);
+const qUnit = (unit) => (QTY[unit] ? fmt.unit(QTY[unit]) : unit);
 const unlockKind = (key) => t(`goals.unlock_kind.${slug(key)}`);
 const metricLabel = (k, label) => tOr(`goals.metric.${k}`, label);
 const fmtDate = (iso) => fmt.date(iso + 'T12:00:00', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -76,7 +88,7 @@ export function initMotivation({ app, toast, esc }) {
   const badge = (look) => (on ? badgeHtml(look) : '');
 
   // ------------------------------------------------------------------ the box --
-  const goalRing = (i, size = 64) => ring(i.pct, esc(metricLabel(i.metric, i.label)), `${num(i.value)} / ${num(i.target)} ${i.unit}`, size);
+  const goalRing = (i, size = 64) => ring(i.pct, esc(metricLabel(i.metric, i.label)), `${num(qVal(i.value, i.unit))} / ${num(qVal(i.target, i.unit))} ${esc(qUnit(i.unit))}`, size);
   const unlockText = (u) => `${esc(lookValue(u.key, u.value))} (${unlockKind(u.key)})`;
   function goalsHtml() {
     const g = data.goals, pr = data.progress, M = data.metrics;
@@ -94,7 +106,7 @@ export function initMotivation({ app, toast, esc }) {
     const has = Object.keys(g.week).length || Object.keys(g.month).length;
     const form = editing ? `<form class="mot-goals-form form">
         ${['week', 'month'].map(per => `<fieldset><legend>${per === 'week' ? t('goals.each_week') : t('goals.each_month')}</legend>
-          ${Object.entries(M).map(([k, m]) => `<label>${esc(metricLabel(k, m.label))}${m.unit ? ` (${m.unit})` : ''}<input type="number" min="0" step="any" name="${per}.${k}" value="${g[per][k] ?? ''}" placeholder="—"></label>`).join('')}
+          ${Object.entries(M).map(([k, m]) => `<label>${esc(metricLabel(k, m.label))}${m.unit ? ` (${esc(qUnit(m.unit))})` : ''}<input type="number" min="0" step="any" name="${per}.${k}" value="${g[per][k] == null ? '' : QTY[m.unit] ? unitInput(QTY[m.unit], g[per][k], 2) : g[per][k]}" placeholder="—"></label>`).join('')}
         </fieldset>`).join('')}
         <div class="row full"><button class="primary" type="submit">${t('goals.save')}</button><button type="button" data-mot="cancel">${t('goals.cancel')}</button>
         <span class="hint">${t('goals.empty_hint')}</span></div></form>` : '';
@@ -108,7 +120,7 @@ export function initMotivation({ app, toast, esc }) {
     return `<div class="mot-ach ${a.earned ? 'earned' : 'locked'} t-${a.tier}" title="${desc}">
       <i class="medal"></i><div><b>${esc(achName(a.id, a.name))}</b><small>${desc}</small>
       ${a.earned ? `<em>${t(`achievements.tier.${a.tier}`)} · ${fmtDate(a.earned.date)}</em>`
-        : p ? `<span class="bar"><span style="width:${p.pct}%"></span></span><em>${num(p.value)} / ${num(p.target)} ${esc(p.unit)}</em>` : ''}</div></div>`;
+        : p ? `<span class="bar"><span style="width:${p.pct}%"></span></span><em>${num(qVal(p.value, p.unit))} / ${num(qVal(p.target, p.unit))} ${esc(qUnit(p.unit))}</em>` : ''}</div></div>`;
   }
 
   function render() {
@@ -140,7 +152,10 @@ export function initMotivation({ app, toast, esc }) {
     const goals = { week: {}, month: {} };
     for (const inp of e.target.querySelectorAll('input[name]')) {
       const [per, k] = inp.name.split('.');
-      if (inp.value !== '' && Number(inp.value) > 0) goals[per][k] = Number(inp.value);
+      // typed in miles / feet: saved in km / m (an untouched field keeps its value)
+      const unit = data.metrics[k] && data.metrics[k].unit;
+      const v = QTY[unit] ? readUnitInput(QTY[unit], inp.value, data.goals[per][k], 2) : Number(inp.value);
+      if (inp.value !== '' && v > 0) goals[per][k] = v;
     }
     try { data = await send('PUT', '/api/motivation/goals', goals); editing = false; render(); toast(t('goals.saved')); }
     catch (err) { toast(err.message); }

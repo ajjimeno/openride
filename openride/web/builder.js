@@ -2,7 +2,7 @@
 // All three end in the server's normal route import (openride/builder.py), so what they make
 // rides like an imported GPX. Leaflet (vendor/leaflet, BSD-2-Clause) is loaded the first time
 // the builder opens; map tiles come through the local server's tile cache like the 3D view's.
-import { t, fmt, errorText, translateDom, onLanguageChange } from './i18n.js';
+import { t, fmt, errorText, translateDom, onLanguageChange, unitSystem } from './i18n.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,7 +78,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
       <aside class="bd-side">
         <h2 data-i18n="builder.title"></h2>
         <input id="bd-name" data-i18n-placeholder="builder.name_placeholder" maxlength="120">
-        <div class="bd-stats"><div><b id="bd-dist">0.0</b> km</div><div><b id="bd-gain">0</b> m ↑</div><div><b id="bd-max">–</b> <span data-i18n="builder.max"></span></div></div>
+        <div class="bd-stats"><div><b id="bd-dist">0.0</b> <span data-unit="distance">km</span></div><div><b id="bd-gain">0</b> <span data-unit="height">m</span> ↑</div><div><b id="bd-max">–</b> <span data-i18n="builder.max"></span></div></div>
         <canvas id="bd-profile"></canvas>
         <div id="bd-hover" class="hint">&nbsp;</div>
         <label class="bd-mode"><input type="checkbox" id="bd-roads" checked> <span data-i18n="builder.follow_roads"></span> <span class="hint" data-i18n="builder.follow_roads_off"></span></label>
@@ -123,7 +123,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     toast(t('builder.link.importing'), 30000);
     try {
       const j = await postJSON('/api/routes/link', { url, name: $('#link-name').value.trim() });
-      toast(t('builder.link.imported', { name: j.name, km: fmt.num(j.distance_m / 1000, 1), gain: Math.round(j.ascent_m) }));
+      toast(t('builder.link.imported', { name: j.name, dist: fmt.distance(j.distance_m), gain: fmt.elevation(j.ascent_m) }));
       $('#link-url').value = ''; $('#link-name').value = '';
       $('#link-row').classList.add('hidden');
       await loadRoutes(); selectRoute(j.id);
@@ -151,7 +151,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
       && (!q || `${c.name} ${c.from} ${c.country} ${c.region}`.toLowerCase().includes(q))).sort(by);
     $('#climbs-dialog tbody').innerHTML = list.map(c => `
       <tr data-id="${esc(c.id)}"><td><b>${esc(c.name)}</b></td><td>${esc(c.from)}</td><td>${esc(c.country)}<br><small class="hint">${esc(c.region)}</small></td>
-        <td>${fmt.num(c.length_km, 1)} km</td><td>${c.gain_m} m</td><td>${fmt.num(c.avg_grade, 1)}%</td>
+        <td>${fmt.distance(c.length_km * 1000)}</td><td>${fmt.elevation(c.gain_m)}</td><td>${fmt.num(c.avg_grade, 1)}%</td>
         <td>${c.route_id ? `<button data-act="pick">${t('builder.climbs.select')}</button>` : `<button class="primary" data-act="add">${t('builder.climbs.add')}</button>`}</td></tr>`).join('')
       || `<tr><td colspan="7" class="hint">${t('builder.climbs.none')}</td></tr>`;
   }
@@ -167,7 +167,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     toast(t('builder.climbs.building', { name: c.name, from: c.from }), 30000);
     try {
       const j = await postJSON(`/api/climbs/${encodeURIComponent(c.id)}`, {});
-      toast(t('builder.climbs.added', { name: j.name, km: fmt.num(j.distance_m / 1000, 1), gain: Math.round(j.ascent_m) }));
+      toast(t('builder.climbs.added', { name: j.name, dist: fmt.distance(j.distance_m), gain: fmt.elevation(j.ascent_m) }));
       await loadRoutes(); selectRoute(j.id); loadClimbs();
     } catch (err) { toast(err.message, 9000); b.disabled = false; b.textContent = t('builder.climbs.add'); }
   };
@@ -236,7 +236,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     $('#bd-status').textContent = errs.length ? t('builder.routing_failed', { count: legs.filter(g => g.error).length, error: errs[0] }) : '';
     let d = 0;
     for (let i = 1; i < st.track.length; i++) d += haversine(st.track[i - 1], st.track[i]);
-    $('#bd-dist').textContent = fmt.num(d / 1000, 1);
+    $('#bd-dist').textContent = fmt.value('distance', d, 1);
     $('#bd-save').disabled = st.track.length < 2 || d < 50;
     clearTimeout(previewTimer);
     gradLayer.clearLayers();
@@ -252,8 +252,8 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
       if (n !== previewN || track !== st.track) return;
       st.preview = p;
       p.grades = grades(p.points);
-      $('#bd-dist').textContent = fmt.num(p.distance_m / 1000, 1);
-      $('#bd-gain').textContent = p.has_elevation ? Math.round(p.ascent_m) : '?';
+      $('#bd-dist').textContent = fmt.value('distance', p.distance_m, 1);
+      $('#bd-gain').textContent = p.has_elevation ? fmt.value('height', p.ascent_m) : '?';
       $('#bd-max').textContent = p.has_elevation ? `${Math.max(0, ...p.grades).toFixed(0)}%` : '–';
       if (!p.has_elevation) $('#bd-status').textContent = t('builder.no_elevation');
       drawGradient(p); drawProfile();
@@ -296,8 +296,8 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
       g.beginPath(); g.moveTo(x(pts[i - 1][3]), H - 14); g.lineTo(x(pts[i - 1][3]), y(eles[i - 1])); g.lineTo(x(pts[i][3]), y(eles[i])); g.lineTo(x(pts[i][3]), H - 14); g.fill();
     }
     g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '10px system-ui';
-    g.fillText(`${Math.round(hi)} m`, 6, 10); g.fillText(`${Math.round(lo)} m`, 6, H - 3);
-    g.textAlign = 'right'; g.fillText(`${fmt.num(L_ / 1000, 1)} km`, W - 4, H - 3);
+    g.fillText(fmt.elevation(hi), 6, 10); g.fillText(fmt.elevation(lo), 6, H - 3);
+    g.textAlign = 'right'; g.fillText(fmt.distance(L_), W - 4, H - 3);
     if (hover >= 0) {
       g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(x(pts[hover][3]), 0); g.lineTo(x(pts[hover][3]), H - 14); g.stroke();
     }
@@ -310,7 +310,16 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     const q = p.points[i];
     drawProfile(i);
     hoverMark.setLatLng([q[0], q[1]]).addTo(map);
-    $('#bd-hover').textContent = `${fmt.num(q[3] / 1000, 2)} km · ${Math.round(q[2])} m · ${fmt.num(p.grades[i], 1)}%`;
+    $('#bd-hover').textContent = `${fmt.distance(q[3], 2)} · ${fmt.elevation(q[2])} · ${fmt.num(p.grades[i], 1)}%`;
+  }
+
+  // the map's scale bar in the chosen units
+  let scaleCtl = null;
+  function setScale() {
+    if (!map) return;
+    if (scaleCtl) scaleCtl.remove();
+    const imperial = unitSystem() === 'imperial';
+    scaleCtl = L.control.scale({ position: 'bottomleft', metric: !imperial, imperial }).addTo(map);
   }
 
   async function ensureMap() {
@@ -327,7 +336,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     (layers[pick] || Object.values(layers)[0]).addTo(map);
     L.control.layers(layers, null, { position: 'topright' }).addTo(map);
     map.on('baselayerchange', (e) => localStorage.setItem('openride.builder.layer', e.name));
-    L.control.scale({ position: 'bottomleft' }).addTo(map);
+    setScale();
     legLayer = L.layerGroup().addTo(map);
     gradLayer = L.layerGroup().addTo(map);
     markers = L.layerGroup().addTo(map);
@@ -389,7 +398,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     try {
       const j = await postJSON('/api/builder/save', { name, track: st.track, waypoints: st.wps.map(w => [w.lat, w.lon, w.mode]) });
       st.saved = true;
-      toast(t('builder.saved', { name: j.name, km: fmt.num(j.distance_m / 1000, 1), gain: Math.round(j.ascent_m) }));
+      toast(t('builder.saved', { name: j.name, dist: fmt.distance(j.distance_m), gain: fmt.elevation(j.ascent_m) }));
       close(true);
       st.wps = []; st.undo = []; st.redo = []; $('#bd-name').value = ''; refresh();
       await loadRoutes(); selectRoute(j.id);
@@ -404,8 +413,12 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     else if (k === 'escape') close();
   });
 
-  // a new language: the climb list's buttons and the builder's status draw again
-  onLanguageChange(() => { if (!dlg.classList.contains('hidden')) renderClimbs(); if (map && !$('#builder').classList.contains('hidden')) refresh(); });
+  // a new language or units: the climb list and the builder's numbers draw again
+  onLanguageChange(() => {
+    if (!dlg.classList.contains('hidden')) renderClimbs();
+    setScale();
+    if (map && !$('#builder').classList.contains('hidden')) refresh();   // the stats and the profile come back in the new units
+  });
 
   // for the browser smoke test and the console
   return {

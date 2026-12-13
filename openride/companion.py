@@ -422,10 +422,12 @@ class Companion:
     def state(self) -> dict:
         """What a phone shows: the ride's numbers, the workout, the race or group around you."""
         core, s = self.core, self.core.session
+        # units: the rider's choice ("auto" = the phone's locale); the numbers stay metric
+        units = core.settings.units
         if s is None:
-            return {"type": "idle", "rider": core.settings.rider_name.strip() or "Rider"}
+            return {"type": "idle", "rider": core.settings.rider_name.strip() or "Rider", "units": units}
         snap = s.snapshot()
-        out = {"type": "state", **{k: snap.get(k) for k in STATE_KEYS}}
+        out = {"type": "state", **{k: snap.get(k) for k in STATE_KEYS}, "units": units}
         w = snap.get("workout")
         if w:
             out["workout"] = {k: w.get(k) for k in WORKOUT_KEYS if k in w}

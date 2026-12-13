@@ -284,7 +284,7 @@ export function initTraining({ app, toast, esc, fmtTime, startRide, showActivity
       if (mx == null) return;
       const i = Math.max(0, Math.min(wk.length - 1, Math.floor((mx - L) / slot))), w = wk[i];
       tip(g, L + i * slot + slot / 2, T, [t('progress.weeks.week_of', { date: fmtDay(w.week) }), t('progress.weeks.tip_rides', { count: w.rides, time: hours(w.seconds) }),
-        t('progress.weeks.tip_dist', { km: fmt.num(w.distance_m / 1000, 0), m: fmt.int(w.climbed_m) }), `TSS ${w.tss}`], W);
+        t('progress.weeks.tip_dist', { dist: fmt.distance(w.distance_m, 0), climb: fmt.elevation(w.climbed_m) }), `TSS ${w.tss}`], W);
     };
     paint(null); hover(cv, paint);
   }
@@ -302,7 +302,7 @@ export function initTraining({ app, toast, esc, fmtTime, startRide, showActivity
   function weeksTable() {
     const wk = data.weekly.slice(-6).reverse();
     return `<table class="iv tr-table"><tr><th>${t('progress.weeks.col_week')}</th><th>${t('progress.weeks.col_rides')}</th><th>${t('progress.weeks.col_time')}</th><th>${t('progress.weeks.col_distance')}</th><th>TSS</th><th>${t('progress.weeks.col_climbing')}</th></tr>
-      ${wk.map(w => `<tr><td>${fmtDay(w.week)}</td><td>${w.rides}</td><td>${hours(w.seconds)}</td><td>${fmt.km(w.distance_m, 1)}</td><td>${w.tss}</td><td>${fmt.int(w.climbed_m)} m</td></tr>`).join('')}</table>`;
+      ${wk.map(w => `<tr><td>${fmtDay(w.week)}</td><td>${w.rides}</td><td>${hours(w.seconds)}</td><td>${fmt.distance(w.distance_m, 1)}</td><td>${w.tss}</td><td>${fmt.elevation(w.climbed_m)}</td></tr>`).join('')}</table>`;
   }
 
   // ------------------------------------------------------------------ plan --

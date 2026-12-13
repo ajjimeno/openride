@@ -34,6 +34,9 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * languages: switches to Español in the Rider tab (no reload), opens every tab, the workout
     editor and a short ride, checks the text is Spanish and no translation key shows, then
     switches back to English
+  * units: switches to imperial in the Rider tab (no reload), sees miles / mph / lb in the HUD
+    labels, the ride history and the weight fields, saves the untouched form and finds the
+    weights still exactly the same kg, then switches back to metric
   * phone companion: turns it on in the Rider tab (listening on 127.0.0.1 only here, so no
     firewall prompt), pairs a second, phone-sized page through the QR code's URL, shifts a gear
     and pauses / resumes from the phone and sees it on the desktop HUD, ends the ride from the phone
@@ -289,7 +292,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
     try:
         wait_http(base + "/")
         # no OpenStreetMap downloads from CI: they are slow and the public servers are shared
-        urllib.request.urlopen(urllib.request.Request(base + "/api/settings", data=json.dumps({"scenery_from_osm": False, "language": "en"}).encode(),
+        urllib.request.urlopen(urllib.request.Request(base + "/api/settings", data=json.dumps({"scenery_from_osm": False, "language": "en", "units": "metric"}).encode(),
                                                       method="PUT", headers={"Content-Type": "application/json"}))
         samples = sorted((ROOT / "samples").glob("*.gpx"))
         for g in samples:
@@ -398,6 +401,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await builder_step(b, shots)
         await companion_step(b, shots)
         await i18n_step(b, shots)
+        await units_step(b, shots)
         await backup_step(b, workdir, shots, len(samples))
         return b.errors
     except Exception:
@@ -1047,6 +1051,38 @@ async def i18n_step(b: Browser, shots: Path | None) -> None:
     await b.until("document.documentElement.lang === 'en' && document.querySelector('nav [data-tab=routes]').textContent.includes("
                   f"{json.dumps(en['menu.routes'])})", 15, "the page back in English")
     print(f"  languages: switched to Español without reloading ({len(nav)} tabs, workout editor, HUD, summary), and back")
+async def units_step(b: Browser, shots: Path | None) -> None:
+    """Imperial from the Rider tab: the open views switch without reloading, weight fields show
+    lb, and saving an untouched form keeps the kg exactly; then back to metric."""
+    set_units = """document.querySelector('[data-tab=settings]').click();
+      const f = document.querySelector('#settings-form'); f.elements.units.value = %s;
+      f.querySelector('button[type=submit]').click();"""
+    before = await b.js("return (await (await fetch('/api/settings')).json());")
+    await b.js("window.__boot = performance.timeOrigin;")
+    await b.js(set_units % "'imperial'")
+    await b.until("document.querySelector('#hud [data-unit=speed]').textContent === 'mph'", 15, "mph on the HUD")
+    assert await b.js("return window.__boot === performance.timeOrigin;"), "switching units reloaded the page"
+    await b.until("document.querySelector('#settings-form [name=rider_weight_kg]') && document.querySelector('#settings-form').textContent.includes('(lb)')",
+                  10, "the weight in lb")
+    shown = await b.js("return document.querySelector('#settings-form [name=rider_weight_kg]').value;")
+    assert abs(float(shown) - before["rider_weight_kg"] / 0.45359237) < 0.06, f"rider weight shown as {shown} lb"
+    await b.js("document.querySelector('nav [data-tab=activities]').click();")
+    await b.until("/\\d mi\\b/.test(document.querySelector('#activity-list').innerText)", 10, "ride history in miles",
+                  diag="document.querySelector('#activity-list').innerText.slice(0, 300)")
+    if shots:
+        await b.shot(shots / "units-imperial-activities.png")
+    # save the form untouched: the kg don't drift through lb
+    await b.js("document.querySelector('[data-tab=settings]').click(); document.querySelector('#settings-form button[type=submit]').click();")
+    await asyncio.sleep(1)
+    after = await b.js("return (await (await fetch('/api/settings')).json());")
+    assert after["units"] == "imperial", after["units"]
+    assert (after["rider_weight_kg"], after["bike_weight_kg"]) == (before["rider_weight_kg"], before["bike_weight_kg"]), \
+        f"weights drifted: {before['rider_weight_kg']}/{before['bike_weight_kg']} -> {after['rider_weight_kg']}/{after['bike_weight_kg']}"
+    await b.js(set_units % "'metric'")
+    await b.until("document.querySelector('#hud [data-unit=speed]').textContent === 'km/h'", 15, "km/h on the HUD again")
+    print(f"  units: imperial without reloading (HUD, ride history, {float(shown):.1f} lb), weights kept exactly, and back to metric")
+
+
 async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: int) -> None:
     """Download a backup in the UI, restore it into a fresh openride, see the rides and routes."""
     downloads = workdir / "downloads"
