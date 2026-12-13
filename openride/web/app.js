@@ -8,6 +8,7 @@ import { mountLookEditor, kitLook, normalizeLook } from './look.js';
 import { mountRiderPreview } from './rider.js';
 import { initBuilder } from './builder.js';
 import { initWorkoutEditor } from './workout-editor.js';
+import { initMotivation } from './motivation.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -62,6 +63,7 @@ function onMessage(m) {
         world.setState(m);
         if (m.race && race.active) race.onView(m.race, m); else world.setGroup(m.group);
         pacers.onState(m);
+        motivation.onState(m);
         updateHud(m);
       }
       break;
@@ -88,6 +90,7 @@ $$('nav button').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'activities') loadActivities();
   if (b.dataset.tab === 'events') race.loadEvents();
   if (b.dataset.tab === 'progress') training.open();
+  if (b.dataset.tab === 'settings') motivation.open();
   if (b.dataset.tab === 'workouts') training.refreshToday();
 });
 const RIDE_TABS = new Set(['routes', 'workouts', 'group']);
@@ -455,6 +458,7 @@ const FIELDS = [
   ['scenery_from_osm', 'Buildings, guardrails, bridges and road widths (OpenStreetMap)', 'check'],
   ['accounts_url', 'openride accounts address (empty: no online account)', 'url'],
   ['training_enabled', 'Training & progress: Progress tab, FTP estimates and training plans', 'check'],
+  ['motivation_enabled', 'Goals & achievements: weekly / monthly goals, achievements and the looks they unlock', 'check'],
 ];
 
 async function loadSettings() {
@@ -505,6 +509,7 @@ async function loadSettings() {
   refreshStrava();
   refreshAccount();
   training.configure(app.settings);
+  motivation.attachEditor(lookEditor); motivation.configure(app.settings);
 }
 $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
@@ -519,6 +524,8 @@ $('#settings-form').onsubmit = async (e) => {
   street.configure(app.settings);
   toast('Saved');
   training.configure(app.settings);
+  if (app.settings.look) { app.look = normalizeLook(app.settings.look); applyLook(app.look); }   // locked choices are not taken on
+  motivation.configure(app.settings);
   const imageryChanged = before[0] !== app.settings.imagery_provider || before[1] !== app.settings.cesium_ion_token;
   if (q !== quality || imageryChanged) setTimeout(() => location.reload(), 400);
 };
@@ -974,6 +981,7 @@ function showSummary(m) {
     ${race.summaryBlock(s)}
     ${pacers.summaryBlock(s)}
     ${training.summaryBlock(s, m.activity_id)}
+    ${motivation.summaryBlock(s, m.activity_id)}
     ${statsGrid(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
@@ -1003,7 +1011,7 @@ function updateGroupPanel(s) {
   const draft = s.draft >= 3 ? `<div class="draft" title="Air drag saved by riding behind others">Sheltered: −${s.draft}% air drag</div>` : '';
   el.innerHTML = draft + rows.slice(from, from + 7).map(r => `<div class="gr${r.me ? ' me' : ''}">
     ${r.me ? `<i style="background:${myKit()}"></i>` : kitDot(r.id, r.look)}
-    <span class="n">${esc(r.name)}</span>
+    <span class="n">${esc(r.name)}${motivation.badge(r.me ? app.look : r.look)}</span>
     <span class="g ${r.gap_m > 0 ? 'ahead' : r.gap_m < 0 ? 'behind' : ''}">${r.me ? '' : fmtGapM(r.gap_m)}</span>
     <span class="w">${(r.wkg || 0).toFixed(1)} W/kg</span></div>`).join('');
 }
@@ -1043,7 +1051,7 @@ function renderGroup() {
       : 'in the menu';
     const join = !me && r.route_id && r.state !== 'menu' && r.state !== 'finished'
       ? `<button data-ride-with="${esc(r.id)}">Ride with ${esc(r.name)}</button>` : '';
-    return `<div class="gr">${kitDot(r.id, r.look)}<span class="n">${esc(r.name)}${me ? ' (you)' : ''}</span><span class="s">${where}</span>${join}</div>`;
+    return `<div class="gr">${kitDot(r.id, r.look)}<span class="n">${esc(r.name)}${motivation.badge(me ? app.look : r.look)}${me ? ' (you)' : ''}</span><span class="s">${where}</span>${join}</div>`;
   }).join('');
 }
 
@@ -1102,11 +1110,12 @@ const tileInfo = fetch('/api/tiles').then(r => r.json()).then(t => {
 }).catch(() => {});
 const pacers = initPacers({ world, send, toast, app });
 const training = initTraining({ app, toast, esc, fmtTime, startRide, showActivity, drawWorkout });
+const motivation = initMotivation({ app, toast, esc });   // goals & achievements
 const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, loadRoutes, selectRoute,
   outAndBack, fmtTime });
 const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, race, pacers, builder, workoutEditor, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, race, pacers, builder, workoutEditor, motivation, mockRace: (o) => race.mockRace(o) };
 connectWs();
 await Promise.all([loadRoutes(), loadWorkouts(), loadSettings(), refreshGroup(), tileInfo]);
 updateSelection();

@@ -1,0 +1,55 @@
+/* Goals & achievements (motivation.js): the Rider tab box, the post-ride block, the in-ride toast,
+   the locks in "Your look" and name badges. */
+.mot-box { margin-bottom: 14px; }
+.mot-head { display: flex; align-items: baseline; gap: 12px; }
+.mot-head h3 { margin: 0 0 6px; }
+.mot-intro { background: rgba(255,255,255,.05); border-radius: 10px; padding: 8px 12px; }
+.mot-intro button { margin-left: 8px; }
+.mot-goals { margin: 4px 0 8px; }
+.mot-period h4 { margin: 8px 0 4px; font-size: .95rem; }
+.mot-rings { display: flex; gap: 14px; flex-wrap: wrap; }
+.mot-ring { display: flex; flex-direction: column; align-items: center; min-width: 78px; text-align: center; }
+.mot-ring svg .bg { fill: none; stroke: rgba(255,255,255,.1); stroke-width: 6; }
+.mot-ring svg .fg { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; }
+.mot-ring.done svg .fg { stroke: #2ecc71; }
+.mot-ring svg text { fill: var(--fg); font-size: 12px; font-weight: 600; }
+.mot-ring b { font-size: .8rem; font-weight: 600; }
+.mot-ring small { color: var(--dim); font-size: .72rem; }
+.mot-streak { margin: 8px 0; font-size: .9rem; }
+.mot-goals-form fieldset { border: 1px solid rgba(255,255,255,.1); border-radius: 10px; display: flex; gap: 10px; flex-wrap: wrap; }
+.mot-goals-form fieldset label { width: 120px; }
+.mot-goals-form legend { color: var(--dim); font-size: .85rem; }
+.mot-grid, .mot-recent { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 4px 0 8px; }
+.mot-ach { display: flex; gap: 8px; align-items: flex-start; background: rgba(255,255,255,.04); border-radius: 10px; padding: 7px 9px; }
+.mot-ach > div { display: flex; flex-direction: column; min-width: 0; }
+.mot-ach b { font-size: .88rem; }
+.mot-ach small { color: var(--dim); font-size: .74rem; line-height: 1.25; }
+.mot-ach em { font-style: normal; color: var(--dim); font-size: .72rem; margin-top: 2px; }
+.mot-ach.locked { opacity: .55; }
+.mot-ach .bar { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); margin-top: 4px; overflow: hidden; }
+.mot-ach .bar span { display: block; height: 100%; background: var(--accent); }
+.medal { flex: none; display: inline-block; width: 18px; height: 18px; border-radius: 50%; margin-top: 1px; background: #666;
+  box-shadow: inset 0 0 0 3px rgba(255,255,255,.25); }
+.t-bronze .medal { background: #b0703a; }
+.t-silver .medal { background: #b8c0c8; }
+.t-gold .medal { background: #e0b52e; }
+.mot-ach.locked .medal { background: #3b414b; }
+.mot-all summary { cursor: pointer; color: var(--dim); margin: 4px 0; }
+.mot-all h4 { margin: 10px 0 2px; font-size: .9rem; }
+.mot-unlocks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .8rem; color: var(--dim); }
+.mot-unlocks .on { color: var(--fg); }
+.mot-sum h3 { margin: 12px 0 4px; font-size: 1rem; }
+.mot-sum-goals { display: flex; align-items: center; gap: 14px; margin: 8px 0; color: var(--dim); font-size: .85rem; }
+/* in a ride: small, top centre under the metrics, never in the way of clicks */
+#mot-toast { position: fixed; top: 92px; left: 50%; transform: translate(-50%, -8px); opacity: 0; pointer-events: none; z-index: 30;
+  background: rgba(14,17,22,.78); color: #fff; border-radius: 999px; padding: 6px 14px; font-size: .9rem;
+  display: flex; align-items: center; gap: 8px; transition: opacity .4s, transform .4s; }
+#mot-toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* "Your look": locked choices and the extras */
+.look-editor .look-locks { grid-column: 1 / -1; margin: 0; }
+.look-editor label.extra[hidden] { display: none; }
+/* a name badge next to a rider's name */
+.mot-badge { display: inline-block; font-size: .64rem; font-weight: 700; line-height: 1; padding: 2px 4px; border-radius: 4px;
+  vertical-align: 1px; background: rgba(255,255,255,.16); color: #fff; letter-spacing: .02em; }
+.mot-badge.b-everest, .mot-badge.b-winner, .mot-badge.b-globe { background: #b8901c; }
+.mot-badge.b-podium, .mot-badge.b-climber { background: #8a5a2c; }

@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, SKIN_TONES, normalizeLook, kitLook } from './look.js';
 import { bodyGeometry, hairGeometry, BONE_NAMES, BIND, B as BONE, REST, LUMBAR } from './rider-body.js';
+import { drawJerseyExtra, drawHelmetDesign, applyFinish } from './look-extras.js';   // unlockables
 
 const V3 = THREE.Vector3;
 export const DETAILS = ['high', 'medium', 'low'];
@@ -438,7 +439,7 @@ function drawJersey(g, L, W, H) {
     gr.addColorStop(0, c2); gr.addColorStop(1, c1);
     g.fillStyle = gr; g.fillRect(0, 0, W, Y(HEM));
     g.fillStyle = c3; g.fillRect(0, Y(0.62), W, 0.02 * H);
-  }
+  } else drawJerseyExtra(g, pat, [c1, c2, c3], W, Y(HEM), H);
   g.fillStyle = c2; g.fillRect(0, 0, W, 0.035 * H);                             // collar
   g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(W / 2 - 1, Y(0.98), 2, Y(0.42) - Y(0.98));   // zip
   g.fillStyle = 'rgba(0,0,0,0.16)';                                              // back pockets
@@ -514,6 +515,7 @@ function drawHelmet(c, L) {
   g.fillStyle = L.helmet.color; g.fillRect(0, 0, w, h);
   g.fillStyle = L.jersey.colors[1];
   g.fillRect(0, 0, w * 0.1, h); g.fillRect(w * 0.9, 0, w * 0.1, h);          // a stripe round the rim
+  drawHelmetDesign(g, L, w, h);
   g.fillStyle = '#1b1d22';
   if (L.helmet.shape === 'road') {
     for (const [u, v0, v1] of [[0.5, 0.18, 0.62], [0.41, 0.2, 0.58], [0.59, 0.2, 0.58], [0.32, 0.26, 0.55], [0.68, 0.26, 0.55], [0.5, 0.7, 0.86], [0.4, 0.68, 0.82], [0.6, 0.68, 0.82]]) {
@@ -615,7 +617,7 @@ function wheelParts(kind, rear, hi) {
   const tp = [];
   for (let i = 0; i <= 14; i++) { const a = -2.3 + i / 14 * 4.6; tp.push([WHEEL_R - 0.0135 + Math.cos(a) * 0.0135, Math.sin(a) * 0.0128]); }
   P.push(['tyre', lathe(tp, seg)]);
-  const depth = kind === 'shallow' ? 0.028 : 0.058, w = kind === 'shallow' ? 0.0115 : 0.0135, rb = WHEEL_R - 0.024;
+  const depth = kind === 'shallow' ? 0.028 : kind === 'ultradeep' ? 0.085 : 0.058, w = kind === 'shallow' ? 0.0115 : 0.0135, rb = WHEEL_R - 0.024;
   P.push([kind === 'shallow' ? 'alloy' : 'carbon', lathe([[rb, -w * 0.75], [rb - 0.004, -w], [rb - depth * 0.45, -w * 0.97], [rb - depth * 0.85, -w * 0.7], [rb - depth, -w * 0.2],
     [rb - depth, w * 0.2], [rb - depth * 0.85, w * 0.7], [rb - depth * 0.45, w * 0.97], [rb - 0.004, w], [rb, w * 0.75], [rb + 0.002, 0], [rb, -w * 0.75]], seg)]);
   // hub
@@ -803,7 +805,7 @@ function materials(detail, L) {
     roughness(roughTex.image, L); roughTex.needsUpdate = true;
     drawHelmet(helmetTex.image, L); helmetTex.needsUpdate = true;
     drawShoe(shoeTex.image, L); shoeTex.needsUpdate = true;
-    M.frame.color.set(L.bike.frame); M.tape.color.set(L.bike.tape);
+    M.frame.color.set(L.bike.frame); M.tape.color.set(L.bike.tape); applyFinish(M.frame, L);
     const lens = LENS[L.glasses] || LENS.dark;
     M.lens.color.setHex(lens.color); M.lens.metalness = lens.metalness; M.lens.roughness = lens.roughness;
     M.lens.transparent = !!lens.transparent || M.lens.userData.faded; M.lens.opacity = lens.opacity ?? 1;
