@@ -83,3 +83,21 @@ def test_road_gap_wraps_on_loops(tmp_path):
       console.log(JSON.stringify([L.roadGap(1000, 4000, 3000), L.roadGap(4010, 1000, 3000), L.roadGap(5900, 4000, 3000),
         L.roadGap(2600, 4000, 3000), L.roadGap(1000, 4000, 0), L.roadGap(4500, 4000)]));""")
     assert out == [0, 10, -1100, 1600 - 3000, -3000, 500]
+
+
+def test_low_detail_colours_keep_the_unlockables(tmp_path):
+    """Distant (low detail) riders have one flat colour per part: an unlockable jersey pattern
+    reads as its average colour, chrome / gold frames and the gold helmet keep their colour."""
+    shutil.copy(WEB / "look-extras.js", tmp_path / "extras.mjs")
+    (tmp_path / "t.mjs").write_text("""import { flatColors } from './extras.mjs';
+      const L = (pattern, finish, design) => ({ jersey: { pattern, colors: ['#ffffff', '#d7263d', '#111111'] },
+        bike: { frame: '#d11f2f', finish }, helmet: { color: '#ffffff', design } });
+      console.log(JSON.stringify([flatColors(L('panels', 'gloss', 'classic')), flatColors(L('polka', 'chrome', 'gold')),
+        flatColors(L('stars', 'gold', 'stripe'))]));""")
+    r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    plain, polka, stars = json.loads(r.stdout)
+    assert plain == {"jersey": "#ffffff", "frame": "#d11f2f", "helmet": "#ffffff"}
+    assert polka["jersey"] == "#f3bec5" and polka["helmet"] == "#d4a937"
+    assert polka["frame"] not in ("#d11f2f", "#dfe3e8")            # chrome: mostly the tint
+    assert stars["frame"] == "#d4a937" and stars["helmet"] == "#ffffff"

@@ -82,13 +82,16 @@ export function applyFinish(mat, L) {
 }
 
 // The colours the low-detail rider (rider.js, distant riders: one flat colour per part) uses
-// for the frame and helmet, so chrome, gold and a gold helmet still read from afar.
+// for the jersey, frame and helmet: an unlockable pattern's average colour (how it reads from
+// afar), chrome and gold frames, the gold helmet.
+const COVER = { polka: 0.3, pinstripe: 0.12, split: 0.45, stars: 0.2 };   // share of the second colour
 const hex = (c) => { const m = /^#([0-9a-f]{6})$/i.exec(c || ''); return m ? parseInt(m[1], 16) : 0x888888; };
 const mixHex = (a, b, t) => '#' + [16, 8, 0].map(sh => Math.round(((hex(a) >> sh) & 255) * (1 - t) + ((hex(b) >> sh) & 255) * t)
   .toString(16).padStart(2, '0')).join('');
 export function flatColors(L) {
   const f = FINISH[L.bike.finish] || FINISH.gloss;
-  return { frame: f.tint ? mixHex(L.bike.frame, f.tint, f.mix) : L.bike.frame,
+  const [c1, c2] = L.jersey.colors, cover = COVER[L.jersey.pattern] || 0;
+  return { jersey: cover ? mixHex(c1, c2, cover) : c1, frame: f.tint ? mixHex(L.bike.frame, f.tint, f.mix) : L.bike.frame,
            helmet: L.helmet.design === 'gold' ? '#d4a937' : L.helmet.color };
 }
 

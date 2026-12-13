@@ -995,7 +995,7 @@ const paintCell = (g, name) => { const [u, v] = cell(name); return paint(g, u, v
 const LOW_MATS = new Map();
 function lowMaterial(L) {
   const flat = flatColors(L);
-  const cols = { jersey: L.jersey.colors[0], jersey2: L.jersey.colors[1], shorts: L.shorts === 'matched' ? L.jersey.colors[0] : SHORTS_BLACK,
+  const cols = { jersey: flat.jersey, jersey2: L.jersey.colors[1], shorts: L.shorts === 'matched' ? L.jersey.colors[0] : SHORTS_BLACK,
     skin: SKIN_TONES[L.skin], helmet: flat.helmet, frame: flat.frame, dark: '#16171a', grey: '#8d9299', sock: L.socks.color, shoe: L.shoes, tape: L.bike.tape };
   const key = PAL.map(k => cols[k]).join('');
   let m = LOW_MATS.get(key);
