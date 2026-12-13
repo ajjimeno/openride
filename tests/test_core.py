@@ -366,6 +366,42 @@ def test_trainer_updates_on_shift_and_grade_changes(tmp_path):
     asyncio.run(go())
 
 
+
+def test_a_slow_trainer_never_holds_up_the_ride(tmp_path):
+    """A trainer that takes seconds to confirm a write must not stall the ride loop (the
+    physics step caps dt at 1 s, so a stall would lose distance); the next command waits for
+    the one in flight and then carries whatever is wanted by then."""
+    import time
+    sess = _shifting_session(tmp_path)
+    sent, release = [], None
+
+    class SlowTr:
+        controllable, state = True, "connected"
+        async def set_grade(self, g, crr, cw):
+            sent.append(g)
+            await release.wait()
+        def observe_ride(self, *a):
+            pass
+    sess.devices.devices["trainer"] = SlowTr()
+    sess.state = "riding"
+    sess.devices.readings = lambda: {"power": 200, "cadence": 85, "hr": 0}
+
+    async def go():
+        nonlocal release
+        release = asyncio.Event()
+        t0 = time.monotonic()
+        await sess._drive_trainer()
+        assert time.monotonic() - t0 < 0.5 and len(sent) == 1      # returned while it is in flight
+        sess.shift(+1)
+        await sess._drive_trainer()
+        assert len(sent) == 1                                     # busy: the shift waits its turn
+        release.set()
+        await asyncio.sleep(0)
+        await sess._drive_trainer()
+        assert len(sent) == 2 and sent[1] > sent[0]              # then goes out, harder
+        await sess.stop()
+    asyncio.run(go())
+
 def test_samples_record_the_gear(tmp_path):
     sess = _shifting_session(tmp_path)
     sess.state = "riding"

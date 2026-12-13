@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("openride.session")
 
 TICK_S = 0.25
+WRITE_WAIT_S = 0.1   # longest a trainer write may hold up a tick (the rest runs in the background)
 # rolling resistance relative to smooth tarmac
 SURFACE_CRR = {"paved": 1.0, "gravel": 2.6, "cobbles": 2.0}
 # Virtual gears: 24 ratios (chainring/cog), the same table as Zwift's virtual shifting
@@ -92,6 +93,7 @@ class RideSession:
         # pacers (pacer.py): computer riders holding a target beside you, None when off
         self.pacers: Optional["PacerGroup"] = None
         self._task: Optional[asyncio.Task] = None
+        self._trainer_write: Optional[asyncio.Task] = None   # the trainer command in flight
         self._last_sample = 0.0
         self._last_ele = route.at(0).ele
         self._sent_grade: Optional[tuple[float, int, float]] = None   # (grade, gear, cw) last sent
@@ -113,6 +115,8 @@ class RideSession:
             self.state = "paused"
 
     async def stop(self) -> Optional[str]:
+        if self._trainer_write is not None and not self._trainer_write.done():
+            self._trainer_write.cancel()
         if self._task:
             self._task.cancel()
             try:
@@ -358,8 +362,8 @@ class RideSession:
             if not info.get("done"):
                 erg = target if self.workout_erg else None
         if erg is not None:
-            if self._sent_erg is None or abs(self._sent_erg - erg) >= 2:
-                await tr.set_target_power(erg)
+            if (self._sent_erg is None or abs(self._sent_erg - erg) >= 2) \
+                    and await self._write(lambda: tr.set_target_power(erg)):
                 self._sent_erg, self._sent_grade = erg, None
             return
         g, crr, cw = self.trainer_params(self.route.at(self.distance).grade)
@@ -371,8 +375,25 @@ class RideSession:
         if last is None or last[1] != self.gear \
                 or ((abs(g - last[0]) >= 0.1 or abs(cw - last[2]) >= 0.02) and since >= 0.5) \
                 or (g != last[0] and since >= 1.0) or since > 5.0:
-            await tr.set_grade(g, crr, cw)
-            self._sent_grade, self._sent_at, self._sent_erg = (g, self.gear, cw), now, None
+            if await self._write(lambda: tr.set_grade(g, crr, cw)):
+                self._sent_grade, self._sent_at, self._sent_erg = (g, self.gear, cw), now, None
+
+    async def _write(self, command) -> bool:
+        """Send one trainer command without holding up the ride. A trainer can take up to
+        3 s to confirm a write; the ride loop waits at most WRITE_WAIT_S and the write carries on
+        in the background. While one is in flight no other is started (False: try again on a
+        later tick, with whatever is wanted by then)."""
+        if self._trainer_write is not None and not self._trainer_write.done():
+            return False
+
+        async def run():
+            try:
+                await command()
+            except Exception:
+                log.exception("trainer write failed")
+        self._trainer_write = asyncio.create_task(run())
+        await asyncio.wait({self._trainer_write}, timeout=WRITE_WAIT_S)
+        return True
 
     # --------------------------------------------------------- reporting --
     def snapshot(self) -> dict:
