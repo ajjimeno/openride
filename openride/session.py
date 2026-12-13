@@ -101,6 +101,7 @@ class RideSession:
         self._sent_grade: Optional[tuple[float, int, float]] = None   # (grade, gear, cw) last sent
         self._sent_at = 0.0
         self._sent_erg: Optional[float] = None
+        self._trainer_key: Optional[tuple[int, int]] = None   # (which trainer, its connection)
         self.erg_ease = ErgEase()   # eases ERG when cadence drops (see erg.py)
         self.clock: Callable[[], float] = time.monotonic   # trainer timing (tests step it)
 
@@ -370,6 +371,9 @@ class RideSession:
         if tr is None or not tr.controllable or tr.state != "connected" or self.state != "riding":
             return
         now = self.clock()
+        key = (id(tr), getattr(tr, "epoch", 0))
+        if key != self._trainer_key:    # another trainer, or this one reconnected: it knows nothing
+            self._trainer_key, self._sent_grade, self._sent_erg = key, None, None
         erg = self.erg_watts if self.mode == "erg" else None
         if self.workout is not None:
             target, info = self.workout_target()
@@ -378,9 +382,10 @@ class RideSession:
         r = self.devices.readings()
         erg = self.erg_ease.update(erg, r.get("cadence", 0.0), r.get("power", 0.0), now, self.settings)
         if erg is not None:
-            if (self._sent_erg is None or abs(self._sent_erg - erg) >= 2) \
+            # on a change, and every 5 s anyway (a trainer may have dropped ERG)
+            if (self._sent_erg is None or abs(self._sent_erg - erg) >= 2 or now - self._sent_at > 5.0) \
                     and await self._write(lambda: tr.set_target_power(erg)):
-                self._sent_erg, self._sent_grade = erg, None
+                self._sent_erg, self._sent_grade, self._sent_at = erg, None, now
             return
         g, crr, cw = self.trainer_params(self.route.at(self.distance).grade)
         g = round(g, 2)                      # FTMS carries 0.01 %
@@ -407,18 +412,23 @@ class RideSession:
         """Send one trainer command without holding up the ride. A trainer can take up to
         3 s to confirm a write; the ride loop waits at most WRITE_WAIT_S and the write carries on
         in the background. While one is in flight no other is started (False: try again on a
-        later tick, with whatever is wanted by then)."""
+        later tick, with whatever is wanted by then). A command that fails (or returns False)
+        forgets what was sent, so it is sent again."""
         if self._trainer_write is not None and not self._trainer_write.done():
             return False
 
         async def run():
             try:
-                await command()
+                ok = await command()
             except Exception:
                 log.exception("trainer write failed")
-        self._trainer_write = asyncio.create_task(run())
-        await asyncio.wait({self._trainer_write}, timeout=WRITE_WAIT_S)
-        return True
+                ok = False
+            if ok is False:     # not taken: whatever is wanted goes out again on the next tick
+                self._sent_grade = self._sent_erg = None
+            return ok is not False
+        self._trainer_write = task = asyncio.create_task(run())
+        await asyncio.wait({task}, timeout=WRITE_WAIT_S)
+        return not task.done() or task.result()
 
     # --------------------------------------------------------- reporting --
     def snapshot(self) -> dict:

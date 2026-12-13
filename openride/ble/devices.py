@@ -59,8 +59,12 @@ class Device:
         self.error = ""
         self.controllable = False
         self.on_change: Callable[[], None] = lambda: None
+        # bumped on every (re)connection: a trainer that reconnected has lost its last command
+        self.epoch = 0
 
     def _set_state(self, state: str, error: str = "") -> None:
+        if state == "connected" and self.state != "connected":
+            self.epoch += 1
         self.state, self.error = state, error
         self.on_change()
 
@@ -75,9 +79,9 @@ class Device:
     # simulated rider uses it (to pedal that road in that gear); real devices ignore it.
     def observe_ride(self, grade: float, gear_ratio: float, speed: float) -> None: ...
 
-    # Trainer control (no-ops for non-trainers)
-    async def set_grade(self, grade: float, crr: float, cw: float) -> None: ...
-    async def set_target_power(self, watts: float) -> None: ...
+    # Trainer control (no-ops for non-trainers). False: the trainer did not take it.
+    async def set_grade(self, grade: float, crr: float, cw: float) -> Optional[bool]: ...
+    async def set_target_power(self, watts: float) -> Optional[bool]: ...
 
 
 # --------------------------------------------------------------- real BLE --
@@ -134,6 +138,7 @@ class BleDevice(Device):
                 delay = 2.0
                 await self._lost.wait()
                 log.info("%s %s disconnected", self.role, self.name)
+                self._set_state("connecting")    # not "connected" through the backoff
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # device off, out of range, OS refused...
@@ -245,11 +250,11 @@ class BleTrainer(BlePowerMeter):
         else:
             raise RuntimeError("device has neither FTMS nor Cycling Power service")
 
-    async def set_grade(self, grade: float, crr: float, cw: float) -> None:
-        await self._write_cp(P.cp_simulation(grade, 0.0, crr, cw))
+    async def set_grade(self, grade: float, crr: float, cw: float) -> bool:
+        return await self._write_cp(P.cp_simulation(grade, 0.0, crr, cw))
 
-    async def set_target_power(self, watts: float) -> None:
-        await self._write_cp(P.cp_target_power(watts))
+    async def set_target_power(self, watts: float) -> bool:
+        return await self._write_cp(P.cp_target_power(watts))
 
 
 class BleZwiftController(BleDevice):
@@ -433,11 +438,13 @@ class SimTrainer(Device):
             self.metrics.set("trainer_cadence", round(cad))
             await asyncio.sleep(0.5)
 
-    async def set_grade(self, grade: float, crr: float, cw: float) -> None:
+    async def set_grade(self, grade: float, crr: float, cw: float) -> bool:
         self.grade, self.target = grade, None
+        return True
 
-    async def set_target_power(self, watts: float) -> None:
+    async def set_target_power(self, watts: float) -> bool:
         self.target = watts
+        return True
 
 
 class SimHeartRate(Device):

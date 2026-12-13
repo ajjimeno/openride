@@ -308,7 +308,7 @@ def test_session_with_easing_off_sends_the_target(tmp_path):
     _drive(sess, clock, 3, 90)
     _drive(sess, clock, 5, 40, power=200)
     _drive(sess, clock, 3, 0, power=0)
-    assert sent == [250] and not any(x.get("eased") for x in sess.samples)
+    assert set(sent) == {250} and not any(x.get("eased") for x in sess.samples)
 
 
 def test_session_switching_to_sim_mode_forgets_the_easing(tmp_path):
@@ -320,3 +320,60 @@ def test_session_switching_to_sim_mode_forgets_the_easing(tmp_path):
     _drive(sess, clock, 1, 40, power=200)
     assert sess.erg_ease.state == "normal" and sess.snapshot()["erg_eased"] is None
     assert sent[-1][0] == "grade"
+
+
+# ------------------------------------------- the trainer keeps its target ---
+
+def test_erg_is_sent_again_after_a_reconnect_and_every_5_s(tmp_path):
+    sess, sent, clock = _session(tmp_path, erg_step_ramp_s=0)
+    tr = sess.devices.trainer
+    tr.epoch = 1
+    _drive(sess, clock, 1, 90)
+    assert sent == [250]
+    _drive(sess, clock, 2, 90)
+    assert sent == [250]                       # steady: nothing new
+    tr.epoch = 2                               # dropped and reconnected (FTMS reset on setup)
+    _drive(sess, clock, DT, 90)
+    assert sent == [250, 250]
+    _drive(sess, clock, 6, 90)                 # and a refresh every 5 s on a steady target
+    assert sent == [250, 250, 250]
+
+
+def test_erg_goes_to_a_replacement_trainer(tmp_path):
+    from openride.ble.devices import Metrics, SimTrainer
+    sess, sent, clock = _session(tmp_path, erg_step_ramp_s=0)
+    _drive(sess, clock, 1, 90)
+    new = SimTrainer(Metrics(), ftp=200)
+    new.state = "connected"
+    sess.devices.devices["trainer"] = new      # the rider reconnected / swapped the trainer
+    _drive(sess, clock, DT, 90)
+    assert new.target == 250
+
+
+def test_a_failed_trainer_write_is_sent_again(tmp_path):
+    sess, sent, clock = _session(tmp_path, erg_step_ramp_s=0)
+    ok = {"v": False}
+
+    async def flaky(w):
+        sent.append(w)
+        return ok["v"]
+    sess.devices.trainer.set_target_power = flaky
+    _drive(sess, clock, DT, 90)
+    assert sent == [250] and sess._sent_erg is None      # "control not permitted": not counted
+    ok["v"] = True
+    _drive(sess, clock, DT, 90)
+    assert sent == [250, 250] and sess._sent_erg == 250
+    _drive(sess, clock, 1, 90)
+    assert len(sent) == 2
+
+
+def test_ble_device_is_not_connected_while_it_reconnects():
+    from openride.ble.devices import Device
+    d = Device(Metrics())
+    d._set_state("connecting")
+    d._set_state("connected")
+    d._set_state("connected")
+    assert d.epoch == 1
+    d._set_state("connecting")
+    d._set_state("connected")
+    assert d.epoch == 2
