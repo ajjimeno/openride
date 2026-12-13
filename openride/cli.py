@@ -14,6 +14,7 @@
   openride relay [--port 8766]     host group rides over the internet (rooms)
   openride race-server [--port 8768] [--create-key KEY] [--profile-store SPEC] [--config FILE]
                        [--organiser RIDER_ID] [--auth rider-key|accounts --accounts-url URL]
+                       [--admin-key KEY | --admin ACCOUNT_ID --public-url URL]   admin pages at /admin
                                    host competitions centrally (events, races with bots, results)
   openride race-server ban|unban RIDER_ID_OR_ADDRESS [--reason TEXT]
   openride race-server hide|unhide EVENT_ID        moderate a race server (its --data folder)
@@ -63,7 +64,9 @@ def cmd_race_server(a) -> None:
                         a.create_key or os.environ.get("OPENRIDE_RACE_CREATE_KEY", ""), a.behind_proxy,
                         auth=a.auth, accounts_url=a.accounts_url,
                         introspect_key=os.environ.get("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", ""),
-                        config_path=Path(a.config).expanduser() if a.config else None, organisers=a.organiser)
+                        config_path=Path(a.config).expanduser() if a.config else None, organisers=a.organiser,
+                        admin_key=a.admin_key or os.environ.get("OPENRIDE_RACE_ADMIN_KEY", ""), admins=a.admin,
+                        public_url=a.public_url or os.environ.get("OPENRIDE_RACE_PUBLIC_URL", ""))
     except (ValueError, OSError) as e:
         sys.exit(f"openride race-server: {e}")
 
@@ -387,6 +390,13 @@ def main(argv=None) -> None:
     sp.add_argument("--config", help="a JSON file of race server limits (docs/racing.md, 'Access, limits and abuse')")
     sp.add_argument("--organiser", action="append", default=[], metavar="RIDER_ID",
                     help="a rider who may add public calendar events (repeat for more)")
+    sp.add_argument("--admin-key", default="",
+                    help="rider-key servers: the key that opens the admin pages at /admin (or set OPENRIDE_RACE_ADMIN_KEY)")
+    sp.add_argument("--admin", action="append", default=[], metavar="ACCOUNT_ID",
+                    help="accounts servers: an account (acct-12) that may use the admin pages (repeat for more)")
+    sp.add_argument("--public-url", default="",
+                    help="this server's https address, for admins signing in with openride accounts "
+                         "(or set OPENRIDE_RACE_PUBLIC_URL)")
     sp.add_argument("--host", default="0.0.0.0")
     sp.add_argument("--port", type=int, default=8768)
     sp.add_argument("--data", help="folder for events, results and routes (default: <openride home>/race-server)")
