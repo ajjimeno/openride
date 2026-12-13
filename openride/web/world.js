@@ -17,6 +17,10 @@ const HORIZON_Z = 10, HORIZON_SEGS = 32, HORIZON_IMG_Z = 11;
 const TWO_R = 2 * 6371000;   // for the Earth-curvature drop, d^2 / 2R (about 500 m at 80 km)
 
 // Graphics presets. "medium" runs well on recent integrated GPUs.
+// Trees: full crowns within treeHiM metres of the camera (at most treeHiMax of them: the
+// distance shrinks when a forest has more), a low-poly crown beyond, and past treeThinM only
+// every other tree.
+const TREE_LOD = { treeHiM: 280, treeHiMax: 1500, treeThinM: 1100 };
 export const QUALITY = {
   // budget tablets (Amazon Fire, entry Android): coarser terrain and imagery, few trees,
   // no antialiasing, 30 fps
@@ -104,28 +108,45 @@ function sampleDem(dem, u, v) {  // u,v in [0,1] across the tile
   return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
 }
 
-// Which server tile set the imagery comes from: "imagery" (settings.json URL) or "bing".
-let imageryKind = 'imagery';
-export function setImageryKind(kind) { imageryKind = kind || 'imagery'; }
+// Which server tile set the imagery comes from: "imagery" (settings.json URL) or "bing", and
+// the deepest zoom it has (the server refuses deeper tiles: they would stay blank).
+let imageryKind = 'imagery', imageryMaxZoom = 19;
+export function setImageryKind(kind, maxZoom) {
+  imageryKind = kind || 'imagery';
+  if (Number.isFinite(maxZoom) && maxZoom > 0) imageryMaxZoom = maxZoom;
+}
 
-// Satellite image for tile (z,x,y) assembled from imagery tiles at zoom iz.
+// Satellite image for tile (z,x,y) assembled from imagery tiles at zoom iz (capped at the
+// source's max zoom; coarser than z, the covering tile is cropped and scaled up).
+// Returns {canvas, missing}: missing counts the imagery tiles that didn't come (plain fill).
 async function loadImagery(z, x, y, iz, prio, alive) {
-  const n = 2 ** (iz - z), size = Math.min(2048, 256 * n);
+  iz = Math.min(iz, imageryMaxZoom);
+  const up = Math.max(0, z - iz);            // zoom levels to scale up
+  const n = 2 ** Math.max(0, iz - z), size = Math.min(2048, 256 * n);
   const cell = size / n;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#5d6b4a';
   g.fillRect(0, 0, size, size);
+  let missing = 0;
   const jobs = [];
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+  if (up) {
+    const k = 2 ** up, s = 256 / k;
+    jobs.push(loadBitmap(`/tiles/${imageryKind}/${iz}/${x >> up}/${y >> up}`, prio, alive).then(b => {
+      if (b) g.drawImage(b, (x % k) * s, (y % k) * s, s, s, 0, 0, size, size); else missing++;
+    }));
+  } else for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     jobs.push(loadBitmap(`/tiles/${imageryKind}/${iz}/${x * n + i}/${y * n + j}`, prio, alive).then(b => {
-      if (b) g.drawImage(b, i * cell, j * cell, cell, cell);
+      if (b) g.drawImage(b, i * cell, j * cell, cell, cell); else missing++;
     }));
   }
   await Promise.all(jobs);
-  return c;
+  return { canvas: c, missing };
 }
+
+// Seconds before retrying a download that failed `n` times: 2, 4, 8 ... up to 2 minutes.
+const retryDelay = (n) => Math.min(120, 2 ** n) * (0.8 + Math.random() * 0.4);
 
 // rough left-hand-traffic regions: Australia/NZ, UK/Ireland, Japan, southern Africa, India...
 function keepsLeft(lat, lon) {
@@ -437,10 +458,10 @@ function detailTexture() {
 // triangles move together and the surface stays closed.
 const lump = (x, y, z, amt) => { const h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return 1 + (h - Math.floor(h) - 0.5) * amt; };
 
-function mergeParts(parts, amt) {
+function mergeParts(parts, amt, detail = 1) {
   const pos = [];
   for (const [x, y, z, r, sy = 1] of parts) {
-    const a = new THREE.IcosahedronGeometry(r, 1).attributes.position;   // non-indexed
+    const a = new THREE.IcosahedronGeometry(r, detail).attributes.position;   // non-indexed
     for (let i = 0; i < a.count; i++) {
       const vx = a.getX(i), vy = a.getY(i), vz = a.getZ(i), j = lump(vx + x, vy + y, vz + z, amt);
       pos.push(vx * j + x, vy * j * sy + y, vz * j + z);
@@ -481,18 +502,36 @@ function eucalyptCrown() {
   return mergeParts([[0, 0, 0, 1], [0.55, 0.3, 0.2, 0.7], [-0.5, 0.25, -0.3, 0.75], [0.1, 0.7, -0.1, 0.6], [-0.2, -0.25, 0.5, 0.6]], 0.35);
 }
 
+// The same crown for trees in the distance: two coarse lumps (40 triangles instead of 400).
+function eucalyptCrownLo() {
+  return mergeParts([[0, 0, 0, 1.05], [0.3, 0.45, -0.1, 0.75]], 0.25, 0);
+}
+
 // Pines / firs: stacked, slightly ragged cones. Unit height from y = 0 (crown base) to 1 (tip).
-function coniferCrown() {
+function coniferCrown(tiers = [[0.0, 0.55, 0.5], [0.25, 0.45, 0.42], [0.48, 0.34, 0.34], [0.68, 0.22, 0.32]], sides = 9) {
   const pos = [];
-  const tiers = [[0.0, 0.55, 0.5], [0.25, 0.45, 0.42], [0.48, 0.34, 0.34], [0.68, 0.22, 0.32]];
   for (const [y0, r, h] of tiers) {
-    const a = new THREE.ConeGeometry(r, h, 9, 1, true).toNonIndexed().attributes.position;
+    const a = new THREE.ConeGeometry(r, h, sides, 1, true).toNonIndexed().attributes.position;
     for (let i = 0; i < a.count; i++) {
       const vx = a.getX(i), vy = a.getY(i) + h / 2 + y0, vz = a.getZ(i), j = vy > y0 + h * 0.9 ? 1 : lump(vx, vy, vz, 0.3);
       pos.push(vx * j, vy, vz * j);
     }
   }
   return shadeCrown(pos);
+}
+const coniferCrownLo = () => coniferCrown([[0.0, 0.55, 0.62], [0.4, 0.36, 0.6]], 5);
+
+// Height of a terrain tile's surface at (X, Z): the same triangles the mesh draws (as
+// clearRoad picks them), so things stood on the ground neither float nor sink.
+function surfaceY(pos, b, segs, X, Z) {
+  const n = segs + 1;
+  const gu = Math.max(0, Math.min(segs, (X - b.x0) / (b.x1 - b.x0) * segs));
+  const gv = Math.max(0, Math.min(segs, (Z - b.z0) / (b.z1 - b.z0) * segs));
+  const i = Math.min(segs - 1, Math.floor(gu)), j = Math.min(segs - 1, Math.floor(gv));
+  const fu = gu - i, fv = gv - j, a = j * n + i;
+  const y = (k) => pos[k * 3 + 1];
+  return fu + fv <= 1 ? y(a) * (1 - fu - fv) + y(a + 1) * fu + y(a + n) * fv
+    : y(a + n + 1) * (fu + fv - 1) + y(a + n) * (1 - fu) + y(a + 1) * (1 - fv);
 }
 
 function roadTexture() {
@@ -629,13 +668,24 @@ export class World {
     this.canvas = canvas;
     this.q = QUALITY[quality] || QUALITY.medium;
     if (!maxFps && this.q.maxFps) maxFps = this.q.maxFps;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.q.antialias !== false, logarithmicDepthBuffer: true });
-    r.setPixelRatio(Math.min(this.q.pixelRatio, window.devicePixelRatio));
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 0.6;
-    r.shadowMap.enabled = this.q.shadows > 0;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.maxAniso = r.capabilities.getMaxAnisotropy();
+    // No WebGL (disabled, blocklisted GPU, policy): no 3D view, but the rest of the app (menus,
+    // devices, activities, riding with the HUD) must still work. The world then keeps its scene
+    // in memory only: nothing is drawn and no terrain is downloaded.
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.q.antialias !== false, logarithmicDepthBuffer: true });
+    } catch (e) {
+      this.renderer = null;
+      this.noGL = String(e && e.message || e);
+    }
+    const r = this.renderer;
+    if (r) {
+      r.setPixelRatio(Math.min(this.q.pixelRatio, window.devicePixelRatio));
+      r.toneMapping = THREE.ACESFilmicToneMapping;
+      r.toneMappingExposure = 0.6;
+      r.shadowMap.enabled = this.q.shadows > 0;
+      r.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
+    this.maxAniso = r ? r.capabilities.getMaxAnisotropy() : 1;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 140000);   // horizon tiles reach ~100 km
@@ -671,6 +721,7 @@ export class World {
     this.scene.add(this.rider);
 
     this.near = new Map(); this.far = new Map(); this.horizon = new Map();
+    this.tileFails = new Map(); this.retryAt = Infinity;   // failed downloads: "level:x,y" -> {n tries, at: next try}
     this.loading = 0;
     this.holeU = { value: new THREE.Vector4(0, 0, 0, 0) };      // where near tiles cover the far ones
     this.holeFarU = { value: new THREE.Vector4(0, 0, 0, 0) };   // where far tiles cover the horizon ring
@@ -685,7 +736,7 @@ export class World {
     window.addEventListener('resize', () => this.resize());
     const minMs = maxFps > 0 ? 1000 / maxFps : 0;
     let last = -Infinity;
-    this.renderer.setAnimationLoop((t) => {
+    if (r) r.setAnimationLoop((t) => {
       if (t - last < minMs - 1) return;
       last = t;
       this.frame();
@@ -694,7 +745,7 @@ export class World {
 
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
-    this.renderer.setSize(w, h, false);
+    if (this.renderer) this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -702,9 +753,28 @@ export class World {
   clear() {
     for (const m of [this.near, this.far, this.horizon]) { for (const t of m.values()) this.disposeTile(t); m.clear(); }
     purgeQueue();
-    for (const o of [this.road, this.shoulder, this.startArch, this.finishArch, ...(this.furniture || [])]) if (o) { this.scene.remove(o); }
+    this.tileFails.clear(); this.retryAt = Infinity;
+    for (const o of [this.road, this.shoulder, this.startArch, this.finishArch, ...(this.furniture || [])]) if (o) this.dropObject(o);
     this.furniture = [];
-    this.road = this.shoulder = null;
+    this.road = this.shoulder = this.startArch = this.finishArch = null;
+  }
+
+  // Take a route's object out of the scene and free its GPU memory: geometries, materials and
+  // their textures, InstancedMesh instance buffers. Shared things (the ground detail texture)
+  // are kept.
+  dropObject(o) {
+    this.scene.remove(o);
+    const mats = new Set(), geos = new Set();
+    o.traverse((x) => {
+      if (x.geometry) geos.add(x.geometry);
+      for (const m of [].concat(x.material || [])) mats.add(m);
+      if (x.isInstancedMesh) x.dispose();
+    });
+    for (const g of geos) g.dispose();
+    for (const m of mats) {
+      for (const k of ['map', 'alphaMap', 'normalMap', 'emissiveMap']) if (m[k] && m[k] !== this.detail) m[k].dispose();
+      m.dispose();
+    }
   }
 
   // Ghost rider: a translucent second cyclist replaying an earlier ride, half a lane over.
@@ -727,7 +797,8 @@ export class World {
     if (!this.geo || !sc || !sc.version) return;
     this.scenery = sc;
     this.geo.applyScenery(sc);
-    for (const o of [this.road, this.shoulder, ...(this.furniture || [])]) if (o) this.scene.remove(o);
+    for (const o of [this.road, this.shoulder]) if (o) this.scene.remove(o);
+    for (const o of this.furniture || []) this.dropObject(o);
     this.road.geometry.dispose(); this.shoulder.geometry.dispose();
     this.road.geometry = ribbon(this.geo, 0, 0.12, 12);
     this.shoulder.geometry = ribbon(this.geo, 0.9, 0.02, 12);
@@ -747,6 +818,7 @@ export class World {
       const old = t.mesh.geometry;
       t.mesh.geometry = terrainGeometry(t.bounds, t.dem, t.segs, geo, 40);
       old.dispose();
+      this.restandTrees(t);
     }
   }
 
@@ -1149,7 +1221,7 @@ export class World {
 
   disposeTile(t) {
     if (t.mesh) { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.map?.dispose(); t.mesh.material.dispose(); }
-    if (t.trees) for (const m of t.trees) { this.scene.remove(m); m.dispose?.(); }
+    this.dropTrees(t);
     t.dead = true;
   }
 
@@ -1201,8 +1273,20 @@ export class World {
     this.loading++; this.onProgress(this.loading);
     try {
       const alive = () => !t.dead;
-      const [dem, img] = await Promise.all([loadDem(z, x, y, prio, alive), loadImagery(z, x, y, iz, prio, alive)]);
-      if (t.dead || !dem) return;
+      const [dem, im] = await Promise.all([loadDem(z, x, y, prio, alive), loadImagery(z, x, y, iz, prio, alive)]);
+      if (t.dead) return;
+      const fk = `${level}:${key}`;
+      if (!dem) {   // the elevation didn't come (offline, server or upstream error): try again later
+        const f = this.tileFails.get(fk) || { n: 0 };
+        f.n++; f.at = performance.now() + retryDelay(f.n) * 1000;
+        this.tileFails.set(fk, f);
+        if (store.get(key) === t) store.delete(key);
+        t.dead = true;
+        this.retryAt = Math.min(this.retryAt, f.at);
+        return;
+      }
+      this.tileFails.delete(fk);
+      const img = im.canvas;
       const b = this.origin.tileBounds(z, x, y);
       // every level keeps clear of the road: coarse tiles show wherever near ones aren't loaded yet
       const geom = terrainGeometry(b, dem, segs, this.geo, [40, 60, 400][level], isNear);
@@ -1211,6 +1295,8 @@ export class World {
       tex.anisotropy = this.maxAniso;
       const mat = isNear ? this.nearMaterial(tex) : this.farMaterial(tex, level === 1 ? this.holeU : this.holeFarU);
       t.mesh = new THREE.Mesh(geom, mat);
+      t.tex = tex; t.iz = iz;
+      if (im.missing) { t.imgMissing = im.missing; t.imgTries = 1; t.imgRetryAt = performance.now() + retryDelay(1) * 1000; this.retryAt = Math.min(this.retryAt, t.imgRetryAt); }
       t.mesh.receiveShadow = isNear;
       if (!isNear) t.mesh.position.y = level === 1 ? -4 : -30;  // coarser rings sit just under the finer ones
       this.scene.add(t.mesh);
@@ -1221,20 +1307,61 @@ export class World {
     }
   }
 
+  // Imagery that didn't all come: download it again and swap the texture's picture.
+  async refreshImagery(t) {
+    t.imgRetryAt = Infinity;   // in flight
+    const im = await loadImagery(t.z, t.x, t.y, t.iz, 6, () => !t.dead);
+    if (t.dead) return;
+    if (im.missing < t.imgMissing) {
+      t.tex.image = im.canvas; t.tex.needsUpdate = true;
+      if (t.img) {             // near tile: trees are read from the picture
+        t.img = im.canvas;
+        if (t.trees && !t.trees.length) { t.trees = null; this.maybeTrees(t); }
+      }
+      t.imgMissing = im.missing;
+    }
+    if (t.imgMissing) {
+      t.imgRetryAt = performance.now() + retryDelay(++t.imgTries) * 1000;
+      this.retryAt = Math.min(this.retryAt, t.imgRetryAt);
+    }
+  }
+
   maybeTrees(t) {
     if (t.trees || !t.img || !this.riderTile) return;
     const [cx, cy] = this.riderTile;
     if (Math.abs(t.x - cx) > this.q.treeRadius || Math.abs(t.y - cy) > this.q.treeRadius) return;
     t.trees = this.makeTrees(t);
     for (const m of t.trees) this.scene.add(m);
+    this.treeLodAt = null;   // sort the new trees into near and far at the next frame
+  }
+
+  // Tree meshes and their instance buffers go; the shared geometries and materials stay.
+  dropTrees(t) {
+    if (t.trees) for (const m of t.trees) { this.scene.remove(m); m.dispose(); }
+    t.trees = null; t.treeData = null;
+  }
+
+  // Geometries and materials every tile's trees share (made once, never disposed with a tile).
+  treeKit() {
+    const k = this.treeKind;
+    this.crowns ??= { eucalypt: eucalyptCrown(), conifer: coniferCrown() };
+    this.crownsLo ??= { eucalypt: eucalyptCrownLo(), conifer: coniferCrownLo() };
+    if (!this.treeMats) {
+      const trunkG = new THREE.CylinderGeometry(0.16, 0.32, 1, 6, 1, true); trunkG.translate(0, 0.5, 0);
+      this.treeMats = { trunkG, trunk: new THREE.MeshLambertMaterial({ color: 0xbdb3a2 }),
+        crown: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide }) };
+    }
+    this.crownG = this.crowns[k];
+    return { hi: this.crowns[k], lo: this.crownsLo[k], ...this.treeMats };
   }
 
   makeTrees(t) {
-    const { img, dem, bounds: b } = t;
+    const { img, bounds: b } = t;
     const W = img.width;
     const px = img.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, W).data;
     const w = b.x1 - b.x0, h = b.z1 - b.z0;
     const step = 11, max = this.q.maxTrees;
+    const ground = t.mesh.geometry.attributes.position.array;
     const spots = [];
     for (let zz = b.z0; zz < b.z1 && spots.length < max; zz += step) {
       for (let xx = b.x0; xx < b.x1 && spots.length < max; xx += step) {
@@ -1246,34 +1373,93 @@ export class World {
         const lum = 0.3 * r + 0.59 * g + 0.11 * bl;
         // forest canopy in imagery: darkish, green-dominant
         if (!(lum < 95 && g >= r * 0.98 && g >= bl * 0.95 && g - bl > 4)) continue;
-        if (this.geo.nearest(X, Z, ROAD_HALF + 7)) continue;
-        spots.push([X, sampleDem(dem, u, v), Z, lum]);
+        const rd = this.geo.nearest(X, Z, 12);          // keep off the road (at its real width)
+        if (rd && rd.dist < rd.half + 7) continue;
+        // stand on the drawn ground: carved toward the road bed near the road, not the raw DEM
+        spots.push([X, surfaceY(ground, b, t.segs, X, Z), Z, lum]);
       }
     }
     if (!spots.length) return [];
-    const trunkG = new THREE.CylinderGeometry(0.16, 0.32, 1, 6); trunkG.translate(0, 0.5, 0);
+    const kit = this.treeKit(), n = spots.length;
     const conifer = this.treeKind === 'conifer';
-    this.crowns ??= { eucalypt: eucalyptCrown(), conifer: coniferCrown() };
-    this.crownG = this.crowns[this.treeKind];
-    const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: 0xbdb3a2 }), spots.length);
-    const crowns = new THREE.InstancedMesh(this.crownG, new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide }), spots.length);
-    trunks.castShadow = crowns.castShadow = true;
+    // every tree's place, trunk and crown matrices and colour; updateTreeLod copies them into
+    // the meshes: near ones get a trunk and the full crown, far ones the low-poly crown
+    const d = t.treeData = { n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n),
+      trunk: new Float32Array(16 * n), crown: new Float32Array(16 * n), col: new Float32Array(3 * n) };
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
     spots.forEach(([X, Y, Z, lum], i) => {
+      d.x[i] = X; d.y[i] = Y; d.z[i] = Z;
       const hgt = conifer ? 14 + Math.random() * 22 : 9 + Math.random() * 16;   // Sierra pines/firs vs eucalypts
       const rad = conifer ? hgt * (0.17 + Math.random() * 0.06) : 2.2 + Math.random() * 2.8;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28);
-      m.compose(p.set(X, Y - 0.5, Z), q, s.set(1, hgt * 0.65, 1)); trunks.setMatrixAt(i, m);
+      m.compose(p.set(X, Y - 0.5, Z), q, s.set(1, hgt * 0.65, 1)).toArray(d.trunk, 16 * i);
       if (conifer) m.compose(p.set(X, Y + hgt * 0.18, Z), q, s.set(rad * 2, hgt * 0.85, rad * 2));
       else m.compose(p.set(X, Y + hgt * 0.72, Z), q, s.set(rad, rad * (0.7 + Math.random() * 0.4), rad));
-      crowns.setMatrixAt(i, m);
+      m.toArray(d.crown, 16 * i);
       // eucalypt greys-greens, tinted by the imagery under the tree
       if (conifer) col.setHSL(0.3 + Math.random() * 0.08, 0.22 + Math.random() * 0.12, 0.1 + lum / 1400 + Math.random() * 0.04);
       else col.setHSL(0.2 + Math.random() * 0.09, 0.18 + Math.random() * 0.14, 0.16 + lum / 1000 + Math.random() * 0.05);
-      crowns.setColorAt(i, col);
+      col.toArray(d.col, 3 * i);
     });
-    trunks.computeBoundingSphere(); crowns.computeBoundingSphere();
-    return [trunks, crowns];
+    const trunks = new THREE.InstancedMesh(kit.trunkG, kit.trunk, n);
+    const hi = new THREE.InstancedMesh(kit.hi, kit.crown, n), lo = new THREE.InstancedMesh(kit.lo, kit.crown, n);
+    for (const c of [hi, lo]) c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3 * n), 3);
+    // one bounding sphere for the whole tile's trees (the counts change, the sphere needn't)
+    lo.instanceMatrix.array.set(d.crown); lo.computeBoundingSphere();
+    const sph = lo.boundingSphere.clone(); sph.radius += 40;
+    for (const c of [trunks, hi, lo]) { c.boundingSphere = sph.clone(); c.count = 0; c.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
+    trunks.castShadow = hi.castShadow = true;   // far crowns are outside the shadow box anyway
+    lo.castShadow = false;
+    return [trunks, hi, lo];
+  }
+
+  // The OSM road widths re-carved a tile: stand its trees on the new ground.
+  restandTrees(t) {
+    const d = t.treeData; if (!d) return;
+    const ground = t.mesh.geometry.attributes.position.array;
+    for (let i = 0; i < d.n; i++) {
+      const dy = surfaceY(ground, t.bounds, t.segs, d.x[i], d.z[i]) - d.y[i];
+      d.y[i] += dy; d.trunk[16 * i + 13] += dy; d.crown[16 * i + 13] += dy;
+    }
+    this.treeLodAt = null;
+  }
+
+  // Trees by distance from the camera: a trunk and the full crown near (at most treeHiMax of
+  // them), the low-poly crown further, every other tree past treeThinM. Re-sorted when the
+  // camera has moved 20 m.
+  updateTreeLod() {
+    const c = this.camera.position;
+    if (this.treeLodAt && (c.x - this.treeLodAt.x) ** 2 + (c.z - this.treeLodAt.z) ** 2 < 400) return;
+    (this.treeLodAt ??= new THREE.Vector3()).copy(c);
+    const L = { ...TREE_LOD, ...this.q };
+    this.treeHiR ??= L.treeHiM;
+    const hiR2 = this.treeHiR ** 2, thinR2 = L.treeThinM ** 2;
+    let hiTotal = 0;
+    for (const t of this.near.values()) {
+      const d = t.treeData; if (!d || !t.trees || !t.trees[0].visible) continue;
+      const [trunks, hi, lo] = t.trees;
+      const tm = trunks.instanceMatrix.array, hm = hi.instanceMatrix.array, lm = lo.instanceMatrix.array;
+      const hc = hi.instanceColor.array, lc = lo.instanceColor.array;
+      let nh = 0, nl = 0;
+      for (let i = 0; i < d.n; i++) {
+        const dx = d.x[i] - c.x, dz = d.z[i] - c.z, r2 = dx * dx + dz * dz;
+        if (r2 < hiR2) {
+          tm.set(d.trunk.subarray(16 * i, 16 * i + 16), 16 * nh);
+          hm.set(d.crown.subarray(16 * i, 16 * i + 16), 16 * nh);
+          hc.set(d.col.subarray(3 * i, 3 * i + 3), 3 * nh); nh++;
+        } else if (r2 < thinR2 || !(i & 1)) {
+          lm.set(d.crown.subarray(16 * i, 16 * i + 16), 16 * nl);
+          lc.set(d.col.subarray(3 * i, 3 * i + 3), 3 * nl); nl++;
+        }
+      }
+      trunks.count = hi.count = nh; lo.count = nl;
+      for (const [a, k, len] of [[trunks.instanceMatrix, nh, 16], [hi.instanceMatrix, nh, 16], [hi.instanceColor, nh, 3], [lo.instanceMatrix, nl, 16], [lo.instanceColor, nl, 3]]) {
+        a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, k) * len); a.needsUpdate = true;
+      }
+      hiTotal += nh;
+    }
+    // keep the full crowns within budget: pull the distance in when over, let it grow back
+    this.treeHiR = hiTotal > L.treeHiMax ? Math.max(60, this.treeHiR * 0.8) : Math.min(L.treeHiM, this.treeHiR * 1.1);
   }
 
   // Cut a hole in a coarse ring where the finer ring around the rider is fully loaded.
@@ -1299,11 +1485,14 @@ export class World {
   }
 
   updateTiles(force = false) {
-    if (!this.geo) return;
+    if (!this.geo || !this.renderer) return;   // no 3D view: no terrain to download
     const p = this.geo.at(this.viewDist ?? this.dist);   // around whoever the camera follows
     const [cx, cy] = this.origin.tileAt(p.x, p.z, NEAR_Z);
-    if (!force && this.riderTile && this.riderTile[0] === cx && this.riderTile[1] === cy) return;
+    const now = performance.now();
+    // same tile as before: nothing to do, unless a failed download is due for another try
+    if (!force && this.riderTile && this.riderTile[0] === cx && this.riderTile[1] === cy && now < this.retryAt) return;
     this.riderTile = [cx, cy];
+    let next = Infinity;   // the next retry that is due
     const want = (store, z, radius, segs, iz, level, tx, ty) => {
       const isNear = level === 0;
       const keep = new Set();
@@ -1316,7 +1505,15 @@ export class World {
         const izz = isNear && Math.abs(i) <= this.q.coreRadius && Math.abs(j) <= this.q.coreRadius ? CORE_IMG_Z : iz;
         // near tiles around the rider first, then the far ring, then the outer near ring
         const prio = [0, 1.5, 2.5][level] + Math.hypot(i, j);
-        if (!store.has(k)) this.loadTile(store, z, tx + i, ty + j, segs, izz, level, prio);
+        const t = store.get(k);
+        if (!t) {
+          const f = this.tileFails.get(`${level}:${k}`);
+          if (f && f.at > now) next = Math.min(next, f.at);
+          else this.loadTile(store, z, tx + i, ty + j, segs, izz, level, prio);
+        } else if (t.imgMissing && t.mesh) {
+          if (t.imgRetryAt <= now) this.refreshImagery(t);
+          else next = Math.min(next, t.imgRetryAt);
+        }
       }
       for (const [k, t] of store) {
         const [x, y] = k.split(',').map(Number);
@@ -1331,13 +1528,17 @@ export class World {
     }
     want(this.far, FAR_Z, this.q.farRadius, FAR_SEGS, FAR_IMG_Z, 1, fx, fy);
     want(this.near, NEAR_Z, this.q.nearRadius, this.q.nearSegs || NEAR_SEGS, this.q.nearImgZ || NEAR_IMG_Z, 0, cx, cy);
+    this.retryAt = next;
     purgeQueue();
+    // trees on the tiles within treeRadius; one ring further they are kept but hidden (riding
+    // along a tile edge doesn't rebuild them), and dropped beyond
     for (const t of this.near.values()) {
-      if (t.trees && (Math.abs(t.x - cx) > this.q.treeRadius + 1 || Math.abs(t.y - cy) > this.q.treeRadius + 1)) {
-        for (const m of t.trees) { this.scene.remove(m); m.dispose(); }
-        t.trees = null;
-      } else this.maybeTrees(t);
+      const off = Math.max(Math.abs(t.x - cx), Math.abs(t.y - cy));
+      if (t.trees && off > this.q.treeRadius + 1) this.dropTrees(t);
+      else if (t.trees) for (const m of t.trees) m.visible = off <= this.q.treeRadius;
+      else this.maybeTrees(t);
     }
+    this.treeLodAt = null;
     this.updateHole();
   }
 
@@ -1403,6 +1604,7 @@ export class World {
       this.lastSubj = sid;
       this.viewDist = subj ? subj.dist : null;
       this.updateCamera(dt, rp, subj ? subj.dir : dir, subj ? subj.dist : this.dist);
+      this.updateTreeLod();
       this.sunLight.target.position.copy(rp);
       this.sunLight.position.copy(rp).addScaledVector(this.sun, 600);
     }

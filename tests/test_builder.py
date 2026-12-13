@@ -217,7 +217,8 @@ def test_builder_endpoints_save_a_normal_route(env):
                         {"track": [[45, 6], [91, 6]]}, {"track": [[45, 6], [-45, 170]]}):
                 r = await c.post("/api/builder/save", json=bad)
                 assert r.status == 400 and (await r.json())["error"], bad
-            assert (await c.post("/api/builder/save", data=b"nope")).status == 400
+            assert (await c.post("/api/builder/save", data=b"nope", headers={"Content-Type": "application/json"})).status == 400
+            assert (await c.post("/api/builder/save", data=b"nope")).status == 415     # JSON only
         finally:
             await c.close()
     run(go())

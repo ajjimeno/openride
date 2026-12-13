@@ -111,7 +111,9 @@
         "noscope": "Strava: permite «upload activities» para conectar",
         "failed": "Ha fallado el inicio de sesión en Strava; revisa el ID y el secreto de cliente"
       }
-    }
+    },
+    "range": "{label}: escribe un número entre {min} y {max}",
+    "not_saved": "No guardado: {why}"
   },
   "errors": {
     "unknown": "Algo ha fallado",
@@ -240,7 +242,9 @@
     "race_too_many_invites": "Demasiados códigos de invitación probados desde esta dirección: vuelve a intentarlo más tarde",
     "race_too_many_events": "Demasiados eventos creados desde esta dirección: vuelve a intentarlo más tarde",
     "race_too_many_signups": "Demasiadas inscripciones desde esta dirección: vuelve a intentarlo más tarde",
-    "race_too_many_spectators": "demasiados espectadores en este evento"
+    "race_too_many_spectators": "demasiados espectadores en este evento",
+    "upload_failed": "No se pudo subir a {service}: {detail}",
+    "upload_strava_no_id": "Strava no ha dicho dónde quedó la subida; mira strava.com en un minuto"
   },
   "progress": {
     "reading": "Leyendo tus salidas…",
@@ -333,6 +337,11 @@
       "from": "{label}, a partir de {rides}. Los objetivos de los entrenamientos siguen al FTP.",
       "set": "FTP fijado en {w} W",
       "ignored": "Ignorado: solo se volverá a sugerir si cambia"
+    },
+    "zones": {
+      "title": "Tiempo en cada zona por semana",
+      "week_of": "Semana del",
+      "hint": "Pasa el ratón por una barra para ver el tiempo en cada zona. Las zonas son las que tenías al guardar cada salida."
     }
   },
   "plans": {
@@ -1014,7 +1023,9 @@
       "add_tp": "Añadir punto",
       "save": "Guardar cambios",
       "create": "Crear evento",
-      "bots_hint": "Hay bots en todas las categorías; los ciclistas reales se inscriben desde el calendario."
+      "bots_hint": "Hay bots en todas las categorías; los ciclistas reales se inscriben desde el calendario.",
+      "foreign_route": "{name} (no está en este ordenador)",
+      "its_route": "Su ruta"
     },
     "join": {
       "no_route": "No se ha podido cargar la ruta de este evento",
@@ -1319,7 +1330,9 @@
     },
     "save_failed": "No se ha podido guardar ({status})",
     "export_failed": "No se ha podido exportar",
-    "saved": "Entrenamiento guardado: {name}"
+    "saved": "Entrenamiento guardado: {name}",
+    "export_erg_title": "Descargar como .erg (vatios con tu FTP)",
+    "export_mrc_title": "Descargar como .mrc (% del FTP)"
   },
   "companion": {
     "page_title": "openride · móvil",
@@ -1467,7 +1480,9 @@
   },
   "misc": {
     "loading_terrain": "Cargando terreno…",
-    "drop": "Suelta archivos GPX, TCX o ZWO"
+    "drop": "Suelta archivos GPX, TCX o ZWO",
+    "no3d": "Sin vista 3D: este navegador tiene WebGL desactivado o no lo admite (activa la aceleración por hardware en sus ajustes). Todo lo demás funciona.",
+    "reconnecting": "Se ha perdido la conexión con openride: reconectando…"
   },
   "routes": {
     "empty": "Aún no hay rutas: importa un archivo GPX para empezar.",
@@ -1489,8 +1504,13 @@
       "hint": "…o suelta los archivos en cualquier sitio. Si el archivo no trae altitud, se toma de los datos del terreno.",
       "importing": "Importando {name}…",
       "importing_route": "Importando {name}… (descargando la altitud del terreno)",
-      "done": "Ruta importada: {name} — {km}, {ascent} m de desnivel"
-    }
+      "done": "Ruta importada: {name} — {km}, {ascent} m de desnivel",
+      "failed": "no se pudo importar",
+      "no_answer": "openride no responde",
+      "too_large": "archivo demasiado grande"
+    },
+    "gone": "Esa ruta ya no existe",
+    "load_failed": "No se pudo cargar la ruta"
   },
   "ride": {
     "selection": {
@@ -1516,11 +1536,13 @@
       "none": "Sin fantasma",
       "best": "Mejor: {label}"
     },
-    "ride": "Rodar"
+    "ride": "Rodar",
+    "no_trainer": "No hay rodillo conectado: la potencia y la velocidad se quedan en 0. Conecta uno (o el simulador) en la pestaña Dispositivos.",
+    "gone": "Esta salida ya no está en marcha en openride (¿se reinició?). Volviendo al menú.",
+    "end_failed_confirm": "openride no ha terminado esta salida (puede que no se haya guardado). ¿Volver al menú de todos modos?"
   },
   "workouts": {
     "new": "Nuevo entrenamiento",
-    "import_zwo": "Importar .zwo",
     "import_zwift": "Importar de mi carpeta de Zwift",
     "hint": "Elige un entrenamiento y luego una ruta. Sin ninguno elegido, es una rodada libre.",
     "filter": {
@@ -1561,7 +1583,9 @@
       "steady": "Constante",
       "interval_n": "Intervalo {i}/{n}",
       "surge_n": "Cambio de ritmo {i}/{n}"
-    }
+    },
+    "import_title": "Entrenamientos en .zwo, .erg, .mrc o FIT",
+    "import_workout": "Importar entrenamiento"
   },
   "devices": {
     "scan": "Buscar dispositivos",
@@ -1618,7 +1642,8 @@
     "ant": {
       "in_use": "Llave ANT+: {used}/{total} canales en uso",
       "install_hint": "ANT+ necesita el extra opcional: pip install \"openride[ant]\""
-    }
+    },
+    "trainer_not_connected": "rodillo: sin conectar"
   },
   "activities": {
     "delete_confirm": {
@@ -1638,7 +1663,8 @@
       "distance": "Distancia",
       "time": "Tiempo",
       "avg_w": "W medios",
-      "avg_hr": "FC media"
+      "avg_hr": "FC media",
+      "zones": "Zonas"
     },
     "delete_ride": "Borrar salida",
     "hint": "Pulsa en una salida para ver gráficas y el detalle de los intervalos. Sube el TCX a Strava, intervals.icu, TrainingPeaks o Garmin Connect (los intervalos del entrenamiento se convierten en vueltas).",
@@ -1675,11 +1701,11 @@
       "energy": "Energía"
     },
     "chart": {
-      "power": "potencia",
       "target": "objetivo",
       "gear": "marcha",
       "hr": "FC",
-      "elevation": "altitud"
+      "elevation": "altitud",
+      "power_zones": "potencia (zonas)"
     },
     "at_scale": "al {pct} %",
     "download_tcx": "Descargar TCX",
@@ -1905,5 +1931,28 @@
       "none_yet": "aún ninguna"
     },
     "failed": "Copia de seguridad: {error}"
+  },
+  "zones": {
+    "time_power": "Tiempo en zonas de potencia",
+    "time_hr": "Tiempo en zonas de pulso",
+    "power": "Potencia",
+    "hr": "Pulso",
+    "up_to": "Z{n} hasta",
+    "title": "Zonas de entrenamiento",
+    "power_zones": "Zonas de potencia",
+    "pct_ftp": "% del FTP",
+    "add": "+ zona",
+    "remove": "− zona",
+    "coggan": "7 zonas de Coggan",
+    "hr_zones": "Zonas de pulso",
+    "based_on": "Según",
+    "basis_max": "FC máx.",
+    "basis_lthr": "FC umbral (LTHR)",
+    "max_hr": "FC máx. (bpm)",
+    "lthr": "FC umbral (bpm)",
+    "default_hr": "5 zonas por defecto",
+    "hint": "Cada número es el tope de su zona; la última zona no tiene tope. Los colores de las zonas son los mismos en el HUD, los entrenamientos y las gráficas de las salidas.",
+    "err_range": "{label}: cada límite debe estar entre {lo} y {hi} %",
+    "err_order": "{label}: cada límite debe ser mayor que el anterior"
   }
 }

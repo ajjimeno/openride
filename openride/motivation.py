@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 from . import config
-from .training import CURVE_DURATIONS, TEST_WORKOUTS, TrainingIndex
+from .training import CURVE_DURATIONS, TrainingIndex, ftp_test_id
 
 VERSION = 1
 GOAL_METRICS = {   # metric: (label, unit, max)
@@ -114,7 +114,7 @@ ACHIEVEMENTS: list[Achievement] = [
     A("wkg20-4", "4 W/kg for 20 min", "Hold 4 W/kg for 20 minutes", "silver", "Power", "power", 4, "wkg:1200", unit="W/kg"),
     A("wkg20-5", "5 W/kg for 20 min", "Hold 5 W/kg for 20 minutes", "gold", "Power", "power", 5, "wkg:1200", unit="W/kg"),
     A("ftp-test", "Know your numbers", "Complete an FTP test workout", "bronze", "Power", "count", 1,
-      test=lambda r: r.get("workout_id") in TEST_WORKOUTS and bool(r.get("workout_done"))),
+      test=lambda r: ftp_test_id(r) is not None and bool(r.get("workout_done"))),
     # consistency
     A("weeks-4", "Four weeks running", "Ride in 4 weeks in a row (one rest week a month allowed)", "bronze", "Consistency", "weeks", 4),
     A("weeks-12", "Season", "Ride in 12 weeks in a row (one rest week a month allowed)", "silver", "Consistency", "weeks", 12),

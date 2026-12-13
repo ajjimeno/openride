@@ -7,17 +7,44 @@ and the map/elevation tile cache.
 from __future__ import annotations
 
 import json
+import math
 import os
+import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .look import clean_look
+from .zones import HR_DEFAULT, HR_RANGE, POWER_DEFAULT, POWER_RANGE, clean_edges
 
 
 def home() -> Path:
     p = Path(os.environ.get("OPENRIDE_HOME", Path.home() / ".openride"))
-    p.mkdir(parents=True, exist_ok=True)
+    p.mkdir(parents=True, exist_ok=True, mode=0o700)    # settings and tokens: this user only
     return p
+
+
+def _chmod(path: Path, mode: int) -> None:
+    try:
+        if path.exists() and (os.stat(path).st_mode & 0o777) != mode:
+            os.chmod(path, mode)
+    except OSError:      # not ours, or a file system without modes
+        pass
+
+
+def write_private(path: Path, text: str) -> None:
+    """Write ``path`` readable by this user only (0600), atomically: the secrets in it are
+    never in a world-readable file, not even half written."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")   # made 0600
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def routes_dir() -> Path:
@@ -62,6 +89,21 @@ DEFAULT_TILE_SOURCES = {
 }
 
 
+class SettingsError(ValueError):
+    """Some settings were not valid; ``errors`` maps each field to what is wrong with it."""
+
+    def __init__(self, errors: dict):
+        super().__init__("; ".join(f"{k}: {v}" for k, v in errors.items()))
+        self.errors = errors
+
+
+# Numbers that must be above zero (they divide: W/kg, IF/TSS, gear ratios...) and those
+# that must not be negative
+_POSITIVE = {"rider_weight_kg", "ftp_w", "cda_m2", "drivetrain_efficiency",
+             "physical_chainring", "physical_cog"}
+_NON_NEGATIVE = {"bike_weight_kg", "crr", "trainer_difficulty"}
+
+
 @dataclass
 class Settings:
     # Rider & bike (used by the physics model)
@@ -71,6 +113,15 @@ class Settings:
     cda_m2: float = 0.32
     crr: float = 0.004
     drivetrain_efficiency: float = 0.97
+
+    # Training zones (openride/zones.py): upper edges of each power zone but the last as
+    # fractions of FTP (default Coggan's 7), and of the heart-rate zones as fractions of max
+    # HR or threshold HR (hr_zone_basis "max" | "lthr"); max_hr / lthr 0 = not set
+    power_zones: list = field(default_factory=lambda: list(POWER_DEFAULT))
+    hr_zone_basis: str = "max"
+    hr_zones: list = field(default_factory=lambda: list(HR_DEFAULT["max"]))
+    max_hr: int = 0
+    lthr: int = 0
 
     # Trainer behaviour
     trainer_difficulty: float = 0.5   # like Zwift's slider: fraction of the route grade felt
@@ -186,39 +237,79 @@ class Settings:
     @classmethod
     def load(cls) -> "Settings":
         path = home() / "settings.json"
+        # API keys and the --lan secret are in there: make a file and folder written by an
+        # older openride (0644 / 0755) private too
+        _chmod(path.parent, 0o700)
+        _chmod(path, 0o600)
         s = cls()
         if path.exists():
             try:
                 data = json.loads(path.read_text())
-                s.update(data)
             except (ValueError, OSError):
-                pass
+                data = None
+            if isinstance(data, dict):
+                s.update(data)      # a bad or null value keeps its default; the rest still load
         return s
 
     def save(self) -> None:
-        (home() / "settings.json").write_text(json.dumps(asdict(self), indent=2))
+        write_private(home() / "settings.json", json.dumps(asdict(self), indent=2))
 
-    def update(self, data: dict) -> None:
-        names = {f.name: f for f in fields(self)}
+    def _convert(self, k: str, v):
+        """`v` as the type of field `k`; ValueError/TypeError when it can't be."""
+        cur = getattr(self, k)
+        if k == "power_zones":
+            return clean_edges(v, POWER_DEFAULT, *POWER_RANGE)
+        if k == "hr_zones":
+            return clean_edges(v, HR_DEFAULT["max"], *HR_RANGE)
+        if isinstance(cur, bool):
+            if isinstance(v, str):
+                return v.strip().lower() in ("1", "true", "on", "yes")
+            return bool(v)
+        if isinstance(cur, (int, float)):
+            if isinstance(v, bool) or v is None or (isinstance(v, str) and not v.strip()):
+                raise ValueError("a number is needed")
+            x = float(v)
+            if not math.isfinite(x):
+                raise ValueError("a number is needed")
+            if k in _POSITIVE and x <= 0:
+                raise ValueError("must be more than 0")
+            if k in _NON_NEGATIVE and x < 0:
+                raise ValueError("can't be negative")
+            return int(x) if isinstance(cur, int) else x
+        if isinstance(cur, str):
+            if v is None:
+                return ""
+            if isinstance(v, (dict, list)):
+                raise TypeError("text is needed")
+            return str(v)
+        if k == "look":
+            return clean_look(v) if isinstance(v, dict) and v else {}
+        if isinstance(cur, dict):
+            if v is not None and not isinstance(v, dict):
+                raise TypeError("an object is needed")
+            merged = dict(cur)
+            merged.update(v or {})
+            return merged
+        return v
+
+    def update(self, data: dict, strict: bool = False) -> dict:
+        """Apply the known fields of `data`. A value that isn't valid keeps the current one
+        and is reported in the returned {field: reason}. strict: if any is invalid, raise
+        SettingsError and change nothing (no half-applied form)."""
+        names = {f.name for f in fields(self)}
+        new, errors = {}, {}
         for k, v in data.items():
             if k not in names:
                 continue
-            cur = getattr(self, k)
-            if isinstance(cur, bool):
-                v = bool(v)
-            elif isinstance(cur, int) and not isinstance(cur, bool):
-                v = int(float(v))
-            elif isinstance(cur, float):
-                v = float(v)
-            elif isinstance(cur, str):
-                v = str(v)
-            elif k == "look":
-                v = clean_look(v) if isinstance(v, dict) and v else {}
-            elif isinstance(cur, dict):
-                merged = dict(cur)
-                merged.update(v or {})
-                v = merged
+            try:
+                new[k] = self._convert(k, v)
+            except (TypeError, ValueError) as e:
+                errors[k] = str(e) or "not valid"
+        if strict and errors:
+            raise SettingsError(errors)
+        for k, v in new.items():
             setattr(self, k, v)
+        return errors
 
     def to_dict(self) -> dict:
         return asdict(self)

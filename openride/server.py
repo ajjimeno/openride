@@ -27,6 +27,7 @@ from .i18n import api_error, error_response
 from .ble.devices import EFFORT_MAX, EFFORT_MIN, ROLES, DeviceManager
 from . import ghost as ghosts
 from . import group as groups
+from . import netguard
 from . import osm
 from . import training_api
 from . import motivation_api
@@ -43,7 +44,8 @@ from .segments import find_climbs
 from .session import RideSession, update_race_summary
 from .tiles import BING_SOURCE, CesiumBing, DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
-from . import workout_editor
+from . import workout_editor, workout_formats
+from . import zones
 
 log = logging.getLogger("openride.server")
 CORE = web.AppKey("core", object)
@@ -332,9 +334,15 @@ class App:
         async for part in reader:
             if part.name != "file":
                 continue
-            data = await part.read(decode=False)
+            data = bytearray()
+            while len(data) <= workout_formats.FILE_MAX:
+                chunk = await part.read_chunk(65536)
+                if not chunk:
+                    break
+                data += chunk
             try:
-                w = self.workouts.add(data, source=f"upload:{part.filename or ''}")
+                zwo = workout_formats.to_zwo_bytes(part.filename or "", bytes(data), self.settings.ftp_w)
+                w = self.workouts.add(zwo, source=f"upload:{part.filename or ''}")
                 added.append({"id": w["id"], "name": w["name"]})
             except WorkoutError as e:
                 errors.append(f"{part.filename}: {e}")
@@ -357,27 +365,59 @@ class App:
         w = self.training.plan_workout(wid) if wid.startswith("plan-") and self.training else None
         return w if w is not None else self.workouts.get(wid)
 
+    # never through the API: the --lan sign-in secret, and what loads code or opens files
+    # (profile_store is a python import or a file path): edit settings.json for those
+    SETTINGS_FILE_ONLY = ("tile_sources", "profile_store", "network_pin", "network_secret")
+
+    def settings_view(self) -> dict:
+        d = self.settings.to_dict()
+        d.pop("network_secret", None)     # with the PIN it makes the --lan sign-in cookie
+        return d
+
     async def get_settings(self, request):
-        return web.json_response(self.settings.to_dict())
+        return web.json_response(self.settings_view())
 
     async def put_settings(self, request):
-        data = await request.json()
-        data.pop("tile_sources", None)  # edit settings.json by hand for those
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return web.json_response({"error": "settings must be a JSON object"}, status=400)
+        for k in self.SETTINGS_FILE_ONLY:     # edit settings.json by hand for those
+            data.pop(k, None)
+        for k in ("max_hr", "lthr"):
+            if data.get(k) in ("", None) and k in data:
+                data[k] = 0
+        bad = zones.check_settings(data)
+        if bad:
+            return web.json_response({"error": bad}, status=400)
         if isinstance(data.get("look"), dict) and self.motivation is not None:   # no locked unlockables
             data["look"] = self.motivation.enforce_look(data["look"], self.settings.look)
-        self.settings.update(data)
+        try:
+            self.settings.update(data, strict=True)     # all or nothing
+        except config.SettingsError as e:
+            return web.json_response({"error": f"Not saved: {e}", "fields": e.errors}, status=400)
         self.settings.save()
         self._configure_devices()
-        return web.json_response(self.settings.to_dict())
+        return web.json_response(self.settings_view())
 
     async def list_activities(self, request):
+        return web.json_response(await asyncio.to_thread(self._activity_summaries))
+
+    def _activity_summaries(self) -> list[dict]:
         out = []
         for p in sorted(config.activities_dir().glob("*.json"), reverse=True):
             try:
-                out.append(json.loads(p.read_text())["summary"])
-            except (ValueError, KeyError):
+                doc = json.loads(p.read_text())
+                if zones.backfill(doc, self.settings):   # rides saved before zones: once, then kept
+                    tmp = p.with_suffix(".json.part")
+                    tmp.write_text(json.dumps(doc, separators=(",", ":")))
+                    tmp.replace(p)
+                out.append(doc["summary"])
+            except (OSError, ValueError, KeyError, TypeError):
                 continue
-        return web.json_response(out)
+        return out
 
     # ------------------------------------------------------------ uploads --
     async def strava_status(self, request):
@@ -462,6 +502,10 @@ class App:
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             return api_error("service_unreachable", f"Couldn't reach {service}: {e or 'timeout'}", 502,
                              service=service, detail=str(e or "timeout"))
+        except Exception as e:      # anything unexpected from the service: a message, not a bare 500
+            log.exception("upload to %s failed", service)
+            return api_error("upload_failed", f"Upload to {service} failed: {e or type(e).__name__}", 502,
+                             service=service, detail=str(e or type(e).__name__))
         return web.json_response(res)
 
     async def auto_upload(self, aid: str) -> None:
@@ -474,8 +518,11 @@ class App:
                 res = await uploads.upload_activity(self.settings, aid, service)
                 await self.broadcast({"type": "uploaded", "service": service, "activity_id": aid, **res,
                                       "message": f"Uploaded to {label}" + (" (already there)" if res.get("duplicate") else "")})
-            except (uploads.UploadError, aiohttp.ClientError, asyncio.TimeoutError) as e:
-                log.warning("auto upload to %s failed: %s", service, e)
+            except Exception as e:     # one service failing (however) must not skip the next one
+                if isinstance(e, (uploads.UploadError, aiohttp.ClientError, asyncio.TimeoutError)):
+                    log.warning("auto upload to %s failed: %s", service, e)
+                else:
+                    log.exception("auto upload to %s failed", service)
                 await self.broadcast({"type": "uploaded", "service": service, "activity_id": aid, "error": True,
                                       "message": f"{label} upload failed: {e or 'timeout'}"})
 
@@ -1067,10 +1114,17 @@ class App:
             return await self.leave_race()     # out of the race too: DNF unless finished
         elif op == "end" and s:
             aid = await s.stop()
+            if s.save_error:      # not written: keep the ride (paused) so ending it again retries
+                return {"type": "error", "message": f"Couldn't save the ride ({s.save_error}). "
+                                                    "It is paused: end it again to retry."}
             self.session = None
             if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
                 asyncio.get_running_loop().create_task(self.auto_upload(aid))
             return {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
+        elif op == "end":
+            # no ride here (openride restarted mid-ride, or it already ended): say so, so the
+            # page can leave its HUD instead of waiting for an answer that never comes
+            return {"type": "finished", "activity_id": None, "summary": {}, "intervals": []}
         elif op == "shift" and s:
             s.shift(int(c.get("delta", 0)))
         elif op == "mode" and s:
@@ -1130,7 +1184,15 @@ class App:
 # On `serve --lan` other devices (a tablet as the screen) can reach openride. This computer
 # is always trusted; any other device must enter the PIN once, and then carries a cookie.
 AUTH_COOKIE = "openride_auth"
-_failed: dict[str, list[float]] = {}
+_failed = netguard.Attempts()      # wrong PINs / group codes, per address and overall
+
+
+def _attempts() -> netguard.Attempts:
+    """The sign-in attempt counter (a test may reset it by setting ``_failed`` to {})."""
+    global _failed
+    if not isinstance(_failed, netguard.Attempts):
+        _failed = netguard.Attempts()
+    return _failed
 
 LOGIN_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>openride</title><style>body{font-family:system-ui,sans-serif;background:#12161d;color:#e8edf4;display:flex;
@@ -1165,10 +1227,22 @@ def ensure_pin(settings: config.Settings) -> str:
     return settings.network_pin
 
 
-def _locked_out(ip: str) -> bool:
-    recent = [t for t in _failed.get(ip, []) if time.time() - t < 300]
-    _failed[ip] = recent
-    return len(recent) >= 5
+@web.middleware
+async def local_guard(request, handler):
+    """Only openride's own page may use the server (netguard.py): the Host it was opened
+    as, the Origin of state-changing requests and WebSockets, JSON bodies."""
+    refused = netguard.check(request, request.app[CORE].lan)
+    if refused is not None:
+        status, text = refused
+        log.warning("refused %s %s (Host %r, Origin %r): %s", request.method, request.path,
+                    request.host, request.headers.get("Origin"), text)
+        raise _refusal(status, text)
+    return await handler(request)
+
+
+def _refusal(status: int, text: str) -> web.HTTPException:
+    return {421: web.HTTPMisdirectedRequest, 403: web.HTTPForbidden,
+            415: web.HTTPUnsupportedMediaType}[status](text=text)
 
 
 @web.middleware
@@ -1182,13 +1256,13 @@ async def network_auth(request, handler):
     if code is not None:
         # another rider's openride: the group code opens the group socket and route copies, nothing else
         ip = request.remote or "?"
-        if _locked_out(ip):
+        stamp = _attempts().take(ip)      # counted now, before anything is awaited
+        if stamp is None:
             raise web.HTTPTooManyRequests(text="too many wrong codes: wait five minutes")
-        if not (s.group_code and hmac.compare_digest(code.strip(), s.group_code)):
-            _failed.setdefault(ip, []).append(time.time())
+        if not (s.group_code and hmac.compare_digest(code.strip().encode(), s.group_code.encode())):
             await asyncio.sleep(1)
             raise web.HTTPUnauthorized(text="wrong group code")
-        _failed.pop(ip, None)
+        _attempts().ok(ip, stamp)
         if request.path == "/api/group/ws" or (request.method == "GET" and re.fullmatch(r"/api/routes/[a-f0-9]{6,32}", request.path)):
             return await handler(request)
         raise web.HTTPForbidden(text="the group code only opens group rides")
@@ -1196,20 +1270,22 @@ async def network_auth(request, handler):
         msg = ""
         if request.method == "POST":
             ip = request.remote or "?"
-            if _locked_out(ip):
+            # count the attempt before reading the body: requests sent together can't all
+            # pass the check while their bodies are still on the way
+            stamp = _attempts().take(ip)
+            if stamp is None:
                 msg = "Too many wrong PINs: wait five minutes"
             else:
                 pin = (await request.post()).get("pin", "")
-                if hmac.compare_digest(str(pin).strip(), s.network_pin):
-                    _failed.pop(ip, None)
+                if hmac.compare_digest(str(pin).strip().encode(), s.network_pin.encode()):
+                    _attempts().ok(ip, stamp)
                     resp = web.HTTPFound("/")
                     resp.set_cookie(AUTH_COOKIE, _auth_token(s), max_age=365 * 86400, httponly=True, samesite="Strict")
                     raise resp
-                _failed.setdefault(ip, []).append(time.time())
                 await asyncio.sleep(1)
                 msg = "Wrong PIN"
         return web.Response(text=LOGIN_PAGE % msg, content_type="text/html")
-    if hmac.compare_digest(request.cookies.get(AUTH_COOKIE, ""), _auth_token(s)):
+    if hmac.compare_digest(request.cookies.get(AUTH_COOKIE, "").encode(), _auth_token(s).encode()):
         return await handler(request)
     if request.path == "/" and request.method == "GET":
         raise web.HTTPFound("/login")
@@ -1266,7 +1342,7 @@ async def no_stale_assets(request, handler):
 
 def make_app(sim: bool = False) -> web.Application:
     core = App(sim=sim)
-    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[network_auth, no_stale_assets, race_errors])
+    app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[local_guard, network_auth, no_stale_assets, race_errors])
     app[CORE] = core
     r = app.router
     r.add_get("/", core.index)
@@ -1283,7 +1359,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/workouts", core.upload_workout)
     r.add_post("/api/workouts/import-zwift", core.import_zwift_workouts)
     r.add_delete("/api/workouts/{id}", core.delete_workout)
-    workout_editor.add_routes(r, core.workouts)
+    workout_editor.add_routes(r, core.workouts, lambda: core.settings.ftp_w)
     r.add_get("/api/settings", core.get_settings)
     r.add_put("/api/settings", core.put_settings)
     r.add_get("/api/activities", core.list_activities)

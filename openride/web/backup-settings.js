@@ -28,6 +28,9 @@ export function initBackupSettings({ toast }) {
     const s = state.status || { auto: {} };
     const p = state.preview;
     const last = s.auto.last ? fmt.dateTime(s.auto.last * 1000) : t('backup.auto.none_yet');
+    // the file picker survives re-renders (the status refreshes whenever the tab opens): a
+    // new one would drop a file being picked, and anything holding on to the element
+    const picker = box.querySelector('#bk-file');
     box.innerHTML = `<h3>${t('backup.title')}</h3>
       <p class="hint">${t('backup.intro')}</p>
       <div class="bk-row">
@@ -61,9 +64,10 @@ export function initBackupSettings({ toast }) {
       ${s.auto.dir ? `<p class="hint">${t('backup.auto.last', { when: esc(last) })}</p>` : ''}
       ${s.auto.error ? `<p class="bk-warn">${esc(s.auto.error)}</p>` : ''}`;
     const $ = (sel) => box.querySelector(sel);
+    if (picker) $('#bk-file').replaceWith(picker);
     $('#bk-secrets').onchange = (e) => $('#bk-secrets-warn').classList.toggle('hidden', !e.target.checked);
     $('#bk-download').onclick = () => act(download);
-    $('#bk-file').onchange = (e) => { const f = e.target.files[0]; if (f) act(() => upload(f)); };
+    $('#bk-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) act(() => upload(f)); };   // (the same file can be picked again)
     $('#bk-auto-save').onclick = () => act(async () => {
       await api('PUT', '/api/settings', { auto_backup_dir: $('#bk-dir').value.trim(),
         auto_backup_keep: Math.max(1, Math.min(52, parseInt($('#bk-keep').value, 10) || 4)) });

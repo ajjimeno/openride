@@ -112,7 +112,7 @@
   <section id="tab-workouts" class="tab hidden">
     <div class="row">
       <button id="btn-new-workout" class="primary" data-i18n="workouts.new">New workout</button>
-      <label class="upload"><span data-i18n="workouts.import_zwo">Import .zwo</span><input type="file" id="workout-file" accept=".zwo,application/xml,text/xml" multiple hidden></label>
+      <label class="upload" title=".zwo, .erg, .mrc or FIT workout files" data-i18n-title="workouts.import_title"><span data-i18n="workouts.import_workout">Import workout</span><input type="file" id="workout-file" accept=".zwo,.erg,.mrc,.fit,application/xml,text/xml" multiple hidden></label>
       <button id="btn-import-zwift" data-i18n="workouts.import_zwift">Import from my Zwift folder</button>
       <span class="hint" data-i18n="workouts.hint">Pick a workout, then a route. Leave none selected for a free ride.</span>
     </div>
@@ -207,6 +207,7 @@
 </div>
 
 <div id="loading" class="hidden" data-i18n="misc.loading_terrain">Loading terrain…</div>
+<div id="no3d" class="hidden" data-i18n="misc.no3d">No 3D view: this browser has WebGL turned off or unsupported (turn on hardware acceleration in its settings). Everything else works.</div>
 <div id="drop" class="hidden" data-i18n="misc.drop">Drop GPX, TCX or ZWO files</div>
 <div id="toast"></div>
 <div id="summary" class="modal hidden"></div>

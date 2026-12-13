@@ -153,7 +153,8 @@ def test_weekly_totals():
              {"date": "2026-12-06", "seconds": 600, "distance_m": 1000, "tss": 5, "climbed_m": 0}]       # the week before
     w = training.weekly_totals(rides, TODAY, weeks=2)
     assert [x["week"] for x in w] == ["2026-11-30", "2026-12-07"]
-    assert w[1] == {"week": "2026-12-07", "rides": 2, "seconds": 5400, "distance_m": 45000, "tss": 100, "climbed_m": 400}
+    assert w[1] == {"week": "2026-12-07", "rides": 2, "seconds": 5400, "distance_m": 45000, "tss": 100, "climbed_m": 400,
+                    "power_zones": [], "hr_zones": []}
     assert w[0]["rides"] == 1
 
 
@@ -433,6 +434,14 @@ def test_progress_ftp_accept_and_plan_over_http(home, monkeypatch):
                 pass
             aid = m["activity_id"]
             assert m["summary"]["workout_id"] == tw["id"]
+            # two seconds of the session don't complete it...
+            r = await c.post("/api/training/feedback", json={"activity_id": aid, "feel": "easy"})
+            assert r.status == 404
+            # ...the session's load does (stand-in for riding it to the end)
+            f = home / "activities" / f"{aid}.json"
+            doc = json.loads(f.read_text())
+            doc["summary"]["tss"] = 999
+            f.write_text(json.dumps(doc))
             r = await (await c.post("/api/training/feedback", json={"activity_id": aid, "feel": "easy"})).json()
             assert r["scale"] == 1.03
             v = await (await c.get("/api/training/plan")).json()

@@ -36,3 +36,4 @@ openride/web/app.js :: Free ride
 openride/web/app.js :: Max effort
 openride/web/app.js :: placeholder="https://accounts.example.org"
 openride/web/app.js :: VAM
+openride/web/workout-editor.js :: .mrc

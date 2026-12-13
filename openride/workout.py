@@ -7,6 +7,7 @@ MaxEffort the trainer follows the route grade instead of ERG.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import uuid
@@ -44,9 +45,11 @@ def _f(el, *names, default=None):
         for k, v in el.attrib.items():
             if k.lower() == n.lower():
                 try:
-                    return float(v)
+                    x = float(v)
                 except ValueError:
-                    pass
+                    continue
+                if math.isfinite(x):        # NaN / inf would blow up TSS and durations
+                    return x
     return default
 
 
@@ -56,6 +59,17 @@ def _cad(el) -> Optional[int]:
 
 
 def parse_zwo(data: bytes | str) -> dict:
+    """A Zwift .zwo as a workout dict. Anything wrong with the file is a WorkoutError (an
+    absurd number must not stop a folder import half-way or turn an upload into a 500)."""
+    try:
+        return _parse_zwo(data)
+    except WorkoutError:
+        raise
+    except (ValueError, OverflowError, TypeError, ArithmeticError) as e:
+        raise WorkoutError(f"Not a usable .zwo file: {e}") from None
+
+
+def _parse_zwo(data: bytes | str) -> dict:
     if isinstance(data, (bytes, bytearray, memoryview)):  # aiohttp uploads are bytearray
         data = bytes(data).decode("utf-8", errors="replace")
     try:

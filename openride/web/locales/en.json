@@ -111,7 +111,9 @@
         "noscope": "Strava: allow \"upload activities\" to connect",
         "failed": "Strava sign-in failed; check the client ID and secret"
       }
-    }
+    },
+    "range": "{label}: enter a number from {min} to {max}",
+    "not_saved": "Not saved: {why}"
   },
   "errors": {
     "unknown": "Something went wrong",
@@ -240,7 +242,9 @@
     "race_too_many_invites": "Too many invite codes tried from this address: try again later",
     "race_too_many_events": "Too many events created from this address: try again later",
     "race_too_many_signups": "Too many sign-ups from this address: try again later",
-    "race_too_many_spectators": "too many spectators on this event"
+    "race_too_many_spectators": "too many spectators on this event",
+    "upload_failed": "Upload to {service} failed: {detail}",
+    "upload_strava_no_id": "Strava didn't say where the upload went; check strava.com in a minute"
   },
   "progress": {
     "reading": "Reading your rides…",
@@ -333,6 +337,11 @@
       "from": "{label}, from {rides}. Workout targets follow FTP.",
       "set": "FTP set to {w} W",
       "ignored": "Ignored: it is suggested again only if it changes"
+    },
+    "zones": {
+      "title": "Time in zone by week",
+      "week_of": "Week of",
+      "hint": "Hover a bar for the time in each zone. Zones are those you had when each ride was saved."
     }
   },
   "plans": {
@@ -1014,7 +1023,9 @@
       "add_tp": "Add timing point",
       "save": "Save changes",
       "create": "Create event",
-      "bots_hint": "Bots ride in every category; real riders sign up from the calendar."
+      "bots_hint": "Bots ride in every category; real riders sign up from the calendar.",
+      "foreign_route": "{name} (not on this computer)",
+      "its_route": "Its route"
     },
     "join": {
       "no_route": "This event's route could not be loaded",
@@ -1319,7 +1330,9 @@
     },
     "save_failed": "Save failed ({status})",
     "export_failed": "Export failed",
-    "saved": "Workout saved: {name}"
+    "saved": "Workout saved: {name}",
+    "export_erg_title": "Download as .erg (watts at your FTP)",
+    "export_mrc_title": "Download as .mrc (% of FTP)"
   },
   "companion": {
     "page_title": "openride · phone",
@@ -1467,7 +1480,9 @@
   },
   "misc": {
     "loading_terrain": "Loading terrain…",
-    "drop": "Drop GPX, TCX or ZWO files"
+    "drop": "Drop GPX, TCX or ZWO files",
+    "no3d": "No 3D view: this browser has WebGL turned off or unsupported (turn on hardware acceleration in its settings). Everything else works.",
+    "reconnecting": "Lost the connection to openride: reconnecting…"
   },
   "routes": {
     "empty": "No routes yet — import a GPX file to get started.",
@@ -1489,8 +1504,13 @@
       "hint": "…or drop files anywhere. Elevation comes from terrain data when the file has none.",
       "importing": "Importing {name}…",
       "importing_route": "Importing {name}… (fetching terrain elevation)",
-      "done": "Route imported: {name} — {km}, {ascent} m climbing"
-    }
+      "done": "Route imported: {name} — {km}, {ascent} m climbing",
+      "failed": "could not be imported",
+      "no_answer": "no answer from openride",
+      "too_large": "file too large"
+    },
+    "gone": "That route no longer exists",
+    "load_failed": "Could not load the route"
   },
   "ride": {
     "selection": {
@@ -1516,11 +1536,13 @@
       "none": "No ghost",
       "best": "Best: {label}"
     },
-    "ride": "Ride"
+    "ride": "Ride",
+    "no_trainer": "No trainer connected: power and speed stay at 0. Connect one (or the simulator) on the Devices tab.",
+    "gone": "This ride is no longer running in openride (was it restarted?). Back to the menu.",
+    "end_failed_confirm": "openride did not end this ride (the ride may not be saved). Go back to the menu anyway?"
   },
   "workouts": {
     "new": "New workout",
-    "import_zwo": "Import .zwo",
     "import_zwift": "Import from my Zwift folder",
     "hint": "Pick a workout, then a route. Leave none selected for a free ride.",
     "filter": {
@@ -1561,7 +1583,9 @@
       "steady": "Steady",
       "interval_n": "Interval {i}/{n}",
       "surge_n": "Surge {i}/{n}"
-    }
+    },
+    "import_title": ".zwo, .erg, .mrc or FIT workout files",
+    "import_workout": "Import workout"
   },
   "devices": {
     "scan": "Scan for devices",
@@ -1618,7 +1642,8 @@
     "ant": {
       "in_use": "ANT+ stick: {used}/{total} channels in use",
       "install_hint": "ANT+ needs the optional extra: pip install \"openride[ant]\""
-    }
+    },
+    "trainer_not_connected": "trainer: not connected"
   },
   "activities": {
     "delete_confirm": {
@@ -1638,7 +1663,8 @@
       "distance": "Distance",
       "time": "Time",
       "avg_w": "Avg W",
-      "avg_hr": "Avg HR"
+      "avg_hr": "Avg HR",
+      "zones": "Zones"
     },
     "delete_ride": "Delete ride",
     "hint": "Click a ride for charts and interval details. Upload the TCX to Strava, intervals.icu, TrainingPeaks or Garmin Connect (workout intervals become laps).",
@@ -1675,11 +1701,11 @@
       "energy": "Energy"
     },
     "chart": {
-      "power": "power",
       "target": "target",
       "gear": "gear",
       "hr": "HR",
-      "elevation": "elevation"
+      "elevation": "elevation",
+      "power_zones": "power (zones)"
     },
     "at_scale": "at {pct}%",
     "download_tcx": "Download TCX",
@@ -1905,5 +1931,28 @@
       "none_yet": "none yet"
     },
     "failed": "Backup: {error}"
+  },
+  "zones": {
+    "time_power": "Time in power zones",
+    "time_hr": "Time in heart-rate zones",
+    "power": "Power",
+    "hr": "Heart rate",
+    "up_to": "Z{n} up to",
+    "title": "Training zones",
+    "power_zones": "Power zones",
+    "pct_ftp": "% of FTP",
+    "add": "+ zone",
+    "remove": "− zone",
+    "coggan": "Coggan 7 zones",
+    "hr_zones": "Heart-rate zones",
+    "based_on": "Based on",
+    "basis_max": "max HR",
+    "basis_lthr": "threshold HR (LTHR)",
+    "max_hr": "Max HR (bpm)",
+    "lthr": "Threshold HR (bpm)",
+    "default_hr": "Default 5 zones",
+    "hint": "Each number is the top of that zone; the last zone has no top. Zone colours are the same on the HUD, workouts and activity charts.",
+    "err_range": "{label}: every boundary must be between {lo} and {hi} %",
+    "err_order": "{label}: each boundary must be higher than the one before"
   }
 }

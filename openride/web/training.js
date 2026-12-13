@@ -4,6 +4,8 @@
 // and the server's /api/training endpoints answer 404.
 import { t, tOr, fmt, errorText, onLanguageChange } from './i18n.js';
 
+import { zoneStrip } from './zones.js';
+
 const COL = { all: '#e8600f', recent: '#3a8ee6', ctl: '#3a8ee6', atl: '#e0527f', tsb: '#b88a20' };
 const INK = 'rgba(255,255,255,.62)', GRID = 'rgba(255,255,255,.08)';
 const FEEL = ['easy', 'right', 'hard'];
@@ -88,6 +90,7 @@ export function initTraining({ app, toast, esc, fmtTime, startRide, showActivity
           <span><i style="background:${COL.tsb}"></i>${t('progress.tiles.tsb')}</span><span><i style="background:rgba(255,255,255,.25)"></i>${t('progress.pmc.daily_tss')}</span></div>
         <p class="hint">${t('progress.pmc.hint')}</p></section>
       <section class="tr-sec"><h3>${t('progress.weeks.title')}</h3><canvas id="tr-weeks" class="tr-chart short"></canvas>${weeksTable()}</section>
+      ${weekZones()}
       ${d.ftp_history.length ? `<section class="tr-sec"><h3>${t('progress.ftp_history.title')}</h3><table class="iv tr-table"><tr><th>${t('progress.ftp_history.date')}</th><th>FTP</th><th>${t('progress.ftp_history.from')}</th></tr>
         ${d.ftp_history.slice().reverse().map(h => `<tr><td>${fmtDay(h.date)}</td><td>${h.from} → <b>${h.to} W</b></td><td>${esc(methodName(h.method))}</td></tr>`).join('')}</table></section>` : ''}
       <p class="hint">${t('progress.footer', { count: d.rides, ms: fmt.int(d.index.ms) })}${d.index.read ? ` ${t('progress.footer_read', { n: d.index.read })}` : ''}</p>`;
@@ -284,6 +287,16 @@ export function initTraining({ app, toast, esc, fmtTime, startRide, showActivity
         t('progress.weeks.tip_dist', { km: fmt.num(w.distance_m / 1000, 0), m: fmt.int(w.climbed_m) }), `TSS ${w.tss}`], W);
     };
     paint(null); hover(cv, paint);
+  }
+
+  // time in power / HR zone per week (rides saved with zones; zones.js colours)
+  function weekZones() {
+    const wk = data.weekly.slice(-6).reverse().filter(w => (w.power_zones || []).some(x => x) || (w.hr_zones || []).some(x => x));
+    if (!wk.length) return '';
+    const hasHr = wk.some(w => (w.hr_zones || []).some(x => x));
+    return `<section class="tr-sec"><h3>${t('progress.zones.title')}</h3><table class="iv tr-table tr-zones"><tr><th>${t('progress.zones.week_of')}</th><th>${t('zones.power')}</th>${hasHr ? `<th>${t('zones.hr')}</th>` : ''}</tr>
+      ${wk.map(w => `<tr><td>${fmtDay(w.week)}</td><td>${zoneStrip(w.power_zones)}</td>${hasHr ? `<td>${zoneStrip(w.hr_zones, 'hr')}</td>` : ''}</tr>`).join('')}</table>
+      <p class="hint">${t('progress.zones.hint')}</p></section>`;
   }
 
   function weeksTable() {

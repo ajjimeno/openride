@@ -196,7 +196,9 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
       <ol id="we-blocks" class="we-blocks" aria-label="${t('editor.blocks_label')}"></ol>
       <p class="hint we-keys">${t('editor.keys', { ftp: ftp() })}</p>
       <ul id="we-errs" class="we-errs" aria-live="polite"></ul>
-      <div class="we-foot"><button data-act="export" title="${t('editor.export_title')}">${t('editor.export')}</button>
+      <div class="we-foot"><button data-act="export" data-fmt="zwo" title="${t('editor.export_title')}">${t('editor.export')}</button>
+        <button data-act="export" data-fmt="erg" title="${t('editor.export_erg_title')}">.erg</button>
+        <button data-act="export" data-fmt="mrc" title="${t('editor.export_mrc_title')}">.mrc</button>
         <span class="sep"></span><button data-act="cancel">${t('editor.cancel')}</button><button class="primary" data-act="save">${t(id ? 'editor.save' : 'editor.save_new')}</button></div></div>`;
     renderBlocks();
     refresh();
@@ -380,7 +382,7 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
     if (row) structural(act, Number(row.dataset.i));
     else if (act === 'cancel') close();
     else if (act === 'save') save();
-    else if (act === 'export') exportZwo();
+    else if (act === 'export') exportAs(btn.dataset.fmt || 'zwo');
   });
   dlg.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); close(); return; }
@@ -481,16 +483,16 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
     } finally { busy = false; }
   }
 
-  async function exportZwo() {
+  async function exportAs(fmt) {
     const body = payload();
     if (!checkOrShow()) return;
-    const r = await fetch('/api/workouts/zwo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch(`/api/workouts/${fmt}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       showErrs = true; showErrors(j.errors || [{ field: '', message: errorText(j, t('editor.export_failed')) }]);
       return;
     }
-    const name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'workout.zwo';
+    const name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || `workout.${fmt}`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(await r.blob()); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();

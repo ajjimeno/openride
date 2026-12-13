@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import math
 import operator
+import os
+import threading
 import time
 from datetime import date, datetime, timedelta
 from itertools import accumulate
@@ -29,12 +31,24 @@ from . import config
 # the durations of the power curve, in seconds
 CURVE_DURATIONS = [1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600,
                    900, 1200, 1800, 2400, 3600]
-INDEX_VERSION = 2          # 2: route, race, pacer and workout-completion fields (motivation.py)
+INDEX_VERSION = 4          # 2: route, race, pacer and workout-completion fields (motivation.py)
+                           # 3: time in zone; 4: base_workout_id (the library workout a plan
+                           # session is), ramp tests done
 CTL_DAYS, ATL_DAYS = 42, 7
 RECENT_DAYS = 42           # "last 6 weeks" on the power curve, and the FTP estimate's window
 CP_DURATIONS = [180, 240, 300, 420, 600, 900, 1200]   # the 3-20 min bests the CP fit uses
 # FTP workouts recognised as tests (their result may lower FTP, unlike an ordinary hard ride)
 TEST_WORKOUTS = {"builtin-ramp-test": ("ramp", 60, 0.75), "builtin-ftp-test-20": ("20min", 1200, 0.95)}
+RAMP_DONE_FRACTION = 1.0   # a ramp test is ridden to failure: done once a step at >= 100 % FTP was ridden
+
+
+def ftp_test_id(r: dict) -> Optional[str]:
+    """The TEST_WORKOUTS id a ride (index record) is a test of, also when it was ridden as a
+    training-plan session (workout id plan-..., the library workout in base_workout_id)."""
+    for k in ("workout_id", "base_workout_id"):
+        if r.get(k) in TEST_WORKOUTS:
+            return r[k]
+    return None
 
 
 def training_dir() -> Path:
@@ -94,6 +108,13 @@ def ride_tss(summary: dict, seconds: int) -> float:
     return seconds * np_ * (np_ / ftp) / (ftp * 3600) * 100
 
 
+def _base_workout_id(doc: dict) -> Optional[str]:
+    """The library workout behind the ride's workout (a plan session keeps it in base_id)."""
+    w = doc.get("workout") if isinstance(doc.get("workout"), dict) else {}
+    b = (doc.get("summary") or {}).get("base_workout_id") or w.get("base_id")
+    return b if isinstance(b, str) else None
+
+
 def ride_record(aid: str, doc: dict) -> dict:
     """What the index keeps of one saved ride."""
     s = doc.get("summary") or {}
@@ -102,6 +123,7 @@ def ride_record(aid: str, doc: dict) -> dict:
     return {
         "id": aid, "date": _ride_date(s, aid).isoformat(), "start": s.get("start"),
         "name": s.get("route_name") or "", "workout": s.get("workout"), "workout_id": s.get("workout_id"),
+        "base_workout_id": _base_workout_id(doc),
         "seconds": int(s.get("moving_s") or s.get("elapsed_s") or secs),
         "distance_m": float(s.get("distance_m") or 0), "climbed_m": float(s.get("climbed_m") or 0),
         "tss": round(ride_tss(s, secs), 1), "np": s.get("np"), "ftp": s.get("ftp"),
@@ -110,18 +132,39 @@ def ride_record(aid: str, doc: dict) -> dict:
         # what goals & achievements (motivation.py) need besides the numbers above
         "route_id": s.get("route_id"), "workout_done": _workout_done(doc),
         "race": _race_brief(s.get("race")), "pacers": _pacer_brief(s.get("pacers")),
+        "zones": _zone_seconds(s.get("zones")),
     }
 
 
+def _zone_seconds(z) -> Optional[dict]:
+    """Seconds in each power / HR zone from a ride summary's "zones" block (zones.py)."""
+    if not isinstance(z, dict):
+        return None
+    out = {}
+    for k in ("power", "hr"):
+        v = z.get(k)
+        secs = v.get("s") if isinstance(v, dict) else None
+        ok = isinstance(secs, list) and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in secs)
+        out[k] = [int(x) for x in secs] if ok else None
+    return out
+
+
 def _workout_done(doc: dict) -> bool:
-    """A workout ridden to its end (at least 90 % of its planned time)."""
+    """A workout ridden to its end (at least 90 % of its planned time). A ramp test is ridden
+    until the rider can't hold the step, so it is done once a step at or above FTP was ridden."""
     w = doc.get("workout") if isinstance(doc.get("workout"), dict) else None
     if not w:
         return False
     try:
-        planned = sum(float(seg.get("duration") or 0) for seg in w.get("segments") or [])
-        done = sum(float(iv.get("duration_s") or 0) for iv in doc.get("intervals") or [])
-    except (TypeError, ValueError, AttributeError):
+        segs = w.get("segments") or []
+        ivs = doc.get("intervals") or []
+        if "builtin-ramp-test" in (w.get("id"), _base_workout_id(doc)):
+            return any(0 <= int(iv.get("index", -1)) < len(segs)
+                       and float(segs[int(iv["index"])].get("start") or 0) >= RAMP_DONE_FRACTION
+                       and float(iv.get("duration_s") or 0) >= 30 for iv in ivs)
+        planned = sum(float(seg.get("duration") or 0) for seg in segs)
+        done = sum(float(iv.get("duration_s") or 0) for iv in ivs)
+    except (TypeError, ValueError, AttributeError, KeyError):
         return False
     return planned > 0 and done >= 0.9 * planned
 
@@ -145,6 +188,10 @@ def _pacer_brief(p) -> Optional[dict]:
 
 # -------------------------------------------------------------- the index --
 
+# the training and motivation endpoints both update the index, each in a worker thread
+_INDEX_LOCK = threading.Lock()
+
+
 class TrainingIndex:
     """The per-ride cache under ~/.openride/training/index.json."""
 
@@ -165,13 +212,17 @@ class TrainingIndex:
             return False
 
     def _save(self) -> None:
-        tmp = self.path.with_suffix(".part")
+        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}-{threading.get_ident()}.part")
         tmp.write_text(json.dumps({"version": INDEX_VERSION, "durations": CURVE_DURATIONS, "rides": self.rides},
                                   separators=(",", ":")))
         tmp.replace(self.path)
 
     def update(self) -> list[dict]:
         """Bring the index up to date with the activities folder; the rides, oldest first."""
+        with _INDEX_LOCK:
+            return self._update()
+
+    def _update(self) -> list[dict]:
         if not self._load():
             self.rides = {}
             self.stats["rebuilt"] = True
@@ -256,7 +307,8 @@ def _src(r: dict) -> dict:
     return {"id": r["id"], "date": r["date"], "name": r.get("name", ""), "workout": r.get("workout")}
 
 
-def estimate_ftp(rides: list[dict], ftp: float, today: date, window_days: int = RECENT_DAYS) -> dict:
+def estimate_ftp(rides: list[dict], ftp: float, today: date, window_days: int = RECENT_DAYS,
+                 ftp_changed_at: Optional[float] = None) -> dict:
     """FTP estimates from the last window_days of rides, and the one to suggest (or None).
 
     * test: the latest FTP test workout in the window (ramp: 75 % of its best minute; 20 min
@@ -267,16 +319,22 @@ def estimate_ftp(rides: list[dict], ftp: float, today: date, window_days: int = 
       3-5 min bests were hard (above FTP), the points fit a line well and W' is plausible.
     Ordinary rides only ever suggest raising FTP: an ERG sweet-spot session holds 90 % of FTP
     for 20 minutes by design, which must not read as a lower FTP.
+
+    The test wins only while it is the latest word on FTP: not once FTP has changed since it
+    (ftp_changed_at, the time of the last accepted change, or a different FTP ridden at the
+    test), and not over a higher estimate from efforts ridden after it. Otherwise it counts like
+    an ordinary ride (it may only raise FTP).
     """
     since = (today - timedelta(days=window_days)).isoformat()
     recent = [r for r in rides if r["date"] >= since and r["date"] <= today.isoformat()]
     methods = []
     ix = {d: i for i, d in enumerate(CURVE_DURATIONS)}
 
-    tests = [r for r in recent if r.get("workout_id") in TEST_WORKOUTS]
+    tests = [r for r in recent if ftp_test_id(r)]
+    test_ride = tests[-1] if tests else None
     if tests:
         r = tests[-1]
-        kind, dur, k = TEST_WORKOUTS[r["workout_id"]]
+        kind, dur, k = TEST_WORKOUTS[ftp_test_id(r)]
         v = r["curve"][ix[dur]]
         if v:
             methods.append({"method": "test", "ftp": round(v * k),
@@ -305,16 +363,39 @@ def estimate_ftp(rides: list[dict], ftp: float, today: date, window_days: int = 
 
     suggested = None
     test = next((m for m in methods if m["method"] == "test"), None)
+    if test and _test_is_stale(test_ride, ftp, ftp_changed_at):
+        test = None            # FTP moved on since the test: it may still raise, never lower
+    pool = methods
     if test:
-        suggested = test
-    else:
-        ups = [m for m in methods if m["ftp"] > ftp]
+        # a higher estimate from efforts ridden after the test beats it
+        pool = [m for m in methods if m["method"] != "test" and m["ftp"] > test["ftp"]
+                and any(x["date"] > test_ride["date"] for x in m["rides"])]
+        if not pool:
+            suggested = test
+    if suggested is None:
+        ups = [m for m in pool if m["ftp"] > ftp]
         if ups:   # the 20 min is the most direct; the fit when there is no 20 min effort
             suggested = next((m for m in ups if m["method"] == "20min"), ups[0])
     if suggested and abs(suggested["ftp"] - ftp) < max(3, 0.02 * ftp):
         suggested = None        # too small a change to bother the rider with
     return {"current": round(ftp), "window_days": window_days, "methods": methods,
             "suggested": dict(suggested) if suggested else None}
+
+
+def _test_is_stale(r: dict, ftp: float, changed_at: Optional[float]) -> bool:
+    """FTP has changed since this test ride: accepted later, or ridden at another FTP."""
+    if changed_at is not None:
+        start = r.get("start")
+        if start is not None:
+            try:
+                if float(changed_at) >= float(start):
+                    return True
+            except (TypeError, ValueError):
+                pass
+        elif datetime.fromtimestamp(float(changed_at)).date().isoformat() >= r["date"]:
+            return True
+    at = r.get("ftp")
+    return isinstance(at, (int, float)) and at > 0 and abs(at - ftp) >= max(3, 0.02 * ftp)
 
 
 class FtpHistory:
@@ -382,7 +463,7 @@ def weekly_totals(rides: list[dict], today: date, weeks: int = 12) -> list[dict]
     monday = today - timedelta(days=today.weekday())
     first = monday - timedelta(weeks=weeks - 1)
     out = [{"week": (first + timedelta(weeks=i)).isoformat(), "rides": 0, "seconds": 0, "distance_m": 0.0,
-            "tss": 0.0, "climbed_m": 0.0} for i in range(weeks)]
+            "tss": 0.0, "climbed_m": 0.0, "power_zones": [], "hr_zones": []} for i in range(weeks)]
     for r in rides:
         d = date.fromisoformat(r["date"])
         if d < first or d > today:
@@ -393,6 +474,12 @@ def weekly_totals(rides: list[dict], today: date, weeks: int = 12) -> list[dict]
         w["distance_m"] += float(r.get("distance_m") or 0)
         w["tss"] += float(r.get("tss") or 0)
         w["climbed_m"] += float(r.get("climbed_m") or 0)
+        for k in ("power", "hr"):   # summed zone by zone (Z1 with Z1... even if the zones changed)
+            secs = (r.get("zones") or {}).get(k) or []
+            tot = w[k + "_zones"]
+            tot.extend([0] * (len(secs) - len(tot)))
+            for i, x in enumerate(secs):
+                tot[i] += x
     for w in out:
         w["distance_m"], w["tss"], w["climbed_m"] = round(w["distance_m"]), round(w["tss"]), round(w["climbed_m"])
     return out
@@ -405,7 +492,8 @@ def progress(settings, today: Optional[date] = None, index: Optional[TrainingInd
     idx = index or TrainingIndex()
     rides = idx.update()
     hist = FtpHistory()
-    est = estimate_ftp(rides, settings.ftp_w, today)
+    last = hist.changes[-1] if hist.changes and isinstance(hist.changes[-1], dict) else {}
+    est = estimate_ftp(rides, settings.ftp_w, today, ftp_changed_at=last.get("at"))
     sug = est["suggested"]
     if sug and hist.dismissed == sug["ftp"]:
         est["suggested"] = None
