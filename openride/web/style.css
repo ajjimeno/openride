@@ -37,8 +37,8 @@ kbd { font-size: .7em; background: rgba(255,255,255,.15); border-radius: 4px; pa
 #menu header { display: flex; align-items: center; gap: 24px; padding: 18px 24px 8px; flex-wrap: wrap; }
 #menu h1 { margin: 0; font-size: 1.7rem; letter-spacing: -.02em; }
 #menu h1 span { color: var(--accent); }
-nav { display: flex; gap: 4px; flex-wrap: wrap; }
-nav button { background: transparent; border-color: transparent; color: var(--dim); }
+nav { display: flex; gap: 2px; flex-wrap: wrap; }
+nav button { padding: 8px 9px; background: transparent; border-color: transparent; color: var(--dim); }
 nav button.active { color: var(--fg); background: rgba(255,255,255,.08); }
 #dev-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
 #dev-dot.ok { background: var(--ok); }
@@ -154,7 +154,7 @@ a { color: var(--accent); }
 }
 #climb-panel .cname { display: flex; justify-content: space-between; color: var(--fg); font-weight: 600; }
 #climb-panel .cat { background: #d7263d; color: #fff; border-radius: 6px; padding: 0 6px; font-size: .75rem; }
-#climb-panel .big { font-size: 1.5rem; color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
+#climb-panel .big { padding: 0; white-space: nowrap; font-size: 1.5rem; color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
 #climb-panel .bar { height: 5px; background: rgba(255,255,255,.15); border-radius: 3px; margin: 6px 0; overflow: hidden; }
 #climb-panel .bar i { display: block; height: 100%; background: var(--accent); }
 #climb-panel .ahead { color: #5ad17a; } #climb-panel .behind { color: #ff7a6b; }

@@ -1721,7 +1721,9 @@
     "climb": {
       "starts_in": "starts in {dist}",
       "to_top": "{dist} to the top",
-      "best": "best {time}"
+      "best": "best {time}",
+      "name_one": "The climb",
+      "name_n": "Climb {n}"
     },
     "street_tools": "<kbd>V</kbd> hide · <kbd>F</kbd> or tap to enlarge",
     "street_off": "Choose Mapillary or Google under Rider → Street-level photos",

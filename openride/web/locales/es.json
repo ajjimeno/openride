@@ -1721,7 +1721,9 @@
     "climb": {
       "starts_in": "empieza en {dist}",
       "to_top": "{dist} a la cima",
-      "best": "mejor {time}"
+      "best": "mejor {time}",
+      "name_one": "La subida",
+      "name_n": "Subida {n}"
     },
     "street_tools": "<kbd>V</kbd> ocultar · <kbd>F</kbd> o toca para ampliar",
     "street_off": "Elige Mapillary o Google en Ciclista → Fotos a pie de calle",

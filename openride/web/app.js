@@ -630,7 +630,7 @@ document.addEventListener('click', async (e) => {
 function segmentTable(segs) {
   if (!segs || !segs.length) return '';
   return `<h3>${t('activity.climbs.title')}</h3><div class="ivwrap"><table class="iv"><tr><th>${t('activity.climbs.climb')}</th><th></th><th>${t('activity.climbs.length')}</th><th>${t('activities.col.time')}</th><th>${t('activity.climbs.best_before')}</th><th>${t('activities.col.avg_w')}</th><th>VAM</th><th>${t('activities.col.avg_hr')}</th></tr>
-    ${segs.map(x => `<tr><td>${esc(x.name)}</td><td><small class="hint">${esc(climbCat(x.category))}</small></td>
+    ${segs.map(x => `<tr><td>${esc(climbName(x.name))}</td><td><small class="hint">${esc(climbCat(x.category))}</small></td>
     <td>${fmt.km(x.length_m)} @ ${fmt.dec(x.avg_grade, 1)}%</td>
     <td class="${x.pr ? 'pr' : ''}">${fmtDur(x.time_s)}${x.pr ? (x.pb_s != null ? ' 🏆 ' + t('activity.climbs.pr') : ' · ' + t('activity.climbs.first_time')) : ''}</td>
     <td>${x.pb_s != null ? `${fmtDur(x.pb_s)} <small class="hint">(${x.time_s <= x.pb_s ? '−' : '+'}${fmtDur(Math.abs(x.time_s - x.pb_s))})</small>` : '--'}</td>
@@ -644,11 +644,15 @@ function fmtGap(s) {
 
 // Climb panel on the HUD: the climb you're on (distance to the top, time, vs your best)
 // or the next one coming up.
+// segments.py names climbs "The climb" / "Climb N" in English: shown in the rider's language
+const climbName = (name) => name === 'The climb' ? t('hud.climb.name_one')
+  : /^Climb \d+$/.test(name) ? t('hud.climb.name_n', { n: name.slice(6) }) : name;
+
 function updateClimbPanel(c) {
   const el = $('#climb-panel');
   el.classList.toggle('hidden', !c);
   if (!c) return;
-  const head = `<div class="cname"><span>${esc(c.name)}${c.count > 1 ? ` <small class="hint">${c.index}/${c.count}</small>` : ''}</span><span class="cat">${esc(climbCat(c.category))}</span></div>
+  const head = `<div class="cname"><span>${esc(climbName(c.name))}${c.count > 1 ? ` <small class="hint">${c.index}/${c.count}</small>` : ''}</span><span class="cat">${esc(climbCat(c.category))}</span></div>
     <div>${fmt.km(c.length_m)} @ ${fmt.dec(c.avg_grade, 1)}%</div>`;
   if (c.phase === 'next') {
     el.innerHTML = `${head}<div>${t('hud.climb.starts_in', { dist: `<b>${c.in_m < 1000 ? `${c.in_m} m` : fmt.km(c.in_m)}</b>` })}${c.pb_s != null ? ' · ' + t('hud.climb.best', { time: fmtDur(c.pb_s) }) : ''}</div>`;
