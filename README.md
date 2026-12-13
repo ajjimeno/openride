@@ -40,7 +40,7 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 - **Ride sounds**: wind that grows with speed, tyre hum, the freewheel buzzing when you coast,
   a click on every gear change. All synthesised in the browser; `M` or the Sound button mutes.
 - **Road surface**: gravel and cobbles (from OpenStreetMap) roll slower, on screen and on the
-  trainer.
+  trainer. Not in races: there everyone rolls on the same tyres and tarmac.
 - **Street-level photos** (optional): Mapillary or Google Street View pictures that follow your
   position beside the 3D view, or full screen.
 - **Race your ghost**: pick an earlier ride on the same route (your best time is preselected)

@@ -721,7 +721,7 @@ Holders of the create key may too{" (this server has one)" if self.hub.create_ke
                        for k, v in hub.policy.to_dict().items())
         fixed = {"upcoming events on the server": hub.MAX_UPCOMING, "events created per address an hour": hub.CREATES_PER_HOUR,
                  "sign-ups per address an hour": hub.SIGNUPS_PER_HOUR, "sign-ups per address and event": hub.SIGNUPS_PER_EVENT,
-                 "connections per address": hub.SOCKETS_PER_ADDRESS, "riders and spectators per event": hub.MAX_SUBSCRIBERS}
+                 "connections per address": hub.SOCKETS_PER_ADDRESS, "spectators per event": hub.MAX_SPECTATORS}
         rows2 = "".join(f"<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>" for k, v in fixed.items())
         body = f"""<p class="dim">The policy in effect: the defaults, then --config policy.json, then --organiser.
 Change them in that file and restart the server; nothing here changes them.</p>
