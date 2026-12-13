@@ -413,12 +413,20 @@ description, place, DEM heights (drawing only) and timestamps are left out. Bump
   route with that id. The event keeps `route_hash` (public), its results too. Events from
   before fingerprints (no `route_hash`) still use `<data>/routes/<id>.json`, unchecked
   (logged).
+  Stored routes no event refers to (a deleted event, a road replaced before the start)
+  are deleted by an hourly sweep once their file is older than `route_keep_days` (policy
+  setting, default 30; 0 keeps them all). By-id files are never swept.
 - **Joining** (`RaceController._race_route`): our route `route_id` is ridden only when its
   fingerprint is the event's. Otherwise the server's copy is fetched with `?hash=`, its
   fingerprint checked (a mismatch is refused, 502: not riding it) and saved as a separate
   local route `"<name> (race copy)"` (id from the fingerprint, `copy_of` = the original id
   and hash). The rider's own routes are never overwritten; a copy of the same road is
   reused. Old events: copied by id only when missing, as before.
+  Joining records the road's fingerprint and start time with the entry token. In the
+  Routes tab copies are listed last ("Race and group copies", each tagged) with **Remove
+  copies** (`POST /api/routes/remove-copies`): it deletes copies only (`copy_of`), never
+  the rider's own routes, and keeps the road of a race we are signed up for and joined
+  that started less than 12 h ago or is still to come, and the route being ridden.
 - **Feed.** A rider's hello carries `route_hash`; another road closes 4412 and the race
   panel shows "Your copy of the route differs from the race's; re-join to download it".
   Spectators are not checked. A hello without `route_hash` (openride before fingerprints)

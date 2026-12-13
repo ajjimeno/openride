@@ -98,7 +98,7 @@ def test_race_copy_downloaded_and_used(tmp_path, local):
         assert j["route_id"] == copy_ids(ev["route_hash"])[0]
         copy = store.get(j["route_id"])
         assert copy["name"] == "Hill road (race copy)" and route_fingerprint(copy) == ev["route_hash"]
-        assert copy["copy_of"] == {"id": "feed0001", "route_hash": ev["route_hash"]}
+        assert copy["copy_of"] == {"id": "feed0001", "route_hash": ev["route_hash"], "kind": "race copy"}
         if mine:
             assert store.get("feed0001")["points"] == mine["points"]          # never overwritten
         assert ctl.feed.status == "connected"            # the hub accepted our road
@@ -326,3 +326,100 @@ def test_group_ride_route_copy(tmp_path, monkeypatch):
     assert not groups.same_route({"route_id": "aa1111", "route_hash": "sha256:" + "1" * 64},
                                  {"route_id": "aa1111", "route_hash": "sha256:" + "2" * 64})
     assert groups.same_route({"route_id": "aa1111", "route_hash": None}, {"route_id": "aa1111"})
+
+
+def test_unused_stored_routes_are_swept(tmp_path):
+    import os
+    from openride.race import hub as H
+
+    async def go():
+        hub, ctl, _ = setup(tmp_path)
+        ev = await make_event(ctl, road(climb=0.5))
+        tok = ctl.tokens(ev["id"])["admin"]
+        new = hub.update_event(ev["id"], {"route_id": "feed0001"}, tok, route=road(climb=0.7))["event"]
+        orphan = hub.route_blobs.put(road("feed0002", climb=0.9))       # no event uses it
+        old = hub.clock() - 31 * 86400
+        for p in hub.route_blobs.dir.glob("*.json"):
+            os.utime(p, (old, old))
+        assert ev["route_hash"] != new["route_hash"]
+        # the replaced road and the orphan go; the event's road stays
+        assert sorted(hub.sweep_routes()) == sorted([ev["route_hash"], orphan])
+        assert hub.route_blobs.get(new["route_hash"])["id"] == "feed0001"
+        # a fresh unused file is kept (it may be an event being created) ...
+        fresh = hub.route_blobs.put(road("feed0003", climb=0.2))
+        os.utime(hub.route_blobs._path(fresh), (hub.clock() - 86400, hub.clock() - 86400))
+        assert hub.sweep_routes() == []
+        # ... and with route_keep_days 0 nothing is swept
+        hub.policy.route_keep_days = 0
+        os.utime(hub.route_blobs._path(fresh), (old, old))
+        assert hub.sweep_routes() == []
+        # a finished or cancelled event's road is still used (its results)
+        hub.policy.route_keep_days = 30
+        hub.cancel_event(ev["id"], tok)
+        assert hub.sweep_routes() == [fresh]
+        assert hub.route_blobs.get(new["route_hash"])
+        # the scheduler sweeps by itself, once an hour
+        hub._next_sweep = 0.0
+        orphan = hub.route_blobs.put(road("feed0004", climb=0.3))
+        os.utime(hub.route_blobs._path(orphan), (old, old))
+        await hub.run_once()
+        assert not hub.route_blobs._path(orphan).exists()
+        assert hub._next_sweep == hub.clock() + H.ROUTE_SWEEP_EVERY_S
+        await ctl.close()
+    asyncio.run(go())
+
+
+def test_remove_copies_keeps_own_routes_and_upcoming_races(tmp_path, monkeypatch):
+    """Copies are marked in the route list; "Remove copies" deletes them, never the rider's
+    own routes, nor the road of a joined race still to come, nor the route being ridden."""
+    from openride.race.client import RACE_COPY_KEEP_S, needed_route_hashes
+    from openride.route import copy_kind, remove_copies, save_copy
+    mine = road(climb=0.3, name="Mine")
+
+    async def go():
+        hub, ctl, store = setup(tmp_path, [mine])
+        ev = await make_event(ctl, road(climb=0.5))
+        race_copy = (await ctl.join(ev["id"]))["route_id"]
+        await ctl.leave(withdraw=False)
+        t = ctl.tokens(ev["id"])
+        assert t["route_hash"] == ev["route_hash"] and t["start_at"] == ev["start_at"]
+        group = save_copy(store, road(climb=0.9), route_fingerprint(road(climb=0.9)), "group copy")
+        old = {**road("feed0002", climb=0.7, name="Hill road (race copy)"),
+               "copy_of": {"id": "feed0002", "route_hash": route_fingerprint(road("feed0002", climb=0.7))}}
+        store.save(old)                                      # a copy from before "kind"
+        kinds = {r["id"]: r["copy"] for r in store.list()}
+        assert kinds == {"feed0001": "", race_copy: "race copy", group["id"]: "group copy", "feed0002": "race copy"}
+        assert copy_kind(mine) == ""
+        # the joined race is still to come: its copy stays
+        keep = needed_route_hashes(tmp_path / "tokens.json", now=ev["start_at"] - 60)
+        assert keep == {ev["route_hash"]}
+        assert sorted(remove_copies(store, keep)) == sorted([group["id"], "feed0002"])
+        assert {r["id"] for r in store.list()} == {"feed0001", race_copy}
+        # long after the race (or withdrawn): it goes too; a route being ridden never does
+        assert needed_route_hashes(tmp_path / "tokens.json", now=ev["start_at"] + RACE_COPY_KEEP_S + 1) == set()
+        assert remove_copies(store, set(), {race_copy}) == []
+        await ctl.withdraw(ev["id"])
+        assert needed_route_hashes(tmp_path / "tokens.json", now=ev["start_at"] - 60) == set()
+        assert remove_copies(store, set()) == [race_copy]
+        assert [r["id"] for r in store.list()] == ["feed0001"]
+        await ctl.close()
+    asyncio.run(go())
+
+    # the endpoint: the same, with the race tokens in openride's home
+    monkeypatch.setattr(server.config, "home", lambda: tmp_path)
+    core = server.App.__new__(server.App)
+    core.routes = RouteStore(tmp_path / "routes")
+    core.session, core.race_ctl = None, None
+    save_copy(core.routes, road(climb=0.4), route_fingerprint(road(climb=0.4)), "group copy")
+
+    async def call():
+        res = await core.remove_route_copies(None)
+        return json.loads(res.body)
+    assert len(asyncio.run(call())["removed"]) == 1
+    assert [r["id"] for r in core.routes.list()] == ["feed0001"]
+
+
+def test_routes_tab_groups_copies_with_a_remove_button():
+    from pathlib import Path
+    js = (Path(server.__file__).parent / "web" / "app.js").read_text()
+    assert "r.copy ? COPIES" in js and "btn-remove-copies" in js and "/api/routes/remove-copies" in js

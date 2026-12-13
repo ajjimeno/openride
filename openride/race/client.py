@@ -830,6 +830,31 @@ class RemoteRaceClient(RaceClient):
 
 
 # ------------------------------------------------------------------- controller --
+RACE_COPY_KEEP_S = 12 * 3600.0     # a joined race's road is kept this long after its start
+
+
+def needed_route_hashes(tokens_path: Path, now: Optional[float] = None) -> set:
+    """Fingerprints of the roads of races we are signed up for and joined once (their
+    entry in race_tokens.json, any race server), not started more than RACE_COPY_KEEP_S ago:
+    "Remove copies" keeps their race copies."""
+    now = time.time() if now is None else now
+    try:
+        all_ = json.loads(Path(tokens_path).read_text())
+    except (OSError, ValueError):
+        return set()
+    out = set()
+    for t in all_.values() if isinstance(all_, dict) else ():
+        if not isinstance(t, dict) or not t.get("entry") or not ROUTE_HASH.match(str(t.get("route_hash") or "")):
+            continue
+        try:
+            start = float(t.get("start_at"))
+        except (TypeError, ValueError):
+            start = now                     # no start known: keep it
+        if start > now - RACE_COPY_KEEP_S:
+            out.add(t["route_hash"])
+    return out
+
+
 class RaceController:
     """What the local server needs: the browser's /api/race/* endpoints call these, the
     ticker calls ``view`` / ``draft_gaps`` / ``feed_session`` 4x a second.
@@ -1103,6 +1128,8 @@ class RaceController:
         if role == "rider" and not t.get("entry"):
             raise RaceError(409, "sign up for the event first")
         local_id, route_hash = await self._race_route(ev)
+        if role == "rider" and route_hash:      # "Remove copies" keeps this race's road (needed_route_hashes)
+            self._keep(eid, route_hash=route_hash, start_at=ev["start_at"])
         if self.joined:
             await self.leave()
         rider = (t.get("rider_id") or self.rider_id() or self.profile().id) if role == "rider" else None

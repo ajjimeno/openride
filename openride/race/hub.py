@@ -50,7 +50,9 @@ Choices where the contract left room:
   the one an event uses, even when another event has a route with that id. The event keeps
   ``route_hash``; a rider's hello must carry the same hash (else WS_ROUTE_MISMATCH). Events
   from before fingerprints (no ``route_hash``) still use ``<data>/routes/<id>.json``,
-  unchecked.
+  unchecked. Stored routes no event refers to (a deleted event, a road replaced before the
+  start) are swept every ROUTE_SWEEP_EVERY_S once their file is older than
+  ``Policy.route_keep_days`` (``sweep_routes``); the by-id files are never swept.
 """
 from __future__ import annotations
 
@@ -91,6 +93,7 @@ INVITE_LEN = 8
 STRIKE_WINDOW_S = 600.0      # failed requests from an address are remembered this long ...
 SLOW_AFTER = 10              # ... more than this many slow its requests down ...
 BLOCK_AFTER = 60             # ... and this many refuses them (429) until they age out
+ROUTE_SWEEP_EVERY_S = 3600.0 # unused stored routes are looked for this often
 
 
 class RaceError(Exception):
@@ -234,6 +237,7 @@ class RaceHub:
         self._state_at: dict = {}            # (event, rider) -> clock of the last state taken
         self._said: dict = {}                # (event, rider) -> clock of their last preset message
         self._plaus: dict = {}               # event -> {rider: policy.Plausibility}
+        self._next_sweep = 0.0               # clock of the next sweep_routes
         now = self.clock()
         for ev in self.store.list(now=now):
             if ev.cancelled or ev.finished_at is not None:
@@ -280,6 +284,37 @@ class RaceHub:
         for eid, L in list(self._live.items()):
             if L.finished_at is not None and now - L.finished_at > KEEP_FINISHED_S:
                 del self._live[eid]
+        if now >= self._next_sweep:
+            self._next_sweep = now + ROUTE_SWEEP_EVERY_S
+            try:
+                self.sweep_routes(now)
+            except Exception:
+                log.exception("route sweep")
+
+    def sweep_routes(self, now: Optional[float] = None) -> list:
+        """Delete stored routes (``<data>/routes/sha256``) that no event refers to (any status:
+        results stay with their event) and whose file is older than Policy.route_keep_days.
+        The age keeps a route just uploaded for an event being created. Returns the
+        fingerprints deleted."""
+        days = self.policy.route_keep_days
+        if not days or days <= 0 or not self.route_blobs.dir.is_dir():
+            return []
+        now = self.clock() if now is None else now
+        used = {ev.route_hash for ev in self.store.list(now=now) if ev.route_hash}
+        used |= {ev.route_hash for ev in self._pending.values() if ev.route_hash}
+        gone = []
+        for p in self.route_blobs.dir.glob("*.json"):
+            fp = "sha256:" + p.stem
+            try:
+                if fp in used or now - p.stat().st_mtime < days * 86400.0:
+                    continue
+                p.unlink()
+            except OSError:
+                continue
+            gone.append(fp)
+        if gone:
+            log.info("deleted %d stored route(s) no event uses (older than %g days)", len(gone), days)
+        return gone
 
     def _step(self, ev: Event, now: float) -> None:
         L = self._live.get(ev.id)

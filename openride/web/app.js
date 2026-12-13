@@ -122,25 +122,37 @@ function renderRoutes() {
   const el = $('#route-list');
   if (!app.routes.length) { el.innerHTML = '<p class="hint">No routes yet — import a GPX file to get started.</p>'; return; }
   // grouped by country (from the route's start), countries A to Z, unknown ones last
+  // race and group copies of other openrides' roads (r.copy) go in their own group, last
+  const COPIES = 'Race and group copies';
   const groups = new Map();
   for (const r of app.routes) {
-    const k = r.country || 'Other';
+    const k = r.copy ? COPIES : r.country || 'Other';
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
-  const names = [...groups.keys()].sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b));
+  const names = [...groups.keys()].sort((a, b) => (a === COPIES) - (b === COPIES) || (a === 'Other') - (b === 'Other') || a.localeCompare(b));
   const card = (r) => `
     <div class="card ${r.id === app.routeId ? 'selected' : ''}" data-id="${r.id}">
       <button class="del" title="Delete">✕</button>
-      <h3>${esc(r.name)}</h3>
+      <h3>${esc(r.name)}${r.copy ? ` <span class="copy-tag" title="Downloaded to ride the same road as a race or group ride">${esc(r.copy)}</span>` : ''}</h3>
       <div class="meta">${r.region ? esc(r.region) + ' · ' : ''}${(r.distance_m / 1000).toFixed(1)} km · ${Math.round(r.ascent_m)} m ↑${r.loop ? ' · loop' : ''}</div>
       <canvas></canvas>
     </div>`;
   el.innerHTML = names.map(k => `
     <section class="area">
-      <h2>${esc(k)} <span class="count">${groups.get(k).length}</span></h2>
+      <h2>${esc(k)} <span class="count">${groups.get(k).length}</span>${k === COPIES
+        ? ' <button id="btn-remove-copies" title="Delete these copies (not your own routes, nor a race you joined that is still to come)">Remove copies</button>' : ''}</h2>
       <div class="cards">${groups.get(k).map(card).join('')}</div>
     </section>`).join('');
+  const rm = $('#btn-remove-copies');
+  if (rm) rm.onclick = async () => {
+    if (!confirm('Remove the race and group copies of routes? Your own routes are kept, and so is the road of a race you joined that is still to come.')) return;
+    const res = await (await fetch('/api/routes/remove-copies', { method: 'POST' })).json();
+    const n = (res.removed || []).length;
+    if ((res.removed || []).includes(app.routeId)) app.routeId = null;
+    toast(`Removed ${n} route ${n === 1 ? 'copy' : 'copies'}`);
+    loadRoutes(); updateSelection();
+  };
   $$('#route-list .card').forEach((c) => {
     const r = app.routes.find(x => x.id === c.dataset.id);
     drawProfile(c.querySelector('canvas'), r.preview);

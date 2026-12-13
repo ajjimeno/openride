@@ -81,7 +81,7 @@ def test_copies_never_overwrite_own_routes(tmp_path):
     store.save({**ROUTE, "points": [[p[0], p[1], p[2] + 9, p[3]] for p in ROUTE["points"]]})   # stale own copy
     assert same_road(store, "abc123", fp) is None
     c = save_copy(store, ROUTE, fp, "race copy")
-    assert c["id"] == copy_ids(fp)[0] and c["name"] == "A (race copy)" and c["copy_of"] == {"id": "abc123", "route_hash": fp}
+    assert c["id"] == copy_ids(fp)[0] and c["name"] == "A (race copy)" and c["copy_of"] == {"id": "abc123", "route_hash": fp, "kind": "race copy"}
     assert store.get("abc123")["points"][0][2] == 109        # the rider's own route untouched
     assert same_road(store, "abc123", fp)["id"] == c["id"]
     assert save_copy(store, ROUTE, fp, "group copy")["name"] == "A (race copy)"      # reused
