@@ -19,6 +19,8 @@ import unicodedata
 import urllib.request
 from typing import Optional
 
+from ..i18n import tr
+
 log = logging.getLogger("openride.accounts")
 
 MIN_LENGTH = 15             # NIST SP 800-63B-4, sec. 3.1.1.2: single-factor passwords
@@ -53,21 +55,21 @@ def problem(password: str, email: str = "", name: str = "") -> Optional[str]:
     (The breach check is separate: see ``breached``.)"""
     password = normalize(password)
     if len(password) < MIN_LENGTH:
-        return f"Use at least {MIN_LENGTH} characters. A few unrelated words make a good password."
+        return tr("accounts.password_rules.short", min=MIN_LENGTH)
     if len(password) > MAX_LENGTH:
-        return f"Use at most {MAX_LENGTH} characters."
+        return tr("accounts.password_rules.long", max=MAX_LENGTH)
     low = password.casefold()
     if len(set(low)) < 5:
-        return "That password repeats the same few characters. Choose something harder to guess."
+        return tr("accounts.password_rules.repeats")
     if low in _COMMON or any(low in run * 3 for run in _RUNS):
-        return "That password is one of the first anyone would guess. Choose a different one."
+        return tr("accounts.password_rules.common")
     # a short pattern repeated: "abcabcabcabc"
     if any(low == (low[:n] * (len(low) // n + 1))[:len(low)] for n in range(1, len(low) // 3 + 1)):
-        return "That password is a short pattern repeated. Choose something harder to guess."
+        return tr("accounts.password_rules.pattern")
     local = email.casefold().split("@")[0]
-    for own, what in ((email.casefold(), "your email address"), (local, "your email address"), (name.casefold().strip(), "your name")):
+    for own, what in ((email.casefold(), "email"), (local, "email"), (name.casefold().strip(), "name")):
         if len(own) >= 4 and own in low and len(own) * 2 >= len(low):       # mostly made of it
-            return f"That password is too close to {what}. Choose a different one."
+            return tr(f"accounts.password_rules.close_to_{what}")
     return None
 
 

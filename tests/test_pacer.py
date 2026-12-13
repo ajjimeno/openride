@@ -398,6 +398,7 @@ def test_pacer_js_parses_and_formats_gaps(tmp_path):
     src = src.replace("import * as THREE from 'three';", "const THREE = {};").replace(
         "import { makeRider } from './rider.js';", "const makeRider = null;")
     (tmp_path / "p.mjs").write_text(src)
+    shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")
     (tmp_path / "t.mjs").write_text(
         "import { gapText } from './p.mjs';\n"
         "console.log(JSON.stringify([gapText({gap_m: 85, gap_s: 12.4}), gapText({gap_m: -40.2, gap_s: -6}),"

@@ -3,26 +3,38 @@
 // Web Audio beeps as the fallback or by choice). Cues are off until the rider turns them on,
 // stay quiet while Sound is off (M) and never play in races.
 
-// Every string this module shows or says, in one place (translations will move them out).
+import { t, lang as uiLang } from './i18n.js';
+
+// Every string this module shows or says, in one place: read at the time of use, so they follow
+// the language (keys under assist.* in web/locales/*.json).
 const STR = {
-  sensors: { power: 'Power', cadence: 'Cadence', hr: 'Heart rate', trainer: 'Trainer' },
-  noData: (n) => `${n}: no signal`,
-  disconnected: (n) => `${n} disconnected, reconnecting…`,
-  autoPaused: 'Auto-paused: pedal to resume',
-  noAutoPause: { race: 'No auto-pause in races', group: 'No auto-pause in group rides' },
-  moving: 'Moving time', autoPauses: (n, t) => `auto-paused ${n}× (${t})`,
-  dropoutsTitle: 'Sensor dropouts',
-  dropout: (n, why, at, s) => `${n} ${why === 'disconnected' ? 'disconnected' : 'sent no data'} at ${at} for ${s}`,
+  get sensors() { return { power: t('assist.sensor.power'), cadence: t('assist.sensor.cadence'), hr: t('assist.sensor.hr'), trainer: t('assist.sensor.trainer') }; },
+  noData: (n) => t('assist.no_data', { name: n }),
+  disconnected: (n) => t('assist.disconnected', { name: n }),
+  get autoPaused() { return t('assist.auto_paused'); },
+  get noAutoPause() { return { race: t('assist.no_auto_pause.race'), group: t('assist.no_auto_pause.group') }; },
+  get moving() { return t('assist.moving'); },
+  autoPauses: (n, time) => t('assist.auto_pauses', { count: n, time }),
+  get dropoutsTitle() { return t('assist.dropouts_title'); },
+  dropout: (n, why, at, s) => t(why === 'disconnected' ? 'assist.dropout.disconnected' : 'assist.dropout.no_data', { name: n, at, duration: s }),
   cues: {
-    title: 'Workout audio cues',
-    on: 'Speak workout cues (next interval, 3-2-1 countdown, halfway, last interval)',
-    style: 'Cue style', voiceBeeps: 'Voice and beeps', beepsOnly: 'Beeps only',
-    voice: 'Voice', voiceDefault: (l) => `Default for your language (${l})`,
-    volume: 'Cue volume', test: 'Test',
-    hint: 'Cues play only while Sound is on (M key on the ride screen) and never in races. They are kept in this browser.',
-    next: (d, w) => w == null ? `Next: ${d} free ride in 10 seconds` : `Next: ${d} at ${w} watts in 10 seconds`,
-    halfway: 'Halfway', last: 'Last interval', done: 'Workout complete', testLine: 'Next: 3 minutes at 250 watts in 10 seconds',
-    min: (m) => `${m} minute${m === 1 ? '' : 's'}`, sec: (s) => `${s} second${s === 1 ? '' : 's'}`,
+    get title() { return t('assist.cues.title'); },
+    get on() { return t('assist.cues.on'); },
+    get style() { return t('assist.cues.style'); },
+    get voiceBeeps() { return t('assist.cues.voice_beeps'); },
+    get beepsOnly() { return t('assist.cues.beeps_only'); },
+    get voice() { return t('assist.cues.voice'); },
+    voiceDefault: (l) => t('assist.cues.voice_default', { lang: l }),
+    get volume() { return t('assist.cues.volume'); },
+    get test() { return t('assist.cues.test'); },
+    get hint() { return t('assist.cues.hint'); },
+    next: (d, w) => (w == null ? t('assist.cues.next_free', { duration: d }) : t('assist.cues.next', { duration: d, watts: w })),
+    get halfway() { return t('assist.cues.halfway'); },
+    get last() { return t('assist.cues.last'); },
+    get done() { return t('assist.cues.done'); },
+    get testLine() { return t('assist.cues.test_line'); },
+    min: (m) => t('assist.cues.minutes', { count: m }),
+    sec: (s) => t('assist.cues.seconds', { count: s }),
   },
 };
 
@@ -48,7 +60,7 @@ export class WorkoutCues {
   save() { localStorage.setItem('openride.cues', JSON.stringify(this.cfg)); }
   reset() { this.prev = null; }
   get synth() { return window.speechSynthesis || null; }
-  get lang() { return navigator.language || 'en'; }
+  get lang() { const nav = navigator.language || 'en'; return nav.toLowerCase().startsWith(uiLang()) ? nav : uiLang(); }
 
   voices() { try { return this.synth ? this.synth.getVoices() : []; } catch (e) { return []; } }
   voice() {

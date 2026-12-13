@@ -226,6 +226,8 @@ class Settings:
     # they unlock. Off: none of it shows and nothing of it is computed.
     motivation_enabled: bool = True
 
+    # Language of the app: "auto" (the browser's), or a code with a file in web/locales ("en", "es").
+    language: str = "auto"
     # Automatic weekly backups (backup.py): a full path to a folder ("" = off) and how many
     # to keep there. They never include API keys or tokens.
     auto_backup_dir: str = ""

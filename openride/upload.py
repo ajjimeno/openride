@@ -26,6 +26,7 @@ from urllib.parse import urlencode
 import aiohttp
 
 from . import __version__, config
+from .i18n import CodedError
 
 STRAVA_AUTH = "https://www.strava.com/oauth/authorize"
 STRAVA_API = "https://www.strava.com"
@@ -35,7 +36,7 @@ USER_AGENT = f"Mozilla/5.0 (compatible; openride/{__version__})"
 TIMEOUT = aiohttp.ClientTimeout(total=60)
 
 
-class UploadError(Exception):
+class UploadError(CodedError):
     pass
 
 
@@ -112,14 +113,14 @@ async def strava_exchange(settings: config.Settings, code: str) -> dict:
 async def _strava_access(http: aiohttp.ClientSession, settings: config.Settings) -> str:
     tok = strava_token()
     if not tok:
-        raise UploadError("Strava isn't connected: Rider → Connect Strava")
+        raise UploadError("Strava isn't connected: Rider → Connect Strava", "upload_strava_not_connected")
     if tok["expires_at"] - 120 < time.time():
         async with http.post(STRAVA_API + "/oauth/token", data={
                 "client_id": settings.strava_client_id, "client_secret": settings.strava_client_secret,
                 "grant_type": "refresh_token", "refresh_token": tok["refresh_token"]}) as r:
             body = await _body(r)
             if r.status != 200 or "access_token" not in body:
-                raise UploadError("Strava sign-in expired: connect Strava again")
+                raise UploadError("Strava sign-in expired: connect Strava again", "upload_strava_expired")
         tok.update(access_token=body["access_token"], refresh_token=body["refresh_token"],
                    expires_at=body["expires_at"])
         _save_token(tok)
@@ -152,9 +153,9 @@ async def upload_strava(settings: config.Settings, tcx: bytes, name: str, descri
             if body.get("activity_id"):
                 return _strava_result(body["activity_id"])
             if time.monotonic() > deadline:
-                raise UploadError("Strava is still processing the ride; check strava.com in a minute")
+                raise UploadError("Strava is still processing the ride; check strava.com in a minute", "upload_strava_processing")
             if not upload_id:
-                raise UploadError("Strava didn't say where the upload went; check strava.com in a minute")
+                raise UploadError("Strava didn't say where the upload went; check strava.com in a minute", "upload_strava_no_id")
             await asyncio.sleep(poll_s)
             async with http.get(f"{STRAVA_API}/api/v3/uploads/{upload_id}", headers=auth) as r:
                 if r.status == 429 or r.status >= 500:
@@ -173,7 +174,7 @@ def _strava_result(activity_id, duplicate: bool = False) -> dict:
 # --------------------------------------------------------------- intervals --
 async def upload_intervals(api_key: str, tcx: bytes, name: str, description: str, external_id: str) -> dict:
     if not api_key:
-        raise UploadError("Add your intervals.icu API key under Rider")
+        raise UploadError("Add your intervals.icu API key under Rider", "upload_intervals_key")
     form = aiohttp.FormData()
     form.add_field("file", tcx, filename=f"{external_id}.tcx", content_type="application/vnd.garmin.tcx+xml")
     params = {"name": name, "description": description, "external_id": external_id}
@@ -182,9 +183,9 @@ async def upload_intervals(api_key: str, tcx: bytes, name: str, description: str
         async with http.post(INTERVALS_API + "/api/v1/athlete/0/activities", params=params, data=form,
                              headers={"Authorization": f"Basic {basic}"}) as r:
             if r.status in (401, 403):
-                raise UploadError("intervals.icu rejected the API key")
+                raise UploadError("intervals.icu rejected the API key", "upload_intervals_rejected")
             if r.status != 200:
-                raise UploadError(f"intervals.icu upload failed ({r.status})")
+                raise UploadError(f"intervals.icu upload failed ({r.status})", "upload_intervals_failed", status=r.status)
             body = await _body(r)
     acts = body.get("activities") or []
     aid = (acts[0].get("id") if isinstance(acts, list) and acts and isinstance(acts[0], dict) else None) or body.get("id")
@@ -211,13 +212,13 @@ def describe(summary: dict) -> tuple[str, str]:
 async def upload_activity(settings: config.Settings, activity_id: str, service: str) -> dict:
     """Upload a saved ride and remember where it went (in the activity's summary)."""
     if not re.fullmatch(r"[0-9]{8}-[0-9]{6}", activity_id):
-        raise UploadError("unknown ride")
+        raise UploadError("unknown ride", "upload_unknown_ride")
     base = config.activities_dir() / activity_id
     try:
         doc = json.loads(base.with_suffix(".json").read_text())
         tcx = base.with_suffix(".tcx").read_bytes()
     except (OSError, ValueError):
-        raise UploadError("unknown ride")
+        raise UploadError("unknown ride", "upload_unknown_ride")
     s = doc["summary"]
     name, desc = describe(s)
     ext = f"openride-{activity_id}"

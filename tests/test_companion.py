@@ -82,7 +82,8 @@ def test_pairing_code_is_one_time_and_expires(env):
         try:
             # no code yet
             r = await p.post("/companion/api/pair", json={"code": "123456"})
-            assert r.status == 401 and "No pairing code" in (await r.json())["error"]
+            body = await r.json()
+            assert r.status == 401 and "No pairing code" in body["error"] and body["code"] == "companion_no_code"
             code = comp.new_code()["code"]
             assert len(code) == 6 and code.isdigit()
             r = await p.post("/companion/api/pair", json={"code": code, "name": "Pixel <script>"})
@@ -208,10 +209,12 @@ def test_lan_listener_serves_only_the_companion(env):
         d, comp = await desktop()
         p = await lan(comp)
         try:
-            for url in ["/companion/", "/companion/static/companion.js", "/companion/static/companion.css"]:
+            for url in ["/companion/", "/companion/static/companion.js", "/companion/static/companion.css",
+                        "/companion/i18n.js", "/companion/locales/en.json", "/companion/locales/es.json"]:   # + translations
                 r = await p.get(url)
                 assert r.status == 200, url
                 assert r.headers["X-Frame-Options"] == "DENY"
+            assert (await p.get("/companion/locales/../companion.py")).status in (401, 403, 404)
             assert "Content-Security-Policy" in (await p.get("/companion/")).headers
             r = await p.get("/", allow_redirects=False)
             assert r.status == 302 and r.headers["Location"] == "/companion/"    # never the desktop page

@@ -2,16 +2,20 @@
 // The model is the server's (openride/workout_editor.py): powers are FTP fractions, durations
 // seconds. Values the rider doesn't touch go back to the server exactly as they came, so
 // load → save keeps everything the .zwo parser understands. The server validates again.
+import { t, fmt, errorText, onLanguageChange } from './i18n.js';
 
+// seg: the segment label the server's .zwo parser gives that block (data, kept in English like
+// the server's); what the rider reads is t('editor.type.<type>').
 const TYPES = {
-  warmup: { label: 'Warm-up', ramp: true, def: { duration: 600, power_low: 0.45, power_high: 0.75 } },
-  steady: { label: 'Steady', def: { duration: 300, power: 0.75 } },
-  ramp: { label: 'Ramp', ramp: true, def: { duration: 300, power_low: 0.6, power_high: 0.9 } },
-  intervals: { label: 'Intervals', def: { repeat: 5, on_duration: 180, on_power: 1.05, off_duration: 120, off_power: 0.5 } },
-  cooldown: { label: 'Cool-down', ramp: true, def: { duration: 300, power_low: 0.65, power_high: 0.4 } },
-  free: { label: 'Free ride', def: { duration: 600 } },
-  max: { label: 'Max effort', def: { duration: 30 } },
+  warmup: { seg: 'Warm-up', ramp: true, def: { duration: 600, power_low: 0.45, power_high: 0.75 } },
+  steady: { seg: 'Steady', def: { duration: 300, power: 0.75 } },
+  ramp: { seg: 'Ramp', ramp: true, def: { duration: 300, power_low: 0.6, power_high: 0.9 } },
+  intervals: { seg: 'Intervals', def: { repeat: 5, on_duration: 180, on_power: 1.05, off_duration: 120, off_power: 0.5 } },
+  cooldown: { seg: 'Cool-down', ramp: true, def: { duration: 300, power_low: 0.65, power_high: 0.4 } },
+  free: { seg: 'Free ride', def: { duration: 600 } },
+  max: { seg: 'Max effort', def: { duration: 30 } },
 };
+const typeLabel = (type) => t(`editor.type.${type}`);
 const LIMITS = { name: 80, author: 80, description: 4000, tag: 40, blocks: 500, segments: 2000, blockS: 6 * 3600,
   totalS: 12 * 3600, repeat: 100, power: 3, cadMin: 30, cadMax: 200 };
 const CTRL = /[\x00-\x1f\x7f]/, CTRL_ML = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
@@ -52,9 +56,9 @@ export function segmentsOf(blocks) {
           label: b.off_power < b.on_power ? 'Recover' : `Surge ${k + 1}/${n}`, block: bi });
       }
     } else if (b.type === 'free' || b.type === 'max') {
-      out.push({ kind: 'free', duration: b.duration, start: 0, end: 0, label: T.label, block: bi });
+      out.push({ kind: 'free', duration: b.duration, start: 0, end: 0, label: T.seg, block: bi });
     } else if (T.ramp) {
-      out.push({ kind: 'ramp', duration: b.duration, start: b.power_low, end: b.power_high, label: T.label, block: bi });
+      out.push({ kind: 'ramp', duration: b.duration, start: b.power_low, end: b.power_high, label: T.seg, block: bi });
     } else {
       out.push({ kind: 'steady', duration: b.duration, start: b.power, end: b.power, label: '', block: bi });
     }
@@ -72,41 +76,42 @@ export function stress(segs) {
   return { duration: dur, tss: Math.round(total / 3600 * 100), if: dur ? Math.sqrt(total / dur) : 0 };
 }
 
-// Mirrors workout_editor.validate (messages too); the server has the last word.
+// Mirrors workout_editor.validate (the same rules; messages in the rider's language); the
+// server has the last word. Block errors also carry `short`, the message without "Block n (type): ".
 export function validate(m) {
-  const errs = [], err = (field, message) => errs.push({ field, message });
-  const cap = (k) => k[0].toUpperCase() + k.slice(1);
+  const errs = [], err = (field, message, short) => errs.push(short ? { field, message, short } : { field, message });
   for (const [k, lim, ml] of [['name', LIMITS.name], ['author', LIMITS.author], ['description', LIMITS.description, true]]) {
     const v = (m[k] || '').trim();
-    if (v.length > lim) err(k, `${cap(k)} is too long (at most ${lim} characters)`);
-    if ((ml ? CTRL_ML : CTRL).test(v)) err(k, `${cap(k)} contains control characters`);
+    if (v.length > lim) err(k, t(`editor.err.${k}_long`, { max: lim }));
+    if ((ml ? CTRL_ML : CTRL).test(v)) err(k, t(`editor.err.${k}_control`));
   }
-  if (!(m.name || '').trim()) err('name', 'Give the workout a name');
-  if ((m.tags || []).some(t => t.length > LIMITS.tag)) err('tags', `Tags must be text of at most ${LIMITS.tag} characters`);
-  if (!m.blocks.length) { err('blocks', 'Add at least one block'); return errs; }
-  if (m.blocks.length > LIMITS.blocks) { err('blocks', `Too many blocks (at most ${LIMITS.blocks})`); return errs; }
+  if (!(m.name || '').trim()) err('name', t('editor.err.name_missing'));
+  if ((m.tags || []).some(tag => tag.length > LIMITS.tag)) err('tags', t('editor.err.tags', { max: LIMITS.tag }));
+  if (!m.blocks.length) { err('blocks', t('editor.err.no_blocks')); return errs; }
+  if (m.blocks.length > LIMITS.blocks) { err('blocks', t('editor.err.too_many_blocks', { max: LIMITS.blocks })); return errs; }
   let total = 0, nseg = 0;
   m.blocks.forEach((b, i) => {
-    const w = `blocks.${i}`, what = `Block ${i + 1} (${TYPES[b.type].label})`;
-    const dur = (k, lo, label) => { if (!isNum(b[k]) || b[k] < lo || b[k] > LIMITS.blockS) err(`${w}.${k}`, `${what}: ${label} must be between ${lo ? fmtS(lo) : '0 s'} and ${fmtS(LIMITS.blockS)}`); };
-    const pw = (k, label) => { if (!isNum(b[k]) || b[k] < 0 || b[k] > LIMITS.power) err(`${w}.${k}`, `${what}: ${label} must be between 0 and ${LIMITS.power * 100}% FTP`); };
-    const cad = (k, label) => { const v = b[k]; if (v != null && v !== 0 && (!isNum(v) || v < LIMITS.cadMin || v > LIMITS.cadMax)) err(`${w}.${k}`, `${what}: ${label} must be ${LIMITS.cadMin}–${LIMITS.cadMax} rpm, or empty`); };
+    const w = `blocks.${i}`;
+    const berr = (k, msg) => err(`${w}.${k}`, t('editor.err.block', { n: i + 1, type: typeLabel(b.type), message: msg }), msg);
+    const dur = (k, lo, label) => { if (!isNum(b[k]) || b[k] < lo || b[k] > LIMITS.blockS) berr(k, t('editor.err.duration', { what: t(`editor.what.${label}`), min: lo ? fmtS(lo) : '0 s', max: fmtS(LIMITS.blockS) })); };
+    const pw = (k, label) => { if (!isNum(b[k]) || b[k] < 0 || b[k] > LIMITS.power) berr(k, t('editor.err.power', { what: t(`editor.what.${label}`), max: LIMITS.power * 100 })); };
+    const cad = (k, label) => { const v = b[k]; if (v != null && v !== 0 && (!isNum(v) || v < LIMITS.cadMin || v > LIMITS.cadMax)) berr(k, t('editor.err.cadence', { what: t(`editor.what.${label}`), min: LIMITS.cadMin, max: LIMITS.cadMax })); };
     if (b.type === 'intervals') {
-      if (!Number.isInteger(b.repeat) || b.repeat < 1 || b.repeat > LIMITS.repeat) err(`${w}.repeat`, `${what}: repeats must be a whole number from 1 to ${LIMITS.repeat}`);
-      dur('on_duration', 1, 'on time'); pw('on_power', 'on power'); dur('off_duration', 0, 'off time'); pw('off_power', 'off power');
-      cad('cadence', 'on cadence'); cad('cadence_resting', 'off cadence');
+      if (!Number.isInteger(b.repeat) || b.repeat < 1 || b.repeat > LIMITS.repeat) berr('repeat', t('editor.err.repeats', { max: LIMITS.repeat }));
+      dur('on_duration', 1, 'on_time'); pw('on_power', 'on_power'); dur('off_duration', 0, 'off_time'); pw('off_power', 'off_power');
+      cad('cadence', 'on_cadence'); cad('cadence_resting', 'off_cadence');
       const r = Number.isInteger(b.repeat) ? b.repeat : 1;
       total += r * ((b.on_duration || 0) + (b.off_duration || 0)); nseg += 2 * r;
     } else {
       dur('duration', 1, 'duration');
-      if (TYPES[b.type].ramp) { pw('power_low', 'start power'); pw('power_high', 'end power'); }
+      if (TYPES[b.type].ramp) { pw('power_low', 'start_power'); pw('power_high', 'end_power'); }
       else if (b.type === 'steady') pw('power', 'power');
       cad('cadence', 'cadence');
       total += b.duration || 0; nseg += 1;
     }
   });
-  if (total > LIMITS.totalS) err('blocks', `The workout is too long (${fmtS(total)}; at most ${fmtS(LIMITS.totalS)})`);
-  if (nseg > LIMITS.segments) err('blocks', `Too many intervals (${nseg} segments; at most ${LIMITS.segments})`);
+  if (total > LIMITS.totalS) err('blocks', t('editor.err.too_long', { total: fmtS(total), max: fmtS(LIMITS.totalS) }));
+  if (nseg > LIMITS.segments) err('blocks', t('editor.err.too_many_segments', { n: nseg, max: LIMITS.segments }));
   return errs;
 }
 
@@ -143,7 +148,7 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
     id = null; sel = -1; showErrs = false; copied = !!wid;
     if (wid) {
       const r = await fetch(`/api/workouts/${encodeURIComponent(wid)}/edit`);
-      if (!r.ok) { toast('Could not open that workout'); return; }
+      if (!r.ok) { toast(t('editor.open_failed')); return; }
       const j = await r.json();
       m = { name: j.name, description: j.description, author: j.author, tags: j.tags, blocks: j.blocks };
       if (duplicate || j.builtin) m.name = copyName(j.name);
@@ -161,7 +166,7 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
 
   function copyName(name) {
     const taken = new Set(app.workouts.filter(w => !w.builtin).map(w => w.name.toLowerCase()));
-    const base = `${name} (copy`.slice(0, LIMITS.name - 4);
+    const base = `${name} (${t('editor.copy')}`.slice(0, LIMITS.name - 4);
     for (let k = 1; ; k++) {
       const n = k === 1 ? `${base})` : `${base} ${k})`;
       if (!taken.has(n.toLowerCase())) return n;
@@ -169,7 +174,7 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
   }
 
   function close(force = false) {
-    if (!force && snapshot() !== saved && !confirm('Discard the changes to this workout?')) return;
+    if (!force && snapshot() !== saved && !confirm(t('editor.discard'))) return;
     dlg.classList.add('hidden'); dlg.innerHTML = ''; m = null;
   }
 
@@ -177,36 +182,36 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
   function render() {
     const cat = m.tags[0] || '';
     dlg.innerHTML = `<div class="box wide we-box">
-      <h2 id="we-title">${id ? 'Edit workout' : copied ? 'Duplicate workout' : 'New workout'}</h2>
+      <h2 id="we-title">${t(id ? 'editor.title.edit' : copied ? 'editor.title.duplicate' : 'editor.title.new')}</h2>
       <div class="we-meta form">
-        <label class="we-wide">Name<input id="we-name" maxlength="${LIMITS.name}" value="${esc(m.name)}" autocomplete="off" required></label>
-        <label>Category<input id="we-cat" maxlength="${LIMITS.tag}" list="we-cats" value="${esc(cat)}" autocomplete="off" placeholder="optional"></label>
-        <label>Author<input id="we-author" maxlength="${LIMITS.author}" value="${esc(m.author)}" placeholder="optional"></label>
-        <label class="we-full">Description<textarea id="we-desc" rows="2" maxlength="${LIMITS.description}" placeholder="What the session is for, how to ride it">${esc(m.description)}</textarea></label>
+        <label class="we-wide">${t('editor.name')}<input id="we-name" maxlength="${LIMITS.name}" value="${esc(m.name)}" autocomplete="off" required></label>
+        <label>${t('editor.category')}<input id="we-cat" maxlength="${LIMITS.tag}" list="we-cats" value="${esc(cat)}" autocomplete="off" placeholder="${t('editor.optional')}"></label>
+        <label>${t('editor.author')}<input id="we-author" maxlength="${LIMITS.author}" value="${esc(m.author)}" placeholder="${t('editor.optional')}"></label>
+        <label class="we-full">${t('editor.description')}<textarea id="we-desc" rows="2" maxlength="${LIMITS.description}" placeholder="${t('editor.description_placeholder')}">${esc(m.description)}</textarea></label>
         <datalist id="we-cats">${categories.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
       </div>
-      <div class="we-preview"><canvas id="we-chart" aria-label="Workout profile"></canvas><div id="we-sum" class="we-sum" aria-live="polite"></div></div>
-      <div class="we-add" role="group" aria-label="Add a block">${Object.entries(TYPES).map(([t, T]) =>
-        `<button data-add="${t}" title="Add a ${T.label.toLowerCase()} block${sel >= 0 ? ' after the selected one' : ''}">+ ${T.label}</button>`).join('')}</div>
-      <ol id="we-blocks" class="we-blocks" aria-label="Blocks"></ol>
-      <p class="hint we-keys">Durations as m:ss (or 5m, 30s, 1h). Drag ⠿ or Alt+↑/↓ to reorder · Ctrl+S saves · Esc closes. Watts for your FTP of ${ftp()} W.</p>
+      <div class="we-preview"><canvas id="we-chart" aria-label="${t('editor.chart_label')}"></canvas><div id="we-sum" class="we-sum" aria-live="polite"></div></div>
+      <div class="we-add" role="group" aria-label="${t('editor.add_label')}">${Object.keys(TYPES).map((type) =>
+        `<button data-add="${type}" title="${t(sel >= 0 ? 'editor.add_after' : 'editor.add', { type: typeLabel(type) })}">+ ${typeLabel(type)}</button>`).join('')}</div>
+      <ol id="we-blocks" class="we-blocks" aria-label="${t('editor.blocks_label')}"></ol>
+      <p class="hint we-keys">${t('editor.keys', { ftp: ftp() })}</p>
       <ul id="we-errs" class="we-errs" aria-live="polite"></ul>
-      <div class="we-foot"><button data-act="export" data-fmt="zwo" title="Download this workout as a .zwo file">Export .zwo</button>
-        <button data-act="export" data-fmt="erg" title="Download as .erg (watts at your FTP)">.erg</button>
-        <button data-act="export" data-fmt="mrc" title="Download as .mrc (% of FTP)">.mrc</button>
-        <span class="sep"></span><button data-act="cancel">Cancel</button><button class="primary" data-act="save">${id ? 'Save' : 'Save workout'}</button></div></div>`;
+      <div class="we-foot"><button data-act="export" data-fmt="zwo" title="${t('editor.export_title')}">${t('editor.export')}</button>
+        <button data-act="export" data-fmt="erg" title="${t('editor.export_erg_title')}">.erg</button>
+        <button data-act="export" data-fmt="mrc" title="${t('editor.export_mrc_title')}">.mrc</button>
+        <span class="sep"></span><button data-act="cancel">${t('editor.cancel')}</button><button class="primary" data-act="save">${t(id ? 'editor.save' : 'editor.save_new')}</button></div></div>`;
     renderBlocks();
     refresh();
   }
 
   function field(b, i, f, label, kind) {
-    const v = b[f], aria = `Block ${i + 1} ${label}`;
+    const v = b[f], aria = t('editor.field_label', { n: i + 1, field: label });
     if (kind === 'dur') return `<label class="we-f"><span>${label}</span><input data-f="${f}" data-k="dur" class="we-dur" value="${fmtDur(v)}"
-      placeholder="m:ss" autocomplete="off" aria-label="${aria}"></label>`;
+      placeholder="${t('editor.dur_placeholder')}" autocomplete="off" aria-label="${aria}"></label>`;
     if (kind === 'pct') return `<label class="we-f"><span>${label}</span><span class="we-pct"><input data-f="${f}" data-k="pct" type="number"
       inputmode="decimal" min="0" max="300" step="any" value="${pct(v)}" aria-label="${aria} (% FTP)"><i>%</i></span><small data-w="${f}">${watts(v)}</small></label>`;
     if (kind === 'cad') return `<label class="we-f we-cad"><span>${label}</span><input data-f="${f}" data-k="cad" type="number" inputmode="numeric"
-      min="30" max="200" step="1" placeholder="any" value="${v ?? ''}" aria-label="${aria} (rpm, optional)"></label>`;
+      min="30" max="200" step="1" placeholder="${t('editor.any')}" value="${v ?? ''}" aria-label="${t('editor.cad_label', { label: aria })}"></label>`;
     return `<label class="we-f we-rep"><span>${label}</span><input data-f="${f}" data-k="int" type="number" inputmode="numeric" min="1" max="100"
       step="1" value="${v ?? ''}" aria-label="${aria}"></label>`;
   }
@@ -215,31 +220,31 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
     const T = TYPES[b.type], n = m.blocks.length;
     let f = '';
     if (b.type === 'intervals') {
-      f = field(b, i, 'repeat', 'Repeats', 'int') + field(b, i, 'on_duration', 'On', 'dur') + field(b, i, 'on_power', 'On power', 'pct')
-        + field(b, i, 'off_duration', 'Off', 'dur') + field(b, i, 'off_power', 'Off power', 'pct')
-        + field(b, i, 'cadence', 'On rpm', 'cad') + field(b, i, 'cadence_resting', 'Off rpm', 'cad');
+      f = field(b, i, 'repeat', t('editor.f.repeats'), 'int') + field(b, i, 'on_duration', t('editor.f.on'), 'dur') + field(b, i, 'on_power', t('editor.f.on_power'), 'pct')
+        + field(b, i, 'off_duration', t('editor.f.off'), 'dur') + field(b, i, 'off_power', t('editor.f.off_power'), 'pct')
+        + field(b, i, 'cadence', t('editor.f.on_rpm'), 'cad') + field(b, i, 'cadence_resting', t('editor.f.off_rpm'), 'cad');
     } else {
-      f = field(b, i, 'duration', 'Duration', 'dur');
-      if (T.ramp) f += field(b, i, 'power_low', 'From', 'pct') + field(b, i, 'power_high', 'To', 'pct');
-      else if (b.type === 'steady') f += field(b, i, 'power', 'Power', 'pct');
-      else f += `<span class="we-f we-note">${b.type === 'free' ? 'Trainer follows the road (no ERG)' : 'All out, no ERG'}</span>`;
-      f += field(b, i, 'cadence', 'Cadence', 'cad');
+      f = field(b, i, 'duration', t('editor.f.duration'), 'dur');
+      if (T.ramp) f += field(b, i, 'power_low', t('editor.f.from'), 'pct') + field(b, i, 'power_high', t('editor.f.to'), 'pct');
+      else if (b.type === 'steady') f += field(b, i, 'power', t('editor.f.power'), 'pct');
+      else f += `<span class="we-f we-note">${t(b.type === 'free' ? 'editor.note.free' : 'editor.note.max')}</span>`;
+      f += field(b, i, 'cadence', t('editor.f.cadence'), 'cad');
     }
-    const types = Object.entries(TYPES).map(([t, x]) => `<option value="${t}"${t === b.type ? ' selected' : ''}>${x.label}</option>`).join('');
+    const types = Object.keys(TYPES).map((type) => `<option value="${type}"${type === b.type ? ' selected' : ''}>${typeLabel(type)}</option>`).join('');
     return `<li class="we-block${i === sel ? ' sel' : ''}" data-i="${i}">
-      <span class="we-handle" title="Drag to reorder" aria-hidden="true">⠿</span><i class="we-sw"></i>
-      <div class="we-main"><div class="we-head"><select data-f="type" aria-label="Block ${i + 1} type">${types}</select><span class="we-tot"></span></div>
+      <span class="we-handle" title="${t('editor.drag')}" aria-hidden="true">⠿</span><i class="we-sw"></i>
+      <div class="we-main"><div class="we-head"><select data-f="type" aria-label="${t('editor.type_label', { n: i + 1 })}">${types}</select><span class="we-tot"></span></div>
         <div class="we-fields">${f}</div><div class="we-err" role="alert"></div></div>
       <div class="we-tools">
-        <button data-act="up" title="Move up (Alt+↑)" aria-label="Move block ${i + 1} up"${i === 0 ? ' disabled' : ''}>↑</button>
-        <button data-act="down" title="Move down (Alt+↓)" aria-label="Move block ${i + 1} down"${i === n - 1 ? ' disabled' : ''}>↓</button>
-        <button data-act="dup" title="Duplicate" aria-label="Duplicate block ${i + 1}">⧉</button>
-        <button data-act="del" title="Remove" aria-label="Remove block ${i + 1}">✕</button></div></li>`;
+        <button data-act="up" title="${t('editor.up')}" aria-label="${t('editor.up_label', { n: i + 1 })}"${i === 0 ? ' disabled' : ''}>↑</button>
+        <button data-act="down" title="${t('editor.down')}" aria-label="${t('editor.down_label', { n: i + 1 })}"${i === n - 1 ? ' disabled' : ''}>↓</button>
+        <button data-act="dup" title="${t('editor.dup')}" aria-label="${t('editor.dup_label', { n: i + 1 })}">⧉</button>
+        <button data-act="del" title="${t('editor.del')}" aria-label="${t('editor.del_label', { n: i + 1 })}">✕</button></div></li>`;
   }
 
   function renderBlocks(focus = null) {
     const ol = q('#we-blocks');
-    ol.innerHTML = m.blocks.length ? m.blocks.map(rowHtml).join('') : '<li class="hint we-empty">No blocks yet: add one above.</li>';
+    ol.innerHTML = m.blocks.length ? m.blocks.map(rowHtml).join('') : `<li class="hint we-empty">${t('editor.empty')}</li>`;
     if (focus) {
       const el = ol.querySelector(`.we-block[data-i="${focus.i}"] ${focus.sel}`) || ol.querySelector(`.we-block[data-i="${focus.i}"] select`);
       el?.focus();
@@ -259,8 +264,8 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
         if (a != null) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(a / t * W + 1, 1, (b - a) / t * W - 2, H - 2); }
       }
     } else canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
-    q('#we-sum').innerHTML = `<span><b>${fmtDur(s.duration) || '0:00'}</b> total</span><span><b>${s.tss}</b> TSS</span>
-      <span><b>${s.if.toFixed(2)}</b> IF</span><span><b>${m.blocks.length}</b> block${m.blocks.length === 1 ? '' : 's'}</span><span class="hint">est. at FTP ${ftp()} W</span>`;
+    q('#we-sum').innerHTML = `<span>${t('editor.sum.total', { time: `<b>${fmtDur(s.duration) || '0:00'}</b>` })}</span><span><b>${s.tss}</b> TSS</span>
+      <span><b>${fmt.num(s.if, 2)}</b> IF</span><span>${t('editor.sum.blocks', { count: m.blocks.length, n: `<b>${m.blocks.length}</b>` })}</span><span class="hint">${t('editor.sum.est', { ftp: ftp() })}</span>`;
     dlg.querySelectorAll('.we-block').forEach(row => {
       const b = m.blocks[Number(row.dataset.i)];
       row.querySelectorAll('[data-w]').forEach(el => { el.textContent = watts(b[el.dataset.w]); });
@@ -283,7 +288,7 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
         const inp = p[2] && row.querySelector(`[data-f="${p[2]}"]`);
         if (inp) inp.classList.add('invalid');
         const box = row.querySelector('.we-err');
-        const msg = e.message.replace(/^Block \d+ \([^)]*\): (.)/, (_, c) => c.toUpperCase());
+        const msg = e.short || e.message.replace(/^Block \d+ \([^)]*\): (.)/, (_, c) => c.toUpperCase());
         if (showErrs || (inp && inp.dataset.touched)) box.textContent = box.textContent ? `${box.textContent} · ${msg}` : msg;
       } else {
         ({ name: q('#we-name'), author: q('#we-author'), description: q('#we-desc'), tags: q('#we-cat') })[p[0]]?.classList.add('invalid');
@@ -433,6 +438,7 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
   dlg.addEventListener('pointerup', endDrag);
   dlg.addEventListener('pointercancel', endDrag);
   addEventListener('resize', () => { if (m) refresh(); });
+  onLanguageChange(() => { if (m && !dlg.classList.contains('hidden')) { readMeta(); render(); } });
 
   // ---------------------------------------------------------------- save --
   function payload() {
@@ -462,13 +468,13 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
     try {
       const r = await fetch(id ? `/api/workouts/${encodeURIComponent(id)}` : '/api/workouts', {
         method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const j = await r.json().catch(() => ({ error: `Save failed (${r.status})` }));
+      const j = await r.json().catch(() => ({}));
       if (!r.ok) {
         showErrs = true;
-        showErrors(j.errors || [{ field: '', message: j.error || `Save failed (${r.status})` }]);
+        showErrors(j.errors || [{ field: '', message: errorText(j, t('editor.save_failed', { status: r.status })) }]);
         return;
       }
-      toast(`Workout saved: ${j.name}`);
+      toast(t('editor.saved', { name: j.name }));
       saved = snapshot();
       close(true);
       app.workoutId = j.id; app.workoutCat = 'Mine';
@@ -483,7 +489,7 @@ export function initWorkoutEditor({ app, toast, drawWorkout, zoneColor, esc, cat
     const r = await fetch(`/api/workouts/${fmt}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
-      showErrs = true; showErrors(j.errors || [{ field: '', message: j.error || 'Export failed' }]);
+      showErrs = true; showErrors(j.errors || [{ field: '', message: errorText(j, t('editor.export_failed')) }]);
       return;
     }
     const name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || `workout.${fmt}`;

@@ -23,6 +23,7 @@ from . import backup_api
 from . import builder
 from . import companion as companions
 from . import config, places
+from .i18n import api_error, error_response
 from .ble.devices import EFFORT_MAX, EFFORT_MIN, ROLES, DeviceManager
 from . import ghost as ghosts
 from . import group as groups
@@ -317,11 +318,11 @@ class App:
             elif part.name == "name":
                 name = (await part.text()).strip()
         if not data:
-            return web.json_response({"error": "no file uploaded"}, status=400)
+            return api_error("no_file", "no file uploaded", 400)
         try:
             route = await asyncio.to_thread(self.import_route, data, name, fallback)
         except RouteError as e:
-            return web.json_response({"error": str(e)}, status=400)
+            return error_response(e, 400)
         return web.json_response({k: route[k] for k in ("id", "name", "distance_m", "ascent_m")})
 
     async def list_workouts(self, request):
@@ -499,12 +500,14 @@ class App:
         try:
             res = await uploads.upload_activity(self.settings, aid, service)
         except uploads.UploadError as e:
-            return web.json_response({"error": str(e)}, status=400)
+            return error_response(e, 400)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            return web.json_response({"error": f"Couldn't reach {service}: {e or 'timeout'}"}, status=502)
+            return api_error("service_unreachable", f"Couldn't reach {service}: {e or 'timeout'}", 502,
+                             service=service, detail=str(e or "timeout"))
         except Exception as e:      # anything unexpected from the service: a message, not a bare 500
             log.exception("upload to %s failed", service)
-            return web.json_response({"error": f"Upload to {service} failed: {e or type(e).__name__}"}, status=502)
+            return api_error("upload_failed", f"Upload to {service} failed: {e or type(e).__name__}", 502,
+                             service=service, detail=str(e or type(e).__name__))
         return web.json_response(res)
 
     async def auto_upload(self, aid: str) -> None:
@@ -532,7 +535,7 @@ class App:
         d = await request.json()
         host, code = str(d.get("host") or "").strip(), str(d.get("code") or "").strip()
         if not host or not code:
-            return web.json_response({"error": "enter the host's address and group code"}, status=400)
+            return api_error("group_join_missing", "enter the host's address and group code", 400)
         if d.get("name") is not None:
             self.settings.rider_name = str(d["name"]).strip()[:24]
         self.settings.join_host, self.settings.join_code = host, code
@@ -545,7 +548,7 @@ class App:
         d = await request.json()
         relay = str(d.get("relay") or self.settings.relay_url or "").strip()
         if not relay:
-            return web.json_response({"error": "enter the relay's address"}, status=400)
+            return api_error("group_relay_missing", "enter the relay's address", 400)
         if d.get("name") is not None:
             self.settings.rider_name = str(d["name"]).strip()[:24]
         self.settings.relay_url = relay
@@ -587,9 +590,9 @@ class App:
         except KeyError:
             raise web.HTTPNotFound()
         except ValueError:
-            return web.json_response({"error": "the route the host sent is not the one that rider is on"}, status=502)
+            return api_error("group_route_mismatch", "the route the host sent is not the one that rider is on", 502)
         except Exception:
-            return web.json_response({"error": "could not copy the route from the host"}, status=502)
+            return api_error("group_route_copy_failed", "could not copy the route from the host", 502)
 
     async def copy_group_route(self, rid: str, route_hash: Optional[str]) -> dict:
         """The local route for another rider's ``rid`` / ``route_hash``: our own when it is the
@@ -757,7 +760,7 @@ class App:
     def _eid(request) -> str:
         eid = request.match_info["id"]
         if not EVENT_ID.match(eid):
-            raise RaceError(404, "no such event")
+            raise RaceError(404, "no such event", "race_no_event")
         return eid
 
     async def race_status(self, request):
@@ -792,7 +795,7 @@ class App:
         try:
             route = self.routes.get(str(body.get("route_id") or ""))
         except KeyError:
-            raise RaceError(400, "unknown route: import it first")
+            raise RaceError(400, "unknown route: import it first", "race_unknown_route")
         body.setdefault("route_name", route.get("name", ""))
         if not body.get("created_by"):
             body["created_by"] = self.race_profile().name
@@ -860,7 +863,7 @@ class App:
             data = self.routes.get(res["route_id"])
         except KeyError:
             await ctl.leave(withdraw=False)
-            raise RaceError(502, "the event's route could not be copied")
+            raise RaceError(502, "the event's route could not be copied", "race_route_copy_failed")
         route = Route(out_and_back(data) if res["out_and_back"] else data)
         sess = RideSession(route, self.settings, self.devices, config.activities_dir())
         sess.race_event_id = eid
@@ -1332,6 +1335,8 @@ async def race_errors(request, handler):
     try:
         return await handler(request)
     except RaceError as e:
+        if e.code:
+            return api_error(e.code, e.message, e.status, **e.params)
         return web.json_response({"error": e.message}, status=e.status)
 
 

@@ -218,15 +218,17 @@ def create(template: str, per_week: int, start: date, ftp: int) -> dict:
             "start": start.isoformat(), "days_per_week": per_week, "status": "active", "paused_on": None,
             "scale": 1.0, "ftp": ftp, "repeats": 0, "next_id": len(entries) + 1,
             "weeks": weeks, "entries": entries,
-            "log": [{"date": start.isoformat(), "text": f"Started {t['name']}, {per_week} sessions a week"}]}
+            "log": [{"date": start.isoformat(), "text": f"Started {t['name']}, {per_week} sessions a week",
+                     "code": "started", "params": {"template": template, "count": per_week}}]}
 
 
 def workout_id(plan: dict, entry: dict) -> str:
     return f"plan-{plan['id']}-{entry['id']}"
 
 
-def _log(plan: dict, today: date, text: str) -> None:
-    plan["log"].append({"date": today.isoformat(), "text": text})
+def _log(plan: dict, today: date, text: str, code: str = "", **params) -> None:
+    """A line of the plan's history: English text, and a code + params the browser translates."""
+    plan["log"].append({"date": today.isoformat(), "text": text, "code": code, "params": params})
     plan["log"] = plan["log"][-50:]
 
 
@@ -388,7 +390,7 @@ def refresh(plan: dict, rides: list[dict], today: date, store) -> bool:
                 _repeat_week(plan, w, ents, today)
     if all(e["status"] in ("done", "missed", "skipped") for e in plan["entries"]):
         plan["status"] = "done"
-        _log(plan, today, "Plan finished")
+        _log(plan, today, "Plan finished", "finished")
         changed = True
     return changed
 
@@ -417,7 +419,7 @@ def _repeat_week(plan: dict, w: dict, ents: list[dict], today: date) -> None:
                                 "date": (new_start + (_d(e["date"]) - ws)).isoformat()})
     plan["entries"].sort(key=lambda e: (e["date"], int(e["id"][1:])))
     plan["repeats"] = plan.get("repeats", 0) + 1
-    _log(plan, today, f"Week {w['n']} was mostly missed: repeating it before going on")
+    _log(plan, today, f"Week {w['n']} was mostly missed: repeating it before going on", "repeat_week", week=w["n"])
 
 
 def feedback(plan: dict, activity_id: str, feel: str, today: date) -> Optional[dict]:
@@ -434,14 +436,15 @@ def feedback(plan: dict, activity_id: str, feel: str, today: date) -> Optional[d
     elif feel == "hard":
         plan["scale"] = round(max(SCALE_MIN, old - SCALE_STEP), 2)
     if plan["scale"] != old:
-        _log(plan, today, f"Felt {feel}: the next workouts at {round(plan['scale'] * 100)}% intensity")
+        _log(plan, today, f"Felt {feel}: the next workouts at {round(plan['scale'] * 100)}% intensity", "felt",
+             feel=feel, pct=round(plan["scale"] * 100))
     felt = [x["feel"] for x in sorted(plan["entries"], key=lambda x: x["date"]) if x.get("feel")]
     if feel == "hard" and felt[-2:] == ["hard", "hard"]:
         nxt = next((x for x in plan["entries"] if x["status"] == "planned" and x["hard"] and not x["swapped"]
                     and _d(x["date"]) >= today and x is not e), None)
         if nxt is not None:
             nxt["swapped"] = True
-            _log(plan, today, f"Two hard sessions in a row: {nxt['date']} becomes an endurance ride")
+            _log(plan, today, f"Two hard sessions in a row: {nxt['date']} becomes an endurance ride", "swapped", date=nxt["date"])
     return e
 
 
@@ -453,13 +456,15 @@ def ftp_changed(plan: dict, old: int, new: int, today: date) -> None:
         plan["scale"] = round(max(1.0, sc * old / new), 2)
     plan["ftp"] = new
     _log(plan, today, f"FTP {old} → {new} W: workout targets follow it"
-         + (f", intensity {round(sc * 100)}% → {round(plan['scale'] * 100)}%" if plan["scale"] != sc else ""))
+         + (f", intensity {round(sc * 100)}% → {round(plan['scale'] * 100)}%" if plan["scale"] != sc else ""),
+         "ftp_scaled" if plan["scale"] != sc else "ftp", old=old, new=new, **({"from_pct": round(sc * 100), "to_pct": round(plan["scale"] * 100)}
+                                                                            if plan["scale"] != sc else {}))
 
 
 def pause(plan: dict, today: date) -> None:
     if plan["status"] == "active":
         plan["status"], plan["paused_on"] = "paused", today.isoformat()
-        _log(plan, today, "Paused")
+        _log(plan, today, "Paused", "paused")
 
 
 def resume(plan: dict, today: date) -> None:
@@ -473,7 +478,8 @@ def resume(plan: dict, today: date) -> None:
             if _d(w["start"]) + timedelta(days=6) >= since:
                 w["start"] = (_d(w["start"]) + timedelta(days=days)).isoformat()
     plan["status"], plan["paused_on"] = "active", None
-    _log(plan, today, f"Resumed after {days} day{'s' if days != 1 else ''}: the rest of the plan moved on as much")
+    _log(plan, today, f"Resumed after {days} day{'s' if days != 1 else ''}: the rest of the plan moved on as much", "resumed",
+         count=days)
 
 
 def skip(plan: dict, entry_id: str, today: date) -> bool:
@@ -481,7 +487,7 @@ def skip(plan: dict, entry_id: str, today: date) -> bool:
     if e is None or e["status"] != "planned":
         return False
     e["status"] = "skipped"
-    _log(plan, today, f"Skipped the session of {e['date']}")
+    _log(plan, today, f"Skipped the session of {e['date']}", "skipped", date=e["date"])
     return True
 
 

@@ -21,10 +21,70 @@ contact the maintainers first.
 
 - Run the tests: `python -m pytest -q` and `python scripts/smoke_browser.py`. GitHub Actions is
   off, so local runs are what counts.
+- Run `python scripts/i18n_check.py` after touching anything a person reads (pytest runs it too,
+  in `tests/test_i18n.py`): every new text needs a key in every language. See
+  [Translations](#translations).
 - Keep changes focused, and describe what you changed and why.
 - Add a changelog entry: `changes/<branch>.md` (see [changes/README.md](changes/README.md)).
   The tests fail on a branch that changes the app without one.
 - Don't commit secrets: no API keys or tokens.
+
+## Translations
+
+openride's text lives in locale files, one per language, and English (`en.json`) is the source
+of truth:
+
+- `openride/web/locales/<lang>.json`: the browser app (main window, phone companion, workout
+  editor, route builder, races...). Used through `openride/web/i18n.js`.
+- `openride/locales/<lang>.json`: what the servers render: the accounts site and its emails, the
+  race server's pages. Used through `openride/i18n.py`.
+
+Keys are nested and namespaced by area (`routes.build.save`, `hud.metric.cadence`,
+`accounts.login.title`). Placeholders are named, `{name}`; plurals are objects with the forms
+of [Intl.PluralRules](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules)
+(`"one"`, `"other"`, ...) chosen by `{count}`:
+
+```json
+"laps": { "one": "{count} lap", "other": "{count} laps" }
+```
+
+### Adding or changing a text
+
+1. Add the key to `en.json`, then to every other language (`es.json`...). Use the cycling words
+   already in that file (Spanish: potencia, cadencia, desnivel, rodillo, pulsómetro, marcha
+   virtual, salida; FTP, TSS, ERG and W/kg stay as they are).
+2. Use it from the code:
+   - JavaScript: `import { t, fmt } from './i18n.js'` then `t('routes.import.done', { name })`;
+     numbers and dates with `fmt.num(v, 1)`, `fmt.km(m)`, `fmt.date(d)` so they follow the
+     language. Values from users go through `esc()` before going into HTML, as before.
+   - Static HTML: `data-i18n="key"` (text), `data-i18n-html` (text with markup),
+     `data-i18n-title`, `data-i18n-placeholder`, `data-i18n-aria-label`.
+     `data-i18n-skip` marks something that is never translated (the logo).
+   - A view rendered from JS draws again on `onLanguageChange(() => ...)`.
+   - Python pages and emails: `from openride.i18n import tr` then `tr("accounts.login.title")`
+     (the request's language is picked by `language_middleware`).
+   - API errors the browser shows: `api_error("no_file", "No file uploaded")` on the server,
+     `errors.no_file` in `openride/web/locales/*.json`, and `errorText(body)` in the browser.
+   - Logs, CLI output and data (route, workout, rider names) are not translated.
+3. Run `python scripts/i18n_check.py`. It fails on keys missing from a language, placeholders
+   or markup that differ from English, plural forms in one language only, and English text
+   added to UI code without a key. It also lists keys nothing uses (a warning: delete them).
+   When it flags something that really must stay as it is (a brand, a unit), add a line to
+   `scripts/i18n_allowlist.txt`: `<file glob> :: <exact text>` (or `<text start>*`).
+
+A key missing from a translation falls back to English at run time (and is logged once on the
+console when openride runs on localhost), but the check, and so `pytest`, fails, so a pull
+request can't leave a language behind.
+
+### Adding a language
+
+1. Copy `openride/web/locales/en.json` and `openride/locales/en.json` to `<code>.json` (an
+   ISO 639-1 code such as `fr`) and translate every value; keep keys and `{placeholders}`.
+2. Add it to `LANGUAGES` in `openride/web/i18n.js` and `openride/i18n.py` (its own name, like
+   `"fr": "Français"`), and plural rules to `_plural` in `openride/i18n.py` if they differ from
+   English.
+3. Run `python scripts/i18n_check.py` and `python -m pytest tests/test_i18n.py`, then look at
+   the app in that language: longer words can overflow buttons.
 
 ---
 

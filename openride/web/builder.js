@@ -2,9 +2,10 @@
 // All three end in the server's normal route import (openride/builder.py), so what they make
 // rides like an imported GPX. Leaflet (vendor/leaflet, BSD-2-Clause) is loaded the first time
 // the builder opens; map tiles come through the local server's tile cache like the 3D view's.
+import { t, fmt, errorText, translateDom, onLanguageChange } from './i18n.js';
 
 const $ = (s, el = document) => el.querySelector(s);
-const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = 6371008.8;
 const rad = (d) => d * Math.PI / 180;
 export function haversine(a, b) {
@@ -38,7 +39,7 @@ async function postJSON(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   let j = {};
   try { j = await r.json(); } catch { /* not JSON */ }
-  if (!r.ok) throw new Error(j.error || `${r.status} ${r.statusText}`);
+  if (!r.ok) throw new Error(errorText(j, `${r.status} ${r.statusText}`));
   return j;
 }
 
@@ -52,7 +53,7 @@ function loadLeaflet() {
     const s = document.createElement('script');
     s.src = '/static/vendor/leaflet/leaflet.js';
     s.onload = () => ok(window.L);
-    s.onerror = () => { leafletP = null; fail(new Error('the map library did not load')); };
+    s.onerror = () => { leafletP = null; fail(new Error(t('builder.leaflet_failed'))); };
     document.head.append(s);
   });
 }
@@ -61,59 +62,56 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
   // ------------------------------------------------------------- Routes tab --
   const row = $('#tab-routes .row');
   row.insertAdjacentHTML('beforeend', `
-    <button id="btn-build" title="Draw a route on a map, following roads">Build a route</button>
-    <button id="btn-link" title="RideWithGPS, Strava, Komoot, or a link to a GPX / TCX file">Import from link</button>
-    <button id="btn-climbs" title="Alpe d'Huez, Ventoux, Stelvio and more">Famous climbs</button>`);
+    <button id="btn-build" data-i18n="builder.build" data-i18n-title="builder.build_title"></button>
+    <button id="btn-link" data-i18n="builder.link.button" data-i18n-title="builder.link.button_title"></button>
+    <button id="btn-climbs" data-i18n="builder.climbs.button" data-i18n-title="builder.climbs.button_title"></button>`);
   row.insertAdjacentHTML('afterend', `
     <form id="link-row" class="row hidden" autocomplete="off">
-      <input id="link-url" type="url" placeholder="https://ridewithgps.com/routes/…, strava.com/routes/…, komoot.com/tour/…, or …/file.gpx" required>
-      <input id="link-name" placeholder="Name (optional)" maxlength="120">
-      <button class="primary" id="link-go">Import</button>
-      <span class="hint">Fetched by openride on this computer. Strava needs Connect Strava (Rider tab).</span>
+      <input id="link-url" type="url" data-i18n-placeholder="builder.link.url_placeholder" required>
+      <input id="link-name" data-i18n-placeholder="builder.link.name_placeholder" maxlength="120">
+      <button class="primary" id="link-go" data-i18n="builder.link.import"></button>
+      <span class="hint" data-i18n="builder.link.hint"></span>
     </form>`);
   document.body.insertAdjacentHTML('beforeend', `
     <div id="builder" class="hidden">
       <div id="bd-map"></div>
       <aside class="bd-side">
-        <h2>Build a route</h2>
-        <input id="bd-name" placeholder="Route name" maxlength="120">
-        <div class="bd-stats"><div><b id="bd-dist">0.0</b> km</div><div><b id="bd-gain">0</b> m ↑</div><div><b id="bd-max">–</b> max</div></div>
+        <h2 data-i18n="builder.title"></h2>
+        <input id="bd-name" data-i18n-placeholder="builder.name_placeholder" maxlength="120">
+        <div class="bd-stats"><div><b id="bd-dist">0.0</b> km</div><div><b id="bd-gain">0</b> m ↑</div><div><b id="bd-max">–</b> <span data-i18n="builder.max"></span></div></div>
         <canvas id="bd-profile"></canvas>
         <div id="bd-hover" class="hint">&nbsp;</div>
-        <label class="bd-mode"><input type="checkbox" id="bd-roads" checked> Follow roads <span class="hint">(off: straight lines)</span></label>
+        <label class="bd-mode"><input type="checkbox" id="bd-roads" checked> <span data-i18n="builder.follow_roads"></span> <span class="hint" data-i18n="builder.follow_roads_off"></span></label>
         <div class="bd-tools">
-          <button id="bd-undo" title="Undo (Ctrl+Z)">Undo</button><button id="bd-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
-          <button id="bd-reverse">Reverse</button><button id="bd-oab" title="Back to the start the same way">Out and back</button>
-          <button id="bd-loop" title="Back to the start by road">Close loop</button><button id="bd-fit">Zoom to route</button>
-          <button id="bd-clear">Clear</button>
+          <button id="bd-undo" data-i18n="builder.undo" data-i18n-title="builder.undo_title"></button><button id="bd-redo" data-i18n="builder.redo" data-i18n-title="builder.redo_title"></button>
+          <button id="bd-reverse" data-i18n="builder.reverse"></button><button id="bd-oab" data-i18n="builder.out_back" data-i18n-title="builder.out_back_title"></button>
+          <button id="bd-loop" data-i18n="builder.loop" data-i18n-title="builder.loop_title"></button><button id="bd-fit" data-i18n="builder.fit"></button>
+          <button id="bd-clear" data-i18n="builder.clear"></button>
         </div>
-        <p class="hint">Click the map to add a point · drag a point to move it · click the line to add a point there ·
-          right-click (or long-press) a point to remove it.</p>
+        <p class="hint" data-i18n="builder.help"></p>
         <div id="bd-status" class="hint"></div>
-        <details id="bd-cfg"><summary class="hint">Routing service</summary>
-          <label class="hint">Service URL <input id="bd-url" placeholder="empty: straight lines only"></label>
-          <label class="hint">Profile (BRouter) <input id="bd-profile-name" placeholder="fastbike"></label>
-          <button id="bd-cfg-save">Save</button>
-          <p class="hint">Only the two ends of each leg are sent; answers are kept on this computer. Default: brouter.de with the
-            <code>fastbike</code> profile. An OSRM URL (with <code>/route/v1/</code>) works too.</p>
+        <details id="bd-cfg"><summary class="hint" data-i18n="builder.cfg.title"></summary>
+          <label class="hint"><span data-i18n="builder.cfg.url"></span> <input id="bd-url" data-i18n-placeholder="builder.cfg.url_placeholder"></label>
+          <label class="hint"><span data-i18n="builder.cfg.profile"></span> <input id="bd-profile-name" placeholder="fastbike"></label>
+          <button id="bd-cfg-save" data-i18n="builder.cfg.save"></button>
+          <p class="hint" data-i18n-html="builder.cfg.hint"></p>
         </details>
-        <div class="bd-actions"><button id="bd-close">Close</button><button id="bd-save" class="primary" disabled>Save route</button></div>
+        <div class="bd-actions"><button id="bd-close" data-i18n="builder.close"></button><button id="bd-save" class="primary" disabled data-i18n="builder.save"></button></div>
       </aside>
     </div>
     <div id="climbs-dialog" class="modal hidden"><div class="box wide">
-      <h2>Famous climbs</h2>
+      <h2 data-i18n="builder.climbs.title"></h2>
       <div class="row">
-        <input id="cl-q" placeholder="Search climbs" autocomplete="off">
-        <select id="cl-country"><option value="">All countries</option></select>
-        <select id="cl-sort"><option value="country">By country</option><option value="name">By name</option>
-          <option value="length">Longest</option><option value="gain">Most climbing</option><option value="grade">Steepest</option></select>
-        <span class="sep"></span><button id="cl-close">Close</button>
+        <input id="cl-q" data-i18n-placeholder="builder.climbs.search" autocomplete="off">
+        <select id="cl-country"><option value="" data-i18n="builder.climbs.all_countries"></option></select>
+        <select id="cl-sort"><option value="country" data-i18n="builder.climbs.sort.country"></option><option value="name" data-i18n="builder.climbs.sort.name"></option>
+          <option value="length" data-i18n="builder.climbs.sort.length"></option><option value="gain" data-i18n="builder.climbs.sort.gain"></option><option value="grade" data-i18n="builder.climbs.sort.grade"></option></select>
+        <span class="sep"></span><button id="cl-close" data-i18n="builder.close"></button>
       </div>
-      <div class="cl-wrap"><table class="climbs"><thead><tr><th>Climb</th><th>From</th><th>Country</th><th>Length</th><th>Climbing</th><th>Avg</th><th></th></tr></thead><tbody></tbody></table></div>
-      <p class="hint">Published length and climbing. The road is routed from OpenStreetMap by the routing service when you add a
-        climb (that needs a connection), then it is a route like any other. Short, steep walls ride a little gentler than published:
-        terrain data smooths them.</p>
+      <div class="cl-wrap"><table class="climbs"><thead><tr><th data-i18n="builder.climbs.col.climb"></th><th data-i18n="builder.climbs.col.from"></th><th data-i18n="builder.climbs.col.country"></th><th data-i18n="builder.climbs.col.length"></th><th data-i18n="builder.climbs.col.gain"></th><th data-i18n="builder.climbs.col.avg"></th><th></th></tr></thead><tbody></tbody></table></div>
+      <p class="hint" data-i18n="builder.climbs.hint"></p>
     </div></div>`);
+  translateDom(row); translateDom($('#link-row')); translateDom($('#builder')); translateDom($('#climbs-dialog'));
 
   // ---------------------------------------------------------- import a link --
   $('#btn-link').onclick = () => { $('#link-row').classList.toggle('hidden'); $('#link-url').focus(); };
@@ -122,10 +120,10 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     const url = $('#link-url').value.trim();
     if (!url) return;
     $('#link-go').disabled = true;
-    toast('Importing the link… (fetching the route and terrain elevation)', 30000);
+    toast(t('builder.link.importing'), 30000);
     try {
       const j = await postJSON('/api/routes/link', { url, name: $('#link-name').value.trim() });
-      toast(`Route imported: ${j.name} — ${(j.distance_m / 1000).toFixed(1)} km, ${Math.round(j.ascent_m)} m climbing`);
+      toast(t('builder.link.imported', { name: j.name, km: fmt.num(j.distance_m / 1000, 1), gain: Math.round(j.ascent_m) }));
       $('#link-url').value = ''; $('#link-name').value = '';
       $('#link-row').classList.add('hidden');
       await loadRoutes(); selectRoute(j.id);
@@ -140,7 +138,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     climbs = await (await fetch('/api/climbs')).json();
     const countries = [...new Set(climbs.map(c => c.country))].sort();
     const sel = $('#cl-country'), cur = sel.value;
-    sel.innerHTML = '<option value="">All countries</option>' + countries.map(c => `<option>${esc(c)}</option>`).join('');
+    sel.innerHTML = `<option value="" data-i18n="builder.climbs.all_countries">${t('builder.climbs.all_countries')}</option>` + countries.map(c => `<option>${esc(c)}</option>`).join('');
     sel.value = cur;
     renderClimbs();
   }
@@ -153,11 +151,11 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
       && (!q || `${c.name} ${c.from} ${c.country} ${c.region}`.toLowerCase().includes(q))).sort(by);
     $('#climbs-dialog tbody').innerHTML = list.map(c => `
       <tr data-id="${esc(c.id)}"><td><b>${esc(c.name)}</b></td><td>${esc(c.from)}</td><td>${esc(c.country)}<br><small class="hint">${esc(c.region)}</small></td>
-        <td>${c.length_km.toFixed(1)} km</td><td>${c.gain_m} m</td><td>${c.avg_grade.toFixed(1)}%</td>
-        <td>${c.route_id ? `<button data-act="pick">Select</button>` : `<button class="primary" data-act="add">Add</button>`}</td></tr>`).join('')
-      || '<tr><td colspan="7" class="hint">No climb matches.</td></tr>';
+        <td>${fmt.num(c.length_km, 1)} km</td><td>${c.gain_m} m</td><td>${fmt.num(c.avg_grade, 1)}%</td>
+        <td>${c.route_id ? `<button data-act="pick">${t('builder.climbs.select')}</button>` : `<button class="primary" data-act="add">${t('builder.climbs.add')}</button>`}</td></tr>`).join('')
+      || `<tr><td colspan="7" class="hint">${t('builder.climbs.none')}</td></tr>`;
   }
-  $('#btn-climbs').onclick = async () => { dlg.classList.remove('hidden'); try { await loadClimbs(); } catch { toast('Could not load the climbs'); } };
+  $('#btn-climbs').onclick = async () => { dlg.classList.remove('hidden'); try { await loadClimbs(); } catch { toast(t('builder.climbs.load_failed')); } };
   $('#cl-close').onclick = () => dlg.classList.add('hidden');
   dlg.onclick = (e) => { if (e.target === dlg) dlg.classList.add('hidden'); };
   $('#cl-q').oninput = renderClimbs; $('#cl-country').onchange = renderClimbs; $('#cl-sort').onchange = renderClimbs;
@@ -165,13 +163,13 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     const b = e.target.closest('button'); if (!b) return;
     const c = climbs.find(x => x.id === b.closest('tr').dataset.id); if (!c) return;
     if (b.dataset.act === 'pick') { dlg.classList.add('hidden'); selectRoute(c.route_id); return; }
-    b.disabled = true; b.textContent = 'Adding…';
-    toast(`Building ${c.name} from ${c.from}… (routing the road and fetching terrain)`, 30000);
+    b.disabled = true; b.textContent = t('builder.climbs.adding');
+    toast(t('builder.climbs.building', { name: c.name, from: c.from }), 30000);
     try {
       const j = await postJSON(`/api/climbs/${encodeURIComponent(c.id)}`, {});
-      toast(`Added ${j.name} — ${(j.distance_m / 1000).toFixed(1)} km, ${Math.round(j.ascent_m)} m climbing`);
+      toast(t('builder.climbs.added', { name: j.name, km: fmt.num(j.distance_m / 1000, 1), gain: Math.round(j.ascent_m) }));
       await loadRoutes(); selectRoute(j.id); loadClimbs();
-    } catch (err) { toast(err.message, 9000); b.disabled = false; b.textContent = 'Add'; }
+    } catch (err) { toast(err.message, 9000); b.disabled = false; b.textContent = t('builder.climbs.add'); }
   };
 
   // ------------------------------------------------------------------ builder --
@@ -235,10 +233,10 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     st.track = [];
     legs.forEach((g) => { for (const p of (st.track.length ? g.points.slice(1) : g.points)) st.track.push(p); });
     const errs = [...new Set(legs.map(g => g.error).filter(Boolean))];
-    $('#bd-status').textContent = errs.length ? `Routing failed for ${legs.filter(g => g.error).length} leg(s), drawn straight: ${errs[0]}` : '';
+    $('#bd-status').textContent = errs.length ? t('builder.routing_failed', { count: legs.filter(g => g.error).length, error: errs[0] }) : '';
     let d = 0;
     for (let i = 1; i < st.track.length; i++) d += haversine(st.track[i - 1], st.track[i]);
-    $('#bd-dist').textContent = (d / 1000).toFixed(1);
+    $('#bd-dist').textContent = fmt.num(d / 1000, 1);
     $('#bd-save').disabled = st.track.length < 2 || d < 50;
     clearTimeout(previewTimer);
     gradLayer.clearLayers();
@@ -254,10 +252,10 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
       if (n !== previewN || track !== st.track) return;
       st.preview = p;
       p.grades = grades(p.points);
-      $('#bd-dist').textContent = (p.distance_m / 1000).toFixed(1);
+      $('#bd-dist').textContent = fmt.num(p.distance_m / 1000, 1);
       $('#bd-gain').textContent = p.has_elevation ? Math.round(p.ascent_m) : '?';
       $('#bd-max').textContent = p.has_elevation ? `${Math.max(0, ...p.grades).toFixed(0)}%` : '–';
-      if (!p.has_elevation) $('#bd-status').textContent = 'No terrain elevation here yet (offline?): the profile is flat until it loads.';
+      if (!p.has_elevation) $('#bd-status').textContent = t('builder.no_elevation');
       drawGradient(p); drawProfile();
     } catch (err) { if (n === previewN) $('#bd-status').textContent = err.message; }
   }
@@ -299,7 +297,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     }
     g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '10px system-ui';
     g.fillText(`${Math.round(hi)} m`, 6, 10); g.fillText(`${Math.round(lo)} m`, 6, H - 3);
-    g.textAlign = 'right'; g.fillText(`${(L_ / 1000).toFixed(1)} km`, W - 4, H - 3);
+    g.textAlign = 'right'; g.fillText(`${fmt.num(L_ / 1000, 1)} km`, W - 4, H - 3);
     if (hover >= 0) {
       g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(x(pts[hover][3]), 0); g.lineTo(x(pts[hover][3]), H - 14); g.stroke();
     }
@@ -312,7 +310,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     const q = p.points[i];
     drawProfile(i);
     hoverMark.setLatLng([q[0], q[1]]).addTo(map);
-    $('#bd-hover').textContent = `${(q[3] / 1000).toFixed(2)} km · ${Math.round(q[2])} m · ${p.grades[i].toFixed(1)}%`;
+    $('#bd-hover').textContent = `${fmt.num(q[3] / 1000, 2)} km · ${Math.round(q[2])} m · ${fmt.num(p.grades[i], 1)}%`;
   }
 
   async function ensureMap() {
@@ -363,7 +361,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     refresh();
   }
   function close(force = false) {
-    if (!force && !st.saved && st.wps.length > 1 && !confirm('Close the builder? The route is not saved.')) return;
+    if (!force && !st.saved && st.wps.length > 1 && !confirm(t('builder.close_confirm'))) return;
     $('#builder').classList.add('hidden');
   }
   function clear() { if (st.wps.length) commit([]); $('#bd-name').value = ''; st.saved = true; }
@@ -374,24 +372,24 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
   $('#bd-reverse').onclick = () => st.wps.length > 1 && commit(edits.reverse(st.wps));
   $('#bd-oab').onclick = () => st.wps.length > 1 && commit(edits.outAndBack(st.wps));
   $('#bd-loop').onclick = () => st.wps.length > 1 && commit(edits.closeLoop(st.wps, st.mode));
-  $('#bd-clear').onclick = () => st.wps.length && confirm('Remove every point?') && commit([]);
+  $('#bd-clear').onclick = () => st.wps.length && confirm(t('builder.clear_confirm')) && commit([]);
   $('#bd-fit').onclick = () => { if (st.track.length > 1) map.fitBounds(L.latLngBounds(st.track).pad(0.1)); };
   $('#bd-roads').onchange = (e) => { st.mode = e.target.checked ? 'road' : 'straight'; };
   $('#bd-cfg-save').onclick = async () => {
     const r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ routing_url: $('#bd-url').value.trim(), routing_profile: $('#bd-profile-name').value.trim() || 'fastbike' }) });
-    if (!r.ok) { toast('Could not save the routing settings'); return; }
-    legCache.clear(); toast('Routing service saved'); refresh();
+    if (!r.ok) { toast(t('builder.cfg.save_failed')); return; }
+    legCache.clear(); toast(t('builder.cfg.saved')); refresh();
   };
   $('#bd-save').onclick = async () => {
     if (st.track.length < 2) return;
     const name = $('#bd-name').value.trim();
     $('#bd-save').disabled = true;
-    toast('Saving the route… (terrain elevation)', 30000);
+    toast(t('builder.saving'), 30000);
     try {
       const j = await postJSON('/api/builder/save', { name, track: st.track, waypoints: st.wps.map(w => [w.lat, w.lon, w.mode]) });
       st.saved = true;
-      toast(`Route saved: ${j.name} — ${(j.distance_m / 1000).toFixed(1)} km, ${Math.round(j.ascent_m)} m climbing`);
+      toast(t('builder.saved', { name: j.name, km: fmt.num(j.distance_m / 1000, 1), gain: Math.round(j.ascent_m) }));
       close(true);
       st.wps = []; st.undo = []; st.redo = []; $('#bd-name').value = ''; refresh();
       await loadRoutes(); selectRoute(j.id);
@@ -405,6 +403,9 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }
     else if (k === 'escape') close();
   });
+
+  // a new language: the climb list's buttons and the builder's status draw again
+  onLanguageChange(() => { if (!dlg.classList.contains('hidden')) renderClimbs(); if (map && !$('#builder').classList.contains('hidden')) refresh(); });
 
   // for the browser smoke test and the console
   return {
