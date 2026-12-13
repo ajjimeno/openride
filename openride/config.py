@@ -173,6 +173,11 @@ class Settings:
     # they unlock. Off: none of it shows and nothing of it is computed.
     motivation_enabled: bool = True
 
+    # Automatic weekly backups (backup.py): a full path to a folder ("" = off) and how many
+    # to keep there. They never include API keys or tokens.
+    auto_backup_dir: str = ""
+    auto_backup_keep: int = 4
+
     # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
     # set (the app then fills it from the jersey colours it used to keep in the browser).
     look: dict = field(default_factory=dict)
