@@ -39,3 +39,55 @@ def test_late_first_report_starts_at_the_line():
     assert me.dist < 400                               # not the ~5.5 km of 290 s at the ceiling
     leader = max(r.dist for r in eng.racers if r.bot)
     assert leader > 2000
+
+
+# ------------------------------------------------------------------ relay memory --
+def _relay_route(i, n=2000):
+    return {"id": "abcdef12", "name": f"R{i}", "distance_m": n * 5.0, "ascent_m": 0, "loop": False,
+            "points": [[-37.0 + k * 1e-5, 145.0 + i * 1e-6, 100.0, k * 5.0] for k in range(n)], "ele_dem": None}
+
+
+def test_relay_bounds_route_memory(monkeypatch):
+    from openride import group
+    from openride.group import Relay
+    relay = Relay()
+    monkeypatch.setattr(Relay, "ROUTE_BYTES_PER_ROOM", 200_000)
+    monkeypatch.setattr(Relay, "ROUTE_BYTES_TOTAL", 500_000)
+    rooms = [group.Room(relay) for _ in range(4)]
+    for k, room in enumerate(rooms):
+        relay.rooms[f"ROOM{k:06d}"] = room
+        for i in range(8):
+            room.keep_route(_relay_route(k * 10 + i))
+        assert room.route_bytes <= Relay.ROUTE_BYTES_PER_ROOM
+    assert relay.route_bytes == sum(r.route_bytes for r in rooms) <= Relay.ROUTE_BYTES_TOTAL
+    assert rooms[-1].routes                                  # the newest room keeps its routes
+    latest = rooms[-1].find_route("abcdef12")
+    assert json.loads(latest)["name"] == "R37"
+
+
+def test_relay_limits_new_rooms_per_address_and_makes_way(monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    from openride.group import CODE_HEADER, Relay
+    monkeypatch.setattr(Relay, "ROOMS_PER_ADDRESS", 3)
+    monkeypatch.setattr(Relay, "MAX_ROOMS", 2)
+
+    async def go():
+        relay = Relay()
+        c = TestClient(TestServer(relay.app()))
+        await c.start_server()
+        try:
+            got = []
+            for k in range(4):
+                try:
+                    ws = await c.ws_connect("/api/group/ws", headers={CODE_HEADER: f"ROOMCODE{k:02d}"})
+                    await ws.close()
+                    got.append("ok")
+                except Exception as e:                       # WSServerHandshakeError
+                    got.append(getattr(e, "status", e))
+                await asyncio.sleep(0.05)
+            # the third room evicts the longest-empty one instead of "the relay is full";
+            # the fourth new room from the address within the hour is refused
+            assert got == ["ok", "ok", "ok", 429] and len(relay.rooms) == 2
+        finally:
+            await c.close()
+    asyncio.run(go())
