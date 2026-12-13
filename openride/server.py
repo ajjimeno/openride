@@ -351,11 +351,19 @@ class App:
         return web.json_response(self.settings.to_dict())
 
     async def put_settings(self, request):
-        data = await request.json()
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return web.json_response({"error": "settings must be a JSON object"}, status=400)
         data.pop("tile_sources", None)  # edit settings.json by hand for those
         if isinstance(data.get("look"), dict) and self.motivation is not None:   # no locked unlockables
             data["look"] = self.motivation.enforce_look(data["look"], self.settings.look)
-        self.settings.update(data)
+        try:
+            self.settings.update(data, strict=True)     # all or nothing
+        except config.SettingsError as e:
+            return web.json_response({"error": f"Not saved: {e}", "fields": e.errors}, status=400)
         self.settings.save()
         return web.json_response(self.settings.to_dict())
 
