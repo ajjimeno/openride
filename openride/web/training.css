@@ -1,0 +1,52 @@
+/* Training & progress (training.js): the Progress tab, today's plan workout, post-ride feel. */
+.tr-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 6px 0 10px; }
+.tr-tiles div { background: var(--bg2); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; }
+.tr-tiles span { color: var(--dim); font-size: .82rem; }
+.tr-tiles b { font-size: 1.7rem; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.tr-tiles em { font-style: normal; color: var(--dim); font-size: .8rem; }
+.tr-ftp .row { margin: 0 0 4px; }
+.tr-ftp.suggest { border: 1px solid rgba(255,106,19,.5); }
+.tr-ftp .big-num { font-size: 1.3rem; }
+.tr-ftp .hint a, .tr-table a { color: var(--fg); }
+.tr-sec { margin: 18px 0 6px; }
+.tr-sec h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.tr-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.tr-head h3 { margin: 0; }
+.tr-head .chips { margin: 0; }
+.tr-chart { width: 100%; height: 240px; display: block; touch-action: pan-y; background: rgba(255,255,255,.03); border-radius: 10px; }
+.tr-chart.short { height: 170px; }
+.tr-legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--dim); font-size: .85rem; margin: 6px 0; }
+.tr-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+table.tr-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: .9rem; }
+table.tr-table th { text-align: left; color: var(--dim); font-weight: 500; }
+table.tr-table td, table.tr-table th { padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,.06); font-variant-numeric: tabular-nums; }
+.tr-plans .card { cursor: pointer; }
+.tr-plans .desc { color: var(--dim); font-size: .85rem; margin-top: 6px; }
+#tr-plan label { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+#tr-plan select { font: inherit; background: #1c222c; color: var(--fg); border: 1px solid #3a4352; border-radius: 8px; padding: 6px; }
+.tr-cal-wrap { overflow-x: auto; }
+table.tr-cal { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; min-width: 620px; }
+table.tr-cal th { width: 54px; text-align: left; font-size: .85rem; vertical-align: top; padding-top: 4px; }
+table.tr-cal th small { display: block; color: var(--dim); font-weight: 400; font-size: .72rem; }
+table.tr-cal td { background: rgba(255,255,255,.03); border-radius: 6px; padding: 4px 5px; vertical-align: top; height: 54px; font-size: .74rem; overflow: hidden; }
+table.tr-cal td small { color: var(--dim); display: block; }
+table.tr-cal td b { display: block; font-weight: 600; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+table.tr-cal td span { color: var(--dim); }
+table.tr-cal td.today { outline: 2px solid var(--accent); }
+.st-planned { background: rgba(58,142,230,.22) !important; }
+.st-done { background: rgba(46,204,113,.25) !important; }
+.st-missed { background: rgba(231,76,60,.18) !important; }
+.st-missed b { text-decoration: line-through; opacity: .7; }
+.st-skipped { background: rgba(255,255,255,.06) !important; opacity: .6; }
+.tr-legend i.st-planned, .tr-legend i.st-done, .tr-legend i.st-missed, .tr-legend i.st-skipped { border: 1px solid rgba(255,255,255,.2); }
+.tr-log { list-style: none; padding: 0; margin: 6px 0; color: var(--dim); font-size: .85rem; }
+.tr-log small { margin-right: 6px; }
+#today-workout { margin: 0 0 10px; }
+#today-workout .tw-main { display: flex; align-items: center; gap: 14px; justify-content: space-between; flex-wrap: wrap; }
+#today-workout small { color: var(--accent); font-weight: 600; }
+#today-workout h3 { margin: 2px 0; }
+#today-workout .meta { color: var(--dim); font-size: .85rem; }
+#today-workout canvas { width: 100%; height: 54px; display: block; margin: 8px 0 4px; }
+#today-workout a { color: var(--fg); }
+.tr-feel .row { margin: 8px 0 0; }
+@media (max-width: 640px) { .tr-tiles { grid-template-columns: repeat(2, 1fr); } }
