@@ -23,6 +23,11 @@ const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(point
 const quality = localStorage.getItem('openride.quality') || (touchOnly || /Silk\//.test(navigator.userAgent) ? 'tablet' : 'medium');
 // localStorage['openride.maxfps'] caps the frame rate (e.g. 30 on a laptop on battery)
 const world = new World($('#view'), quality, Number(localStorage.getItem('openride.maxfps')) || 0);
+// the control bar wraps onto more rows on tablets: the HUD's profile sits above whatever it takes
+new ResizeObserver(() => {
+  const h = $('.controls').offsetHeight;
+  if (h) document.documentElement.style.setProperty('--controls-h', `${h}px`);
+}).observe($('.controls'));
 if (world.noGL) { $('#no3d').classList.remove('hidden'); console.warn('openride: no WebGL, 3D view off:', world.noGL); }
 // Your look (Rider tab) lives in settings.json. Until the settings load, and to migrate them
 // there once, use the two jersey colours this browser used to keep.
@@ -976,7 +981,7 @@ function sendEnd() {
     if (!app.riding || app.rideOpenedAt !== ride) return;
     if (confirm('openride did not end this ride (the ride may not be saved). Go back to the menu anyway?')) leaveHud();
     else app.endSent = false;
-  }, 10000);
+  }, 15000);   // saving a long ride takes a few seconds on a slow computer
 }
 
 function togglePause() {
