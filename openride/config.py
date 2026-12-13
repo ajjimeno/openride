@@ -87,6 +87,13 @@ class Settings:
     # Virtual gear ratios are felt relative to it; 36x15 = 2.40 makes gear 12 neutral.
     physical_chainring: int = 36
     physical_cog: int = 15
+    # ERG at low cadence (openride/erg.py): ease the target when cadence drops below the
+    # threshold so the rider doesn't stall against the trainer, then ramp back over
+    # erg_ramp_s; workout step-ups are spread over erg_step_ramp_s (0 = at once)
+    erg_ease: bool = True
+    erg_low_cadence_rpm: float = 55.0
+    erg_ramp_s: float = 5.0
+    erg_step_ramp_s: float = 3.0
 
     # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
     elevation_source: str = "auto"
@@ -97,10 +104,13 @@ class Settings:
     routing_url: str = "https://brouter.de/brouter"
     routing_profile: str = "fastbike"
 
-    # Remembered devices (BLE addresses / ids)
+    # Remembered devices (BLE addresses / ids; ANT+ devices as ant:<profile>:<device number>)
     trainer_address: str = ""
     hr_address: str = ""
-    power_address: str = ""   # optional separate power meter (Cycling Power Service)
+    power_address: str = ""   # optional separate power meter (Cycling Power Service / ANT+ power)
+    cadence_address: str = ""   # optional ANT+ speed / cadence sensor
+    # recorded power: "auto" (the power meter while it reports, else the trainer), "power", "trainer"
+    power_source: str = "auto"
     controls_address: str = ""    # Zwift Ride / Play / Click controller(s)
     controls2_address: str = ""
     # remap controller buttons, e.g. {"y": "skip"}; see openride/controls.py
