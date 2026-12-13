@@ -356,6 +356,10 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
       w.scene.traverse(o => { if (o.userData && o.userData.draw) os.push(o); });
       return [os.length, os.filter(t => t.parent && t.parent.visible).length];""")
     assert drawn[0] == 2 and drawn[1] >= 1, f"pacers not drawn: {drawn}"
+    # ... and as dots on the elevation profile (redrawn about once a second)
+    await b.js("""const P = window.openride.pacers, f = P.drawOnProfile;
+      P.drawOnProfile = (...a) => (window.__pacerProfileDots = f(...a));""")
+    await b.until("window.__pacerProfileDots === 2", 10, "pacer dots on the elevation profile")
     # +5% on the fly, with the key
     await b.js("document.querySelector('#pacer-panel .pc').click();"
                "window.dispatchEvent(new KeyboardEvent('keydown', { key: '.' }));")

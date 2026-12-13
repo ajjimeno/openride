@@ -852,7 +852,12 @@ function updateHud(s) {
   street.update(s.lat, s.lon, s.heading);
   const now = performance.now();
   if (app.racing) race.afterHud(s);    // the race draws the profile and map, with every rider
-  else if (now - lastProfileDraw > 1000) { lastProfileDraw = now; drawHudProfile(s.distance); drawMinimap(s, pacers.dots()); }
+  else if (now - lastProfileDraw > 1000) {
+    lastProfileDraw = now;
+    const r = app.rideRoute || app.route;
+    pacers.drawOnProfile($('#profile'), drawHudProfile(s.distance), r && r.loop ? r.distance_m : 0);
+    drawMinimap(s, pacers.dots());
+  }
   const w = s.workout;
   if (w && app.wk) {
     $('#wk-label').textContent = w.done ? 'Workout complete 🎉' : (w.label || (w.kind === 'free' ? 'Free ride' : 'Steady'));
