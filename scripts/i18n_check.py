@@ -42,6 +42,7 @@ WEB = "openride/web"
 WEB_LOCALES = "openride/web/locales"
 SERVER_LOCALES = "openride/locales"
 WEB_SKIP = ("vendor/", "locales/", "i18n.js")
+INTERNAL_KEYS = {"errors.unknown"}       # used by i18n.js itself (errorText), which is not scanned
 ALLOWLIST = "scripts/i18n_allowlist.txt"
 
 # Words that are the same in every language here: units, acronyms, brands, keys.
@@ -126,9 +127,59 @@ def compare_locales(locales: dict[str, dict], where: str) -> list[dict]:
 JS_KEY = re.compile(r"""(?<![.\w$])(?:t|tOr|has)\(\s*(['"`])([A-Za-z0-9_.\-]+)\1""")
 JS_PREFIX = re.compile(r"""(?<![.\w$])(?:t|tOr|has)\(\s*(?:`([A-Za-z0-9_.\-]*)\$\{|(['"])([A-Za-z0-9_.\-]*)\2\s*\+)""")
 ATTR_KEY = re.compile(r"""data-i18n(?:-html|-title|-placeholder|-aria-label)?=(?:\\?["'])([A-Za-z0-9_.\-]+)""")
-PY_KEY = re.compile(r"""\btr\(\s*f?(['"])([A-Za-z0-9_.\-]+)\1""")
-PY_PREFIX = re.compile(r"""\btr\(\s*f(['"])([A-Za-z0-9_.\-]*)\{""")
-PY_ERR = re.compile(r"""\bapi_error\(\s*(['"])([A-Za-z0-9_\-]+)\1""")
+# tr(), and the accounts pages' shorthands h() / s() (tr + escaping), with a dotted key
+PY_KEY = re.compile(r"""(?<![.\w])(?:tr|h|s)\(\s*f?(['"])([a-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_\-]+)+)\1""")
+PY_PREFIX = re.compile(r"""(?<![.\w])(?:tr|h|s)\(\s*f(['"])([a-z][\w\-]*\.[A-Za-z0-9_.\-]*)\{""")
+# Python calls that carry an API error code (errors.<code> in the browser's locale files), and
+# which positional argument it is (openride/i18n.py: api_error, CodedError and its subclasses;
+# RaceError; workout_editor.validate's err).
+PY_CODE_CALLS = {"api_error": 0, "RaceError": 2, "err": 2, "CodedError": 1, "RouteError": 1, "RoutingError": 1,
+                 "BadPoint": 1, "LinkError": 1, "UploadError": 1}
+PY_CODE_CALL = re.compile(r"\b(" + "|".join(PY_CODE_CALLS) + r")\(")
+
+
+def py_call_args(text: str, start: int) -> list[str]:
+    """The top-level positional argument texts of the call whose '(' is at text[start - 1]."""
+    args, depth, i, cur, q = [], 0, start, [], None
+    while i < len(text):
+        c = text[i]
+        if q:
+            cur.append(c)
+            if c == "\\":
+                cur.append(text[i + 1:i + 2]); i += 2; continue
+            if c == q:
+                q = None
+        elif c in "'\"":
+            q = c; cur.append(c)
+        elif c in "([{":
+            depth += 1; cur.append(c)
+        elif c in ")]}":
+            if depth == 0:
+                args.append("".join(cur).strip())
+                break
+            depth -= 1; cur.append(c)
+        elif c == "," and depth == 0:
+            args.append("".join(cur).strip()); cur = []
+        else:
+            cur.append(c)
+        i += 1
+    return [a for a in args if a and not re.match(r"\*|\w+\s*=(?!=)", a)]
+
+
+def py_error_codes(text: str):
+    """(code or None, prefix or None, offset) for each error code given to PY_CODE_CALLS."""
+    for m in PY_CODE_CALL.finditer(text):
+        args = py_call_args(text, m.end())
+        n = PY_CODE_CALLS[m.group(1)]
+        if len(args) <= n:
+            continue
+        a = args[n]
+        lit = re.fullmatch(r"""(['"])([a-z0-9_]+)\1""", a)
+        pre = re.fullmatch(r"""f(['"])([a-z0-9_]*)\{.*""", a, re.S)
+        if lit:
+            yield lit.group(2), None, m.start()
+        elif pre:
+            yield None, pre.group(2), m.start()
 LITERAL_KEY = re.compile(r"""(['"`])([a-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_\-]+)+)\1""")
 
 
@@ -172,8 +223,11 @@ def collect_usage(root: Path):
                 srv_used.setdefault(m.group(2), f"{rel}:{line_of(text, m.start())}")
         for m in PY_PREFIX.finditer(text):
             srv_prefixes.add(m.group(2))
-        for m in PY_ERR.finditer(text):
-            web_used.setdefault(f"errors.{m.group(2)}", f"{rel}:{line_of(text, m.start())}")
+        for code, prefix, pos in py_error_codes(text):
+            if code:
+                web_used.setdefault(f"errors.{code}", f"{rel}:{line_of(text, pos)}")
+            else:
+                web_prefixes.add(f"errors.{prefix}")
         for m in LITERAL_KEY.finditer(text):
             web_literals.add(m.group(2))
     return web_used, web_prefixes, web_literals, srv_used, srv_prefixes
@@ -237,6 +291,7 @@ def js_literals(text: str):
             if c == "$" and j + 1 < n and text[j + 1] == "{":
                 depth, k = 1, j + 2
                 start_expr = k
+                nested = []
                 while k < n and depth:
                     ch = text[k]
                     if ch in "'\"":
@@ -245,6 +300,7 @@ def js_literals(text: str):
                     if ch == "`":
                         e, v = scan_template(k)
                         out.append((k, e, "template", v))
+                        nested.append((k, e))
                         k = e
                         continue
                     if ch == "{":
@@ -253,6 +309,8 @@ def js_literals(text: str):
                         depth -= 1
                     k += 1
                 inner = text[start_expr:k - 1]
+                for a, b in nested:   # quotes inside a nested template are that template's
+                    inner = inner[:a - start_expr] + " " * (b - a) + inner[b - start_expr:]
                 for m in re.finditer(r"(['\"])((?:\\.|(?!\1).)*)\1", inner):
                     out.append((start_expr + m.start(), start_expr + m.end(), "string", m.group(2)))
                 buf.append("{…}")
@@ -385,12 +443,14 @@ def allowed(allow, rel: str, text: str) -> bool:
     return any(fnmatch.fnmatch(rel, g) and (t == a or (a.endswith("*") and t.startswith(a[:-1]))) for g, a in allow)
 
 
-def find_hardcoded(root: Path) -> list[dict]:
+def find_hardcoded(root: Path, keys: frozenset = frozenset()) -> list[dict]:
     allow = load_allowlist(root)
     found = []
 
     def add(rel, line, text):
         text = norm(text)
+        if text in keys:     # a key picked in an expression: t(x ? 'a.b' : 'a.c')
+            return
         if not allowed(allow, rel, text):
             found.append({"kind": "hardcoded", "file": rel, "line": line, "text": text})
 
@@ -448,12 +508,12 @@ def check(root: Path = ROOT) -> dict:
         if key not in en_srv:
             errors.append({"kind": "missing", "file": f"{SERVER_LOCALES}/en.json", "key": key, "where": where})
     for key in en_web:
-        if key not in web_used and key not in literals and not under(web_prefixes, key):
+        if key not in web_used and key not in literals and not under(web_prefixes, key) and key not in INTERNAL_KEYS:
             warnings.append({"kind": "unused", "file": f"{WEB_LOCALES}/en.json", "key": key})
     for key in en_srv:
         if key not in srv_used and key not in literals and not under(srv_prefixes, key):
             warnings.append({"kind": "unused", "file": f"{SERVER_LOCALES}/en.json", "key": key})
-    errors += find_hardcoded(root)
+    errors += find_hardcoded(root, frozenset(en_web))
     counts = {"web_keys": len(en_web), "server_keys": len(en_srv),
               "languages": sorted(set(web_loc) | set(srv_loc))}
     return {"errors": errors, "warnings": warnings, "counts": counts}
