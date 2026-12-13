@@ -20,6 +20,8 @@ Errors (the exit status and the pytest test fail on them):
   hardcoded      UI code shows English text that does not go through t(): a likely string
                  that was added without a key. Real false positives go in
                  scripts/i18n_allowlist.txt.
+Only the browser UI (openride/web) is scanned for hard-coded text: docs, README, CHANGELOG.md
+and the changes/*.md fragments are English documentation, not UI strings.
 Warnings (reported, not failing):
   unused         a key of en.json no code uses (dynamic keys t(`prefix.${x}`) count their whole
                  prefix as used)
