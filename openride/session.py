@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Callable, Optional
 from xml.sax.saxutils import escape
 
 from . import config, osm, segments
+from .ride_assist import AutoPause, SensorWatch
 from .ble.devices import DeviceManager
 from .config import Settings
 from .ble.protocol import SIM_GRADE_MAX, SIM_GRADE_MIN
@@ -93,6 +94,12 @@ class RideSession:
         self.race: Optional[dict] = None
         # pacers (pacer.py): computer riders holding a target beside you, None when off
         self.pacers: Optional["PacerGroup"] = None
+        # ride assist (ride_assist.py): sensor dropouts and auto-pause. group_ride is set by
+        # the server while other riders ride the same road with you (no auto-pause then)
+        self.sensors = SensorWatch(devices, settings.dropout_warn_s)
+        self.autopause = AutoPause(settings.auto_pause, settings.auto_pause_s)
+        self.group_ride = False
+        self.power_s = 0.0          # moving time with real power readings (avg power is over it)
         self._task: Optional[asyncio.Task] = None
         self._trainer_write: Optional[asyncio.Task] = None   # the trainer command in flight
         self._last_sample = 0.0
@@ -107,6 +114,7 @@ class RideSession:
             if self.started_at is None:
                 self.started_at = time.time()
             self.state = "riding"
+            self.autopause.reset()
             self._sent_grade = self._sent_erg = None  # force a refresh to the trainer
         if self._task is None:
             self._task = asyncio.create_task(self._loop())
@@ -114,6 +122,7 @@ class RideSession:
     def pause(self) -> None:
         if self.state == "riding":
             self.state = "paused"
+            self.autopause.reset()
 
     async def stop(self) -> Optional[str]:
         if self._trainer_write is not None and not self._trainer_write.done():
@@ -127,6 +136,7 @@ class RideSession:
             self._task = None
         if self.state != "finished":
             self.state = "finished"
+            self.sensors.finish(self.elapsed)
             self.save()
             self.on_finish(self)
         return self.activity_id
@@ -148,6 +158,24 @@ class RideSession:
         if watts is not None:
             self.erg_watts = max(0.0, min(1500.0, float(watts)))
         self._sent_grade = self._sent_erg = None
+
+    def no_autopause_reason(self) -> Optional[str]:
+        """Why this ride never auto-pauses ("race", "group"), or None."""
+        if self.race_event_id:
+            return "race"
+        if self.group_ride:
+            return "group"
+        return None
+
+    @property
+    def clock(self) -> float:
+        """The ride clock on the HUD: elapsed time less the time auto-paused."""
+        return max(0.0, self.elapsed - self.autopause.paused_s)
+
+    def avg_power(self) -> int:
+        """Average power over the moving time that had power readings (stops and dropouts
+        don't pull it down)."""
+        return round(self.energy_j / self.power_s) if self.power_s > 0 else 0
 
     def adjust_intensity(self, delta: float) -> None:
         self.workout_scale = max(0.5, min(1.5, round(self.workout_scale + delta, 2)))
@@ -193,6 +221,7 @@ class RideSession:
             except Exception:
                 log.exception("tick failed")
             if self.state == "finished":
+                self.sensors.finish(self.elapsed)
                 self.save()
                 self.on_finish(self)
                 return
@@ -314,12 +343,21 @@ class RideSession:
         self.speed = self.bike.step(self.speed, power, pos.grade, dt, pos.ele)
         self.distance += self.speed * dt
         self.elapsed += dt
-        self.workout_t += dt
+        self.sensors.update(self.elapsed)
+        # auto-paused: the ride clock stops (moving time, the workout, the recording); the
+        # elapsed time, ghosts and pacers go on
+        paused = self.autopause.update(dt, self.speed, power, r.get("cadence") or 0.0, self.elapsed,
+                                       self.no_autopause_reason())
+        if not paused:
+            self.workout_t += dt
         if self.pacers is not None:
             self.pacers.tick(dt, self.distance, self.speed, self.elapsed, self.crr_factor,
                              self.workout_target()[0] if self.workout is not None else None)
-        if self.speed > 0.3 or power > 0:
+        gap = self.sensors.missing()
+        if not paused and (self.speed > 0.3 or power > 0):
             self.moving += dt
+            if "power" not in gap:
+                self.power_s += dt
         self.energy_j += power * dt
         self.max_power = max(self.max_power, power)
         if r["hr"]:
@@ -337,7 +375,9 @@ class RideSession:
             self.distance = self.finish_at
             self.state = "finished"
 
-        if self.elapsed - self._last_sample >= 1.0 or self.state == "finished":
+        if paused and self.state != "finished":
+            self._last_sample = self.elapsed     # nothing recorded while auto-paused
+        elif self.elapsed - self._last_sample >= 1.0 or self.state == "finished":
             self._last_sample = self.elapsed
             target, seg = None, -1
             if self.workout is not None:
@@ -351,6 +391,7 @@ class RideSession:
                 "ele": round(new.ele, 1), "dist": round(self.distance, 1), "speed": round(self.speed, 2),
                 "power": round(power), "cadence": round(r["cadence"]), "hr": round(r["hr"] or 0),
                 "grade": round(new.grade, 1), "target": target, "seg": seg, "gear": self.gear,
+                **({"gap": gap} if gap else {}),     # readings that were not real (a sensor dropout)
             })
             if len(self.samples) % 60 == 0:   # checkpoint every minute: survives a crash
                 try:
@@ -417,8 +458,12 @@ class RideSession:
             "heading": round(pos.heading, 1), "trainer_grade": round(self.trainer_grade(pos.grade), 1),
             "speed_kmh": round(self.speed * 3.6, 1), "power": round(r["power"]),
             "cadence": round(r["cadence"]), "hr": round(r["hr"] or 0),
-            "elapsed": round(self.elapsed, 1), "moving": round(self.moving, 1),
-            "avg_power": round(self.energy_j / self.elapsed) if self.elapsed > 0 else 0,
+            "elapsed": round(self.elapsed, 1), "moving": round(self.moving, 1), "clock": round(self.clock, 1),
+            "avg_power": self.avg_power(),
+            "auto_pause": {"on": self.autopause.enabled, "paused": self.autopause.paused,
+                           "off_because": self.no_autopause_reason() if self.autopause.enabled else None,
+                           "still_s": round(self.autopause.still_s, 1)},
+            "dropouts": self.sensors.state(),
             "climbed": round(self.climbed), "kj": round(self.energy_j / 1000),
             "wkg": round(r["power"] / self.settings.rider_weight_kg, 2),
             "activity_id": self.activity_id,
@@ -433,7 +478,8 @@ class RideSession:
 
     def summary(self) -> dict:
         snap = self.snapshot()
-        powers = [x["power"] for x in self.samples]
+        # NP over the recorded (moving) samples with real power readings
+        powers = [x["power"] for x in self.samples if "power" not in x.get("gap", ())]
         np_ = normalized_power(powers)
         ftp = max(1, self.settings.ftp_w)
         dur = len(powers)
@@ -443,6 +489,7 @@ class RideSession:
             "segments": self.segment_results(),
             "start": self.started_at, "distance_m": snap["distance"], "elapsed_s": snap["elapsed"],
             "moving_s": snap["moving"], "avg_power": snap["avg_power"], "max_power": round(self.max_power),
+            "paused_s": round(self.autopause.paused_s, 1), "auto_pauses": len(self.autopause.events),
             "avg_hr": round(self.hr_sum / self.hr_n) if self.hr_n else 0,
             "max_hr": max((x["hr"] for x in self.samples), default=0),
             "avg_cadence": round(sum(x["cadence"] for x in self.samples if x["cadence"] > 0) /
@@ -456,6 +503,7 @@ class RideSession:
             "workout_scale": self.workout_scale if self.workout else None,
             **({"race": self.race} if self.race else {}),
             **({"markers": self.markers} if self.markers else {}),
+            **({"dropouts": drops} if (drops := self.sensors.record(self.elapsed)) else {}),
             **({"pacers": self.pacers.summary(self.elapsed, self.distance, self._at_finish())}
                if self.pacers and self.pacers.pacers else {}),
         }
