@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, SKIN_TONES, normalizeLook, kitLook } from './look.js';
+import { bodyGeometry, hairGeometry, BONE_NAMES, BIND, B as BONE, REST, LUMBAR } from './rider-body.js';
 
 const V3 = THREE.Vector3;
 export const DETAILS = ['high', 'medium', 'low'];
@@ -180,15 +181,18 @@ function dims(look) {
     seatTop: sc(0, 0.81, 0.155), saddle: sc(0, 0.96, 0.2),
     stemEnd: ck(0, 0.885, -0.53), barX: 0.2 * (0.6 + 0.4 * s), ck,
     thigh: 0.45 * s, shin: 0.45 * s, upper: 0.3 * s, fore: 0.29 * s, shX: 0.18 * s,
-    // where the hips, shoulders (y, z) and wrists go in each position
+    // where the hips, shoulders (y, z) and wrists go in each position; bow: how rounded the
+    // back is (m; 0 is flat)
     postures: {
-      hoods: { hip: sc(0, 1.01, 0.18), sh: sc(0, 1.345, -0.25), hand: ck(0.2, 0.955, -0.55), head: 0.35 },
-      tops: { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.36, -0.22), hand: ck(0.13, 0.905, -0.5), head: 0.25 },
-      drops: { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.25, -0.33), hand: ck(0.205, 0.8, -0.585), head: 0.6 },
-      stand: { hip: sc(0, 1.06, -0.05), sh: sc(0, 1.38, -0.38), hand: ck(0.2, 0.955, -0.55), head: 0.5 },
-      tuck: { hip: sc(0, 1.015, 0.23), sh: sc(0, 1.17, -0.33), hand: ck(0.205, 0.8, -0.585), head: 0.85 },
+      hoods: { hip: sc(0, 1.01, 0.18), sh: sc(0, 1.345, -0.25), hand: ck(0.2, 0.955, -0.55), head: 0.35, bow: 0.012 },
+      tops: { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.36, -0.22), hand: ck(0.13, 0.905, -0.5), head: 0.25, bow: 0.02 },
+      drops: { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.25, -0.33), hand: ck(0.205, 0.8, -0.585), head: 0.6, bow: -0.004 },
+      stand: { hip: sc(0, 1.06, -0.05), sh: sc(0, 1.38, -0.38), hand: ck(0.2, 0.955, -0.55), head: 0.5, bow: 0.006 },
+      tuck: { hip: sc(0, 1.015, 0.23), sh: sc(0, 1.17, -0.33), hand: ck(0.205, 0.8, -0.585), head: 0.85, bow: -0.008 },
     },
   };
+  // the same back length in every position (the shoulders move along the line from the hips)
+  for (const p of Object.values(D.postures)) p.sh.sub(p.hip).setLength(0.545 * s).add(p.hip);
   return D;
 }
 
@@ -207,16 +211,16 @@ class Motion {
     this.posture = 'hoods'; this.held = 0; this.standW = 0; this.tuckW = 0; this.forced = null;
     this.climbClock = Math.random() * 30;     // riders on the same climb don't all stand at once
     this.yaw = 0; this.yawTarget = 0; this.twist = 0; this.gHold = 0; this.gTimer = 4 + Math.random() * 8;
-    this.cur = { hip: new V3(), sh: new V3(), hand: new V3(), head: 0.35 };
+    this.cur = { hip: new V3(), sh: new V3(), hand: new V3(), head: 0.35, bow: 0 };
     this.reset();
     const leg = () => ({ hip: joint(), knee: joint(), ankle: joint(), pedal: joint(), pitch: 0 });
     const arm = () => ({ sh: joint(), el: joint(), wrist: joint(), tip: joint() });
-    this.pose = { legs: [leg(), leg()], arms: [arm(), arm()], hip: joint(), top: joint(), shoulder: joint(), neck: joint(), head: joint(),
+    this.pose = { legs: [leg(), leg()], arms: [arm(), arm()], hip: joint(), lumbar: joint(), top: joint(), shoulder: joint(), neck: joint(), head: joint(),
       headRot: new THREE.Euler(0, 0, 0, 'YXZ'), twist: 0, chest: 1, crank: 0, wheelA: 0, roll: 0, bodyRoll: 0, steer: 0, pony: 0 };
   }
   reset() {
     const P = this.D.postures.hoods;
-    this.cur.hip.copy(P.hip); this.cur.sh.copy(P.sh); this.cur.hand.copy(P.hand); this.cur.head = P.head;
+    this.cur.hip.copy(P.hip); this.cur.sh.copy(P.sh); this.cur.hand.copy(P.hand); this.cur.head = P.head; this.cur.bow = P.bow;
   }
   setDims(D) { this.D = D; const p = this.D.postures[this.posture]; this.cur.hip.copy(p.hip); this.cur.sh.copy(p.sh); this.cur.hand.copy(p.hand); }
   force(p) { this.forced = POSTURE_NAMES.includes(p) ? p : null; }
@@ -284,6 +288,7 @@ class Motion {
     const P = D.postures[this.posture], k = dt ? 1 - Math.exp(-dt * 3.5) : 1;
     this.cur.hip.lerp(P.hip, k); this.cur.sh.lerp(P.sh, k); this.cur.hand.lerp(P.hand, k);
     this.cur.head += (P.head - this.cur.head) * k;
+    this.cur.bow += (P.bow - this.cur.bow) * k;
     this.standW += ((this.posture === 'stand' ? 1 : 0) - this.standW) * k;
     this.tuckW += ((this.posture === 'tuck' ? 1 : 0) - this.tuckW) * k;
     const standW = this.standW, tuckW = this.tuckW;
@@ -312,9 +317,11 @@ class Motion {
     O.shoulder.set(sx, sy, sz);
     _y.subVectors(O.shoulder, O.hip).normalize();
     O.top.copy(O.shoulder).addScaledVector(_y, 0.075 * s);
+    // the small of the back: on the line from the hips to the neck, pushed out when the back rounds
+    O.lumbar.lerpVectors(O.hip, O.top, LUMBAR).addScaledVector(_x.set(0, -_y.z, _y.y).normalize(), this.cur.bow * s);
     O.neck.copy(O.shoulder).add(_x.set(rock, (0.08 - 0.02 * tuckW) * s, (-0.1 - 0.02 * tuckW) * s));
     O.head.copy(O.neck).add(_x.set(0, 0.07 * s, -0.05 * s));
-    for (const v of [O.hip, O.top, O.shoulder, O.neck, O.head]) rz(v, bodyRoll);
+    for (const v of [O.hip, O.lumbar, O.top, O.shoulder, O.neck, O.head]) rz(v, bodyRoll);
     // the flatter the back, the further the head tips back to look up the road; it stays
     // level while the shoulders rock
     O.headRot.set(0.35 - (this.cur.head - 0.35) * 0.6 - Math.abs(this.yaw) * 0.12, this.yaw, rock * 2 - bodyRoll * 0.7);
@@ -345,7 +352,7 @@ class Motion {
       rz(A.wrist, roll);
       ik(A.sh, A.wrist, D.upper, D.fore, _p.set(side * 0.6, -1, 0.35), A.el);
       _x.subVectors(A.wrist, A.el).normalize();
-      A.tip.copy(_x).add(_y.set(0, -0.55, -0.35)).normalize().multiplyScalar(0.095 * s).add(A.wrist);
+      A.tip.copy(_x).add(_y.set(0, -0.4, -0.5)).normalize().multiplyScalar(0.095 * s).add(A.wrist);
     }
   }
 }
@@ -485,6 +492,14 @@ function drawAtlas(c, L, sheen = false) {
   }
 }
 
+// Roughness for the body atlas (green channel): fabric matte, skin a little smoother.
+function roughness(c, L) {
+  drawAtlas(c, L, true);
+  const g = c.getContext('2d'), im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = d[i + 1] > 127 ? 168 : 120;
+  g.putImageData(im, 0, 0);
+}
+
 function canvasTex(w, h) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const t = new THREE.CanvasTexture(c);
@@ -545,26 +560,15 @@ const RINGS = {
     [0.04, 0.044, 0.028, 0.037], [0.08, 0.036, 0.021, 0.031], [0.1, 0.022, 0.014, 0.028], [0.108, 0.004, 0.004, 0.028]],
 };
 
+// The body is one skinned mesh (rider-body.js); the shoes are separate (their own texture).
 function bodyGeos(detail) {
   return cached('body:' + detail, () => {
-    const hi = detail === 'high', r = hi ? 20 : 12;
-    const L = (name, col) => loft(RINGS[name], r, { col: col == null ? null : colU(col) });
-    const head = () => {
-      const h = new THREE.SphereGeometry(0.095, r, Math.round(r * 0.75));
-      h.scale(0.9, 1.05, 1.08);
-      const jaw = new THREE.SphereGeometry(0.066, r, Math.round(r * 0.6)); jaw.scale(0.95, 0.8, 1); jaw.translate(0, -0.04, -0.028);
-      return paint(merge([h, jaw]), colU(COL.skin), 0.5);
-    };
+    const hi = detail === 'high';
     const shoe = loft(RINGS.shoe, hi ? 16 : 10);
     shoe.rotateX(-Math.PI / 2); shoe.translate(0, -0.003, 0);
-    const pelvis = loft([[-0.132, 0.008, 0.008, 0.006], [-0.126, 0.05, 0.042, 0.006], [-0.112, 0.092, 0.073, 0.007], [-0.09, 0.12, 0.09, 0.008], [-0.065, 0.137, 0.102, 0.008], [-0.035, 0.148, 0.11, 0.008],
-      [0.0, 0.153, 0.114, 0.005], [0.04, 0.15, 0.113, 0.002], [0.08, 0.138, 0.104], [0.11, 0.11, 0.084], [0.13, 0.06, 0.05]], hi ? 24 : 14);
     return {
-      torso: loft(RINGS.torso, hi ? 28 : 16, { uScale: JW / AW }),
-      pelvis: paint(pelvis, colU(COL.shorts), 0.5),
-      thigh: L('thigh', COL.thigh), shin: L('shin', COL.shin), upper: L('upper', COL.upper), fore: L('fore', COL.fore),
-      neck: L('neck', COL.skin), hand: L('hand', COL.hand), shoe,
-      head: head(),
+      body: bodyGeometry(detail, { col: (name) => colU(COL[name]), jerseyU: JW / AW }),
+      hair: hairGeometry(detail), shoe,
     };
   });
 }
@@ -593,9 +597,11 @@ function glassesGeo() {
 
 function ponytailGeo() {
   return cached('ponytail', () => {
-    const g = sweep([new V3(0, -0.035, 0.09), new V3(0, -0.06, 0.125), new V3(0, -0.11, 0.145), new V3(0, -0.17, 0.14)],
-      (t) => [0.026 * (1 - t * 0.6), 0.02 * (1 - t * 0.5)], 8, 10);
-    const tie = new THREE.SphereGeometry(0.02, 8, 6); tie.translate(0, -0.04, 0.1);
+    // out from under the back of the helmet and back over the collar: the head is tipped up to
+    // look along the road and the back is close below, so in head space it goes back and up
+    const g = sweep([new V3(0, -0.022, 0.088), new V3(0, -0.016, 0.13), new V3(0, -0.006, 0.17), new V3(0, -0.002, 0.21), new V3(0, -0.006, 0.245)],
+      (t) => [0.024 * (1 - t * 0.55) * (0.75 + 0.25 * Math.sin(Math.min(1, t * 4) * Math.PI / 2)), 0.018 * (1 - t * 0.5)], 8, 12);
+    const tie = new THREE.TorusGeometry(0.017, 0.006, 6, 12); tie.rotateX(1.75); tie.translate(0, -0.019, 0.11);
     return merge([g, tie]);
   });
 }
@@ -767,17 +773,17 @@ function materials(detail, L) {
   const hi = detail === 'high', env = envMap();
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const phys = (o) => (hi ? new THREE.MeshPhysicalMaterial(o) : (() => { const p = { ...o }; for (const k of ['clearcoat', 'clearcoatRoughness', 'sheen', 'sheenRoughness', 'sheenColor', 'sheenColorMap']) delete p[k]; return std(p); })());
-  const atlas = canvasTex(AW, AH), sheenTex = hi ? canvasTex(AW, AH) : null;
-  atlas.anisotropy = 4;
+  const atlas = canvasTex(AW, AH), sheenTex = hi ? canvasTex(AW, AH) : null, roughTex = canvasTex(AW, AH);
+  atlas.anisotropy = 4; roughTex.colorSpace = THREE.NoColorSpace;
   const helmetTex = canvasTex(256, 128), shoeTex = canvasTex(64, 64);
   const chainTex = hi ? chainImage().clone() : null;
   if (chainTex) { chainTex.wrapS = THREE.RepeatWrapping; chainTex.needsUpdate = true; }
   const M = {
-    body: phys({ map: atlas, roughness: 0.62, sheen: 0.7, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffffff), sheenColorMap: sheenTex }),
+    body: phys({ map: atlas, roughness: 1, roughnessMap: roughTex, vertexColors: true, sheen: 0.7, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffffff), sheenColorMap: sheenTex }),
     helmet: phys({ map: helmetTex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1, envMap: env, envMapIntensity: 0.6, side: THREE.DoubleSide }),
     shoe: phys({ map: shoeTex, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.15, envMap: env, envMapIntensity: 0.5 }),
     lens: std({ ...LENS.dark, envMap: env, envMapIntensity: 1.2, side: THREE.DoubleSide }),
-    hair: std({ color: 0x3a2618, roughness: 0.7 }),
+    hair: std({ color: 0x3a2618, roughness: 0.75 }),
     frame: phys({ color: L.bike.frame, roughness: 0.32, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.06, envMap: env, envMapIntensity: 0.7 }),
     carbon: phys({ color: 0x17181b, roughness: 0.38, metalness: 0.2, clearcoat: 0.8, clearcoatRoughness: 0.12, envMap: env, envMapIntensity: 0.6 }),
     alloy: std({ color: 0x2b2d31, roughness: 0.35, metalness: 0.75, envMap: env, envMapIntensity: 0.8 }),
@@ -794,6 +800,7 @@ function materials(detail, L) {
   const recolor = (L) => {
     drawAtlas(atlas.image, L); atlas.needsUpdate = true;
     if (sheenTex) { drawAtlas(sheenTex.image, L, true); sheenTex.needsUpdate = true; }
+    roughness(roughTex.image, L); roughTex.needsUpdate = true;
     drawHelmet(helmetTex.image, L); helmetTex.needsUpdate = true;
     drawShoe(shoeTex.image, L); shoeTex.needsUpdate = true;
     M.frame.color.set(L.bike.frame); M.tape.color.set(L.bike.tape);
@@ -802,11 +809,63 @@ function materials(detail, L) {
     M.lens.transparent = !!lens.transparent || M.lens.userData.faded; M.lens.opacity = lens.opacity ?? 1;
   };
   recolor(L);
-  const owned = [atlas, sheenTex, helmetTex, shoeTex, chainTex].filter(Boolean);
+  const owned = [atlas, sheenTex, roughTex, helmetTex, shoeTex, chainTex].filter(Boolean);
   return { M, recolor, chainTex, dispose: () => { for (const t of owned) t.dispose(); for (const m of Object.values(M)) m.dispose(); } };
 }
 
 // ------------------------------------------------------- full / medium rider --
+// Bones from the joints. A bone runs from one joint towards the next (orient()), stretched by
+// the distance over its rest length. The leg and arm roots turn with the pelvis and the chest,
+// holding the hip and shoulder the way they sit in the rest position (rel), so the top of a
+// thigh or an arm bends out of the body rather than swinging through it.
+const _q = new THREE.Quaternion();
+function bone(b, a, c, gx, gz, rest, hint = null, twist = 0) { orient(b, a, c, gx, gz, hint, twist); b.scale.y /= rest; }
+const HAND_HINT = new V3(0, 1, 0.3);
+function poseBones(O, D, bn, rel) {
+  const g = D.g, s = D.s, gs = g * s;
+  bone(bn.pelvis, O.hip, O.lumbar, gs, gs, REST.torso * LUMBAR);
+  bone(bn.chest, O.lumbar, O.top, gs * O.chest, gs * O.chest, REST.torso * (1 - LUMBAR), null, -O.twist * 0.5);
+  bone(bn.neck, O.top, O.neck, s, s, REST.neck);
+  bn.head.position.copy(O.head);
+  bn.head.rotation.copy(O.headRot);
+  bn.head.rotation.z += O.bodyRoll;
+  bn.head.scale.setScalar(0.85 + 0.15 * s);
+  for (let i = 0; i < 2; i++) {
+    const k = i ? 'R' : 'L', J = O.legs[i], A = O.arms[i];
+    bone(bn['thigh' + k], J.hip, J.knee, gs, gs, REST.thigh);
+    bone(bn['shin' + k], J.knee, J.ankle, gs, gs, REST.shin);
+    bone(bn['upper' + k], A.sh, A.el, gs, gs, REST.upper);
+    bone(bn['fore' + k], A.el, A.wrist, gs, gs, REST.fore);
+    bone(bn['hand' + k], A.wrist, A.tip, s, s, REST.hand, HAND_HINT);
+    if (!rel) continue;
+    const lr = bn['legRoot' + k], ar = bn['armRoot' + k];
+    lr.position.copy(J.hip); lr.quaternion.copy(bn.pelvis.quaternion).multiply(rel.leg[i]); lr.scale.set(gs, s, gs);
+    ar.position.copy(A.sh); ar.quaternion.copy(bn.chest.quaternion).multiply(rel.arm[i]); ar.scale.set(gs, s, gs);
+  }
+}
+// the rest position of the thighs (averaged over a pedal stroke) and upper arms, relative to the
+// pelvis and the chest, seated on the hoods
+function anchors(D) {
+  return cached('anchors:' + D.key, () => {
+    const m = new Motion(D), tmp = Object.fromEntries(BONE_NAMES.map(n => [n, new THREE.Object3D()]));
+    m.force('hoods');
+    const leg = [new THREE.Quaternion(0, 0, 0, 0), new THREE.Quaternion(0, 0, 0, 0)], arm = [new THREE.Quaternion(), new THREE.Quaternion()];
+    const add = (acc, q) => { const sg = acc.dot(q) < 0 ? -1 : 1; acc.x += q.x * sg; acc.y += q.y * sg; acc.z += q.z * sg; acc.w += q.w * sg; };
+    for (let k = 0; k < 16; k++) {
+      m.crank = k / 16 * Math.PI * 2;
+      m.step(0, 0, 0);
+      poseBones(m.pose, D, tmp, null);
+      for (let i = 0; i < 2; i++) {
+        const t = i ? 'R' : 'L';
+        add(leg[i], _q.copy(tmp.pelvis.quaternion).invert().multiply(tmp['thigh' + t].quaternion));
+        if (!k) arm[i].copy(tmp.chest.quaternion).invert().multiply(tmp['upper' + t].quaternion);
+      }
+    }
+    leg.forEach(q => q.normalize());
+    return { leg, arm };
+  });
+}
+
 function buildFull(detail, L, D) {
   const group = new THREE.Group();
   const mats = materials(detail, L), M = mats.M;
@@ -823,56 +882,45 @@ function buildFull(detail, L, D) {
   const pedals = [0, 1].map(() => { const m = new THREE.Mesh(B.pedal, M.rubber); bike.add(m); return m; });
   let chain = null;
   if (B.chain) { chain = new THREE.Mesh(B.chain, M.chain); chain.castShadow = false; bike.add(chain); if (mats.chainTex) mats.chainTex.repeat.x = B.chainLen / 0.0254; }
-  // rider
+  // rider: one skinned body; bones are children of `body`, in rider space
   const body = new THREE.Group(); group.add(body);
-  const mk = (g, m = M.body) => { const x = new THREE.Mesh(g, m); body.add(x); return x; };
-  const P = {
-    torso: mk(G.torso), pelvis: mk(G.pelvis), neck: mk(G.neck),
-    head: mk(G.head),
-    legs: [0, 1].map(() => ({ thigh: mk(G.thigh), shin: mk(G.shin), shoe: mk(G.shoe, M.shoe) })),
-    arms: [0, 1].map(() => ({ upper: mk(G.upper), fore: mk(G.fore), hand: mk(G.hand) })),
-  };
+  const bones = BONE_NAMES.map((n) => { const b = new THREE.Bone(); b.name = n; body.add(b); return b; });
+  const bn = Object.fromEntries(BONE_NAMES.map((n, i) => [n, bones[i]]));
+  const skin = new THREE.SkinnedMesh(G.body, M.body);
+  skin.bind(new THREE.Skeleton(bones, BIND.map(o => new THREE.Matrix4().makeTranslation(-o.x, -o.y, -o.z))), new THREE.Matrix4());
+  skin.boundingSphere = new THREE.Sphere(new V3(0, 0.85, -0.1), 1.25);    // the bind pose is laid out elsewhere
+  body.add(skin);
+  const shoes = [0, 1].map(() => { const m = new THREE.Mesh(G.shoe, M.shoe); body.add(m); return m; });
+  const headB = bn.head;
   const helmet = new THREE.Mesh(helmetGeo(L.helmet.shape, detail), M.helmet);
   helmet.position.set(0, 0.03, 0.005);
   const glasses = new THREE.Mesh(glassesGeo(), M.lens);
   glasses.position.set(0, -0.004, 0); glasses.visible = L.glasses !== 'none'; glasses.castShadow = false;
-  P.head.add(helmet, glasses);
+  const hair = new THREE.Mesh(G.hair, M.hair);
+  headB.add(helmet, glasses, hair);
   let pony = null;
-  if (L.ponytail) { pony = new THREE.Mesh(ponytailGeo(), M.hair); P.head.add(pony); }
-  group.traverse(o => { if (o.isMesh && o !== glasses && o !== chain) o.castShadow = true; });
+  if (L.ponytail) { pony = new THREE.Mesh(ponytailGeo(), M.hair); headB.add(pony); }
+  // shadows: the body, helmet, frame and wheels; small parts would only cost a depth pass (the
+  // game's shadow map has texels several centimetres across)
+  const SMALL = new Set([M.spoke, M.metal, M.darkMetal, M.rubber, M.bottle, M.chain, M.lens, M.hair, M.shoe]);
+  group.traverse(o => { if (o.isMesh && !SMALL.has(o.material)) o.castShadow = true; });
   const sh = new THREE.Mesh(cached('blob', () => new THREE.CircleGeometry(0.7, 24)), M.shadow);
   sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.02, -0.09); sh.scale.set(0.45, 1.45, 1);
   group.add(sh);
 
-  const g = D.g, s = D.s;
-  const ax = new V3();
+  const rel = anchors(D);
   function apply(O) {
     bike.rotation.z = O.roll;
     steer.quaternion.setFromAxisAngle(D.steerAxis, O.steer);
     rear.rotation.x = front.rotation.x = O.wheelA;
     crankset.rotation.x = -O.crank;
     if (mats.chainTex) mats.chainTex.offset.x = -(O.crank * RING_R / B.chainLen) * mats.chainTex.repeat.x % 1;
-    // torso from the pelvis to the base of the neck, breathing; pelvis on the saddle
-    ax.subVectors(O.top, O.hip);
-    orient(P.torso, O.hip, O.top, g * s * O.chest, g * s * O.chest, null, -O.twist * 0.5);
-    P.pelvis.position.copy(O.hip); P.pelvis.quaternion.copy(P.torso.quaternion); P.pelvis.scale.setScalar(g * s);
-    orient(P.neck, O.shoulder, O.neck, s, s);
-    P.head.position.copy(O.head);
-    P.head.rotation.copy(O.headRot);
-    P.head.rotation.z += O.bodyRoll;
-    P.head.scale.setScalar(0.85 + 0.15 * s);
-    if (pony) pony.rotation.x = O.pony;
+    poseBones(O, D, bn, rel);
+    if (pony) pony.rotation.x = O.pony - (O.headRot.x - 0.35) * 0.8;      // it hangs the same way when the head tips
     for (let i = 0; i < 2; i++) {
-      const J = O.legs[i], Lm = P.legs[i];
-      orient(Lm.thigh, J.hip, J.knee, g * s, g * s);
-      orient(Lm.shin, J.knee, J.ankle, g * s, g * s);
-      Lm.shoe.position.copy(J.pedal); Lm.shoe.rotation.set(J.pitch, 0, O.roll); Lm.shoe.scale.setScalar(s);
+      const J = O.legs[i];
+      shoes[i].position.copy(J.pedal); shoes[i].rotation.set(J.pitch, 0, O.roll); shoes[i].scale.setScalar(D.s);
       pedals[i].position.copy(J.pedal); pedals[i].rotation.set(J.pitch, 0, O.roll);
-      const A = O.arms[i], Am = P.arms[i];
-      orient(Am.upper, A.sh, A.el, g * s, g * s);
-      orient(Am.fore, A.el, A.wrist, g * s, g * s);
-      orient(Am.hand, A.wrist, A.tip, s, s, _z.set(0, 1, 0.3));
-      Am.hand.scale.y = s;
     }
   }
   return {
