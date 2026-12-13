@@ -66,6 +66,7 @@ SEE_M = 200.0                # a bot sees riders this far ahead / behind
 GROUP_GAP_M = 10.0
 MIN_GAP_M = 0.8             # a rider level with another drafts as if this far behind
 BURST_S = 2.0               # real riders: report jitter allowed, as seconds at MAX_SPEED_KMH
+FIRST_REPORT_S = 5.0        # a rider's first report may cover at most this long since their start
 CEIL_POWER_X = 3.0          # the speed ceiling assumes this x FTP for as long as they like ...
 CEIL_CDA, CEIL_CRR = 0.18, 0.001   # ... on a time-trial position and perfect tyres
 MAX_POWER_X = 6.0           # reported power above this x FTP is not believed
@@ -283,7 +284,9 @@ class RaceEngine:
         if r.state == "waiting":
             if self.t > self._join_by(r):
                 return False
-            r.state, r.track, r.heard_t = "racing", [0.0], r.start
+            # the allowance runs from when they were first heard (a few seconds' grace for a
+            # slow first report), not from their start: a late joiner starts at the line
+            r.state, r.track, r.heard_t = "racing", [0.0], max(r.start, self.t - FIRST_REPORT_S)
             r.rep_d = r.rep_e = r.vcap = 0.0
             r.allow = MAX_SPEED_KMH / 3.6 * BURST_S
         try:

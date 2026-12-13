@@ -23,3 +23,19 @@ def test_profile_category_cannot_bypass_enforcement(hub):
     assert status == 400 and "A" in msg
     out = hub.signup(eid, {**strong, "category": "D"}, "A", identity=BOB)
     assert out["entry"]["category"] == "A" and out["allowed_categories"] == ["A"]
+
+
+# ----------------------------------------------------------- late-join teleport --
+def test_late_first_report_starts_at_the_line():
+    from openride.race import protocol as P
+    from test_race_engine import engine, rider, road
+    eng = engine(road(20000), real=[(rider("me", ftp=250, weight=75.0), None)], drafting=False,
+                 bots_per_category=3)
+    while eng.t < 290:
+        eng.tick(0.5)
+    st = P.clean_rider_state({"state": "riding", "distance": 1e6, "speed_kmh": 35, "power": 200})
+    assert eng.update_real("me", st)
+    me = next(r for r in eng.racers if r.e.id == "me")
+    assert me.dist < 400                               # not the ~5.5 km of 290 s at the ceiling
+    leader = max(r.dist for r in eng.racers if r.bot)
+    assert leader > 2000
