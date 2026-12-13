@@ -3,7 +3,8 @@
   openride                         start the 3D app in your browser (same as `serve`)
   openride serve [--sim]           ... with simulated trainer + HR (no hardware needed)
   openride scan                    list nearby trainers, power meters, HR straps
-  openride pair trainer ADDRESS    remember a device (roles: trainer, hr, power)
+  openride pair trainer ADDRESS    remember a device (roles: trainer, hr, power, cadence;
+                                   ANT+ addresses look like ant:fec:12345)
   openride route add FILE.gpx      import a GPX/TCX route (elevation from DEM if missing)
   openride route list | rm ID
   openride ride ROUTE_ID [--sim]   ride headless with a live terminal dashboard
@@ -18,6 +19,8 @@
                                    host competitions centrally (events, races with bots, results)
   openride race-server ban|unban RIDER_ID_OR_ADDRESS [--reason TEXT]
   openride race-server hide|unhide EVENT_ID        moderate a race server (its --data folder)
+  openride backup [PATH] [--include-secrets]       everything in one .zip (backup.py)
+  openride restore PATH [--mode merge|replace] [--conflicts newer|both] [--yes]
 """
 from __future__ import annotations
 
@@ -108,19 +111,38 @@ def cmd_accounts(a) -> None:
 
 
 def cmd_scan(a) -> None:
-    from .ble.devices import scan
+    from .ble.devices import DeviceManager
     print(f"Scanning for {a.timeout:.0f}s ...")
-    try:
-        found = asyncio.run(scan(a.timeout))
-    except Exception as e:
-        sys.exit(f"Bluetooth unavailable: {e}\n(On WSL2 run openride from Windows instead, or attach the adapter with usbipd.)")
+
+    async def run():
+        dm = DeviceManager()
+        try:
+            return await dm.scan(a.timeout, ble=not a.ant, ant=not a.ble)
+        finally:
+            await dm.close()
+    res = asyncio.run(run())
+    found = res["devices"]
+    if res["error"]:
+        print(f"{res['error']}\n(On WSL2 run openride from Windows instead, or attach the adapter with usbipd.)")
+    if res["ant"]:
+        print(res['ant'])
     if not found:
         print("No fitness devices found. Wake the trainer up (pedal) and make sure no other app is connected to it.")
     for d in found:
-        print(f"  {d['address']:<40} {d['name']:<28} {','.join(d['kinds']):<16} rssi {d['rssi']}")
+        rssi = f"rssi {d['rssi']}" if d.get("rssi") is not None else "ANT+"
+        print(f"  {d['address']:<40} {d['name']:<28} {','.join(d['kinds']):<16} {rssi}")
+    if not found and (res["error"] and res["ant"]):
+        sys.exit(1)
 
 
 def cmd_pair(a) -> None:
+    from .ant.profiles import PROFILES, parse_address
+    if a.address.startswith("ant:"):
+        p = parse_address(a.address)
+        if p is None:
+            sys.exit(f"Not an ANT+ address: {a.address} (ant:<{'|'.join(PROFILES)}>:<device number>)")
+        if a.role not in PROFILES[p[0]][3]:
+            sys.exit(f"An {PROFILES[p[0]][2]} can't be the {a.role}")
     s = config.Settings.load()
     setattr(s, a.role + "_address", a.address)
     s.save()
@@ -260,7 +282,7 @@ def cmd_activities(a) -> None:
 
 
 def cmd_ride(a) -> None:
-    from .ble.devices import DeviceManager
+    from .ble.devices import ROLES, DeviceManager
     import re
 
     from . import ghost as ghosts
@@ -298,9 +320,9 @@ def cmd_ride(a) -> None:
             await dm.connect("trainer", "sim", ftp=s.ftp_w)
             await dm.connect("hr", "sim", ftp=s.ftp_w)
         else:
-            for role, addr in (("trainer", a.trainer or s.trainer_address), ("hr", a.hr or s.hr_address),
-                               ("power", s.power_address), ("controls", s.controls_address),
-                               ("controls2", s.controls2_address)):
+            dm.configure(s.power_source, s.rider_weight_kg, s.bike_weight_kg)
+            for role in ROLES:
+                addr = {"trainer": a.trainer, "hr": a.hr}.get(role) or getattr(s, role + "_address", "")
                 if addr:
                     await dm.connect(role, addr, ftp=s.ftp_w)
         if not dm.devices:
@@ -355,6 +377,73 @@ def cmd_ride(a) -> None:
         asyncio.run(run())
     except KeyboardInterrupt:
         pass
+
+
+def _riding_now(port: int = 8765) -> bool:
+    """Is the app running here with a ride on? (a restore must wait for it)"""
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/backup/status", timeout=1) as r:
+            return bool(json.loads(r.read()).get("riding"))
+    except Exception:
+        return False
+
+
+def _fmt_counts(c: dict) -> str:
+    parts = [f"{c[k]} {k}" for k in ("activities", "routes", "workouts") if c.get(k)]
+    if c.get("models"):
+        parts.append(f"{c['models']} rider model files")
+    parts += [n for k, n in (("settings", "settings"), ("plan", "training plan"), ("goals", "goals & achievements"),
+                              ("ftp_history", "FTP history"), ("profiles", "rider profiles")) if c.get(k)]
+    if c.get("tokens"):
+        parts.append(f"{c['tokens']} token files")
+    return ", ".join(parts) or "nothing"
+
+
+def cmd_backup(a) -> None:
+    from . import backup
+    dest = Path(a.path).expanduser() if a.path else Path.cwd() / backup.default_name()
+    if dest.is_dir():
+        dest = dest / backup.default_name()
+    man = backup.create(dest, include_secrets=a.include_secrets)
+    print(f"backup written to {dest}: {_fmt_counts(man['counts'])}")
+    if a.include_secrets:
+        print("it includes your API keys and tokens: keep the file private")
+
+
+def cmd_restore(a) -> None:
+    from . import backup
+    if _riding_now():
+        sys.exit("openride restore: a ride is running; finish it first")
+    path = Path(a.path).expanduser()
+    try:
+        man = backup.check(path)
+    except backup.BackupError as e:
+        sys.exit(f"openride restore: {e}")
+    pv = backup.preview_of(man)
+    print(f"backup of {pv['created']} (openride {pv['openride_version']}): {_fmt_counts(pv['counts'])}")
+    print(f"here now: {_fmt_counts(pv['current'])}")
+    if a.mode == "replace":
+        print(f"replace: the current data moves to {config.home()}/before-restore-<time>/ first (nothing is deleted)")
+    else:
+        print(f"merge: {pv['new']} new, {pv['same']} already here, {pv['conflicts']} different here "
+              f"({'the newer one is kept' if a.conflicts == 'newer' else 'routes and workouts kept twice'})")
+    if not a.yes:
+        try:
+            if input("Restore? [y/N] ").strip().lower() not in ("y", "yes"):
+                sys.exit("nothing restored")
+        except EOFError:
+            sys.exit("nothing restored (use --yes to restore without asking)")
+    try:
+        rep = backup.restore(path, a.mode, a.conflicts, man=man)
+    except backup.BackupError as e:
+        sys.exit(f"openride restore: {e}")
+    print(f"restored: {rep['added']} added, {rep['replaced']} replaced, {rep['kept']} kept, "
+          f"{rep['kept_both']} kept both, {rep['same']} unchanged" + ("; settings restored" if rep["settings"] else ""))
+    if rep["moved_to"]:
+        print(f"the previous data is in {rep['moved_to']}")
+    print("restart openride if it is running")
 
 
 def main(argv=None) -> None:
@@ -419,13 +508,16 @@ def main(argv=None) -> None:
                     help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limit)")
     sp.set_defaults(func=cmd_accounts)
 
-    sp = sub.add_parser("scan", help="find Bluetooth trainers / HR straps")
+    sp = sub.add_parser("scan", help="find Bluetooth and ANT+ trainers / power meters / HR straps")
     sp.add_argument("--timeout", type=float, default=8.0)
+    g = sp.add_mutually_exclusive_group()
+    g.add_argument("--ble", action="store_true", help="Bluetooth only")
+    g.add_argument("--ant", action="store_true", help="ANT+ only")
     sp.set_defaults(func=cmd_scan)
 
     sp = sub.add_parser("pair", help="remember a device for auto-connect")
-    sp.add_argument("role", choices=["trainer", "hr", "power", "controls", "controls2"])
-    sp.add_argument("address")
+    sp.add_argument("role", choices=["trainer", "hr", "power", "cadence", "controls", "controls2"])
+    sp.add_argument("address", help="Bluetooth address, or ant:<fec|pwr|hr|spdcad|cad|spd>:<device number>")
     sp.set_defaults(func=cmd_pair)
 
     sp = sub.add_parser("controller", help="test a Zwift Ride / Play / Click: print every button message")
@@ -467,6 +559,21 @@ def main(argv=None) -> None:
     sp.add_argument("--to", action="append", choices=["strava", "intervals"],
                     help="where to (default: every service you've set up)")
     sp.set_defaults(func=cmd_upload)
+
+    sp = sub.add_parser("backup", help="back up settings, rides, routes, workouts, plans and goals to one .zip")
+    sp.add_argument("path", nargs="?", help="the .zip to write, or a folder (default: here, dated)")
+    sp.add_argument("--include-secrets", action="store_true",
+                    help="also API keys and tokens (Strava, intervals.icu, Mapillary, Cesium, sign-ins): keep the file private")
+    sp.set_defaults(func=cmd_backup)
+
+    sp = sub.add_parser("restore", help="restore a backup .zip")
+    sp.add_argument("path")
+    sp.add_argument("--mode", choices=["merge", "replace"], default="merge",
+                    help="merge (default): keep what is here, add what is new; replace: move the current data aside first")
+    sp.add_argument("--conflicts", choices=["newer", "both"], default="newer",
+                    help="merge, same item on both sides: keep the newer (default), or keep both (routes, workouts)")
+    sp.add_argument("--yes", "-y", action="store_true", help="don't ask")
+    sp.set_defaults(func=cmd_restore)
 
     # argparse can't put positionals after an option (route add --no-dem x.gpx), so
     # collect leftovers ourselves for the commands that take file lists.
