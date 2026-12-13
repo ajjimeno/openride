@@ -308,7 +308,7 @@ const catRank = (w) => { const i = WORKOUT_CATEGORIES.indexOf(w.category); retur
 function renderWorkoutFilter() {
   const present = new Set(app.workouts.map(w => w.builtin ? w.category : 'Mine'));
   const cats = ['All', ...WORKOUT_CATEGORIES.filter(c => present.has(c)), ...(present.has('Mine') ? ['Mine'] : [])];
-  app.workoutCat ??= 'All';
+  if (!cats.includes(app.workoutCat)) app.workoutCat = 'All';   // e.g. your last own workout was deleted
   $('#workout-filter').innerHTML = cats.map(c => `<button class="chip ${c === app.workoutCat ? 'on' : ''}" data-cat="${esc(c)}">${c === 'Mine' ? 'My workouts' : esc(c)}</button>`).join('');
   $$('#workout-filter .chip').forEach(b => b.onclick = () => { app.workoutCat = b.dataset.cat; renderWorkouts(); });
 }
