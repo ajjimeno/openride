@@ -46,9 +46,13 @@ let ws;
 const outbox = [];   // commands sent while (re)connecting are delivered once the socket is open
 function connectWs() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { while (outbox.length && ws.readyState === 1) ws.send(outbox.shift()); };
+  ws.onopen = () => { connectWs.lost = false; while (outbox.length && ws.readyState === 1) ws.send(outbox.shift()); };
   ws.onmessage = (e) => onMessage(JSON.parse(e.data));
-  ws.onclose = () => setTimeout(connectWs, 1500);
+  ws.onclose = () => {
+    if (app.riding && !connectWs.lost) toast('Lost the connection to openride: reconnecting…', 6000);
+    connectWs.lost = true;
+    setTimeout(connectWs, 1500);
+  };
 }
 function send(cmd) {
   const msg = JSON.stringify(cmd);
@@ -59,7 +63,7 @@ function send(cmd) {
 function onMessage(m) {
   switch (m.type) {
     case 'state':
-      app.last = m;
+      app.last = m; app.stateAt = performance.now();
       if (app.riding) {
         world.setState(m);
         if (m.race && race.active) race.onView(m.race, m); else world.setGroup(m.group);
@@ -71,7 +75,7 @@ function onMessage(m) {
     case 'race': if (app.spectating) race.onView(m); break;   // watching a race: no session
     case 'session': if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000); break;
     case 'group': app.group = m; renderGroup(); break;
-    case 'live': renderLive(m); break;
+    case 'live': renderLive(m); if (app.riding) noSession(); break;
     case 'devices': app.devices = m.devices; renderDevices(); break;
     case 'scan': renderScan(m); break;
     case 'control': onControl(m); break;
@@ -914,7 +918,7 @@ function updateHud(s) {
   $('#erg-box').classList.toggle('hidden', s.mode !== 'erg' || !!s.workout);
   $('#erg-w').textContent = `${Math.round(s.erg_watts)} W`;
   $('#btn-erg').classList.toggle('primary', s.mode === 'erg');
-  if (s.state === 'finished' && !app.endSent) { app.endSent = true; send({ cmd: 'end' }); }
+  if (s.state === 'finished' && !app.endSent) sendEnd();
   // auto-start when the rider starts pedalling
   // auto-start when the rider starts pedalling, once the terrain around them has loaded
   // (or after 30 s on a slow connection); Start / Space always starts immediately
@@ -942,6 +946,29 @@ function updateHud(s) {
   }
 }
 
+// Riding, but the server has had no ride for a while (it restarted, or the ride ended there):
+// leave the HUD instead of showing frozen numbers. (A race's rider has a session from joining.)
+function noSession() {
+  const since = Math.max(app.stateAt || 0, app.rideOpenedAt || 0);
+  if (app.racing || performance.now() - since < 6000) return;
+  toast('This ride is no longer running in openride (was it restarted?). Back to the menu.', 8000);
+  leaveHud();
+}
+
+// End ride: the HUD closes on the server's 'finished'. If that never comes (the server failed
+// to end the ride), offer the way out instead of leaving the rider stuck.
+function sendEnd() {
+  app.endSent = true;
+  send({ cmd: 'end' });
+  clearTimeout(sendEnd.t);
+  const ride = app.rideOpenedAt;
+  sendEnd.t = setTimeout(() => {
+    if (!app.riding || app.rideOpenedAt !== ride) return;
+    if (confirm('openride did not end this ride (the ride may not be saved). Go back to the menu anyway?')) leaveHud();
+    else app.endSent = false;
+  }, 10000);
+}
+
 function togglePause() {
   sound.start();
   const st = app.last?.state;
@@ -951,7 +978,7 @@ function togglePause() {
 $('#btn-go').onclick = togglePause;
 $('#btn-end').onclick = () => {
   const msg = app.racing && app.last?.state !== 'finished' ? 'Abandon the race (you will be DNF) and save the ride?' : 'End this ride and save it?';
-  if (confirm(msg)) send({ cmd: 'end' });
+  if (confirm(msg)) sendEnd();
 };
 $('#btn-up').onclick = () => send({ cmd: 'shift', delta: 1 });
 $('#btn-down').onclick = () => send({ cmd: 'shift', delta: -1 });
@@ -1042,6 +1069,8 @@ window.addEventListener('keydown', (e) => {
 function showSummary(m) {
   const s = m.summary || {};
   if (app.spectating) return;   // not ours
+  if (!app.riding && $('#hud').classList.contains('hidden')) return;   // no ride on this page
+  clearTimeout(sendEnd.t);
   app.riding = false; app.autoStarted = false;
   sound.update(0, 0, false);
   $('#hud').classList.add('hidden');
