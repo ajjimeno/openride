@@ -1,13 +1,14 @@
 // openride phone companion: pairs with openride on the computer (same Wi-Fi), then shows the
 // ride and sends the rider's taps over one WebSocket (about one update a second).
-// Its language is the phone's (i18n.js, "Automatic"); the files come from /companion/.
-import { t, fmt, errorText, onLanguageChange } from '../i18n.js';
+// Its language is the phone's (i18n.js, "Automatic"); the files come from /companion/. Its units
+// are the rider's setting (sent with every update; "auto" follows the phone's locale).
+import { t, fmt, errorText, onLanguageChange, setUnits, unitsPreference } from '../i18n.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const fmtTime = (s) => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
-const fmtGap = (m) => Math.abs(m) < 1000 ? `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(Math.round(m))} m` : `${m > 0 ? '+' : '−'}${fmt.num(Math.abs(m) / 1000, 1)} km`;
+const fmtGap = (m) => `${m > 0 ? '+' : m < 0 ? '−' : ''}${fmt.distanceAuto(Math.abs(Math.round(m)))}`;
 
 const st = { ws: null, last: null, route: null, routeFor: null, backoff: 1000, tab: 'ride', gearShown: null, gearHold: 0,
   skipArmed: 0, connected: false, retry: null, paired: false };
@@ -101,7 +102,11 @@ function send(cmd) {
 }
 
 function onMessage(m) {
-  if (m.type === 'state' || m.type === 'idle') { st.last = m; render(m); }
+  if (m.type === 'state' || m.type === 'idle') {
+    st.last = m;
+    if (m.units && m.units !== unitsPreference()) setUnits(m.units);   // re-renders through onLanguageChange
+    render(m);
+  }
   else if (m.type === 'ack') {
     if (!m.ok) toast(m.message || t('companion.not_done'));
     else if (m.cmd !== 'shift' && m.message) toast(m.message);
@@ -125,14 +130,14 @@ function render(s) {
   $('#m-power').textContent = s.power;
   $('#m-hr').textContent = s.hr || '--';
   $('#m-cad').textContent = s.cadence;
-  $('#m-speed').textContent = fmt.num(s.speed_kmh || 0, 1);
+  $('#m-speed').textContent = fmt.value('speed', s.speed_kmh || 0, 1);
   const g = $('#m-grade'); g.textContent = fmt.num(s.grade || 0, 1); g.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
   $('#m-time').textContent = fmtTime(s.clock ?? s.elapsed);   // the ride clock stops while auto-paused
   // auto-paused, or a sensor that stopped reporting: next to the route name
   const lost = (s.dropouts || []).map(d => sensorName(d.sensor));
   $('#title').textContent = s.route_name + (s.auto_pause && s.auto_pause.paused ? ` · ${t('companion.auto_paused')}` : '')
     + (lost.length ? ` · ${t('companion.no_signal', { sensors: lost.join(', ') })}` : '');
-  $('#m-dist').textContent = fmt.num(s.distance / 1000, 2);
+  $('#m-dist').textContent = fmt.value('distance', s.distance, 2);
   // the gear we just asked for stays shown until the computer confirms it (no flicker back)
   if (performance.now() > st.gearHold || s.gear === st.gearShown) { st.gearShown = s.gear; $('#m-gear').textContent = s.gear; }
   $('#b-pause').textContent = t(s.state === 'riding' ? 'companion.pause' : s.state === 'ready' ? 'companion.start' : 'companion.resume');
@@ -208,8 +213,8 @@ function drawProfile(s, dots) {
   const [X, Y] = at(d);
   g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(X, 0, W - X, H);
   g.fillStyle = '#fff'; g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fill();
-  $('#pr-label').textContent = t('companion.screen.profile_label', { lo: Math.round(lo), hi: Math.round(hi),
-    km: fmt.num(Math.max(0, (s.route_length - s.distance) / 1000), 1) });
+  $('#pr-label').textContent = t('companion.screen.profile_label', { lo: fmt.value('height', lo), hi: fmt.elevation(hi),
+    dist: fmt.distance(Math.max(0, s.route_length - s.distance)) });
 }
 
 function drawMap(s, dots) {

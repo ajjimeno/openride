@@ -55,12 +55,18 @@ of [Intl.PluralRules](https://developer.mozilla.org/docs/Web/JavaScript/Referenc
    virtual, salida; FTP, TSS, ERG and W/kg stay as they are).
 2. Use it from the code:
    - JavaScript: `import { t, fmt } from './i18n.js'` then `t('routes.import.done', { name })`;
-     numbers and dates with `fmt.num(v, 1)`, `fmt.km(m)`, `fmt.date(d)` so they follow the
-     language. Values from users go through `esc()` before going into HTML, as before.
+     numbers and dates with `fmt.num(v, 1)`, `fmt.date(d)` so they follow the language.
+     Distances, speeds, heights, weights and temperatures go through `fmt.distance(m)`,
+     `fmt.speed(kmh)`, `fmt.elevation(m)`, `fmt.weight(kg)`, `fmt.temp(c)`, `fmt.climbRate(mh)`:
+     they take metric values and show them in the rider's units (metric or imperial). A
+     placeholder then holds the number with its unit (`{dist}`, not `{km} km`). Form fields for
+     such values use `unitInput()` / `readUnitInput()`, which keep what is saved metric.
+     Values from users go through `esc()` before going into HTML, as before.
    - Static HTML: `data-i18n="key"` (text), `data-i18n-html` (text with markup),
      `data-i18n-title`, `data-i18n-placeholder`, `data-i18n-aria-label`.
      `data-i18n-skip` marks something that is never translated (the logo).
-   - A view rendered from JS draws again on `onLanguageChange(() => ...)`.
+   - A view rendered from JS draws again on `onLanguageChange(() => ...)`, which also runs when
+     the units change. A unit label in static HTML is `<small data-unit="speed">km/h</small>`.
    - Python pages and emails: `from openride.i18n import tr` then `tr("accounts.login.title")`
      (the request's language is picked by `language_middleware`).
    - API errors the browser shows: `api_error("no_file", "No file uploaded")` on the server,

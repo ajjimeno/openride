@@ -6,7 +6,7 @@
 // this file is pure (no DOM, no three.js) so it can be tested in node; initRace() wires the
 // page. From the console, window.openride.mockRace() runs a fake race on the selected route.
 
-import { t, fmt, lang, errorText, onLanguageChange } from './i18n.js';
+import { t, fmt, lang, errorText, onLanguageChange, unitInput, readUnitInput } from './i18n.js';
 
 // ------------------------------------------------------------- pure helpers --
 export const DEFAULT_CATEGORIES = [
@@ -32,7 +32,7 @@ export function fmtClock(s) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
 export const fmtGap = (s) => `+${fmtClock(s)}`;
-export const fmtKm = (m) => `${fmt.num((m || 0) / 1000, m >= 100000 ? 0 : 1)} km`;
+export const fmtKm = (m) => fmt.distance(m || 0, m >= 100000 ? 0 : 1);   // km or miles
 // a whole number for HTML (results come from a race server: never interpolate them raw)
 const int = (x) => { const n = Math.round(Number(x)); return Number.isFinite(n) ? n : 0; };
 // 1st, 2nd... / 1.º, 2.º...: the language's ordinal rules pick the form
@@ -470,7 +470,7 @@ export function initRace(ctx) {
           <button type="button" id="rc-addcat">${t('race.form.add_category')}</button></div>
         <div class="full"><b>${t('race.form.timing_points')}</b>
           <label class="check"><input type="checkbox" name="tp_auto" ${tps ? '' : 'checked'}> ${t('race.form.tp_auto')}</label>
-          <table class="rc-tps ${tps ? '' : 'hidden'}"><tr><th>${t('race.form.tp_kind')}</th><th>${t('race.form.name')}</th><th>km</th><th>${t('race.form.kom_category')}</th><th></th></tr>
+          <table class="rc-tps ${tps ? '' : 'hidden'}"><tr><th>${t('race.form.tp_kind')}</th><th>${t('race.form.name')}</th><th>${fmt.unit('distance')}</th><th>${t('race.form.kom_category')}</th><th></th></tr>
           ${(tps || []).map(tpRow).join('')}</table>
           <button type="button" id="rc-addtp" class="${tps ? '' : 'hidden'}">${t('race.form.add_tp')}</button></div>
         <div class="full row"><button class="primary" type="submit">${ev ? t('race.form.save') : t('race.form.create')}</button><button type="button" id="rc-close">${t('race.close')}</button>
@@ -508,9 +508,12 @@ export function initRace(ctx) {
     <td><input name="c_color" type="color" value="${safeColor(c.color)}"></td><td><button type="button" class="rm" title="${esc(t('race.remove'))}">✕</button></td></tr>`;
   const tpRow = (tp) => `<tr class="tp"><td><select name="t_kind">${['sprint', 'kom', 'split'].map(k => `<option value="${k}" ${k === tp.kind ? 'selected' : ''}>${t(`race.tp.${k}`)}</option>`).join('')}</select></td>
     <td><input name="t_name" maxlength="40" value="${esc(tp.name)}"></td>
-    <td><input name="t_km" type="number" step="0.1" min="0.1" value="${((tp.distance_m || 0) / 1000).toFixed(1)}"></td>
+    <td><input name="t_km" type="number" step="0.1" min="0.1" value="${unitInput('distance', tp.distance_m || 0, 1)}" data-m="${Number(tp.distance_m) || ''}"></td>
     <td><select name="t_kc">${['Cat 4', 'Cat 3', 'Cat 2', 'Cat 1', 'HC'].map(k => `<option ${k === tp.kom_category ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
     <td><button type="button" class="rm" title="${esc(t('race.remove'))}">✕</button></td></tr>`;
+
+  // a timing point's distance typed in km or miles, in km (an untouched field keeps its metres)
+  const tpKm = (inp) => readUnitInput('distance', inp.value, inp.dataset.m === '' ? null : Number(inp.dataset.m), 1) / 1000;
 
   async function submitForm(form) {
     const val = (tr, n) => tr.querySelector(`[name=${n}]`).value;
@@ -524,7 +527,7 @@ export function initRace(ctx) {
       categories: $$('#rc-form tr.cat').map(tr => ({ id: val(tr, 'c_id'), name: val(tr, 'c_name'), min_wkg: val(tr, 'c_min'),
         max_wkg: val(tr, 'c_max'), bots: val(tr, 'c_bots'), start_offset_s: val(tr, 'c_off'), color: val(tr, 'c_color') })),
       timing_points: form.tp_auto.checked ? 'auto' : $$('#rc-form tr.tp').map(tr => ({ kind: val(tr, 't_kind'), name: val(tr, 't_name'),
-        km: val(tr, 't_km'), kom_category: val(tr, 't_kc') })),
+        km: tpKm(tr.querySelector('[name=t_km]')), kom_category: val(tr, 't_kc') })),
       created_by: app.group && app.group.name,
     });
     if (!S.editing) body.visibility = form.private.checked ? 'private' : 'public';
@@ -726,9 +729,9 @@ export function initRace(ctx) {
     const ev = v.event || S.active.event;
     $('#m-power').textContent = r ? r.power || 0 : '--';
     $('#m-wkg').textContent = r ? `${fmt.num(r.wkg || 0, 1)} W/kg` : '';
-    $('#m-speed').textContent = fmt.num(r ? r.speed_kmh || 0 : 0, 1);
-    $('#m-dist').textContent = fmt.num(r ? r.distance / 1000 : 0, 2);
-    $('#m-remain').textContent = r ? t('race.hud.to_go', { km: fmt.num(Math.max(0, (ev.distance_m - r.distance) / 1000), 1) }) : '';
+    $('#m-speed').textContent = fmt.value('speed', r ? r.speed_kmh || 0 : 0, 1);
+    $('#m-dist').textContent = fmt.value('distance', r ? r.distance : 0, 2);
+    $('#m-remain').textContent = r ? t('race.hud.to_go', { dist: fmt.distance(Math.max(0, ev.distance_m - r.distance)) }) : '';
     $('#m-time').textContent = r && r.time_s != null ? ctx.fmtTime(r.time_s) : '0:00:00';
     $('#m-avg').textContent = r ? `${stateText(r.state)}${r.draft ? ` · ${t('race.hud.draft', { pct: r.draft })}` : ''}` : '';
     $('#ride-state').textContent = r ? t('race.hud.watching_rider', { name: r.name, pos: ordinal(r.pos || 0) }) : t('race.hud.watching');
@@ -754,7 +757,7 @@ export function initRace(ctx) {
   function afterHud(s) {
     const v = S.view; if (!S.active || S.active.role !== 'rider') return;
     const ev = (v && v.event) || S.active.event;
-    $('#m-remain').textContent = t('race.hud.to_go', { km: fmt.num(Math.max(0, (ev.distance_m - s.distance) / 1000), 1) });
+    $('#m-remain').textContent = t('race.hud.to_go', { dist: fmt.distance(Math.max(0, ev.distance_m - s.distance)) });
     const mine = v && v.riders.find(r => r.id === v.me);
     if (s.state === 'ready') $('#ride-state').textContent = v && v.countdown_s > 0 ? t('race.hud.start_in', { clock: fmtClock(v.countdown_s) }) : t('race.hud.starting');
     else if (mine && mine.pos) $('#ride-state').textContent = `${ordinal(mine.pos)} · ${t('race.hud.pos_in_cat', { pos: ordinal(mine.cat_pos || 0), cat: mine.category })}`;

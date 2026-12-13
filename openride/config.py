@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .look import clean_look
+from .units import clean_choice as clean_units
 from .zones import HR_DEFAULT, HR_RANGE, POWER_DEFAULT, POWER_RANGE, clean_edges
 
 
@@ -228,6 +229,9 @@ class Settings:
 
     # Language of the app: "auto" (the browser's), or a code with a file in web/locales ("en", "es").
     language: str = "auto"
+    # Units shown and typed: "auto" (imperial for US English, metric otherwise), "metric" or
+    # "imperial" (miles, feet, mph, lb, °F). Everything stored, sent and exported stays metric.
+    units: str = "auto"
     # Automatic weekly backups (backup.py): a full path to a folder ("" = off) and how many
     # to keep there. They never include API keys or tokens.
     auto_backup_dir: str = ""
@@ -284,6 +288,8 @@ class Settings:
             if k in _NON_NEGATIVE and x < 0:
                 raise ValueError("can't be negative")
             return int(x) if isinstance(cur, int) else x
+        if k == "units":
+            return clean_units(v)
         if isinstance(cur, str):
             if v is None:
                 return ""

@@ -11,7 +11,7 @@ import { initWorkoutEditor } from './workout-editor.js';
 import { initCompanionSettings } from './companion-settings.js';
 import { initBackupSettings } from './backup-settings.js';
 import { initMotivation } from './motivation.js';
-import { t, has, fmt, errorText, LANGUAGES, languagePref, setLanguage, onLanguageChange } from './i18n.js';
+import { t, has, fmt, errorText, LANGUAGES, languagePref, setLanguage, onLanguageChange, setUnits, unitsPreference, toUnit, unitInput, readUnitInput } from './i18n.js';
 import { initRideAssist } from './ride-assist.js';
 import { ZONE_COLORS, zoneOf, zoneColor, configureZones, powerZone, powerZoneColor, zonesBlock, zoneStrip, zonesEditorHtml, bindZonesEditor, readZonesEditor } from './zones.js';
 
@@ -159,7 +159,7 @@ function renderRoutes() {
     <div class="card ${r.id === app.routeId ? 'selected' : ''}" data-id="${r.id}">
       <button class="del" title="${t('common.delete')}">✕</button>
       <h3>${esc(r.name)}${r.copy ? ` <span class="copy-tag" title="${t('routes.copy_tag_title')}">${esc(r.copy)}</span>` : ''}</h3>
-      <div class="meta">${r.region ? esc(r.region) + ' · ' : ''}${fmt.km(r.distance_m)} · ${fmt.int(r.ascent_m)} m ↑${r.loop ? ` · ${t('routes.loop')}` : ''}</div>
+      <div class="meta">${r.region ? esc(r.region) + ' · ' : ''}${fmt.distance(r.distance_m)} · ${fmt.elevation(r.ascent_m)} ↑${r.loop ? ` · ${t('routes.loop')}` : ''}</div>
       <canvas></canvas>
     </div>`;
   el.innerHTML = names.map(k => `
@@ -243,7 +243,7 @@ async function refreshGhosts(routeId, back) {
   if (n !== ghostReq) return;   // a newer selection won
   const want = localStorage.getItem('openride.ghost') !== 'none';
   ghostSel.innerHTML = `<option value="">${t('ride.ghost.none')}</option>` + list.map((c, i) =>
-    `<option value="${esc(c.id)}">${i === 0 && c.finished ? t('ride.ghost.best', { label: esc(c.label) }) : esc(c.label)}${c.finished ? '' : ` (${fmt.km(c.distance_m)})`}</option>`).join('');
+    `<option value="${esc(c.id)}">${i === 0 && c.finished ? t('ride.ghost.best', { label: esc(c.label) }) : esc(c.label)}${c.finished ? '' : ` (${fmt.distance(c.distance_m)})`}</option>`).join('');
   ghostSel.value = want && list.length ? list[0].id : '';
   $('.ghost-pick').classList.toggle('hidden', !list.length);
 }
@@ -254,10 +254,10 @@ function updateSelection() {
   $('.oab').classList.toggle('off', !canReturn);
   const back = canReturn && outBackBox.checked;
   const climbs = app.route && r && app.route.id === r.id ? app.route.climbs || [] : [];
-  const climbText = climbs.length === 1 ? ' · ' + t('ride.selection.one_climb', { category: esc(climbCat(climbs[0].category)), km: fmt.km(climbs[0].length_m), grade: fmt.dec(climbs[0].avg_grade, 1) })
+  const climbText = climbs.length === 1 ? ' · ' + t('ride.selection.one_climb', { category: esc(climbCat(climbs[0].category)), dist: fmt.distance(climbs[0].length_m), grade: fmt.dec(climbs[0].avg_grade, 1) })
     : climbs.length ? ' · ' + t('ride.selection.climbs', { count: climbs.length }) : '';
   $('#selection').innerHTML = r
-    ? `<b>${esc(r.name)}</b> · ${fmt.km(r.distance_m * (back ? 2 : 1))}${back ? ' ' + t('ride.selection.up_and_back') : ''}${climbText} · ${w ? t('ride.selection.workout', { name: esc(w.name) }) : t('ride.selection.free_ride')}`
+    ? `<b>${esc(r.name)}</b> · ${fmt.distance(r.distance_m * (back ? 2 : 1))}${back ? ' ' + t('ride.selection.up_and_back') : ''}${climbText} · ${w ? t('ride.selection.workout', { name: esc(w.name) }) : t('ride.selection.free_ride')}`
     : w ? t('ride.selection.pick_route_for', { name: esc(w.name) }) : t('ride.selection.pick_route');
   $('#btn-ride').disabled = !r;
   refreshGhosts(r && r.id, back);
@@ -276,7 +276,7 @@ async function uploadFiles(files) {
     } catch { r = { ok: false }; j = { error: t('routes.import.no_answer') }; }
     if (!r.ok) { toast(`${f.name}: ${errorText(j, t('routes.import.failed'))}`, 6000); await new Promise(ok => setTimeout(ok, 1500)); continue; }
     if (isZwo) { toast(t('workouts.imported', { names: j.added.map(a => a.name).join(', ') })); await loadWorkouts(); }
-    else { toast(t('routes.import.done', { name: j.name, km: fmt.km(j.distance_m), ascent: fmt.int(j.ascent_m) })); await loadRoutes(); selectRoute(j.id); }
+    else { toast(t('routes.import.done', { name: j.name, dist: fmt.distance(j.distance_m), ascent: fmt.elevation(j.ascent_m) })); await loadRoutes(); selectRoute(j.id); }
   }
 }
 $('#route-file').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
@@ -497,9 +497,10 @@ function renderLive(m) {
 
 // ------------------------------------------------------------- settings --
 // [setting, type, step or options, [lowest, highest] accepted for numbers]; labels are
-// settings.field.<setting>, select options settings.option.<setting>.<value> (the value is what is saved)
+// settings.field.<setting>, select options settings.option.<setting>.<value> (the value is what is saved).
+// 'weight' fields are typed in the chosen units (kg or lb) and saved in kg; the range is in kg.
 const FIELDS = [
-  ['rider_weight_kg', 'number', 0.1, [20, 250]], ['bike_weight_kg', 'number', 0.1, [1, 40]],
+  ['rider_weight_kg', 'weight', 0.1, [20, 250]], ['bike_weight_kg', 'weight', 0.1, [1, 40]],
   ['ftp_w', 'number', 1, [30, 2000]], ['trainer_difficulty', 'number', 0.05, [0, 1]],
   ['max_trainer_grade', 'number', 0.5, [-40, 40]], ['min_trainer_grade', 'number', 0.5, [-40, 40]],
   ['cda_m2', 'number', 0.01, [0.05, 2]], ['crr', 'number', 0.0005, [0, 0.1]],
@@ -543,11 +544,16 @@ async function loadSettings() {
   configureZones(app.settings);
   street.configure(app.settings);
   if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
+  if ((app.settings.units || 'auto') !== unitsPreference()) setUnits(app.settings.units || 'auto');
   $('#settings-form').innerHTML = `<label>${t('settings.language.label')}<select name="language">${['auto', ...Object.keys(LANGUAGES)]
     .map(code => `<option value="${code}" ${(app.settings.language || 'auto') === code ? 'selected' : ''}>${code === 'auto' ? t('settings.language.auto') : LANGUAGES[code]}</option>`).join('')}</select></label>` +
+    `<label>${t('settings.units.label')}<select name="units">${['auto', 'metric', 'imperial']
+    .map(u => `<option value="${u}" ${(app.settings.units || 'auto') === u ? 'selected' : ''}>${t(`settings.units.${u}`)}</option>`).join('')}</select></label>` +
     FIELDS.map(([k, type, step]) => {
-      const label = t(`settings.field.${k}`);
-      return type === 'check'
+      const label = t(`settings.field.${k}`, { unit: fmt.unit('weight') });
+      return type === 'weight'
+    ? `<label>${label}<input name="${k}" type="number" step="${step}" value="${unitInput('weight', app.settings[k], 1)}"></label>`
+    : type === 'check'
     ? `<label class="check"><input name="${k}" type="checkbox" ${app.settings[k] ? 'checked' : ''}> ${label}</label>`
     : type === 'select'
     ? `<label>${label}<select name="${k}">${step.map(o => `<option value="${o}" ${app.settings[k] === o ? 'selected' : ''}>${t(`settings.option.${k}.${o}`)}</option>`).join('')}</select></label>`
@@ -582,11 +588,14 @@ $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target).entries());
   for (const [k, type] of FIELDS) if (type === 'check') data[k] = e.target.elements[k].checked;
+  // weights typed in lb are saved in kg; an untouched field keeps its exact value (no drift)
+  for (const [k, type] of FIELDS) if (type === 'weight') data[k] = readUnitInput('weight', data[k], app.settings[k], 1);
   for (const [k, type, , range] of FIELDS) {   // an empty or impossible number is refused here, with a reason
-    if (type !== 'number' || !range) continue;
+    if ((type !== 'number' && type !== 'weight') || !range) continue;
     const v = Number(data[k]);
     if (String(data[k]).trim() === '' || !isFinite(v) || v < range[0] || v > range[1]) {
-      toast(t('settings.range', { label: t(`settings.field.${k}`), min: fmt.dec(range[0], 4), max: fmt.dec(range[1], 4) }), 6000);
+      const lim = (x) => (type === 'weight' ? fmt.dec(toUnit('weight', x), 1) : fmt.dec(x, 4));
+      toast(t('settings.range', { label: t(`settings.field.${k}`, { unit: fmt.unit('weight') }), min: lim(range[0]), max: lim(range[1]) }), 6000);
       e.target.elements[k].focus();
       return;
     }
@@ -615,6 +624,7 @@ $('#settings-form').onsubmit = async (e) => {
   street.configure(app.settings);
   toast(t('common.saved'));
   if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
+  if ((app.settings.units || 'auto') !== unitsPreference()) setUnits(app.settings.units || 'auto');
   training.configure(app.settings);
   if (app.settings.look) { app.look = normalizeLook(app.settings.look); applyLook(app.look); }   // locked choices are not taken on
   motivation.configure(app.settings);
@@ -640,7 +650,7 @@ async function loadActivities() {
   $('#activity-list').innerHTML = list.length ? `<div class="row"><button id="act-del-sel" class="danger" disabled>${t('activities.delete_selected')}</button></div>
     <table class="acts"><tr><th><input type="checkbox" id="act-all" title="${t('activities.select_all')}"></th><th>${t('activities.col.date')}</th><th>${t('activities.col.route')}</th><th>${t('activities.col.distance')}</th><th>${t('activities.col.time')}</th><th>${t('activities.col.avg_w')}</th><th>NP</th><th>TSS</th><th>${t('activities.col.avg_hr')}</th><th>${t('activities.col.zones')}</th><th></th></tr>${list.map(a => `
     <tr data-id="${a.id}"><td class="pick"><input type="checkbox" data-id="${a.id}"></td><td>${fmt.dateTime(a.start * 1000)}</td><td>${esc(a.route_name)}${a.workout ? `<br><small class="hint">${esc(a.workout)}</small>` : ''}</td>
-    <td>${fmt.km(a.distance_m)}</td><td>${fmtTime(a.elapsed_s)}</td><td>${a.avg_power}</td><td>${a.np ?? '--'}</td><td>${a.tss ?? '--'}</td><td>${a.avg_hr || '--'}</td><td>${zoneStrip(a.zones?.power?.s)}</td>
+    <td>${fmt.distance(a.distance_m)}</td><td>${fmtTime(a.elapsed_s)}</td><td>${a.avg_power}</td><td>${a.np ?? '--'}</td><td>${a.tss ?? '--'}</td><td>${a.avg_hr || '--'}</td><td>${zoneStrip(a.zones?.power?.s)}</td>
     <td><a href="/api/activities/${a.id}.tcx" onclick="event.stopPropagation()">TCX</a> <button class="del-row" data-id="${a.id}" title="${t('activities.delete_ride')}">✕</button></td></tr>`).join('')}</table>
     <p class="hint">${t('activities.hint')}</p>` : `<p class="hint">${t('activities.empty')}</p>`;
   $$('#activity-list tr[data-id]').forEach(tr => tr.onclick = () => showActivity(tr.dataset.id));
@@ -706,10 +716,10 @@ function segmentTable(segs) {
   if (!segs || !segs.length) return '';
   return `<h3>${t('activity.climbs.title')}</h3><div class="ivwrap"><table class="iv"><tr><th>${t('activity.climbs.climb')}</th><th></th><th>${t('activity.climbs.length')}</th><th>${t('activities.col.time')}</th><th>${t('activity.climbs.best_before')}</th><th>${t('activities.col.avg_w')}</th><th>VAM</th><th>${t('activities.col.avg_hr')}</th></tr>
     ${segs.map(x => `<tr><td>${esc(climbName(x.name))}</td><td><small class="hint">${esc(climbCat(x.category))}</small></td>
-    <td>${fmt.km(x.length_m)} @ ${fmt.dec(x.avg_grade, 1)}%</td>
+    <td>${fmt.distance(x.length_m)} @ ${fmt.dec(x.avg_grade, 1)}%</td>
     <td class="${x.pr ? 'pr' : ''}">${fmtDur(x.time_s)}${x.pr ? (x.pb_s != null ? ' 🏆 ' + t('activity.climbs.pr') : ' · ' + t('activity.climbs.first_time')) : ''}</td>
     <td>${x.pb_s != null ? `${fmtDur(x.pb_s)} <small class="hint">(${x.time_s <= x.pb_s ? '−' : '+'}${fmtDur(Math.abs(x.time_s - x.pb_s))})</small>` : '--'}</td>
-    <td>${x.avg_power}</td><td>${x.vam} m/h</td><td>${x.avg_hr || '--'}</td></tr>`).join('')}</table></div>`;
+    <td>${x.avg_power}</td><td>${fmt.climbRate(x.vam)}</td><td>${x.avg_hr || '--'}</td></tr>`).join('')}</table></div>`;
 }
 
 function fmtGap(s) {
@@ -728,25 +738,25 @@ function updateClimbPanel(c) {
   el.classList.toggle('hidden', !c);
   if (!c) return;
   const head = `<div class="cname"><span>${esc(climbName(c.name))}${c.count > 1 ? ` <small class="hint">${c.index}/${c.count}</small>` : ''}</span><span class="cat">${esc(climbCat(c.category))}</span></div>
-    <div>${fmt.km(c.length_m)} @ ${fmt.dec(c.avg_grade, 1)}%</div>`;
+    <div>${fmt.distance(c.length_m)} @ ${fmt.dec(c.avg_grade, 1)}%</div>`;
   if (c.phase === 'next') {
-    el.innerHTML = `${head}<div>${t('hud.climb.starts_in', { dist: `<b>${c.in_m < 1000 ? `${c.in_m} m` : fmt.km(c.in_m)}</b>` })}${c.pb_s != null ? ' · ' + t('hud.climb.best', { time: fmtDur(c.pb_s) }) : ''}</div>`;
+    el.innerHTML = `${head}<div>${t('hud.climb.starts_in', { dist: `<b>${fmt.distanceAuto(c.in_m)}</b>` })}${c.pb_s != null ? ' · ' + t('hud.climb.best', { time: fmtDur(c.pb_s) }) : ''}</div>`;
     return;
   }
   const done = Math.max(0, Math.min(1, 1 - c.to_top_m / c.length_m));
   el.innerHTML = `${head}<div class="bar"><i style="width:${(done * 100).toFixed(1)}%"></i></div>
-    <div>${t('hud.climb.to_top', { dist: `<span class="big">${c.to_top_m < 1000 ? `${c.to_top_m} m` : fmt.km(c.to_top_m)}</span>` })}</div>
+    <div>${t('hud.climb.to_top', { dist: `<span class="big">${fmt.distanceAuto(c.to_top_m)}</span>` })}</div>
     <div>${fmtDur(c.time_s)}${c.pb_s != null ? ' · ' + t('hud.climb.best', { time: fmtDur(c.pb_s) }) : ''}
     ${c.vs_pb_s != null ? ` · <b class="${c.vs_pb_s > 0.5 ? 'behind' : 'ahead'}">${fmtGap(c.vs_pb_s)}</b>` : ''}</div>`;
 }
 
 function statsGrid(s) {
   return `<div class="stats">
-      <div>${t('activity.stats.distance')}<b>${fmt.km(s.distance_m || 0, 2)}</b></div><div>${t('activity.stats.time')}<b>${fmtTime(s.elapsed_s || 0)}</b></div>
+      <div>${t('activity.stats.distance')}<b>${fmt.distance(s.distance_m || 0, 2)}</b></div><div>${t('activity.stats.time')}<b>${fmtTime(s.elapsed_s || 0)}</b></div>
       <div>${t('activity.stats.avg_power')}<b>${s.avg_power || 0} W</b></div><div>${t('activity.stats.np')}<b>${s.np ?? '--'} W</b></div>
       <div>${t('activity.stats.max_power')}<b>${s.max_power || 0} W</b></div><div>TSS / IF<b>${s.tss ?? '--'} / ${s.if != null ? fmt.dec(s.if, 2) : '--'}</b></div>
       <div>${t('activity.stats.hr')}<b>${s.avg_hr || '--'} / ${s.max_hr || '--'} bpm</b></div><div>${t('activity.stats.cadence')}<b>${s.avg_cadence || '--'} rpm</b></div>
-      <div>${t('activity.stats.climbed')}<b>${fmt.int(s.climbed_m || 0)} m</b></div><div>${t('activity.stats.energy')}<b>${fmt.int(s.kj || 0)} kJ</b></div>
+      <div>${t('activity.stats.climbed')}<b>${fmt.elevation(s.climbed_m || 0)}</b></div><div>${t('activity.stats.energy')}<b>${fmt.int(s.kj || 0)} kJ</b></div>
     </div>`;
 }
 
@@ -893,11 +903,11 @@ function drawHudProfile(pos) {
     const X = info.x(i), Y = info.y(pts[i][2]);
     g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(X, 0, info.W - X, info.H);
     g.fillStyle = '#fff'; g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fill();
-    g.font = '12px system-ui'; g.fillText(`${Math.round(pts[i][2])} m`, Math.min(info.W - 50, X + 8), Math.max(14, Y - 8));
+    g.font = '12px system-ui'; g.fillText(fmt.elevation(pts[i][2]), Math.min(info.W - 50, X + 8), Math.max(14, Y - 8));
   }
   // labels
   const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '11px system-ui';
-  g.fillText(`${fmt.int(Math.min(...r.points.map(p => p[2])))}–${fmt.int(Math.max(...r.points.map(p => p[2])))} m`, 10, 13);
+  g.fillText(`${fmt.value('height', Math.min(...r.points.map(p => p[2])))}–${fmt.elevation(Math.max(...r.points.map(p => p[2])))}`, 10, 13);
   // climbs: a bracket along the top with the category
   if (info && r.climbs) {
     const xd = (d) => info.x(Math.min(pts.length - 1, Math.max(0, Math.round(d / r.distance_m * (pts.length - 1)))));
@@ -905,7 +915,7 @@ function drawHudProfile(pos) {
       const a = xd(cl.start_m), b = xd(cl.end_m);
       g.fillStyle = 'rgba(215,38,61,.85)'; g.fillRect(a, 16, Math.max(2, b - a), 3);
       g.fillStyle = 'rgba(255,255,255,.85)';
-      const label = `${climbCat(cl.category)} · ${fmt.km(cl.length_m)} @ ${fmt.dec(cl.avg_grade, 1)}%`;
+      const label = `${climbCat(cl.category)} · ${fmt.distance(cl.length_m)} @ ${fmt.dec(cl.avg_grade, 1)}%`;
       if (b - a > g.measureText(label).width + 8) g.fillText(label, a + 4, 30);
     }
   }
@@ -972,11 +982,11 @@ function updateHud(s) {
   $('#m-wkg').innerHTML = `<i class="zsw" style="background:${powerZoneColor(s.power)}"></i>Z${z + 1} · ${fmt.num(s.wkg, 1)} W/kg`;
   $('#m-hr').textContent = s.hr || '--';
   $('#m-cad').textContent = s.cadence;
-  $('#m-speed').textContent = fmt.num(s.speed_kmh, 1);
-  $('#m-dist').textContent = fmt.num(s.distance / 1000, 2);
-  $('#m-remain').textContent = t('hud.to_go', { km: fmt.km(Math.max(0, s.route_length - s.distance)) });
+  $('#m-speed').textContent = fmt.value('speed', s.speed_kmh, 1);
+  $('#m-dist').textContent = fmt.value('distance', s.distance, 2);
+  $('#m-remain').textContent = t('hud.to_go', { dist: fmt.distance(Math.max(0, s.route_length - s.distance)) });
   $('#m-time').textContent = fmtTime(s.clock ?? s.elapsed);   // stops while auto-paused
-  $('#m-avg').textContent = t('hud.avg', { watts: s.avg_power, climbed: fmt.int(s.climbed) });
+  $('#m-avg').textContent = t('hud.avg', { watts: s.avg_power, climbed: fmt.elevation(s.climbed) });
   const ge = $('#m-grade'); ge.textContent = fmt.num(s.grade, 1);
   ge.className = s.grade > 1 ? 'up' : s.grade < -1 ? 'down' : '';
   $('#m-tgrade').textContent = s.mode === 'erg' || (s.workout && s.workout.erg && !s.workout.done && s.workout.kind !== 'free')
@@ -999,7 +1009,7 @@ function updateHud(s) {
       el.textContent = `${g.gap_s > 0.5 ? '+' : g.gap_s < -0.5 ? '−' : '±'}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`;
       el.className = g.gap_s > 0.5 ? 'behind' : 'ahead';
       const m = Math.round(g.distance - s.distance);
-      const dist = Math.abs(m) < 1000 ? `${Math.abs(m)} m` : fmt.km(Math.abs(m));
+      const dist = fmt.distanceAuto(Math.abs(m));
       $('#m-ghost-sub').textContent = (m >= 0 ? t('hud.ghost.ahead', { dist }) : t('hud.ghost.behind', { dist }));
     }
   }
@@ -1191,7 +1201,7 @@ function showSummary(m) {
 
 // ----------------------------------------------------------- group ride --
 // Riders on other computers who joined the same host; the server sends who is where.
-const fmtGapM = (m) => Math.abs(m) < 1000 ? `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(Math.round(m))} m` : `${m > 0 ? '+' : '−'}${fmt.km(Math.abs(m))}`;
+const fmtGapM = (m) => `${m > 0 ? '+' : m < 0 ? '−' : ''}${fmt.distanceAuto(Math.abs(Math.round(m)))}`;
 const myKit = () => (app.look ? app.look.jersey.colors[0] : '#ff6a13');
 const kitDot = (id, look) => `<i style="background:${app.group && id === app.group.rider_id ? myKit() : look ? normalizeLook(look).jersey.colors[0] : groupKit(id)[0]}"></i>`;
 
@@ -1243,7 +1253,7 @@ function renderGroup() {
   el.innerHTML = g.riders.map(r => {
     const me = r.id === g.rider_id;
     const where = r.route_id && r.state !== 'menu'
-      ? `${esc(r.route_name)} · ${fmt.km(r.distance)} · ${r.power} W${r.state === 'paused' ? ' · ' + t('group.paused') : ''}`
+      ? `${esc(r.route_name)} · ${fmt.distance(r.distance)} · ${r.power} W${r.state === 'paused' ? ' · ' + t('group.paused') : ''}`
       : t('group.in_menu');
     const join = !me && r.route_id && r.state !== 'menu' && r.state !== 'finished'
       ? `<button data-ride-with="${esc(r.id)}">${t('group.ride_with', { name: esc(r.name) })}</button>` : '';

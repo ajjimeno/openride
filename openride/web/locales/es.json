@@ -12,9 +12,15 @@
       "label": "Idioma",
       "auto": "Automático (el del navegador)"
     },
+    "units": {
+      "label": "Unidades",
+      "auto": "Automáticas (según tu idioma y región)",
+      "metric": "Métricas (km, m, km/h, kg, °C)",
+      "imperial": "Imperiales (mi, ft, mph, lb, °F)"
+    },
     "field": {
-      "rider_weight_kg": "Peso del ciclista (kg)",
-      "bike_weight_kg": "Peso de la bici (kg)",
+      "rider_weight_kg": "Peso del ciclista ({unit})",
+      "bike_weight_kg": "Peso de la bici ({unit})",
       "ftp_w": "FTP (W)",
       "trainer_difficulty": "Dificultad del rodillo (0–1, parte de la pendiente real)",
       "max_trainer_grade": "Pendiente máx. enviada al rodillo (%)",
@@ -299,7 +305,7 @@
         "one": "{count} salida, {time} h",
         "other": "{count} salidas, {time} h"
       },
-      "tip_dist": "{km} km, {m} m de desnivel",
+      "tip_dist": "{dist}, {climb} de desnivel",
       "col_week": "Semana del",
       "col_rides": "Salidas",
       "col_time": "Tiempo",
@@ -533,60 +539,60 @@
         "desc": "250 salidas"
       },
       "dist-100": {
-        "name": "Primeros 100 km",
-        "desc": "Rueda 100 km en total"
+        "name": "Primeros {dist}",
+        "desc": "Rueda {dist} en total"
       },
       "dist-1000": {
-        "name": "1000 km",
-        "desc": "Rueda 1000 km en total"
+        "name": "{dist}",
+        "desc": "Rueda {dist} en total"
       },
       "dist-5000": {
-        "name": "5000 km",
-        "desc": "Rueda 5000 km en total"
+        "name": "{dist}",
+        "desc": "Rueda {dist} en total"
       },
       "dist-10000": {
-        "name": "10.000 km",
-        "desc": "Rueda 10.000 km en total"
+        "name": "{dist}",
+        "desc": "Rueda {dist} en total"
       },
       "dist-40075": {
         "name": "La vuelta al mundo",
-        "desc": "Rueda la longitud del ecuador, 40.075 km, en total"
+        "desc": "Rueda la longitud del ecuador, {dist}, en total"
       },
       "ride-50k": {
         "name": "Media centena",
-        "desc": "50 km en una salida"
+        "desc": "{dist} en una salida"
       },
       "century": {
         "name": "Centena",
-        "desc": "100 km en una salida"
+        "desc": "{dist} en una salida"
       },
       "ride-200k": {
         "name": "Doble centena",
-        "desc": "200 km en una salida"
+        "desc": "{dist} en una salida"
       },
       "climb-1k": {
-        "name": "Primeros 1000 m",
-        "desc": "Sube 1000 m de desnivel en total"
+        "name": "Primeros {height}",
+        "desc": "Sube {height} de desnivel en total"
       },
       "climb-10k": {
         "name": "Escalador",
-        "desc": "Sube 10.000 m de desnivel en total"
+        "desc": "Sube {height} de desnivel en total"
       },
       "climb-100k": {
         "name": "Cabra montesa",
-        "desc": "Sube 100.000 m de desnivel en total"
+        "desc": "Sube {height} de desnivel en total"
       },
       "ride-climb-1000": {
         "name": "Día de subidas",
-        "desc": "1000 m de desnivel en una salida"
+        "desc": "{height} de desnivel en una salida"
       },
       "ride-climb-2500": {
         "name": "Jornada alpina",
-        "desc": "2500 m de desnivel en una salida"
+        "desc": "{height} de desnivel en una salida"
       },
       "everesting": {
         "name": "Everesting",
-        "desc": "Sube 8848 m, la altura del Everest, en una salida"
+        "desc": "Sube {height}, la altura del Everest, en una salida"
       },
       "hours-10": {
         "name": "10 horas",
@@ -837,14 +843,14 @@
     },
     "badges": {
       "first": "Primeras pedaladas",
-      "century": "Centena: 100 km en una salida",
+      "century": "Centena: {dist} en una salida",
       "everest": "Everesting",
       "climber": "Coleccionista de puertos: 5 puertos míticos",
       "podium": "Podio en carrera",
       "winner": "Ganador de carrera",
       "streak": "12 semanas seguidas rodando",
       "power": "4 W/kg durante 20 minutos",
-      "globe": "La vuelta al mundo: 40.075 km"
+      "globe": "La vuelta al mundo: {dist}"
     }
   },
   "race": {
@@ -1050,7 +1056,7 @@
       "warm_up": "calienta, la carrera empieza sola"
     },
     "hud": {
-      "to_go": "faltan {km} km",
+      "to_go": "faltan {dist}",
       "draft": "rebufo {pct} %",
       "watching": "Viendo",
       "watching_rider": "Viendo a {name} · {pos}",
@@ -1134,8 +1140,8 @@
       "target": "Objetivo",
       "at_end": "Liebre al final",
       "you": "Tú",
-      "km_ahead": "{km} km por delante",
-      "km_behind": "{km} km por detrás",
+      "km_ahead": "{dist} por delante",
+      "km_behind": "{dist} por detrás",
       "slower": "{time} más lento",
       "faster": "{time} más rápido"
     }
@@ -1152,7 +1158,7 @@
       "import": "Importar",
       "hint": "Lo descarga openride en este ordenador. Strava necesita Conectar Strava (pestaña Ciclista).",
       "importing": "Importando el enlace… (descargando la ruta y la altitud del terreno)",
-      "imported": "Ruta importada: {name} — {km} km, {gain} m de desnivel"
+      "imported": "Ruta importada: {name} — {dist}, {gain} de desnivel"
     },
     "title": "Crear una ruta",
     "name_placeholder": "Nombre de la ruta",
@@ -1186,7 +1192,7 @@
     "close_confirm": "¿Cerrar el editor de rutas? La ruta no está guardada.",
     "save": "Guardar ruta",
     "saving": "Guardando la ruta… (altitud del terreno)",
-    "saved": "Ruta guardada: {name} — {km} km, {gain} m de desnivel",
+    "saved": "Ruta guardada: {name} — {dist}, {gain} de desnivel",
     "routing_failed": {
       "one": "No se ha podido trazar {count} tramo; va en línea recta: {error}",
       "other": "No se han podido trazar {count} tramos; van en línea recta: {error}"
@@ -1220,7 +1226,7 @@
       "none": "Ningún puerto coincide.",
       "load_failed": "No se han podido cargar los puertos",
       "building": "Creando {name} desde {from}… (trazando la carretera y descargando el terreno)",
-      "added": "Añadido {name} — {km} km, {gain} m de desnivel"
+      "added": "Añadido {name} — {dist}, {gain} de desnivel"
     }
   },
   "editor": {
@@ -1406,7 +1412,7 @@
       "you": "Tú",
       "alone": "Ruedas solo: en carreras y salidas en grupo aquí ves a los demás ciclistas.",
       "no_ride": "Aún no hay salida.",
-      "profile_label": "{lo}–{hi} m · faltan {km} km"
+      "profile_label": "{lo}–{hi} · faltan {dist}"
     },
     "race": {
       "race": "Carrera",
@@ -1509,7 +1515,7 @@
       "hint": "…o suelta los archivos en cualquier sitio. Si el archivo no trae altitud, se toma de los datos del terreno.",
       "importing": "Importando {name}…",
       "importing_route": "Importando {name}… (descargando la altitud del terreno)",
-      "done": "Ruta importada: {name} — {km}, {ascent} m de desnivel",
+      "done": "Ruta importada: {name} — {dist}, {ascent} de desnivel",
       "failed": "no se pudo importar",
       "no_answer": "openride no responde",
       "too_large": "archivo demasiado grande"
@@ -1520,7 +1526,7 @@
   "ride": {
     "selection": {
       "none": "Ninguna ruta elegida",
-      "one_climb": "subida {category} de {km} al {grade} %",
+      "one_climb": "subida {category} de {dist} al {grade} %",
       "climbs": {
         "one": "{count} subida",
         "other": "{count} subidas"
@@ -1731,9 +1737,9 @@
       "speed": "velocidad"
     },
     "to_go_empty": "-- restantes",
-    "to_go": "faltan {km}",
+    "to_go": "faltan {dist}",
     "avg_empty": "media 0 W",
-    "avg": "media {watts} W · {climbed} m ↑",
+    "avg": "media {watts} W · {climbed} ↑",
     "trainer_empty": "rodillo 0 %",
     "trainer_grade": "rodillo {grade} %",
     "gear_initial": "Marcha 0",

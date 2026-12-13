@@ -12,9 +12,15 @@
       "label": "Language",
       "auto": "Automatic (from the browser)"
     },
+    "units": {
+      "label": "Units",
+      "auto": "Automatic (from your language and region)",
+      "metric": "Metric (km, m, km/h, kg, °C)",
+      "imperial": "Imperial (mi, ft, mph, lb, °F)"
+    },
     "field": {
-      "rider_weight_kg": "Rider weight (kg)",
-      "bike_weight_kg": "Bike weight (kg)",
+      "rider_weight_kg": "Rider weight ({unit})",
+      "bike_weight_kg": "Bike weight ({unit})",
       "ftp_w": "FTP (W)",
       "trainer_difficulty": "Trainer difficulty (0–1, share of real grade)",
       "max_trainer_grade": "Max grade sent to trainer (%)",
@@ -299,7 +305,7 @@
         "one": "{count} ride, {time} h",
         "other": "{count} rides, {time} h"
       },
-      "tip_dist": "{km} km, {m} m up",
+      "tip_dist": "{dist}, {climb} up",
       "col_week": "Week of",
       "col_rides": "Rides",
       "col_time": "Time",
@@ -533,60 +539,60 @@
         "desc": "250 rides"
       },
       "dist-100": {
-        "name": "First 100 km",
-        "desc": "Ride 100 km in total"
+        "name": "First {dist}",
+        "desc": "Ride {dist} in total"
       },
       "dist-1000": {
-        "name": "1,000 km",
-        "desc": "Ride 1,000 km in total"
+        "name": "{dist}",
+        "desc": "Ride {dist} in total"
       },
       "dist-5000": {
-        "name": "5,000 km",
-        "desc": "Ride 5,000 km in total"
+        "name": "{dist}",
+        "desc": "Ride {dist} in total"
       },
       "dist-10000": {
-        "name": "10,000 km",
-        "desc": "Ride 10,000 km in total"
+        "name": "{dist}",
+        "desc": "Ride {dist} in total"
       },
       "dist-40075": {
         "name": "Around the world",
-        "desc": "Ride the length of the equator, 40,075 km, in total"
+        "desc": "Ride the length of the equator, {dist}, in total"
       },
       "ride-50k": {
         "name": "Half century",
-        "desc": "50 km in one ride"
+        "desc": "{dist} in one ride"
       },
       "century": {
         "name": "Century",
-        "desc": "100 km in one ride"
+        "desc": "{dist} in one ride"
       },
       "ride-200k": {
         "name": "Double century",
-        "desc": "200 km in one ride"
+        "desc": "{dist} in one ride"
       },
       "climb-1k": {
-        "name": "First 1,000 m",
-        "desc": "Climb 1,000 m in total"
+        "name": "First {height}",
+        "desc": "Climb {height} in total"
       },
       "climb-10k": {
         "name": "Climber",
-        "desc": "Climb 10,000 m in total"
+        "desc": "Climb {height} in total"
       },
       "climb-100k": {
         "name": "Mountain goat",
-        "desc": "Climb 100,000 m in total"
+        "desc": "Climb {height} in total"
       },
       "ride-climb-1000": {
         "name": "Big climbing day",
-        "desc": "1,000 m of climbing in one ride"
+        "desc": "{height} of climbing in one ride"
       },
       "ride-climb-2500": {
         "name": "Alpine day",
-        "desc": "2,500 m of climbing in one ride"
+        "desc": "{height} of climbing in one ride"
       },
       "everesting": {
         "name": "Everesting",
-        "desc": "Climb 8,848 m, the height of Everest, in one ride"
+        "desc": "Climb {height}, the height of Everest, in one ride"
       },
       "hours-10": {
         "name": "10 hours",
@@ -837,14 +843,14 @@
     },
     "badges": {
       "first": "First pedal strokes",
-      "century": "Century: 100 km in one ride",
+      "century": "Century: {dist} in one ride",
       "everest": "Everesting",
       "climber": "Climb collector: 5 famous climbs",
       "podium": "Race podium",
       "winner": "Race winner",
       "streak": "Rode 12 weeks in a row",
       "power": "4 W/kg for 20 minutes",
-      "globe": "Around the world: 40,075 km"
+      "globe": "Around the world: {dist}"
     }
   },
   "race": {
@@ -1050,7 +1056,7 @@
       "warm_up": "warm up, the race starts on its own"
     },
     "hud": {
-      "to_go": "{km} km to go",
+      "to_go": "{dist} to go",
       "draft": "draft {pct}%",
       "watching": "Watching",
       "watching_rider": "Watching {name} · {pos}",
@@ -1134,8 +1140,8 @@
       "target": "Target",
       "at_end": "Pacer at the end",
       "you": "You",
-      "km_ahead": "{km} km ahead",
-      "km_behind": "{km} km behind",
+      "km_ahead": "{dist} ahead",
+      "km_behind": "{dist} behind",
       "slower": "{time} slower",
       "faster": "{time} faster"
     }
@@ -1152,7 +1158,7 @@
       "import": "Import",
       "hint": "Fetched by openride on this computer. Strava needs Connect Strava (Rider tab).",
       "importing": "Importing the link… (fetching the route and terrain elevation)",
-      "imported": "Route imported: {name} — {km} km, {gain} m climbing"
+      "imported": "Route imported: {name} — {dist}, {gain} climbing"
     },
     "title": "Build a route",
     "name_placeholder": "Route name",
@@ -1186,7 +1192,7 @@
     "close_confirm": "Close the builder? The route is not saved.",
     "save": "Save route",
     "saving": "Saving the route… (terrain elevation)",
-    "saved": "Route saved: {name} — {km} km, {gain} m climbing",
+    "saved": "Route saved: {name} — {dist}, {gain} climbing",
     "routing_failed": {
       "one": "Routing failed for {count} leg, drawn straight: {error}",
       "other": "Routing failed for {count} legs, drawn straight: {error}"
@@ -1220,7 +1226,7 @@
       "none": "No climb matches.",
       "load_failed": "Could not load the climbs",
       "building": "Building {name} from {from}… (routing the road and fetching terrain)",
-      "added": "Added {name} — {km} km, {gain} m climbing"
+      "added": "Added {name} — {dist}, {gain} climbing"
     }
   },
   "editor": {
@@ -1406,7 +1412,7 @@
       "you": "You",
       "alone": "Riding alone: races and group rides show the riders here.",
       "no_ride": "No ride yet.",
-      "profile_label": "{lo}–{hi} m · {km} km to go"
+      "profile_label": "{lo}–{hi} · {dist} to go"
     },
     "race": {
       "race": "Race",
@@ -1509,7 +1515,7 @@
       "hint": "…or drop files anywhere. Elevation comes from terrain data when the file has none.",
       "importing": "Importing {name}…",
       "importing_route": "Importing {name}… (fetching terrain elevation)",
-      "done": "Route imported: {name} — {km}, {ascent} m climbing",
+      "done": "Route imported: {name} — {dist}, {ascent} climbing",
       "failed": "could not be imported",
       "no_answer": "no answer from openride",
       "too_large": "file too large"
@@ -1520,7 +1526,7 @@
   "ride": {
     "selection": {
       "none": "No route selected",
-      "one_climb": "{category} climb {km} @ {grade}%",
+      "one_climb": "{category} climb {dist} @ {grade}%",
       "climbs": {
         "one": "{count} climb",
         "other": "{count} climbs"
@@ -1731,9 +1737,9 @@
       "speed": "speed"
     },
     "to_go_empty": "-- to go",
-    "to_go": "{km} to go",
+    "to_go": "{dist} to go",
     "avg_empty": "avg 0 W",
-    "avg": "avg {watts} W · {climbed} m ↑",
+    "avg": "avg {watts} W · {climbed} ↑",
     "trainer_empty": "trainer 0%",
     "trainer_grade": "trainer {grade}%",
     "gear_initial": "Gear 0",
