@@ -433,7 +433,10 @@ export function initRace(ctx) {
     const tps = ev && ev.timing_points && ev.timing_points.length ? ev.timing_points : null;
     const start = ev ? localTime(ev.start_at) : Math.ceil((Date.now() + 15 * 60000) / 300000) * 300000;
     const diff = ev ? (Object.entries(DIFFICULTY).find(([, v]) => v === ev.bot_difficulty) || [String(ev.bot_difficulty)])[0] : 'normal';
-    const routeOpts = app.routes.map(r => `<option value="${esc(r.id)}" ${(ev ? ev.route_id : app.routeId) === r.id ? 'selected' : ''}>${esc(r.name)} · ${fmtKm(r.distance_m)}${r.loop ? ' · loop' : ''}</option>`).join('');
+    // an event on a road this computer doesn't have keeps it (unless the organiser picks another)
+    const foreign = ev && !app.routes.some(r => r.id === ev.route_id) ? ev.route_id : null;
+    S.editRoute = ev ? ev.route_id : null;
+    const routeOpts = (foreign ? `<option value="${esc(foreign)}" selected>${esc(ev.route_name || 'Its route')} (not on this computer)</option>` : '') + app.routes.map(r => `<option value="${esc(r.id)}" ${(ev ? ev.route_id : app.routeId) === r.id ? 'selected' : ''}>${esc(r.name)} · ${fmtKm(r.distance_m)}${r.loop ? ' · loop' : ''}</option>`).join('');
     f.innerHTML = `<h3>${ev ? 'Edit event' : 'Create an event'}</h3>
       <form id="rc-form" class="form">
         <label class="full">Name<input name="name" maxlength="80" required value="${esc(ev ? ev.name : '')}" placeholder="Tuesday hill race"></label>
@@ -464,8 +467,10 @@ export function initRace(ctx) {
     const sync = () => {
       const r = app.routes.find(x => x.id === form.route_id.value);
       const tt = form.format.value === 'tt';
-      form.laps.disabled = !(r && r.loop); if (form.laps.disabled) form.laps.value = 1;
-      form.out_and_back.disabled = !r || r.loop; if (form.out_and_back.disabled) form.out_and_back.checked = false;
+      if (form.route_id.value !== foreign) {   // (a road not here: we can't tell if it's a loop, so leave laps as they are)
+        form.laps.disabled = !(r && r.loop); if (form.laps.disabled) form.laps.value = 1;
+        form.out_and_back.disabled = !r || r.loop; if (form.out_and_back.disabled) form.out_and_back.checked = false;
+      }
       $$('#rc-form .road-only').forEach(x => x.classList.toggle('hidden', tt));
       $$('#rc-form .tt-only').forEach(x => x.classList.toggle('hidden', !tt));
       $('#rc-form .rc-tps').classList.toggle('hidden', form.tp_auto.checked);
@@ -510,6 +515,7 @@ export function initRace(ctx) {
       created_by: app.group && app.group.name,
     });
     if (!S.editing) body.visibility = form.private.checked ? 'private' : 'public';
+    else if (form.route_id.value === S.editRoute) { delete body.route_id; delete body.route_name; }   // the road didn't change
     try {
       if (S.editing) { await api('PATCH', `/api/race/events/${S.editing}`, body); toast('Event saved'); }
       else {
