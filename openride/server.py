@@ -199,6 +199,8 @@ class App:
                         self.race_tick(snap)
                     else:
                         snap["group"] = self.riding_with(snap)
+                        # riding with others: no auto-pause (they would ride away from you)
+                        self.session.group_ride = bool(snap["group"]) or self.link is not None
                         gaps = [r["gap_m"] for r in snap["group"] if r["state"] == "riding"]
                         if self.session.pacers is not None:      # pacers with drafting on shelter you too
                             gaps += self.session.pacers.draft_gaps(self.session.distance)
@@ -1169,6 +1171,14 @@ class App:
             except RaceError as e:
                 return {"type": "race_said", "ok": False, "message": e.message}
             return {"type": "race_said", "ok": True}
+        elif op == "sim":     # simulator only: stop / start pedalling, or a sensor dropout (testing)
+            dev = self.devices.devices.get(str(c.get("role") or "trainer"))
+            if dev is None or getattr(dev, "kind", "") != "sim":
+                return {"type": "error", "message": "no simulated device for that"}
+            if "pedal" in c and hasattr(dev, "pedalling"):
+                dev.pedalling = bool(c["pedal"])
+            if c.get("dropout_s"):
+                dev.silent_until = time.monotonic() + max(0.0, min(120.0, float(c["dropout_s"])))
         elif op == "effort":  # simulator only: make the virtual rider push harder/easier
             tr = self.devices.trainer
             if tr is not None and hasattr(tr, "effort"):

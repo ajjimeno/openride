@@ -731,6 +731,31 @@ When you end the ride you get a summary with an interval table, and the ride is 
 **Activities** with charts and a TCX download. Rides are also checkpointed every minute, so
 nothing is lost if the computer crashes.
 
+### While you ride: auto-pause, sensor warnings, audio cues
+
+- **Auto-pause** (on by default; **Rider** tab → *Auto-pause*). When you stop pedalling and
+  the bike has rolled to a stop (speed and power about zero, cadence zero) for more than 3 s
+  (*Auto-pause after stopped for*), the ride clock stops: moving time, the workout timer and
+  the recording all wait, and the HUD shows *Auto-paused*. Pedal and it carries on. Elapsed
+  time still counts, and ghosts and pacers ride on. Races and group rides never auto-pause,
+  because everyone else keeps going, and the HUD says so when you stop. Space still pauses
+  by hand. Average power, NP and TSS are over moving time, so a coffee stop doesn't lower
+  them. The summary and the saved ride show moving time and how long and how often the ride
+  auto-paused. The phone companion's clock stops too.
+- **Sensor warnings.** If power, cadence, heart rate or the trainer stop sending data for 5 s
+  (*Warn when a sensor sends nothing for*), or a device drops and is reconnecting, a red note
+  on the HUD names it. It goes away when the data comes back. Each dropout is saved with the
+  ride, and the summary lists them ("Heart rate sent no data at 12:30 for 0:08"). Samples
+  from those stretches are marked, so their zeros don't pull NP down. A device you remove
+  on the Devices tab is not warned about.
+- **Workout audio cues** (off by default; **Rider** tab → *Workout audio cues*, kept in this
+  browser). During a workout a voice says what's next 10 s ahead ("Next: 3 minutes at 250
+  watts in 10 seconds"), beeps 3-2-1 into each interval change, and says *Halfway*, *Last
+  interval* and *Workout complete*. You can choose the voice (by default one for your
+  browser's language), the volume, or *Beeps only*. Without speech in the browser, cues fall
+  back to beeps. Cues follow the Sound switch (`M`), so they're silent when sound is off, and
+  they never play in races.
+
 ## ANT+
 
 ANT+ is optional: Bluetooth needs nothing extra, and without ANT+ installed the Devices tab

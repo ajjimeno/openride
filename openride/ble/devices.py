@@ -57,6 +57,7 @@ class Device:
 
     def __init__(self, metrics: Metrics, address: str = "", name: str = ""):
         self.metrics = metrics
+        self.silent_until = 0.0       # simulators: send nothing until then (a dropout, for testing)
         self.address = address
         self.name = name or address
         self.state = "disconnected"   # disconnected | connecting | connected | error
@@ -374,6 +375,7 @@ class SimTrainer(Device):
         self.grade = 0.0              # what the session sent as the trainer grade
         self.target: Optional[float] = None
         self.effort = 1.0
+        self.pedalling = True         # False: the virtual rider stops pedalling (testing auto-pause)
         self.erg_cadence = 88.0       # the cadence the rider turns in ERG when the legs allow it
         self.ride: Optional[tuple[float, float, float]] = None   # (road grade, gear ratio, speed)
         self._ride_at = -1e9
@@ -420,6 +422,8 @@ class SimTrainer(Device):
             self.cadence += (88.0 - self.cadence) * k
             want = self.target if self.target is not None else \
                 self.ftp * sim_power_share(max(-4.0, min(8.0, self.grade))) * self.effort
+        if not self.pedalling:
+            want, self.cadence = 0.0, 0.0
         self._p += (max(0.0, want) - self._p) * k
         power = max(0.0, self._p + 6 * math.sin(self._t * 1.3) + random.gauss(0, 4))
         if self._p < 5:
@@ -451,8 +455,9 @@ class SimTrainer(Device):
             now = time.monotonic()
             power, cad = self.step(max(0.05, min(2.0, now - last)))
             last = now
-            self.metrics.set("trainer_power", round(power))
-            self.metrics.set("trainer_cadence", round(cad))
+            if now >= self.silent_until:
+                self.metrics.set("trainer_power", round(power))
+                self.metrics.set("trainer_cadence", round(cad))
             await asyncio.sleep(0.5)
 
     async def set_grade(self, grade: float, crr: float, cw: float) -> bool:
@@ -501,7 +506,8 @@ class SimHeartRate(Device):
     async def _run(self) -> None:
         while True:
             hr = self.step(self.metrics.get("trainer_power"), 1.0)
-            self.metrics.set("hr", round(min(self.max_hr, hr + random.gauss(0, 0.6))))
+            if time.monotonic() >= self.silent_until:
+                self.metrics.set("hr", round(min(self.max_hr, hr + random.gauss(0, 0.6))))
             await asyncio.sleep(1.0)
 
 

@@ -21,6 +21,9 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * rides a route with a 200 W pacer: it is drawn in 3D with its name tag, the HUD shows the
     gap and it changes, +5% on the fly, and the summary has the time against it; on that ride
     ERG at 450 W stalls the simulated legs and the HUD shows ERG easing off
+  * ride assist: stops pedalling on the simulator and sees the ride auto-pause (the clock
+    stops) and resume, drops the simulated HR strap and sees the HUD name it and clear it,
+    finds the dropout and the auto-pause in the summary; checks the workout audio cues
   * competitions: creates a road race with ~30 bots on a sample route (in-process race
     server), joins a private ride with its invite code, signs up from the Events tab, rides
     it from the waiting room through the gun, checks the leaderboard and the competitors in
@@ -359,6 +362,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await training_step(b, shots)
         await motivation_step(b, shots)
         await pacer_step(b, shots)
+        await ride_assist_step(b, shots)
         await race_step(b, ids, shots)
         await builder_step(b, shots)
         await companion_step(b, shots)
@@ -581,6 +585,63 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
     await b.until("!document.querySelector('#menu').classList.contains('hidden') && document.querySelector('#pacer-count').textContent === ''",
                   10, "back to the menu, pacers off")
     print("  pacer drawn, gap updating, +5% and the result in the summary")
+
+
+async def sim_cmd(b: Browser, cmd: dict) -> None:
+    """A command over a second websocket, the way the server receives them."""
+    await b.js(f"""const w = new WebSocket(`ws://${{location.host}}/ws`);
+      await new Promise(r => w.onopen = r);
+      w.send(JSON.stringify({json.dumps(cmd)}));
+      await new Promise(r => setTimeout(r, 300)); w.close();""")
+
+
+async def ride_assist_step(b: Browser, shots: Path | None) -> None:
+    """Auto-pause and resume, a sensor dropout warning, both in the summary; workout cues."""
+    await sim_cmd(b, {"cmd": "sim", "pedal": False})           # the virtual rider stops pedalling
+    await b.js("document.querySelector('[data-tab=routes]').click(); window.openride.app.workoutId = null;"
+               "document.querySelector('#ghost').value = ''; document.querySelector('#btn-ride').click();")
+    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding'", 30, "ride to start")
+    await b.until("window.openride.app.last.auto_pause.paused && /Auto-paused/.test(document.querySelector('#ra-pause').textContent)"
+                  " && !document.querySelector('#ra-pause').classList.contains('hidden')", 40, "auto-pause on the HUD")
+    t0 = await b.js("return document.querySelector('#m-time').textContent;")
+    await sim_cmd(b, {"cmd": "sim", "role": "hr", "dropout_s": 12})   # the HR strap goes quiet
+    await b.until("/Heart rate/.test(document.querySelector('#ra-warn').textContent)"
+                  " && !document.querySelector('#ra-warn').classList.contains('hidden')", 30, "HR dropout warning on the HUD")
+    if shots:
+        await b.shot(shots / "ride-assist-dropout.png")
+    t1 = await b.js("return document.querySelector('#m-time').textContent;")
+    assert t0 == t1, f"the ride clock ran while auto-paused: {t0} -> {t1}"
+    print(f"  auto-paused (clock held at {t1}) and warned:", await b.js("return document.querySelector('#ra-warn').textContent;"))
+    await b.until("document.querySelector('#ra-warn').classList.contains('hidden') && !window.openride.app.last.dropouts.length",
+                  30, "the HR warning to clear")
+    await sim_cmd(b, {"cmd": "sim", "pedal": True})
+    await b.until("!window.openride.app.last.auto_pause.paused && window.openride.app.last.distance > 2"
+                  " && document.querySelector('#ra-pause').classList.contains('hidden')", 40, "auto-resume when pedalling")
+    print("  warning cleared, resumed when pedalling")
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .ra-sum')"
+                  " && /Heart rate/.test(document.querySelector('#summary .ra-drops').textContent)"
+                  " && /auto-paused 1/.test(document.querySelector('#summary .ra-sum').textContent)", 60, "dropout and auto-pause in the summary")
+    print("  summary:", await b.js("return document.querySelector('#summary .ra-sum').innerText.replace(/\\s+/g, ' ');"))
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+    # workout cues (no audio needed: what would be said is recorded)
+    said = await b.js("""const c = window.openride.rideAssist.cues, keep = { ...c.cfg }, snd = window.openride.sound.enabled;
+      c.cfg.on = true; c.cfg.speech = false; window.openride.sound.enabled = true; c.spoke = [];
+      const st = (index, remaining, t, extra = {}) => ({ state: 'riding', workout: { index, remaining, t, duration: 100,
+        next: { duration: 180, target_w: 250 }, ...extra } });
+      const run = (racing) => { c.reset(); for (const x of [st(0, 12, 38), st(0, 9.5, 40.5), st(0, 2.5, 47.5), st(0, 0.5, 50.5),
+        st(2, 30, 70), st(2, 0, 100, { done: true })]) c.onState(x, 3, racing); };
+      run(true); const inRace = c.spoke.length;
+      run(false); const out = [inRace, ...c.spoke];
+      window.openride.sound.enabled = false; c.spoke = []; run(false); out.push(c.spoke.length);
+      Object.assign(c.cfg, keep); window.openride.sound.enabled = snd;
+      return out;""")
+    assert said[0] == 0 and said[-1] == 0, f"cues in a race or with sound off: {said}"
+    assert said[1:-1] == ["Next: 3 minutes at 250 watts in 10 seconds", "Halfway", "Last interval", "Workout complete"], said
+    print("  workout cues:", " | ".join(said[1:-1]))
 
 
 async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
