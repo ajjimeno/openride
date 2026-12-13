@@ -450,13 +450,14 @@ function renderLive(m) {
 }
 
 // ------------------------------------------------------------- settings --
+// number fields: [name, label, 'number', step, [lowest, highest] accepted]
 const FIELDS = [
-  ['rider_weight_kg', 'Rider weight (kg)', 'number', 0.1], ['bike_weight_kg', 'Bike weight (kg)', 'number', 0.1],
-  ['ftp_w', 'FTP (W)', 'number', 1], ['trainer_difficulty', 'Trainer difficulty (0–1, share of real grade)', 'number', 0.05],
-  ['max_trainer_grade', 'Max grade sent to trainer (%)', 'number', 0.5], ['min_trainer_grade', 'Min grade sent to trainer (%)', 'number', 0.5],
-  ['cda_m2', 'CdA (m²)', 'number', 0.01], ['crr', 'Rolling resistance Crr', 'number', 0.0005],
-  ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1],
-  ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1],
+  ['rider_weight_kg', 'Rider weight (kg)', 'number', 0.1, [20, 250]], ['bike_weight_kg', 'Bike weight (kg)', 'number', 0.1, [1, 40]],
+  ['ftp_w', 'FTP (W)', 'number', 1, [30, 2000]], ['trainer_difficulty', 'Trainer difficulty (0–1, share of real grade)', 'number', 0.05, [0, 1]],
+  ['max_trainer_grade', 'Max grade sent to trainer (%)', 'number', 0.5, [-40, 40]], ['min_trainer_grade', 'Min grade sent to trainer (%)', 'number', 0.5, [-40, 40]],
+  ['cda_m2', 'CdA (m²)', 'number', 0.01, [0.05, 2]], ['crr', 'Rolling resistance Crr', 'number', 0.0005, [0, 0.1]],
+  ['physical_chainring', 'Real gear for virtual shifting: chainring (teeth)', 'number', 1, [10, 80]],
+  ['physical_cog', 'Real gear for virtual shifting: cog (teeth)', 'number', 1, [8, 60]],
   ['virtual_shifting', 'Virtual shifting on the trainer', 'select', ['equivalent_grade', 'scaled']],
   ['elevation_source', 'Route elevation', 'select', ['auto', 'gpx', 'dem']],
   ['imagery_provider', 'Aerial imagery on the terrain', 'select', ['esri', 'bing']],
@@ -528,11 +529,28 @@ $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target).entries());
   for (const [k, , type] of FIELDS) if (type === 'check') data[k] = e.target.elements[k].checked;
+  for (const [k, label, type, , range] of FIELDS) {   // an empty or impossible number is refused here, with a reason
+    if (type !== 'number') continue;
+    const v = Number(data[k]);
+    if (String(data[k]).trim() === '' || !isFinite(v) || v < range[0] || v > range[1]) {
+      toast(`${label}: enter a number from ${range[0]} to ${range[1]}`, 6000);
+      e.target.elements[k].focus();
+      return;
+    }
+  }
   const q = $('#quality').value;
   if (q !== quality) { localStorage.setItem('openride.quality', q); }
   const before = [app.settings.imagery_provider, app.settings.cesium_ion_token];
   data.look = app.look;
-  app.settings = await (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
+  let r;
+  try { r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); }
+  catch { toast('Not saved: no answer from openride', 6000); return; }
+  if (!r.ok) {    // the server refused something: say what, and keep the form as typed
+    const why = await r.json().then(j => j.error || j.message).catch(() => null) || `${r.status} ${r.statusText}`;
+    toast(`Not saved: ${why}`, 8000);
+    return;
+  }
+  app.settings = await r.json();
   app.ftp = app.settings.ftp_w;
   street.configure(app.settings);
   toast('Saved');
