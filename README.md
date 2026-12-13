@@ -589,8 +589,11 @@ meant for Amazon Fire and other budget tablets. Connect Strava from the computer
 ./run.sh --sim            # Windows: run-windows.bat --sim
 ```
 
-A simulated trainer and HR strap connect automatically. Use the *easier / harder* buttons to
-change the virtual rider's effort.
+A simulated trainer and HR strap connect automatically. The virtual rider rides the road in your
+virtual gear: its cadence follows the road speed and the gear, it holds about 72% of FTP on the
+flat rising to 95% on steep climbs, loses power grinding below ~60 rpm and spins out past
+~110 rpm, so shift as you would on a bike. The *easier / harder* buttons change its effort
+(50–150%, in 10% steps). Its heart rate follows the power with a lag, up to 190 bpm.
 
 ## First ride
 
@@ -636,14 +639,40 @@ nothing is lost if the computer crashes.
 
 ### Virtual gears
 
-openride has 24 virtual gears with Zwift's ratios (gear 1 = 0.75, like 34×45, up to gear 24 = 5.49).
-Leave the chain in one real gear and enter it under **Rider → Real gear for virtual shifting**
-(default 36×15 = 2.40, which is virtual gear 12). The ride starts in the virtual gear closest to
-your real one. A gear with a ratio *q* times your real one makes the trainer resist with *q*
-times the force at the same cadence, the way a real drivetrain does. In practice the trainer's
-grade and rolling resistance scale by *q* and its air drag by *q*³, so a gear feels the same on
-the flat as on a climb. (The old ±1% grade steps were far too harsh on the flat and barely
-noticeable on a steep climb.)
+openride has 24 virtual gears with Zwift's ratios (gear 1 = 0.75, like 34×45, up to gear 24 = 5.49),
+shifted with `+`/`−` (or `↑`/`↓`) or the Zwift Ride / Play / Click shifters. The ride starts in the
+virtual gear closest to your real one; hover the gear on the HUD to see its ratio and how many
+times the watts of your real gear it takes at your current cadence and grade.
+
+**Set your real gear.** Leave the chain in one real gear and enter it under **Rider → Real gear
+for virtual shifting** (chainring and cog teeth; default 36×15 = 2.40, which is virtual gear 12).
+It matters: openride works out your wheel speed on the trainer from it (when the trainer doesn't
+report a speed), and every virtual gear is felt relative to it. If the real gear is wrong, every
+virtual gear feels off by the same factor. With a Zwift Cog (one cog, no derailleur), enter your
+chainring and the Cog's tooth count.
+
+**How a gear feels (setting `virtual_shifting`).** In a gear *q* times your real one, the same
+cadence means *q* times the road speed, and your legs feel *q* times the road's force at that
+speed: the climb, the rolling resistance and the air drag (which grows with the square of the
+speed). With the default **`equivalent_grade`**, openride works that force out several times a
+second and sends it to the trainer as **one grade**, the grade at which the trainer's own physics
+(sent as crr 0.004 and your own air drag coefficient) resists with exactly that force at its wheel
+speed. Every FTMS trainer honours the grade, so a harder gear is harder everywhere: on the flat
+at 85 rpm, going from 36×15 to virtual gear 18 (×1.56) takes the trainer from ~0% to ~3.6% and
+from ~95 W to ~310 W, as on a real bike. Trainer difficulty scales only the route's grade, never
+the gear's effect (like Zwift): at difficulty 0.5 a 10% climb sends 5% in your real gear, plus
+whatever the gear adds. On descents the grade sent goes negative, but a harder gear still adds
+resistance. What is sent is clamped to ±40% (what trainers accept) and then to **Max / Min grade
+sent to trainer** (20% / −10% by default: 20% at 85 rpm in 36×15 is already ~1300 W, so it
+only bites in absurd gears).
+
+`"virtual_shifting": "scaled"` (Rider tab) restores the old model: the gear scales the grade
+(after difficulty), crr and air drag. Many trainers, the Zwift Hub included, ignore crr and air
+drag in simulation mode, so with it the gears barely change anything on the flat.
+
+The rider's weight + bike weight is the mass used for both the road and the trainer; trainers
+that assume their own mass feel proportionally lighter or heavier on every grade.
+
 - **Zwift Ride, Zwift Play and Zwift Click controllers** work as handlebar buttons; see below.
 - A trainer can only be controlled by **one app at a time**. If openride shows the trainer as
   *read-only* or doesn't change resistance, quit Zwift, TrainerRoad and the Companion app, then
