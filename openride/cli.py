@@ -66,7 +66,8 @@ def cmd_race_server(a) -> None:
                         introspect_key=os.environ.get("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", ""),
                         config_path=Path(a.config).expanduser() if a.config else None, organisers=a.organiser,
                         admin_key=a.admin_key or os.environ.get("OPENRIDE_RACE_ADMIN_KEY", ""), admins=a.admin,
-                        public_url=a.public_url or os.environ.get("OPENRIDE_RACE_PUBLIC_URL", ""))
+                        public_url=a.public_url or os.environ.get("OPENRIDE_RACE_PUBLIC_URL", ""),
+                        require_route_hash=a.require_route_hash)
     except (ValueError, OSError) as e:
         sys.exit(f"openride race-server: {e}")
 
@@ -397,6 +398,9 @@ def main(argv=None) -> None:
     sp.add_argument("--public-url", default="",
                     help="this server's https address, for admins signing in with openride accounts "
                          "(or set OPENRIDE_RACE_PUBLIC_URL)")
+    sp.add_argument("--require-route-hash", action="store_true",
+                    help="refuse riders whose openride sends no route fingerprint (older versions; "
+                         "the log names their version), instead of letting them race unchecked")
     sp.add_argument("--host", default="0.0.0.0")
     sp.add_argument("--port", type=int, default=8768)
     sp.add_argument("--data", help="folder for events, results and routes (default: <openride home>/race-server)")

@@ -26,13 +26,13 @@ from . import group as groups
 from . import osm
 from . import training_api
 from . import pacer as pacers
-from .race.client import RaceController, RaceError, make_client, result_block
+from .race.client import RaceController, RaceError, make_client, needed_route_hashes, result_block
 from .race.events import EVENT_ID, STATUSES
 from .race.hub import RaceHub
 from .race.profiles import PROFILE_ID, RiderProfile, load_store, profile_from_settings
 from .controls import UI_ACTIONS, ButtonMapper
 from .route import (ROUTE_HASH, Route, RouteError, RouteStore, build_route, out_and_back, route_fingerprint,
-                    same_road, save_copy)
+                    remove_copies, same_road, save_copy)
 from . import upload as uploads
 from .segments import find_climbs
 from .session import RideSession, update_race_summary
@@ -276,6 +276,18 @@ class App:
         except KeyError:
             raise web.HTTPNotFound()
         return web.json_response({"ok": True})
+
+    async def remove_route_copies(self, request):
+        """Delete the race and group copies of other openrides' routes ("Remove copies"),
+        never the rider's own routes, nor a copy a race still to ride needs or the one being
+        ridden (route.remove_copies)."""
+        keep_ids = {str(self.session.route.id).split(":")[0]} if self.session is not None else set()
+        if self.race_ctl is not None and self.race_ctl.joined:
+            keep_ids.add(str(self.race_ctl.joined.get("route_id") or ""))
+        keep = needed_route_hashes(config.home() / "race_tokens.json")
+        gone = await asyncio.to_thread(remove_copies, self.routes, keep, keep_ids)
+        log.info("removed %d route copies", len(gone))
+        return web.json_response({"removed": gone})
 
     async def upload_route(self, request):
         reader = await request.multipart()
@@ -1240,6 +1252,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/routes", core.upload_route)
     r.add_get("/api/routes/{id}", core.get_route)
     r.add_delete("/api/routes/{id}", core.delete_route)
+    r.add_post("/api/routes/remove-copies", core.remove_route_copies)
     r.add_get("/api/routes/{id}/scenery", core.route_scenery)
     r.add_get("/api/workouts", core.list_workouts)
     r.add_post("/api/workouts", core.upload_workout)

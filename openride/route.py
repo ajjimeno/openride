@@ -418,6 +418,7 @@ class RouteStore:
             step = max(1, len(pts) // 150)  # small preview for list thumbnails
             place = r.get("place") if isinstance(r.get("place"), dict) else None
             out.append({
+                "copy": copy_kind(r),
                 "id": r["id"], "name": r["name"], "distance_m": r["distance_m"],
                 "ascent_m": r["ascent_m"], "loop": r.get("loop", False),
                 "start": pts[0][:2],
@@ -502,6 +503,44 @@ def save_copy(store: RouteStore, data: dict, fingerprint: str, label: str) -> di
     rid = free
     copy = dict(data)
     copy.update(id=rid, name=f"{data.get('name') or 'Route'} ({label})"[:120],
-                copy_of={"id": str(data.get("id") or ""), "route_hash": fingerprint})
+                copy_of={"id": str(data.get("id") or ""), "route_hash": fingerprint, "kind": label})
     store.save(copy)
     return copy
+
+
+def copy_kind(data: dict) -> str:
+    """"race copy" / "group copy" for a copy save_copy made of another openride's route,
+    "" for the rider's own routes (older copies say which in their name only)."""
+    c = data.get("copy_of") if isinstance(data, dict) else None
+    if not isinstance(c, dict):
+        return ""
+    kind = str(c.get("kind") or "")
+    if kind in ("race copy", "group copy"):
+        return kind
+    m = re.search(r"\((race|group) copy\)$", str(data.get("name") or ""))
+    return f"{m.group(1)} copy" if m else "copy"
+
+
+def remove_copies(store: RouteStore, keep_hashes: set = frozenset(), keep_ids: set = frozenset()) -> list:
+    """Delete the race and group copies (``copy_of``; never the rider's own routes), except
+    those whose fingerprint is in ``keep_hashes`` (a race still to ride) or id in
+    ``keep_ids`` (being ridden). Returns the ids deleted."""
+    gone = []
+    for p in list(store.dir.glob("*.json")):
+        try:
+            data = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if not copy_kind(data) or data.get("id") != p.stem or p.stem in keep_ids:
+            continue
+        if str((data.get("copy_of") or {}).get("route_hash") or "") in keep_hashes:
+            continue
+        try:
+            route_hash = route_fingerprint(data)
+        except (KeyError, ValueError, TypeError, IndexError):
+            route_hash = ""
+        if route_hash and route_hash in keep_hashes:
+            continue
+        store.delete(p.stem)
+        gone.append(p.stem)
+    return gone

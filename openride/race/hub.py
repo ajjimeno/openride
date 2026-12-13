@@ -48,9 +48,13 @@ Choices where the contract left room:
   their route.route_fingerprint (RouteBlobs, ``<data>/routes/sha256``), never by id, so two
   creators' different routes with one id can't be mixed up: an uploaded route is always
   the one an event uses, even when another event has a route with that id. The event keeps
-  ``route_hash``; a rider's hello must carry the same hash (else WS_ROUTE_MISMATCH). Events
-  from before fingerprints (no ``route_hash``) still use ``<data>/routes/<id>.json``,
-  unchecked.
+  ``route_hash``; a rider's hello must carry the same hash (else WS_ROUTE_MISMATCH). A hello
+  with none (openride before fingerprints) is let in and logged with the hello's openride
+  version, unless the server runs with ``require_route_hash`` (``--require-route-hash``).
+  Events from before fingerprints (no ``route_hash``) still use ``<data>/routes/<id>.json``,
+  unchecked. Stored routes no event refers to (a deleted event, a road replaced before the
+  start) are swept every ROUTE_SWEEP_EVERY_S once their file is older than
+  ``Policy.route_keep_days`` (``sweep_routes``); the by-id files are never swept.
 """
 from __future__ import annotations
 
@@ -91,6 +95,7 @@ INVITE_LEN = 8
 STRIKE_WINDOW_S = 600.0      # failed requests from an address are remembered this long ...
 SLOW_AFTER = 10              # ... more than this many slow its requests down ...
 BLOCK_AFTER = 60             # ... and this many refuses them (429) until they age out
+ROUTE_SWEEP_EVERY_S = 3600.0 # unused stored routes are looked for this often
 
 
 class RaceError(Exception):
@@ -155,12 +160,14 @@ def _apply_review(res: dict, rid: str, decision: str) -> None:
 
 
 class _Sub:
-    __slots__ = ("send", "rider_id", "on_replaced", "route_hash", "on_route_changed")
+    __slots__ = ("send", "rider_id", "on_replaced", "route_hash", "on_route_changed", "credential", "on_refused")
 
     def __init__(self, send: Send, rider_id: Optional[str], on_replaced: Optional[Callable[[], None]] = None,
-                 route_hash: Optional[str] = None, on_route_changed: Optional[Callable[[], None]] = None):
+                 route_hash: Optional[str] = None, on_route_changed: Optional[Callable[[], None]] = None,
+                 credential: str = "", on_refused: Optional[Callable[[], None]] = None):
         self.send, self.rider_id, self.on_replaced = send, rider_id, on_replaced
         self.route_hash, self.on_route_changed = route_hash, on_route_changed
+        self.credential, self.on_refused = credential, on_refused   # the hello's sign-in (accounts), re-checked at the gun
 
 
 ROUTE_MISMATCH = "Your copy of the route differs from the race's; re-join to download it"
@@ -177,6 +184,7 @@ class _Live:
         self.last: float = 0.0               # clock of the last engine tick
         self.next_broadcast: float = 0.0
         self.finished_at: Optional[float] = None
+        self.recheck: Optional[asyncio.Task] = None   # the sign-ins checked again at the gun
 
 
 class RaceHub:
@@ -193,13 +201,16 @@ class RaceHub:
 
     def __init__(self, data_dir: Path, profiles: ProfileStore, *, clock: Callable[[], float] = time.time,
                  create_key: str = "", trust_proxy: bool = False, name: str = "openride race server",
-                 auth: Any = None, policy: Optional[Policy] = None, accounts_url: str = ""):
+                 auth: Any = None, policy: Optional[Policy] = None, accounts_url: str = "",
+                 require_route_hash: bool = False):
         """``data_dir``/events (EventStore) and ``data_dir``/routes (route.RouteStore) are
         created. ``profiles`` supplies stored profiles (authoritative over what a rider sends)
         and bot rosters. ``clock`` is wall time (tests pass a fake). ``create_key``: when set,
         it lets its holder add public calendar events (CREATE_HEADER / create_event(key=...)).
         ``auth``: an auth.RiderKeyAuth (default) or auth.AccountsAuth (``accounts_url`` is
-        then advertised in info()). ``policy``: the limits (policy.Policy defaults)."""
+        then advertised in info()). ``policy``: the limits (policy.Policy defaults).
+        ``require_route_hash``: refuse a rider's hello without a route fingerprint (older
+        openrides) on an event that has one."""
         self.dir = Path(data_dir)
         (self.dir / "routes").mkdir(parents=True, exist_ok=True)
         self.store = EventStore(self.dir / "events")
@@ -212,6 +223,7 @@ class RaceHub:
         self.name = name
         self.auth = auth if auth is not None else RiderKeyAuth(self.dir, clock)
         self.accounts_url = accounts_url.rstrip("/")
+        self.require_route_hash = require_route_hash
         self.policy = policy or Policy()
         self.text = TextRules.from_file(self.policy.banned_words_file or None)
         self.moderation = Moderation(self.dir, clock)
@@ -234,6 +246,7 @@ class RaceHub:
         self._state_at: dict = {}            # (event, rider) -> clock of the last state taken
         self._said: dict = {}                # (event, rider) -> clock of their last preset message
         self._plaus: dict = {}               # event -> {rider: policy.Plausibility}
+        self._next_sweep = 0.0               # clock of the next sweep_routes
         now = self.clock()
         for ev in self.store.list(now=now):
             if ev.cancelled or ev.finished_at is not None:
@@ -280,6 +293,37 @@ class RaceHub:
         for eid, L in list(self._live.items()):
             if L.finished_at is not None and now - L.finished_at > KEEP_FINISHED_S:
                 del self._live[eid]
+        if now >= self._next_sweep:
+            self._next_sweep = now + ROUTE_SWEEP_EVERY_S
+            try:
+                self.sweep_routes(now)
+            except Exception:
+                log.exception("route sweep")
+
+    def sweep_routes(self, now: Optional[float] = None) -> list:
+        """Delete stored routes (``<data>/routes/sha256``) that no event refers to (any status:
+        results stay with their event) and whose file is older than Policy.route_keep_days.
+        The age keeps a route just uploaded for an event being created. Returns the
+        fingerprints deleted."""
+        days = self.policy.route_keep_days
+        if not days or days <= 0 or not self.route_blobs.dir.is_dir():
+            return []
+        now = self.clock() if now is None else now
+        used = {ev.route_hash for ev in self.store.list(now=now) if ev.route_hash}
+        used |= {ev.route_hash for ev in self._pending.values() if ev.route_hash}
+        gone = []
+        for p in self.route_blobs.dir.glob("*.json"):
+            fp = "sha256:" + p.stem
+            try:
+                if fp in used or now - p.stat().st_mtime < days * 86400.0:
+                    continue
+                p.unlink()
+            except OSError:
+                continue
+            gone.append(fp)
+        if gone:
+            log.info("deleted %d stored route(s) no event uses (older than %g days)", len(gone), days)
+        return gone
 
     def _step(self, ev: Event, now: float) -> None:
         L = self._live.get(ev.id)
@@ -323,6 +367,43 @@ class RaceHub:
         self._broadcast(ev.id, {"type": "field", "riders": L.engine.field()})
         L.next_broadcast = now
         self._tick(L, now)
+        if self.auth.kind == "accounts" and any(s.credential for s in self._subs.get(ev.id, ())):
+            try:
+                L.recheck = asyncio.get_running_loop().create_task(self._recheck_riders(ev.id))
+            except RuntimeError:          # no event loop (a test stepping the hub by hand)
+                pass
+
+    async def _recheck_riders(self, eid: str) -> list:
+        """At the gun, on an accounts server: ask the accounts service again (not its cache)
+        about every connected rider's sign-in. A disabled (or signed out) account, or one
+        that is banned now, is withdrawn (DNF) and dropped. Returns the riders refused; when
+        the service can't be asked they race on (logged)."""
+        refused = []
+        for s in [x for x in self._subs.get(eid, ()) if x.rider_id and x.credential]:
+            try:
+                ident = await self.identify({"auth": s.credential}, fresh=True)
+                ok = ident is not None and ident.id == s.rider_id
+            except RaceError as e:
+                if e.status == 503:
+                    log.warning("race %s: rider %s not checked again at the start (%s)", eid, s.rider_id, e.message)
+                    continue
+                ok = False
+            if ok:
+                continue
+            refused.append(s.rider_id)
+            log.info("race %s: rider %s withdrawn at the start: the account is no longer active", eid, s.rider_id)
+            try:
+                self._withdraw(self._event(eid, hidden_ok=True), s.rider_id)
+            except RaceError:
+                pass
+            self._deliver(eid, s, {"type": "error", "message": "your account can't race on this server"})
+            self._drop(eid, s)
+            if s.on_refused is not None:
+                try:
+                    s.on_refused()
+                except Exception:
+                    pass
+        return refused
 
     def _tick(self, L: _Live, now: float) -> None:
         eng, ev = L.engine, L.event
@@ -499,14 +580,15 @@ class RaceHub:
         return True
 
     # ---- who is who ----------------------------------------------------------------------
-    async def identify(self, request_or_hello: Any) -> Optional[Identity]:
+    async def identify(self, request_or_hello: Any, fresh: bool = False) -> Optional[Identity]:
         """The Identity the request's bearer credential proves, None when it carries none.
         RaceError 401 for a credential that is not valid here, 503 when the accounts service
-        can't be asked, 403 for a banned rider."""
+        can't be asked, 403 for a banned rider. ``fresh``: not from the accounts cache."""
         if not bearer(request_or_hello):
             return None
         try:
-            ident = await self.auth.authenticate(request_or_hello)
+            ident = await (self.auth.authenticate(request_or_hello, fresh=True) if fresh   # not every
+                           else self.auth.authenticate(request_or_hello))               # authenticator caches
         except AuthUnavailable as e:
             raise RaceError(503, f"this race server can't check sign-ins right now ({e})") from None
         if ident is None:
@@ -1203,7 +1285,9 @@ class RaceHub:
     def subscribe(self, eid: str, send: Send, rider_id: Optional[str] = None,
                   token: Optional[str] = None, on_replaced: Optional[Callable[[], None]] = None, *,
                   route_hash: Optional[str] = None,
-                  on_route_changed: Optional[Callable[[], None]] = None) -> Callable[[], None]:
+                  on_route_changed: Optional[Callable[[], None]] = None,
+                  credential: str = "", on_refused: Optional[Callable[[], None]] = None,
+                  client: str = "") -> Callable[[], None]:
         """Follow an event's live messages: immediately "welcome", then "field" (if the
         waiting room is open), then every "field" / "tick" / "results" / "cancelled" (see
         docs/racing.md, "Websocket"). With rider_id+token the subscriber also speaks for
@@ -1214,9 +1298,13 @@ class RaceHub:
 
         A rider's ``route_hash`` (the fingerprint of the road their openride rides) must be
         the event's: else RaceError 412 (websocket WS_ROUTE_MISMATCH). None (an openride
-        from before fingerprints) or an event without route_hash: not checked, logged.
+        from before fingerprints) or an event without route_hash: not checked, logged with
+        ``client`` (the hello's openride version), or with ``require_route_hash`` a missing
+        one is refused (412).
         Spectators are not checked. If the event's road changes later, the rider gets an
-        "error", is dropped and ``on_route_changed`` is called."""
+        "error", is dropped and ``on_route_changed`` is called. ``credential`` (an accounts
+        server, from the hello) is checked again at the gun: an account no longer active is
+        withdrawn (DNF), gets an "error", is dropped and ``on_refused`` is called."""
         ev, now = self._event(eid), self.clock()
         if rider_id is not None:
             self._entrant(ev, rider_id, token)
@@ -1226,9 +1314,15 @@ class RaceHub:
                 log.info("event %s: rider %s refused, route %s is not the event's %s", ev.id, rider_id,
                          route_hash, ev.route_hash)
                 raise RaceError(412, ROUTE_MISMATCH)
+            if ev.route_hash and not route_hash and self.require_route_hash:
+                log.info("event %s: rider %s refused: no route fingerprint (openride %s)", ev.id, rider_id,
+                         client or "unknown: sent no version")
+                raise RaceError(412, "This race server needs a newer openride (one that checks the "
+                                     "race's route): update openride and join again")
             if not (ev.route_hash and route_hash):
-                log.info("event %s: rider %s joined without a route check (%s)", ev.id, rider_id,
-                         "old event" if not ev.route_hash else "old openride")
+                log.info("event %s: rider %s joined without a route check (%s, openride %s)", ev.id, rider_id,
+                         "old event" if not ev.route_hash else "no route_hash in the hello",
+                         client or "unknown: sent no version")
             for old in [x for x in self._subs.get(ev.id, ()) if x.rider_id == rider_id]:
                 self._deliver(ev.id, old, {"type": "error", "message": "connected again from another openride"})
                 self._drop(ev.id, old)
@@ -1242,7 +1336,8 @@ class RaceHub:
             if not subs:
                 del self._subs[ev.id]
             raise RaceError(429, "too many riders and spectators on this event")
-        s = _Sub(send, rider_id, on_replaced, route_hash if rider_id else None, on_route_changed)
+        s = _Sub(send, rider_id, on_replaced, route_hash if rider_id else None, on_route_changed,
+                 credential if rider_id else "", on_refused)
         subs.append(s)
         L = self._live.get(ev.id)
         eng = L and (L.engine or L.preview)
@@ -1569,6 +1664,25 @@ class RaceHub:
                     await ws.send_str(json.dumps(m, separators=(",", ":")))
 
             eid, rid = hello["event_id"], hello["rider_id"]
+            credential = ""
+            if rid is not None and self.auth.kind == "accounts":
+                # a rider's sign-in is asked again on every hello (not from the cache): a
+                # disabled account can't come back to a race. Older openrides send none.
+                credential = bearer(hello)
+                if credential:
+                    try:
+                        ident = await self.identify(hello, fresh=True)
+                    except RaceError as e:
+                        if e.status != 503:
+                            await refuse(P.WS_BAD_TOKEN, e.message)
+                            return ws
+                        log.warning("event %s: rider %s's sign-in not checked (%s)", eid, rid, e.message)
+                    else:
+                        if ident is None or ident.id != rid:
+                            await refuse(P.WS_BAD_TOKEN, "that sign-in is not this rider's")
+                            return ws
+                else:
+                    log.info("event %s: rider %s connected without their sign-in (older openride)", eid, rid)
             try:
                 unsubscribe = self.subscribe(
                     eid, send, rid, hello["token"],
@@ -1576,7 +1690,10 @@ class RaceHub:
                         ws.close(code=P.WS_REPLACED, message=b"connected again from another openride")),
                     route_hash=hello.get("route_hash"),
                     on_route_changed=lambda: asyncio.ensure_future(
-                        ws.close(code=P.WS_ROUTE_MISMATCH, message=b"the race's route changed")))
+                        ws.close(code=P.WS_ROUTE_MISMATCH, message=b"the race's route changed")),
+                    credential=credential, client=hello["client"],
+                    on_refused=lambda: asyncio.ensure_future(
+                        ws.close(code=P.WS_BAD_TOKEN, message=b"your account can't race on this server")))
             except RaceError as e:
                 code = {404: P.WS_NO_EVENT, 403: P.WS_BAD_TOKEN, 412: P.WS_ROUTE_MISMATCH}.get(e.status, 1013)
                 if e.status == 404 and rid is not None and "signed" in e.message:
@@ -1637,13 +1754,15 @@ def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[
                     profile_store: str = "json", create_key: str = "", trust_proxy: bool = False,
                     auth: str = "rider-key", accounts_url: str = "", introspect_key: str = "",
                     config_path: Optional[Path] = None, organisers: Optional[list] = None,
-                    admin_key: str = "", admins: Optional[list] = None, public_url: str = "") -> None:
+                    admin_key: str = "", admins: Optional[list] = None, public_url: str = "",
+                    require_route_hash: bool = False) -> None:
     """``openride race-server``: data_dir defaults to config.home()/"race-server";
     profile_store as profiles.load_store (with home = data_dir). ``auth``: "rider-key" or
     "accounts" (with ``accounts_url`` and ``introspect_key``). ``config_path``: a JSON file
     of policy.Policy settings; ``organisers`` are added to its list. The admin pages
     (admin.py): ``admin_key`` (rider-key servers) or ``admins`` (account ids, accounts
-    servers, with ``public_url``)."""
+    servers, with ``public_url``). ``require_route_hash``: refuse riders whose openride sends
+    no route fingerprint (RaceHub)."""
     from aiohttp import web
     from .. import config
     from .auth import make_authenticator
@@ -1654,11 +1773,14 @@ def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[
     policy.organisers = list(dict.fromkeys(policy.organisers + list(organisers or [])))
     authn = make_authenticator(auth, data_dir, accounts_url, introspect_key)
     hub = RaceHub(data_dir, load_store(profile_store, home=data_dir), create_key=create_key,
-                  trust_proxy=trust_proxy, auth=authn, policy=policy, accounts_url=accounts_url)
+                  trust_proxy=trust_proxy, auth=authn, policy=policy, accounts_url=accounts_url,
+                  require_route_hash=require_route_hash)
     from .admin import RaceAdmin
     admin = RaceAdmin(hub, key=admin_key if auth != "accounts" else "", admins=admins or [], public_url=public_url)
     print(f"openride race server on {host}:{port}, data in {data_dir}  (put it behind HTTPS: see the README)")
     print(f"  riders identify with {'openride accounts at ' + accounts_url if auth == 'accounts' else 'rider keys'}")
+    if require_route_hash:
+        print("  riders' openrides must send the route fingerprint (--require-route-hash)")
     if not create_key and not policy.organisers:
         print("  nobody can add public calendar events: pass --create-key or --organiser (riders can still "
               "make private rides)")

@@ -25,7 +25,8 @@ Targets (``PacerSpec.kind``, with ``value``):
 Modes: ``strict`` holds the target whatever you do; ``wait`` (wait for me) eases off as it
 gets more than half of ``wait_s`` seconds ahead (the time you need to reach it at your
 speed) and never gets more than ``wait_s`` ahead. With ``draft`` on, riding within a few
-metres behind the pacer saves the same air drag as in races (``group.draft_saving``).
+metres behind the pacer saves the same air drag as in races (``group.draft_saving``), and a
+pacer that waits for you drafts behind you the same way once you are ahead of it.
 
 Gaps: ``gap_s`` is how long ago the pacer was where you are now (positive: you are behind,
 as for a ghost), or, once you are ahead, minus how long ago you were where it is now.
@@ -40,6 +41,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional, Sequence
 
+from .group import draft_saving
 from .physics import BikeModel
 from .race.bots import CDA as BOT_CDA, CRR as BOT_CRR, BotBrain, BotContext
 
@@ -80,6 +82,7 @@ class PacerSpec:
     power: str = "constant"       # finish: constant | variable
     ref: str = ""                 # profile id | activity id | "best" | workout id
     id: str = "p1"
+    kit_auto: bool = False        # no kit chosen: a profile pacer wears that rider's kit
 
     def to_dict(self) -> dict:
         return {"id": self.id, "kind": self.kind, "value": self.value, "name": self.name,
@@ -117,6 +120,7 @@ def clean_spec(d, index: int = 0) -> PacerSpec:
         raise PacerError(f"pacer {kind}: value must be a number") from None
     if not math.isfinite(value) or not lo <= value <= hi:
         raise PacerError(f"pacer {kind}: value must be between {lo:g} and {hi:g}")
+    kit_auto = not d.get("kit")
     kit = d.get("kit") or KITS[index % len(KITS)]
     if not (isinstance(kit, (list, tuple)) and len(kit) == 2 and all(isinstance(c, str) and COLOUR.match(c) for c in kit)):
         raise PacerError("pacer: kit is two #rrggbb colours")
@@ -143,7 +147,8 @@ def clean_spec(d, index: int = 0) -> PacerSpec:
         pid = f"p{index + 1}"
     return PacerSpec(kind=kind, value=value, name=name, kit=(kit[0], kit[1]), mode=mode,
                      wait_s=max(5.0, min(120.0, wait_s if math.isfinite(wait_s) else 20.0)),
-                     draft=bool(d.get("draft")), power=power, ref=ref, id=pid)
+                     draft=bool(d.get("draft")), power=power, ref=ref, id=pid,
+                     kit_auto=kit_auto)
 
 
 def clean_specs(items) -> list:
@@ -311,6 +316,8 @@ class Pacer:
         self.spec = spec
         self.bike = bike
         self.base_crr = bike.crr
+        self.base_cda = bike.cda
+        self.draft = 0.0                  # air drag it saves behind you (a waiting pacer)
         self.ftp_w = ftp_w
         self.weight_kg = weight_kg
         self.plan, self.ghost, self.brain, self.course, self.workout = plan, ghost, brain, course, workout
@@ -404,6 +411,11 @@ class Pacer:
         self.waiting = ease < 0.999
         crr_at = ctx.get("crr_at")
         self.bike.crr = self.base_crr * (crr_at(self.distance) if crr_at else 1.0)
+        # a pacer that waits for you rides on your wheel when you are just ahead (drafting on)
+        behind_m = rider_d - self.distance
+        self.draft = (draft_saving([behind_m]) if self.spec.mode == "wait" and self.spec.draft
+                      and 0.0 < behind_m < DRAFT_RANGE_M else 0.0)
+        self.bike.cda = self.base_cda * (1.0 - self.draft)
         k = self.spec.kind
         if k == "speed":
             v = self.spec.value / 3.6 * self.scale * (ease if ease < 1 else 1.0)
@@ -543,6 +555,8 @@ def make_pacer(spec: PacerSpec, *, route, settings, end_d: Optional[float], star
         if prof is None:
             raise PacerError(f"pacer: no rider profile {spec.ref!r}")
         bike = BikeModel(mass_kg=prof.weight_kg + prof.bike_weight_kg, cda=BOT_CDA, crr=BOT_CRR)
+        if spec.kit_auto and prof.kit:            # their own kit unless you chose colours
+            spec.kit = (prof.kit[0], prof.kit[1])
         brain = BotBrain(prof, spec.value / 100.0, random.Random(f"pacer:{prof.id}:{seed}"))
         lab = f"{prof.name} {prof.wkg:.1f} W/kg" + ("" if spec.value == 100 else f" {spec.value:.0f}%")
         return Pacer(spec, bike, brain=brain, course=course_histogram(route, start_d, finish), label=lab,

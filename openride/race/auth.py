@@ -134,7 +134,7 @@ class RiderKeyAuth:
             return Identity(str(rid), "", False)
         return None
 
-    async def authenticate(self, request_or_hello: Any) -> Optional[Identity]:
+    async def authenticate(self, request_or_hello: Any, fresh: bool = False) -> Optional[Identity]:
         return self.lookup(bearer(request_or_hello))
 
     async def close(self) -> None:
@@ -145,7 +145,8 @@ class AccountsAuth:
     """openride accounts app tokens, checked with the accounts service's introspection."""
 
     kind = "accounts"
-    OK_TTL_S = 60.0
+    OK_TTL_S = 30.0                # a disabled account is refused by new requests this soon ...
+                                   # ... and at once on a hello or at the gun (fresh=True)
     BAD_TTL_S = 10.0
     MAX_CACHE = 50_000
 
@@ -182,13 +183,15 @@ class AccountsAuth:
             return None
         return Identity(aid, name, bool(d.get("verified")))
 
-    async def authenticate(self, request_or_hello: Any) -> Optional[Identity]:
+    async def authenticate(self, request_or_hello: Any, fresh: bool = False) -> Optional[Identity]:
+        """``fresh``: ask the accounts service even when a good answer is cached (a disabled
+        account answers inactive), for a race hello and at the start of a race."""
         token = bearer(request_or_hello)
         if not token:
             return None
         h, now = _sha(token), self.clock()
         got = self._cache.get(h)
-        if got is not None and got[0] > now:
+        if got is not None and got[0] > now and not (fresh and got[1] is not None):
             return got[1]
         ident = await self._ask(token)        # AuthUnavailable is not cached
         if len(self._cache) >= self.MAX_CACHE:

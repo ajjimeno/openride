@@ -565,3 +565,49 @@ def test_organiser_removes_or_bans_from_the_events_tab(tmp_path, monkeypatch):
             await ctl.close()
             await srv.close()
     asyncio.run(go())
+
+
+def test_sessions_survive_a_restart(hub, tmp_path):
+    """Sessions are kept hashed in <data>/admin_sessions.json: a restart keeps admins signed
+    in, a new admin key or an expired session does not."""
+    import os
+    import stat
+
+    def restart(key=KEY):
+        h = RaceHub(hub.dir, JsonProfileStore(tmp_path / "profiles.json"), clock=hub.clock,
+                    create_key="ck-secret-key", policy=Policy(organisers=["acct-9"]))
+        RaceAdmin(h, key=key, clock=h.clock)
+        return h
+
+    async def go():
+        async with Admin(hub) as a:
+            await a.sign_in()
+            assert (await a.c.get("/admin")).status == 200
+            cookies = {k: v.value for k, v in a.c.session.cookie_jar.filter_cookies(a.c.make_url("/admin")).items()}
+            csrf = await a.csrf()
+        path = hub.dir / adminmod.SESSIONS_FILE
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        raw = path.read_text()
+        assert cookies["openride_race_admin"] not in raw and KEY not in raw
+        assert adminmod._sha(cookies["openride_race_admin"]) in raw
+
+        async def page(h):
+            async with Admin(h) as b:
+                b.c.session.cookie_jar.update_cookies(cookies)
+                r = await b.c.get("/admin", allow_redirects=False)
+                return r.status, (await b.csrf() if r.status == 200 else None)
+        status, csrf2 = await page(restart())
+        assert status == 200 and csrf2 == csrf                 # same session, same form token
+        assert (await page(restart(key=KEY + "-new")))[0] == 303   # a new key signs everyone out ...
+        assert (await page(restart()))[0] == 303                 # ... for good
+        # an expired session is not loaded
+        async with Admin(hub) as a:
+            await a.sign_in()
+            cookies = {k: v.value for k, v in a.c.session.cookie_jar.filter_cookies(a.c.make_url("/admin")).items()}
+        hub.clock.t += adminmod.SESSION_TTL_S + 1
+        h = restart()
+        assert h.admin._sessions == {}
+        # a damaged file: nobody is signed in, nothing breaks
+        path.write_text("{not json")
+        assert restart().admin._sessions == {}
+    asyncio.run(go())

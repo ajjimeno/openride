@@ -527,7 +527,10 @@ def test_cli_race_server(monkeypatch, tmp_path):
     assert a == ("0.0.0.0", 9000, tmp_path, "json", "envkey", True)
     assert k == {"auth": "accounts", "accounts_url": "https://acc.example", "introspect_key": "ik",
                  "config_path": None, "organisers": ["acct-1", "acct-2"], "admin_key": "", "admins": ["acct-1"],
-                 "public_url": "https://race.example"}
+                 "public_url": "https://race.example", "require_route_hash": False}
+    seen.clear()
+    cli.main(["race-server", "--data", str(tmp_path), "--require-route-hash"])
+    assert seen["args"][1]["require_route_hash"] is True
 
 
 # -------------------------------------------------------------- review fixes --
