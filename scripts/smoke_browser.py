@@ -956,7 +956,7 @@ async def i18n_step(b: Browser, shots: Path | None) -> None:
     # and back to English
     await b.js(set_lang % "'en'")
     await b.until("document.documentElement.lang === 'en' && document.querySelector('nav [data-tab=routes]').textContent.includes("
-                  f"{json.dumps(en['menu.tab.routes'])})", 15, "the page back in English")
+                  f"{json.dumps(en['menu.routes'])})", 15, "the page back in English")
     print(f"  languages: switched to Español without reloading ({len(nav)} tabs, workout editor, HUD, summary), and back")
 async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: int) -> None:
     """Download a backup in the UI, restore it into a fresh openride, see the rides and routes."""

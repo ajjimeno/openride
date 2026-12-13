@@ -76,7 +76,7 @@ export function initMotivation({ app, toast, esc }) {
   const badge = (look) => (on ? badgeHtml(look) : '');
 
   // ------------------------------------------------------------------ the box --
-  const goalRing = (i, size) => ring(i.pct, esc(metricLabel(i.metric, i.label)), `${num(i.value)} / ${num(i.target)} ${i.unit}`, size);
+  const goalRing = (i, size = 64) => ring(i.pct, esc(metricLabel(i.metric, i.label)), `${num(i.value)} / ${num(i.target)} ${i.unit}`, size);
   const unlockText = (u) => `${esc(lookValue(u.key, u.value))} (${unlockKind(u.key)})`;
   function goalsHtml() {
     const g = data.goals, pr = data.progress, M = data.metrics;
@@ -84,7 +84,7 @@ export function initMotivation({ app, toast, esc }) {
       const p = pr[k];
       if (!p) return '';
       return `<div class="mot-period"><h4>${title} <small class="hint">${fmtDate(p.start)} – ${fmtDate(p.end)}</small></h4>
-        <div class="mot-rings">${p.items.map(goalRing).join('')}</div></div>`;
+        <div class="mot-rings">${p.items.map(i => goalRing(i)).join('')}</div></div>`;
     };
     const st = data.streak || {};
     const streak = g.week && Object.keys(g.week).length
