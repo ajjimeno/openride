@@ -20,3 +20,4 @@ type: fixed
 - Escape closes dialogs, keyboard focus stays inside them, and in a race Escape over a dialog no longer moves the camera.
 - The HUD status line shows device states instead of old readings, and starting a ride with no trainer warns you.
 - On 1024×600 tablets the control bar no longer covers the elevation profile.
+- Backup & restore: the file picker no longer resets while the panel refreshes, so a picked backup file is never lost.
