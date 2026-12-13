@@ -22,7 +22,7 @@ from . import account as accounts
 from . import builder
 from . import companion as companions
 from . import config, places
-from .ble.devices import EFFORT_MAX, EFFORT_MIN, DeviceManager, scan
+from .ble.devices import EFFORT_MAX, EFFORT_MIN, ROLES, DeviceManager
 from . import ghost as ghosts
 from . import group as groups
 from . import osm
@@ -64,6 +64,7 @@ class App:
         self.devices = DeviceManager()
         self.devices.on_change = self._devices_changed
         self.devices.on_button = self.on_button
+        self._configure_devices()
         self.buttons = ButtonMapper(self.settings.controller_buttons)
         self.session: Optional[RideSession] = None
         self.sockets: set[web.WebSocketResponse] = set()
@@ -90,6 +91,10 @@ class App:
         self._race_waits: set[asyncio.Task] = set()       # fetching results of races we left
 
     # ------------------------------------------------------------ helpers --
+    def _configure_devices(self) -> None:
+        s = self.settings
+        self.devices.configure(s.power_source, s.rider_weight_kg, s.bike_weight_kg)
+
     def _devices_changed(self) -> None:
         self._dev_dirty = True
 
@@ -181,7 +186,7 @@ class App:
             try:
                 if self._dev_dirty:
                     self._dev_dirty = False
-                    await self.broadcast({"type": "devices", "devices": self.devices.info()})
+                    await self.broadcast({"type": "devices", "devices": self.devices.info(), "ant": self.devices.ant_status()})
                 if self.lan:
                     self.hub.update(self.me())
                 ctl = self.race_ctl
@@ -213,10 +218,13 @@ class App:
             await self.devices.connect("trainer", "sim", ftp=s.ftp_w)
             await self.devices.connect("hr", "sim", ftp=s.ftp_w)
             return
-        for role, addr in (("trainer", s.trainer_address), ("hr", s.hr_address), ("power", s.power_address),
-                           ("controls", s.controls_address), ("controls2", s.controls2_address)):
+        for role in ROLES:
+            addr = getattr(s, role + "_address", "")
             if addr:
-                await self.devices.connect(role, addr, ftp=s.ftp_w)
+                try:
+                    await self.devices.connect(role, addr, ftp=s.ftp_w)
+                except ValueError as e:     # a hand-edited settings.json
+                    log.warning("%s %s: %s", role, addr, e)
 
     def import_route(self, data: bytes, name: str = "", fallback_name: str = "") -> dict:
         sampler = DemSampler(self.tiles)
@@ -357,6 +365,7 @@ class App:
             data["look"] = self.motivation.enforce_look(data["look"], self.settings.look)
         self.settings.update(data)
         self.settings.save()
+        self._configure_devices()
         return web.json_response(self.settings.to_dict())
 
     async def list_activities(self, request):
@@ -1066,22 +1075,25 @@ class App:
         elif op == "skip" and s:
             s.skip_segment()
         elif op == "scan":
-            try:
-                found = await scan(float(c.get("timeout", 8)))
-            except Exception as e:
-                return {"type": "scan", "devices": [], "error": f"Bluetooth unavailable: {e}"}
-            return {"type": "scan", "devices": found}
+            return {"type": "scan", **await self.devices.scan(float(c.get("timeout", 8)))}
         elif op == "connect":
             role, addr = c["role"], c["address"]
+            if role not in ROLES:
+                return None
             if role in ("controls", "controls2") and addr != "sim":
                 role = self.devices.controller_slot(addr)
-            await self.devices.connect(role, addr, c.get("name", ""), ftp=self.settings.ftp_w)
+            try:
+                await self.devices.connect(role, addr, c.get("name", ""), ftp=self.settings.ftp_w)
+            except ValueError as e:
+                return {"type": "error", "message": str(e)}
             if addr != "sim":
                 setattr(self.settings, role + "_address", addr)
                 self.settings.save()
         elif op == "disconnect":
             await self.devices.disconnect(c["role"])
         elif op == "forget":
+            if c["role"] not in ROLES:
+                return None
             await self.devices.disconnect(c["role"])
             setattr(self.settings, c["role"] + "_address", "")
             self.settings.save()
