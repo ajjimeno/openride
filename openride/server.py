@@ -43,6 +43,7 @@ from .route import (ROUTE_HASH, Route, RouteError, RouteStore, build_route, out_
 from . import upload as uploads
 from .segments import find_climbs
 from .session import RideSession, update_race_summary
+from .track import api as track_api
 from .tiles import BING_SOURCE, CesiumBing, DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
 from . import workout_editor, workout_formats
@@ -1155,6 +1156,10 @@ class App:
         op = c.get("cmd")
         s = self.session
         log.debug("ws command %s (session %s)", op, s.state if s else None)
+        if op == "start_track":         # a ride on the velodrome (openride/track/)
+            return await track_api.start(self, c)
+        if op == "track" and s:
+            return track_api.command(s, c)
         if op == "start_route":
             if getattr(self, "backup", None) is not None and self.backup.restoring:
                 return {"type": "error", "message": "A restore is running: try again in a moment"}
@@ -1487,6 +1492,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/race/events/{id}/ban", core.race_ban)
     core.training = training_api.add_routes(r, core)     # optional training & progress
     core.motivation = motivation_api.add_routes(r, core)  # goals & achievements (motivation.py)
+    track_api.add_routes(r, core)                         # track mode (openride/track/)
     r.add_get("/api/account", core.account_status)
     r.add_post("/api/account/profile", core.account_profile)
     r.add_get("/api/account/connect", core.account_connect)

@@ -1689,11 +1689,16 @@ export class World {
     }
   }
 
+  // Another scene drawn instead of the route's (track-view.js: the velodrome): its frame(dt)
+  // draws with this renderer and camera. null gives the view back to the route.
+  setOverride(o) { this.override = o || null; this.camPos = null; }
+
   setPreview(on) { this.preview = on; if (on) { this.dist = 0; this.targetDist = 0; this.speed = 0; this.braking = false; } }
   cycleCamera() { this.cameraMode = (this.cameraMode + 1) % 4; }
 
   frame() {
     const dt = Math.min(0.1, this.clock.getDelta());
+    if (this.override) { this.override.frame(dt); return; }
     if (this.geo) {
       // last frame's view, for the other riders' level of detail (the camera moves little in a frame)
       this.lodFrustum.setFromProjectionMatrix(_lodM.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));

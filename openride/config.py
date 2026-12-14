@@ -277,6 +277,10 @@ class Settings:
     auto_backup_dir: str = ""
     auto_backup_keep: int = 4
 
+    # Track mode (openride/track/): the track bike (CdA, Crr, inertia, weight) and the last
+    # gear and options per event; cleaned by openride/track/api.py when read
+    track: dict = field(default_factory=dict)
+
     # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
     # set (the app then fills it from the jersey colours it used to keep in the browser).
     look: dict = field(default_factory=dict)
