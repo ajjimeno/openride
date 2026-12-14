@@ -4,6 +4,14 @@ It is stored in settings.json (``look``) and shared with the other riders in a g
 it is validated strictly wherever it comes in: only known keys, colours as ``#rrggbb``, choices
 from fixed lists, numbers in range. Anything else falls back to the default. The browser
 mirrors this in ``openride/web/look.js`` (normalizeLook).
+
+The track look (``track``, track mode) sits in its own sub-object: the skinsuit's sleeves, the
+track helmets' colour, a visor, overshoes, and the helmet and wheels for timed events and for
+bunch rides (behind the derny, free rides). The skinsuit takes the jersey's colours and design,
+the track bike the frame colour, finish and bar tape, so they are not repeated here. A look
+without ``track`` (older ones) gets defaults from the road look's colours; an older openride
+drops the key it does not know, so the look stays compatible both ways. The browser mirrors it
+in ``openride/web/track-kit.js`` (normalizeTrack).
 """
 from __future__ import annotations
 
@@ -26,6 +34,13 @@ HELMET_DESIGNS = ("classic", "stripe", "checker", "dots", "gold")
 FINISHES = ("gloss", "matte", "pearl", "chrome", "gold")
 BADGES = ("", "first", "century", "everest", "climber", "podium", "winner", "streak", "power", "globe")
 HEIGHT_MIN, HEIGHT_MAX = 1.5, 2.05
+# track mode (track-kit.js): skinsuit sleeves, overshoes, helmets, wheel sets (front + rear)
+TRACK_SUITS = ("short", "long")
+OVERSHOES = ("none", "matched", "white", "black")
+TRACK_HELMETS = ("aero", "road")
+TRACK_WHEELS = ("disc", "disc_deep", "deep", "spoked")      # tri-spoke + disc, deep + disc, deep pair, spoked pair
+TRACK_GROUPS = {"timed": {"helmet": "aero", "wheels": "disc"},       # pursuit, kilo, hour, flying 200, 500 m
+                "bunch": {"helmet": "road", "wheels": "spoked"}}     # derny, free ride
 
 DEFAULT_LOOK = {
     "jersey": {"pattern": "panels", "colors": ["#ff6a13", "#1d3557", "#ffffff"], "number": 0, "name": ""},
@@ -68,6 +83,27 @@ def _num(v: Any, lo: float, hi: float, default: float) -> float:
     return min(hi, max(lo, f))
 
 
+def default_track(helmet_color: str = "#f4f4f4") -> dict:
+    """The track look of a look that has none: the road helmet's colour, short sleeves, the
+    usual equipment per event type."""
+    return {"suit": "short", "helmet_color": helmet_color, "visor": False, "overshoes": "none",
+            **{g: dict(v) for g, v in TRACK_GROUPS.items()}}
+
+
+def clean_track(d: Any, helmet_color: str = "#f4f4f4") -> dict:
+    """A complete, valid track look; ``helmet_color`` is the (clean) road helmet's colour."""
+    t, D = _obj(d), default_track(helmet_color)
+    out = {"suit": _pick(t.get("suit"), TRACK_SUITS, D["suit"]),
+           "helmet_color": _col(t.get("helmet_color"), D["helmet_color"]),
+           "visor": t.get("visor") is True,
+           "overshoes": _pick(t.get("overshoes"), OVERSHOES, D["overshoes"])}
+    for g in TRACK_GROUPS:
+        o = _obj(t.get(g))
+        out[g] = {"helmet": _pick(o.get("helmet"), TRACK_HELMETS, D[g]["helmet"]),
+                  "wheels": _pick(o.get("wheels"), TRACK_WHEELS, D[g]["wheels"])}
+    return out
+
+
 def clean_look(d: Any) -> dict:
     """A complete, valid look from anything: unknown keys dropped, bad values defaulted."""
     L, D = _obj(d), DEFAULT_LOOK
@@ -91,6 +127,7 @@ def clean_look(d: Any) -> dict:
         "bike": {"frame": _col(k.get("frame"), D["bike"]["frame"]), "wheels": _pick(k.get("wheels"), WHEELS, D["bike"]["wheels"]),
                  "tape": _col(k.get("tape"), D["bike"]["tape"])},
     }
+    out["track"] = clean_track(L.get("track"), out["helmet"]["color"])
     # the optional extras: present only when not the plain default
     if (design := _pick(h.get("design"), HELMET_DESIGNS, "classic")) != "classic":
         out["helmet"]["design"] = design
@@ -99,3 +136,6 @@ def clean_look(d: Any) -> dict:
     if (badge := _pick(L.get("badge"), BADGES, "")):
         out["badge"] = badge
     return out
+
+
+DEFAULT_LOOK["track"] = default_track(DEFAULT_LOOK["helmet"]["color"])

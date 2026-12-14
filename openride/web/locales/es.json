@@ -908,6 +908,26 @@
         "streak": "racha",
         "power": "potencia",
         "globe": "mundo"
+      },
+      "track_suit": {
+        "short": "manga corta",
+        "long": "manga larga"
+      },
+      "track_overshoes": {
+        "none": "ninguno",
+        "matched": "a juego",
+        "white": "blanco",
+        "black": "negro"
+      },
+      "track_helmet": {
+        "aero": "aero (cola larga)",
+        "road": "de carretera"
+      },
+      "track_wheels": {
+        "disc": "lenticular + tres radios",
+        "disc_deep": "lenticular + perfil alto",
+        "deep": "par de perfil alto",
+        "spoked": "par de radios"
       }
     },
     "badges": {
@@ -920,6 +940,22 @@
       "streak": "12 semanas seguidas rodando",
       "power": "4 W/kg durante 20 minutos",
       "globe": "La vuelta al mundo: {dist}"
+    },
+    "mode": {
+      "road": "Carretera",
+      "track": "Pista"
+    },
+    "track": {
+      "suit": "Mono",
+      "helmet_color": "Color del casco",
+      "visor": "Visera en el casco aero",
+      "overshoes": "Cubrezapatillas",
+      "timed": "Pruebas cronometradas",
+      "timed_events": "persecución, kilómetro, hora, 200 m lanzados, 500 m",
+      "bunch": "En grupo",
+      "bunch_events": "tras moto, rodar libre",
+      "preview": "Vista previa",
+      "hint": "El mono usa los colores y el diseño de tu maillot; la bici de pista, el color, el acabado y la cinta de tu cuadro. El manillar va con la prueba: acoples aero para las persecuciones, el kilómetro y la hora; manillar de velocidad para los 200 m lanzados, los 500 m, el tras moto y el rodar libre."
     }
   },
   "race": {
@@ -2320,6 +2356,7 @@
       "workout": "Entrenamiento",
       "erg": "ERG (el rodillo mantiene la potencia del entrenamiento)",
       "hint": "En ERG el rodillo mantiene la potencia hagan lo que hagan tus piernas, así que el piñón fijo no puede atar tu cadencia a la velocidad: la cadencia que ves es la real y la velocidad sale de tu potencia. Sin ERG haces el entrenamiento a sensaciones con el piñón fijo."
-    }
+    },
+    "kit_hint": "Tu bici y equipación de pista (mono, casco, ruedas) van con la prueba: cámbialas en la pestaña Ciclista → Tu aspecto → Pista."
   }
 }

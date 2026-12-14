@@ -2,12 +2,19 @@
 /models route for an optional glTF rider."""
 import asyncio
 import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
 
 from aiohttp.test_utils import TestClient, TestServer
 
 import openride.server as server
 from openride import config, group
 from openride.look import DEFAULT_LOOK, clean_look
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_clean_look_defaults_and_keeps_good_values():
@@ -136,3 +143,74 @@ def test_me_shares_the_look(tmp_path, monkeypatch):
         core.settings.update({"look": {"skin": "tan"}})
         return group.clean(core.me())
     assert asyncio.run(go())["look"]["skin"] == "tan"
+
+
+# ------------------------------------------------------------------ the track look --
+def test_track_look_defaults_from_the_road_look():
+    """An older look (no ``track``) gets a track look from its road colours."""
+    old = {"jersey": {"colors": ["#1b4fa0", "#ffffff", "#e63946"]}, "helmet": {"color": "#223344", "shape": "road"}}
+    T = clean_look(old)["track"]
+    assert T == {"suit": "short", "helmet_color": "#223344", "visor": False, "overshoes": "none",
+                 "timed": {"helmet": "aero", "wheels": "disc"}, "bunch": {"helmet": "road", "wheels": "spoked"}}
+    assert DEFAULT_LOOK["track"]["helmet_color"] == DEFAULT_LOOK["helmet"]["color"]
+    assert clean_look({"track": None})["track"] == DEFAULT_LOOK["track"]
+
+
+def test_track_look_is_validated():
+    good = {"suit": "long", "helmet_color": "#ABCDEF", "visor": True, "overshoes": "matched",
+            "timed": {"helmet": "road", "wheels": "disc_deep"}, "bunch": {"helmet": "aero", "wheels": "deep"}}
+    L = clean_look({"track": good})
+    assert L["track"] == {**good, "helmet_color": "#abcdef"}
+    assert clean_look(L) == L                                         # idempotent
+    bad = {"suit": "none", "helmet_color": "url(x)", "visor": "yes", "overshoes": "<b>", "evil": 1,
+           "timed": {"helmet": "space", "wheels": "ultradeep", "x": 2}, "bunch": ["deep"]}
+    T = clean_look({"track": bad})["track"]
+    assert T == DEFAULT_LOOK["track"]
+    assert set(T) == {"suit", "helmet_color", "visor", "overshoes", "timed", "bunch"}
+    assert clean_look({"track": "big string"})["track"] == DEFAULT_LOOK["track"]
+
+
+def test_track_look_in_settings_and_group_rides(tmp_path, monkeypatch):
+    """Saved in settings.json and shared in group rides and races, cleaned like the rest; an
+    older openride (its clean_look keeps known keys only) simply drops ``track``."""
+    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    s = config.Settings.load()
+    s.update({"look": {"skin": "tan", "track": {"suit": "long", "overshoes": "white", "visor": "<x>"}}})
+    assert s.look["track"]["suit"] == "long" and s.look["track"]["visor"] is False
+    s.save()
+    assert config.Settings.load().look["track"]["overshoes"] == "white"
+    r = group.clean({"id": "abc", "name": "Ana", "look": {"track": {"timed": {"wheels": "deep"}, "junk": 1}, "skin": "tan"}})
+    assert r["look"]["track"]["timed"] == {"helmet": "aero", "wheels": "deep"} and "junk" not in r["look"]["track"]
+    assert r["look"]["skin"] == "tan"
+    # an older peer: only the keys it knows (its own DEFAULT_LOOK) survive; the road look is intact
+    legacy_keys = set(DEFAULT_LOOK) - {"track"}
+    legacy = {k: v for k, v in clean_look(r["look"]).items() if k in legacy_keys}
+    assert clean_look(legacy)["skin"] == "tan" and clean_look(legacy)["jersey"] == r["look"]["jersey"]
+
+
+def test_track_look_keeps_unlockables(tmp_path, monkeypatch):
+    """The unlockables (ultradeep wheels and the rest) work as before with a track look."""
+    from openride import motivation
+    L = clean_look({"bike": {"wheels": "ultradeep", "finish": "chrome"}, "badge": "podium", "track": {"suit": "long"}})
+    assert L["bike"]["wheels"] == "ultradeep" and L["bike"]["finish"] == "chrome" and L["badge"] == "podium"
+    locked = motivation.enforce_look(L, clean_look({}), earned=[])
+    assert locked["bike"]["wheels"] == "deep" and locked["track"]["suit"] == "long"
+    assert motivation.enforce_look(L, clean_look({}), earned=list(motivation.BY_ID))["bike"]["wheels"] == "ultradeep"
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_track_kit_js_under_node_matches_look_py():
+    """track-kit.js (per-event equipment, defaults) under node, and look.js's normalizeLook
+    giving the same look as clean_look for the same inputs."""
+    cases = [{}, {"helmet": {"color": "#123456"}},
+             {"track": {"suit": "long", "visor": True, "overshoes": "black", "helmet_color": "#FFAA00",
+                        "timed": {"helmet": "road", "wheels": "deep"}, "bunch": {"helmet": "aero", "wheels": "disc_deep"}}},
+             {"track": {"suit": 3, "timed": "x", "bunch": {"wheels": "spoked", "helmet": "tt"}, "visor": 1}},
+             {"jersey": {"pattern": "sash", "colors": ["#ff0000"]}, "bike": {"wheels": "disc", "finish": "matte"}, "track": []}]
+    r = subprocess.run(["node", str(ROOT / "tests/js/track-kit.test.mjs")], input=json.dumps(cases), capture_output=True,
+                       text=True, timeout=60, encoding="utf-8")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "track kit: ok" in r.stderr
+    js = json.loads(r.stdout)
+    for case, got in zip(cases, js):
+        assert got == clean_look(case), case

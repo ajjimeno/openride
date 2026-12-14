@@ -122,6 +122,18 @@ tape. It is saved in `settings.json` as `look`, and in a group ride the others s
 you set yourself up (every value is checked: known keys only, colours as `#rrggbb`, choices
 from fixed lists).
 
+The **Road / Track** switch at the top of *Your look* shows your track look, which is kept
+separately (`look.track`): a one-piece skinsuit with short or long sleeves in your jersey's
+colours and design (no shorts line), the colour of your track helmets, a visor on the aero
+helmet and overshoes (none, matching, white or black). The track bike takes your frame colour,
+finish and bar tape. The helmet and wheels are chosen per kind of event: **timed events**
+(pursuits, kilo, hour, flying 200, 500 m) default to the long-tailed aero helmet and a rear
+disc with a tri-spoke front; **bunch** rides (derny, free ride) to your road helmet and a
+spoked pair. Wheels: disc + tri-spoke, disc + deep, a deep pair or a spoked pair. The
+preview shows a pursuit, a flying 200 or a derny ride. A look saved before this has no `track`:
+it gets these defaults, the helmet in your road helmet's colour. An older openride in a group
+ride ignores `track` and sees your road look.
+
 Riders far away are drawn with a simpler model, and the *tablet* and *low* graphics presets
 use a lighter rider up close too.
 
@@ -1187,6 +1199,19 @@ lights): no map tiles, no spectators.
 - **Riding**: you ride the black line; ← and → take you up and down the track (a longer lap
   higher up). The rider leans with the banking. C cycles the camera: chase, trackside, infield
   and the stands.
+- **The track bike and kit**: on the velodrome you ride a track bike: no brakes and no
+  gears, one chainring and one sprocket sized from the gear you picked, the chain running
+  straight, a steep frame with a short rear triangle and horizontal track ends. The bars and
+  the position come with the event: on the aero extensions, forearms on the pads, low and
+  narrow, for the pursuits, the kilo and the hour (out of the saddle for the standing start);
+  in the sprint drops for the flying 200 and the 500 m; behind the derny and on free rides in
+  the drops when it's fast and on the tops when it isn't. You wear your track look (Rider →
+  Your look → Track): the skinsuit, the helmet and wheels for timed or bunch events.
+- **The derny**: a small motorbike with a long, low frame, a little single-cylinder engine, a
+  tank between the driver's knees, wide swept-back bars, mudguards and the roller behind the
+  back wheel. The driver sits bolt upright in black leathers and an open helmet, feet on the
+  pegs, and now and then looks back at you. Far from the camera it is drawn with a simpler
+  model.
 - **A fixed gear**: pick the chainring and sprocket before the ride (44 to 66 × 12 to 18); the
   tab shows the development, the gear inches and the speed at 100, 120 and 140 rpm. There is no
   shifting and no coasting: the trainer resists as if the chain were on that gear (it works

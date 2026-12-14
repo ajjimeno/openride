@@ -31,6 +31,8 @@ sample GPX and workout through the HTTP API, then in Chrome:
     it from the waiting room through the gun, checks the leaderboard and the competitors in
     3D, sends a preset message, follows a bot, abandons, then watches the race as a
     spectator and leaves
+  * track mode: the velodrome behind the Track tab, the rider on the track bike (sprint drops
+    and a rear disc for a flying 200), then the derny pacing a workout with the rider behind it
   * route builder: draws a route with three points (straight lines: no routing service is
     contacted), undo / redo, saves it, rides it; then browses the famous-climb library
   * languages: switches to Español in the Rider tab (no reload), opens every tab, the workout
@@ -736,6 +738,10 @@ async def track_step(b: Browser, shots: Path | None) -> None:
     tr = await b.js("return window.openride.app.last.track;")
     assert tr["event"] == "f200" and tr["phase"] == "windup" and tr["laps"] == 4, tr      # 2.5 + 0.8 laps
     assert await b.js("return getComputedStyle(document.querySelector('#gear')).display === 'none' && !document.querySelector('#track-panel').classList.contains('hidden');")
+    # on the velodrome: the track bike, sprint drops and a rear disc for the flying 200
+    kit = await b.js("return window.openride.track.view.rider.userData.trackKit();")
+    assert kit and kit["event"] == "f200" and kit["bars"] == "drops" and kit["rear"] == "disc" and kit["chainring"] == tr["gear"]["chainring"], kit
+    assert await b.js("return !window.openride.world.rider.userData.trackKit();"), "the road rider on a track bike"
     if shots:
         # the chase camera with the rider leaning on the banking of the next bend
         await b.js("const w = window.openride.world; w.cameraMode = 0; window.openride.track.view.camPos = null;")
@@ -763,6 +769,8 @@ async def track_step(b: Browser, shots: Path | None) -> None:
                   " && getComputedStyle(document.querySelector('#wk-ergb')).display === 'none'", 60, "the derny pacing a workout")
     d = await b.js("return window.openride.app.last.track.derny;")
     assert d["target"] == "workout" and window_ok(d), d
+    kit = await b.js("return window.openride.track.view.rider.userData.trackKit();")
+    assert kit["group"] == "bunch" and kit["bars"] == "drops" and await b.js("return window.openride.track.view.dernyObj.userData.derny === true;"), kit
     if shots:     # the infield camera: the derny and you on its wheel, side on
         await b.js("const w = window.openride.world; w.cameraMode = 2; window.openride.track.view.camPos = null;")
         await asyncio.sleep(4)

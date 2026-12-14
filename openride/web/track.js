@@ -63,7 +63,15 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
   async function open() {
     if (!info && !(await load())) return;
     render();
-    if (!riding && ensureView()) { view.setPreview(true, startS(pick.event)); setView(true); }
+    if (!riding && ensureView()) { previewKit(); view.setPreview(true, startS(pick.event)); setView(true); }
+  }
+
+  // the track bike and kit for the chosen event and gear (track-kit.js), on the rider in 3D
+  const gearOf = (e) => ({ chainring: pick.gears[e][0], sprocket: pick.gears[e][1] });
+  function previewKit() {
+    if (!view || riding) return;
+    view.setLook(world.rider.userData.getLook());
+    view.setEvent(pick.event, gearOf(pick.event));
   }
 
   function close() {
@@ -172,6 +180,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
         <h3>${t(`track.event.${e}`)}${pbText(keyOf(e)) ? ` <small class="hint">${t('track.pb.yours', { best: pbText(keyOf(e)) })}</small>` : ''}</h3>
         <p class="hint">${t(`track.desc.${e}`)}</p>
         ${gearRow(e)}
+        <p class="hint">${t('track.kit_hint')}</p>
         <div class="tk-opts">${optionsRow(e)}</div>
         ${e !== 'derny' ? `<label class="check"><input type="checkbox" id="tk-vspb"${pick.vsPb ? ' checked' : ''}> ${t('track.vs_pb')}</label>` : ''}
         <div class="row"><button type="button" id="tk-go" class="primary big">${t('track.ride')}</button>
@@ -195,6 +204,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
     for (const id of ['#tk-d-target', '#tk-d-pmode']) if ($(id)) $(id).onchange = () => { readForm(); render(); };
     $('#tk-go').onclick = start;
     $('#tk-b-save').onclick = saveBike;
+    previewKit();
   }
 
   function readForm() {
@@ -269,6 +279,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
     mountPanel();
     if (ensureView()) {
       view.setLook(world.rider.userData.getLook());
+      view.setEvent(e, gearOf(e));
       view.setPreview(false);
       view.me.pos = null;
       setView(true);
