@@ -1556,7 +1556,8 @@
     "activities": "Actividades",
     "progress": "Progreso",
     "group": "Grupo",
-    "events": "Eventos"
+    "events": "Eventos",
+    "track": "Pista"
   },
   "misc": {
     "loading_terrain": "Cargando terreno…",
@@ -2141,5 +2142,184 @@
     "summit": "Cima",
     "climb_n": "Subida {n}",
     "road_paint": "GPM"
+  },
+  "track": {
+    "loading": "Cargando el velódromo…",
+    "load_failed": "No se pudo cargar el velódromo. ¿Sigue abierto openride?",
+    "ride": "Rodar en pista",
+    "keys": "En la pista: ← → bajar / subir por el peralte, C cámara, A ataque (ejercicio tras moto)",
+    "vs_pb": "Contra mi mejor marca (diferencia en directo y fantasma)",
+    "unit": {
+      "m": "{m} m"
+    },
+    "event": {
+      "f200": "200 m lanzados",
+      "500": "500 m",
+      "kilo": "Kilómetro",
+      "ip3000": "Persecución 3 km",
+      "ip4000": "Persecución 4 km",
+      "hour": "Hora",
+      "derny": "Tras moto (derny)",
+      "free": "Rodar libre / entrenamiento"
+    },
+    "desc": {
+      "f200": "Lanza unas vueltas, baja del peralte y a tope: el crono corre en los últimos 200 m, de la línea de 200 m a la meta.",
+      "500": "Salida parada en la línea de meta, dos vueltas contra el reloj.",
+      "kilo": "Salida parada en la línea de meta, cuatro vueltas a tope: el kilómetro contrarreloj.",
+      "ip3000": "Salida parada en la línea de persecución, 12 vueltas. Regúlate: la primera vuelta es la más lenta, luego mantén el tiempo por vuelta.",
+      "ip4000": "Salida parada en la línea de persecución, 16 vueltas. Regúlate: la primera vuelta es la más lenta, luego mantén el tiempo por vuelta.",
+      "hour": "Salida parada y lo más lejos posible hasta que se acabe el tiempo.",
+      "derny": "Rueda detrás de una moto (derny) a una velocidad fija: a su rueda ahorras hasta un 60 % de la resistencia del aire. Acelera cada pocas vueltas y de vez en cuando se aparta para una vuelta de esprint.",
+      "free": "Vueltas sin crono, el tiempo que quieras, con un entrenamiento de tu biblioteca si lo quieres (con ERG o a sensaciones, como en carretera). Zona 2 sobre la madera."
+    },
+    "gear": {
+      "label": "Desarrollo",
+      "chainring": "Plato",
+      "sprocket": "Piñón",
+      "info": "{dev} m por pedalada · {inches} pulgadas",
+      "at": "{rpm} rpm: {speed}",
+      "dev": "{dev} m"
+    },
+    "opt": {
+      "windup": "Lanzamiento",
+      "laps_n": "{n} vueltas",
+      "duration": "Duración",
+      "minutes_n": "{n} min",
+      "until_stop": "Hasta que pare"
+    },
+    "derny": {
+      "start": "Empezar a",
+      "step": "Luego",
+      "every": "más rápido cada",
+      "laps": "vueltas",
+      "max": "Hasta",
+      "sprint": "Un esprint cada",
+      "length": "Sesión",
+      "or": "o",
+      "minutes": "minutos (0: hasta que pare)",
+      "gain": "Ganar una vuelta",
+      "gain_off": "No",
+      "gain_half": "Media vuelta",
+      "gain_full": "Una vuelta entera",
+      "hint": "El esprint: en una vuelta de esprint la moto sube por el peralte, la adelantas y esprintas la vuelta solo; luego vuelve, se pone delante y te lleva otra vez. Ganar una vuelta: pulsa Ataque (A) a rueda de la moto; la moto sigue al ritmo como cabeza del pelotón y la marca naranja muestra dónde está el pelotón. Sácale media vuelta, o una vuelta entera hasta volver a la rueda de la moto. No se dibujan corredores del pelotón.",
+      "gap": "Distancia",
+      "ahead": "por delante",
+      "shelter": "Abrigo",
+      "pace": "Ritmo",
+      "next_step": {
+        "one": "más rápido en la próxima vuelta",
+        "other": "más rápido en {n} vueltas"
+      },
+      "next_sprint": {
+        "one": "esprint en la próxima vuelta",
+        "other": "esprint en {n} vueltas"
+      },
+      "sprint_lap": "vuelta de esprint",
+      "gained": "{m} m de {of} m al pelotón",
+      "mode": {
+        "pickup": "La moto te recoge",
+        "pace": "Tras la moto",
+        "pull_up": "La moto se aparta: ¡vamos!",
+        "sprint": "¡Esprint!",
+        "rejoin": "La moto vuelve a recogerte",
+        "attack": "Ganar una vuelta: escápate del pelotón"
+      },
+      "pace_by": "Ritmo por",
+      "by_speed": "Una velocidad fija",
+      "by_power": "Una potencia (zona 2 o % FTP)",
+      "by_workout": "Un entrenamiento",
+      "power": "Potencia",
+      "zone2": "Zona 2 ({w} W)",
+      "pct_ftp": "% del FTP",
+      "cruise": "Control de crucero: el piloto ajusta la velocidad, poco a poco, para mantener tu potencia",
+      "power_hint": "La moto va a la velocidad a la que ir a su rueda cuesta esta potencia. Con el control de crucero corrige según tu potencia real, como mucho 0,5 km/h por vuelta. Sin ERG: tu potencia sale de seguir la rueda.",
+      "workout_hint": "Cada bloque del entrenamiento fija la velocidad de la moto: a su rueda vas a la potencia del bloque. Te avisa unos segundos antes de cada cambio. Sin ERG: tu potencia sale de seguir la rueda, y el panel del entrenamiento muestra objetivo y real.",
+      "pick_workout": "Elige un entrenamiento para la moto",
+      "power_now": "Objetivo {w} W",
+      "you_avg": "tú {w} W",
+      "next_in": "siguiente en {s} s: {w} W"
+    },
+    "bike": {
+      "title": "Bicicleta de pista",
+      "cda": "CdA (m²)",
+      "crr": "Resistencia a la rodadura (Crr)",
+      "inertia": "Inercia que se nota (0 a 1)",
+      "bike_kg": "Peso de la bici (kg)",
+      "hint": "Posición de pista y bici de pista sobre tablas de madera, con el aire quieto de un velódromo cubierto. Inercia: cuánto de tu masa y la de la bici añade el rodillo mientras aceleras (una salida parada); 0 lo deja todo al volante de inercia del rodillo.",
+      "not_saved": "No se guardó la bici de pista"
+    },
+    "pb": {
+      "title": "Tus mejores marcas",
+      "none": "Aún no hay marcas: corre una prueba para tener una.",
+      "event": "Prueba",
+      "best": "Mejor",
+      "speed": "Velocidad",
+      "date": "Fecha",
+      "yours": "tu mejor marca {best}",
+      "new": "¡Nueva mejor marca!",
+      "first": "Primera vez: tu mejor marca"
+    },
+    "hud": {
+      "lap": "Vuelta",
+      "to_go": "Faltan",
+      "lap_time": "Esta vuelta",
+      "last_lap": "Última vuelta",
+      "vs_pb": "vs mejor",
+      "cadence": "Cadencia",
+      "laps_n": {
+        "one": "{n} vuelta",
+        "other": "{n} vueltas"
+      },
+      "black_line": "En la línea negra",
+      "lane": "{m} m más arriba",
+      "down_title": "Bajar por la pista (←)",
+      "up_title": "Subir por la pista (→)",
+      "attack": "Ataque",
+      "erg": "ERG"
+    },
+    "phase": {
+      "countdown": "En la puerta de salida",
+      "windup": "Lanzamiento: {laps} vueltas a la línea de 200 m",
+      "timed": "Contra el reloj",
+      "hour": "Quedan {left}",
+      "done": "Terminado"
+    },
+    "cue": {
+      "go": "¡Ya!",
+      "finish": "¡Meta!",
+      "sprint": "¡Esprint!",
+      "sprint_done": "Otra vez tras la moto",
+      "gained": "¡Vuelta ganada!",
+      "gain_failed": "Te ha cogido el pelotón",
+      "derny_up": "La moto acelera",
+      "derny_up_step": "La moto acelera: {label}",
+      "derny_down": "La moto afloja",
+      "derny_down_step": "La moto afloja: {label}"
+    },
+    "result": {
+      "avg_speed": "Velocidad media",
+      "max_power": "Potencia máxima",
+      "avg_power": "Potencia media",
+      "max_speed": "Velocidad máxima",
+      "best_before": "Mejor marca anterior",
+      "at": "En",
+      "time": "Tiempo",
+      "split": "Parcial",
+      "vs_pb": "vs mejor",
+      "unfinished": "Sin terminar: sin tiempo.",
+      "laps": "Vueltas",
+      "sprints": "Vueltas de esprint",
+      "gains": "Ganar una vuelta",
+      "target": "Objetivo",
+      "gained": "Ganada",
+      "missed": "Fallada",
+      "lap_times": "Tiempos por vuelta"
+    },
+    "free": {
+      "no_workout": "Sin entrenamiento",
+      "workout": "Entrenamiento",
+      "erg": "ERG (el rodillo mantiene la potencia del entrenamiento)",
+      "hint": "En ERG el rodillo mantiene la potencia hagan lo que hagan tus piernas, así que el piñón fijo no puede atar tu cadencia a la velocidad: la cadencia que ves es la real y la velocidad sale de tu potencia. Sin ERG haces el entrenamiento a sensaciones con el piñón fijo."
+    }
   }
 }

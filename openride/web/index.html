@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/static/motivation.css">
 <link rel="stylesheet" href="/static/ride-assist.css">
 <link rel="stylesheet" href="/static/climb-milestones.css">
+<link rel="stylesheet" href="/static/track.css">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <script type="importmap">{ "imports": { "three": "/static/vendor/three.module.min.js" } }</script>
 </head>
@@ -100,6 +101,7 @@
       <button data-tab="progress" class="hidden" data-i18n="menu.progress">Progress</button>
       <button data-tab="group"><span data-i18n="menu.group">Group ride</span> <i id="group-count"></i></button>
       <button data-tab="events"><span data-i18n="menu.events">Events</span> <i id="race-count"></i></button>
+      <button data-tab="track" data-i18n="menu.track">Track</button>
     </nav>
   </header>
 
@@ -197,6 +199,10 @@
     </form>
     <div id="race-create" class="group-box hidden"></div>
     <div id="race-events"><p class="hint" data-i18n="events.loading">Loading the event calendar…</p></div>
+  </section>
+
+  <section id="tab-track" class="tab hidden">
+    <div id="track-body"><p class="hint" data-i18n="track.loading">Loading the velodrome…</p></div>
   </section>
 
   <footer>
