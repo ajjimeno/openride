@@ -15,7 +15,7 @@
 // graphics quality) through setDetail / setShadow; every level draws the same look.
 //
 // obj.userData: update(speed m/s, cadence rpm, dt s, grade, w/kg), setKit(primary, secondary),
-// setLook(look), getLook(), posture(), force(posture|null), gesture('lookback'|'glance'),
+// setLook(look), getLook(), posture(), force(posture|null), gesture('lookback'|'glance'), setBraking(on),
 // setDetail(detail), setShadow(on), lod(camera|distance), dispose(), detail.
 import * as THREE from 'three';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
@@ -215,6 +215,7 @@ class Motion {
     this.D = D;
     this.crank = 0.3; this.wheelA = 0; this.sway = 0; this.breath = Math.random() * 6; this.t = Math.random() * 100;
     this.posture = 'hoods'; this.held = 0; this.standW = 0; this.tuckW = 0; this.forced = null;
+    this.braking = false;     // braking for a bend (the ride's speed is being held down)
     this.climbClock = Math.random() * 30;     // riders on the same climb don't all stand at once
     this.yaw = 0; this.yawTarget = 0; this.twist = 0; this.gHold = 0; this.gTimer = 4 + Math.random() * 8;
     this.cur = { hip: new V3(), sh: new V3(), hand: new V3(), head: 0.35, bow: 0 };
@@ -237,7 +238,8 @@ class Motion {
 
   // Seated on the hoods is the default; riders stand on steep pitches (in turns, as on a long
   // climb) and to sprint, sit up with hands on the tops on steady climbs, go to the drops when
-  // riding hard and fast, and tuck with level pedals on fast descents.
+  // riding hard and fast, and tuck with level pedals on fast descents. Braking for a bend, the
+  // hands go to the drops, on the levers, at once.
   choose(speed, cadence, grade, wkg, dt) {
     this.held += dt;
     const pedalling = cadence > 15;
@@ -250,9 +252,11 @@ class Motion {
       want = this.climbClock % cycle < up ? 'stand' : (wkg < 4.5 ? 'tops' : 'hoods');
     } else if (speed > 11 && wkg > 3) want = 'drops';
     else want = 'hoods';
+    const braking = this.braking && speed > 3;
+    if (braking) want = 'drops';
     if (this.forced) want = this.forced;
     // hold a position at least a couple of seconds, so it doesn't flicker between two
-    if (want !== this.posture && (this.held > 2 || this.forced || want === 'tuck' || this.posture === 'tuck')) { this.posture = want; this.held = 0; }
+    if (want !== this.posture && (this.held > 2 || this.forced || braking || want === 'tuck' || this.posture === 'tuck')) { this.posture = want; this.held = 0; }
   }
 
   // Head turns: a glance to the side now and then; freewheeling, sometimes a look back.
@@ -1254,6 +1258,7 @@ export function makeRider(opts = {}) {
   U.posture = () => motion.posture;
   U.pose = () => motion.pose;                       // joint positions (rider space), for tests and tools
   U.force = (p) => motion.force(p);                 // for screenshots and tests
+  U.setBraking = (on) => { motion.braking = !!on; };   // braking for a bend: hands on the drops
   U.gesture = (g) => motion.gesture(g);
   U.setDetail = (d) => { if (DETAILS.includes(d) && d !== detail) show(d); };
   // free the GPU side (materials, canvas textures) of a rider that is gone for good

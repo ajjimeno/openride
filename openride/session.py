@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Callable, Optional
 from xml.sax.saxutils import escape
 
 from . import config, osm, segments, zones
+from .cornering import CornerLimit
 from .ride_assist import AutoPause, SensorWatch
 from .ble.devices import DeviceManager
 from .config import Settings
@@ -74,6 +75,11 @@ class RideSession:
         self.state = "ready"   # ready | riding | paused | finished
         self.distance = 0.0
         self.speed = 0.0
+        # braking for bends (cornering.py): the route's speed envelope, made on the first tick
+        # that needs it; `braking` while it holds the speed down (the HUD, the rider's hands)
+        self._corners: Optional[CornerLimit] = None
+        self._corners_of: Optional[Route] = None
+        self.braking = False
         # group ride drafting: fraction of air drag saved behind other riders (eased toward the target)
         self.base_cda = self.bike.cda
         self.base_crr = self.bike.crr
@@ -120,6 +126,21 @@ class RideSession:
         self._trainer_key: Optional[tuple[int, int]] = None   # (which trainer, its connection)
         self.erg_ease = ErgEase()   # eases ERG when cadence drops (see erg.py)
         self.clock: Callable[[], float] = time.monotonic   # trainer timing (tests step it)
+
+    def corner_braking(self) -> bool:
+        """Brake for bends on this ride: the rider's setting, never in races (the race server's
+        bots and power check ride free speed: the same physics for every racer)."""
+        return bool(getattr(self.settings, "corner_braking", True)) and not self.race_event_id
+
+    @property
+    def corners(self) -> CornerLimit:
+        if self._corners is None or self._corners_of is not self.route:
+            self._corners, self._corners_of = CornerLimit(self.route), self.route
+        return self._corners
+
+    def corner_cap(self, v_before: float, v_physics: float, d: float, dt: float) -> float:
+        """v_physics, braked for the bends ahead when corner_braking() (pacers ride it too)."""
+        return self.corners.cap(v_before, v_physics, d, dt) if self.corner_braking() else v_physics
 
     def set_plan(self, plan: RidePlan) -> None:
         """Ride the route as the rider's "Repeat" choice says (set before the ride starts,
@@ -414,7 +435,10 @@ class RideSession:
             tr.observe_ride(pos.grade, self.gear_ratio, self.speed)
         r = self.devices.readings()
         power = r["power"]
-        self.speed = self.bike.step(self.speed, power, pos.grade, dt, pos.ele)
+        v = self.bike.step(self.speed, power, pos.grade, dt, pos.ele)
+        braked = self.corner_cap(self.speed, v, self.distance, dt)
+        self.braking = braked < v - 0.05
+        self.speed = braked
         self.distance += self.speed * dt
         self.elapsed += dt
         self.sensors.update(self.elapsed)
@@ -429,7 +453,8 @@ class RideSession:
             self.workout_t += dt
         if self.pacers is not None:
             self.pacers.tick(dt, self.distance, self.speed, self.elapsed, self.crr_factor,
-                             self.workout_target()[0] if self.workout is not None else None)
+                             self.workout_target()[0] if self.workout is not None else None,
+                             speed_cap=self.corner_cap if self.corner_braking() else None)
         gap = self.sensors.missing()
         if not paused and (self.speed > 0.3 or power > 0):
             self.moving += dt
@@ -563,6 +588,7 @@ class RideSession:
             "lat": pos.lat, "lon": pos.lon, "ele": round(pos.ele, 1), "grade": round(pos.grade, 1),
             "heading": round(pos.heading, 1), "trainer_grade": round(self.trainer_grade(pos.grade), 1),
             "speed_kmh": round(self.speed * 3.6, 1), "power": round(r["power"]),
+            "braking": self.braking and self.state == "riding",
             "cadence": round(r["cadence"]), "hr": round(r["hr"] or 0),
             "elapsed": round(self.elapsed, 1), "moving": round(self.moving, 1), "clock": round(self.ride_clock, 1),
             "avg_power": self.avg_power(),

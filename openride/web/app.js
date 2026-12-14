@@ -15,6 +15,7 @@ import { t, has, fmt, errorText, LANGUAGES, languagePref, setLanguage, onLanguag
 import { initRideAssist } from './ride-assist.js';
 import { ScreenWakeLock } from './wake-lock.js';
 import { ClimbMilestones, categorised, marks, badge } from './climb-milestones.js';
+import { signPlan, baseName } from './climb-signs.js';
 import { ZONE_COLORS, zoneOf, zoneColor, configureZones, powerZone, powerZoneColor, zonesBlock, zoneStrip, zonesEditorHtml, bindZonesEditor, readZonesEditor } from './zones.js';
 
 const $ = (s) => document.querySelector(s);
@@ -117,6 +118,7 @@ function onMessage(m) {
       // the climbs of the road as ridden (an out and back's way down can have its own)
       if (Array.isArray(m.climbs) && app.rideRoute && !m.race && String(app.rideRoute.id).startsWith(m.route_id)) {
         app.rideRoute = { ...app.rideRoute, climbs: m.climbs }; drawHudProfile();
+        showClimbSigns(app.rideRoute);
       }
       break;
     case 'group': app.group = m; renderGroup(); break;
@@ -241,6 +243,7 @@ async function selectRoute(id) {
   app.route = r;
   updateSelection();   // now with the route's climbs
   world.setRoute(r);
+  showClimbSigns(r);
   world.setPreview(true);
   // buildings, guardrails, bridges, road widths: cached after the first download (which can take a while)
   fetch(`/api/routes/${id}/scenery`).then(x => x.ok ? x.json() : null).then(sc => {
@@ -250,6 +253,13 @@ async function selectRoute(id) {
       if (!at.textContent.includes('OpenStreetMap')) at.textContent += ' · ' + t('routes.osm_attribution');
     }
   }).catch(() => {});
+}
+
+// Climb signs in the 3D world (climb-signs.js): every km to the top and the summit of each
+// categorised climb of the road as ridden (an out and back's way back has its own climbs).
+function showClimbSigns(r) {
+  if (!r || world.routeId !== String(r.id).split(':')[0]) return;
+  world.setClimbSigns(signPlan(r.climbs || [], r.points || [], { name: baseName(r.name), category: climbCat }));
 }
 
 // Out and back: the route, then the same road reversed (same as route.out_and_back on the server).
@@ -630,6 +640,7 @@ const FIELDS = [
   ['dropout_warn_s', 'number', 1],
   ['climb_milestones', 'select', ['off', 'visual', 'voice']],
   ['climb_milestones_every', 'select', ['10', '25']],
+  ['corner_braking', 'check'],
   ['training_enabled', 'check'],
   ['motivation_enabled', 'check'],
 ];
@@ -1127,6 +1138,7 @@ function leaveHud() {
   sound.update(0, 0, false);
   loadActivities();
   app.rideRoute = null; app.rideChoice = null; world.setTurnaround(null); world.setGhost(false); world.setGroup([]); world.setRace(null);
+  showClimbSigns(app.route);    // the ride's way back had its own: back to the route's
   pacers.leave();
   $('#group-panel').classList.add('hidden');
   world.setPreview(true);
@@ -1258,7 +1270,7 @@ function updateHud(s) {
   climbMilestonesTick(s);
   updateClimbPanel(s.climb);
   updateGroupPanel(s);
-  sound.update(s.speed_kmh / 3.6, s.cadence, s.state === 'riding');
+  sound.update(s.speed_kmh / 3.6, s.cadence, s.state === 'riding', !!s.braking);
   sound.shift(s.gear);
   if (s.ghost) {
     const g = s.ghost, el = $('#m-ghost');
@@ -1586,6 +1598,7 @@ window.openride = { world, app, sound, wakeLock, rideAssist, milestones, showCli
 // The HUD catches up on its next update.
 onLanguageChange(() => {
   renderRoutes(); renderWorkouts(); renderDevices(); updateSelection(); renderGroup();
+  showClimbSigns(app.rideRoute || app.route);    // the signs' words and units
   if (app.lastScan && !$('#btn-scan').disabled) renderScan(app.lastScan);
   loadSettings(); loadActivities();
 });
