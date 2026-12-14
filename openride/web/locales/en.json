@@ -99,6 +99,7 @@
       "auto_upload_strava": "Upload every ride to Strava",
       "auto_upload_intervals": "Upload every ride to intervals.icu",
       "scenery_from_osm": "Buildings, guardrails, bridges and road widths (OpenStreetMap)",
+      "building_heights_overture": "Fill missing building heights from Overture Maps",
       "accounts_url": "openride accounts address (empty: no online account)",
       "training_enabled": "Training & progress: Progress tab, FTP estimates and training plans",
       "motivation_enabled": "Goals & achievements: weekly / monthly goals, achievements and the looks they unlock",
@@ -1616,6 +1617,7 @@
     },
     "delete_confirm": "Delete route \"{name}\"?",
     "osm_attribution": "Buildings and roads © OpenStreetMap contributors",
+    "overture_attribution": "Building heights © Overture Maps Foundation",
     "import": {
       "button": "Import GPX / TCX",
       "hint": "…or drop files anywhere. Elevation comes from terrain data when the file has none.",
