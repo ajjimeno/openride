@@ -1,9 +1,19 @@
 name: tests
 
-# Manual only (Actions tab -> tests -> Run workflow): tests run locally before each merge
-# (pytest, then python scripts/smoke_browser.py).
+# On every pull request and every push to main (free for public repositories), and by hand
+# from the Actions tab. The browser smoke test stays manual (browser.yml): run it locally.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:              # a newer push to the same pull request cancels the older run
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   unit:
