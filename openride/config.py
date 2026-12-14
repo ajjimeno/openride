@@ -103,6 +103,25 @@ class SettingsError(ValueError):
 _POSITIVE = {"rider_weight_kg", "ftp_w", "cda_m2", "drivetrain_efficiency",
              "physical_chainring", "physical_cog"}
 _NON_NEGATIVE = {"bike_weight_kg", "crr", "trainer_difficulty"}
+# Settings that are one of a few choices: anything else is refused (keeps the current value)
+_CHOICES = {"climb_milestones": ("off", "visual", "voice"), "climb_milestones_every": (10, 25)}
+
+
+def _choice(k: str, v, cur):
+    """`v` as one of _CHOICES[k] (case and type forgiven: "Voice", "25"); ValueError otherwise."""
+    opts = _CHOICES[k]
+    if isinstance(v, bool):
+        raise ValueError("one of " + ", ".join(map(str, opts)))
+    if isinstance(cur, int):
+        try:
+            x = float(v)
+        except (TypeError, ValueError):
+            x = None
+        if x is not None and x.is_integer() and int(x) in opts:
+            return int(x)
+    elif isinstance(v, str) and v.strip().lower() in opts:
+        return v.strip().lower()
+    raise ValueError("one of " + ", ".join(map(str, opts)))
 
 
 @dataclass
@@ -154,6 +173,11 @@ class Settings:
     auto_pause: bool = True
     auto_pause_s: float = 3.0
     dropout_warn_s: float = 5.0
+    # Climb milestones on categorised climbs (web/climb-milestones.js): a mark on the climb
+    # panel each climb_milestones_every % of the climb and at the top; "off", "visual" or
+    # "voice" (also spoken, while Sound is on and never in races)
+    climb_milestones: str = "visual"
+    climb_milestones_every: int = 10
 
     # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
     elevation_source: str = "auto"
@@ -272,6 +296,8 @@ class Settings:
     def _convert(self, k: str, v):
         """`v` as the type of field `k`; ValueError/TypeError when it can't be."""
         cur = getattr(self, k)
+        if k in _CHOICES:
+            return _choice(k, v, cur)
         if k == "power_zones":
             return clean_edges(v, POWER_DEFAULT, *POWER_RANGE)
         if k == "hr_zones":
