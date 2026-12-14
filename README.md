@@ -806,8 +806,10 @@ the trainer's growing resistance until it stalls, as on a real trainer, unless E
    next time.
 3. **Routes** tab: drop in a GPX file, from Strava, Komoot, RideWithGPS, Garmin Connect, or any
    route planner. [`samples/`](samples) has Victorian climbs (Falls Creek, Mt Hotham, Mt Buffalo,
-   Mt Donna Buang, Mt Macedon), both sides of the Desierto de las Palmas (Castellón) and five
-   California Alps passes around Markleeville (Monitor ×2, Ebbetts ×2, Carson), one GPX per climb:
+   Mt Donna Buang, Mt Macedon), both sides of the Desierto de las Palmas (Castellón), five
+   California Alps passes around Markleeville (Monitor ×2, Ebbetts ×2, Carson) and nine San
+   Francisco Bay Area climbs (Mt Diablo ×2, Mt Hamilton, Mt Tamalpais, Old La Honda, Kings
+   Mountain, Tunitas Creek, Montebello, Mt Umunhum), one GPX per climb:
    `openride route add samples/*.gpx`.
 4. Optionally pick a **workout**, then press **Ride**. Start pedalling and the ride starts by itself.
 
