@@ -1,6 +1,6 @@
 """Phone companion: a phone on the same Wi-Fi as a controller and second screen.
 
-Security model (README "Phone companion"):
+Security model (docs/security.md, "Phone companion"):
 
 * openride's own server stays on 127.0.0.1. Turning the companion on (Settings) starts a
   *second, separate* listener on the local network (``0.0.0.0``, port 8769 by default) that

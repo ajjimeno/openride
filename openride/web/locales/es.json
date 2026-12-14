@@ -2099,7 +2099,7 @@
     "max_hr": "FC máx. (bpm)",
     "lthr": "FC umbral (bpm)",
     "default_hr": "5 zonas por defecto",
-    "hint": "Cada número es el tope de su zona; la última zona no tiene tope. Los colores de las zonas son los mismos en el HUD, los entrenamientos y las gráficas de las salidas.",
+    "hint": "Cada número es el tope de su zona; la última zona no tiene tope. Los colores de las zonas son los mismos en la pantalla de la salida, los entrenamientos y las gráficas de las salidas.",
     "err_range": "{label}: cada límite debe estar entre {lo} y {hi} %",
     "err_order": "{label}: cada límite debe ser mayor que el anterior"
   },

@@ -2099,7 +2099,7 @@
     "max_hr": "Max HR (bpm)",
     "lthr": "Threshold HR (bpm)",
     "default_hr": "Default 5 zones",
-    "hint": "Each number is the top of that zone; the last zone has no top. Zone colours are the same on the HUD, workouts and activity charts.",
+    "hint": "Each number is the top of that zone; the last zone has no top. Zone colours are the same on the ride screen, workouts and activity charts.",
     "err_range": "{label}: every boundary must be between {lo} and {hi} %",
     "err_order": "{label}: each boundary must be higher than the one before"
   },

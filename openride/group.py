@@ -515,5 +515,5 @@ class Relay:
 
 def run_relay(host: str = "0.0.0.0", port: int = 8766, trust_proxy: bool = False) -> None:
     from aiohttp import web
-    print(f"openride relay on {host}:{port}  (put it behind HTTPS: see the README)")
+    print(f"openride relay on {host}:{port}  (put it behind HTTPS: see docs/race-server.md)")
     web.run_app(Relay(trust_proxy).app(), host=host, port=port, print=None)
