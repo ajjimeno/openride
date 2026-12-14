@@ -3,7 +3,8 @@
 All files hold road geometry only. openride fills in the elevation from the terrain model
 when you import them (`openride route add samples/*.gpx`, or drag them into the app).
 The elevations below are what openride computes; the summits match the published heights to
-within about 10 m (10–20 m on the steeper Bay Area summits, see that section).
+within about 10 m (10–20 m on the steeper Bay Area summits and at Mt Buller and Lake
+Mountain, see those sections).
 
 ## Victorian Alps and Yarra Ranges (Australia)
 
@@ -13,6 +14,15 @@ within about 10 m (10–20 m on the steeper Bay Area summits, see that section).
 | `mt-hotham.gpx` | Harrietville → Mt Hotham (Great Alpine Rd) | 29.3 km | 1,389 m | 511 → 1,837 m |
 | `mt-buffalo.gpx` | Porepunkah → Mt Buffalo Chalet (Mt Buffalo Rd) | 28.1 km | 1,135 m | 281 → 1,343 m |
 | `mt-donna-buang.gpx` | Warburton → Mt Donna Buang lookout tower (Donna Buang Rd) | 16.7 km | 1,071 m | 167 → 1,240 m |
+| `mt-baw-baw.gpx` | The Gantry (above Tanjil Bren) → Mt Baw Baw village (Mt Baw Baw Tourist Rd) | 6.6 km | 718 m | 741 → 1,460 m |
+| `mt-buller.gpx` | Mirimbah (store, by the Delatite River bridge) → Mt Buller village square (Mt Buller Rd) | 15.9 km | 917 m | 663 → 1,581 m |
+| `lake-mountain.gpx` | Marysville → Lake Mountain Alpine Resort (Marysville–Woods Point Rd, Lake Mountain Rd) | 20.7 km | 951 m | 431 → 1,349 m |
+
+Mt Baw Baw starts at the Gantry, where the 7 Peaks segment starts and the road turns steep:
+from Tanjil Bren itself the road first drops about 200 m to the Tanjil River. Published
+heights: Baw Baw village about 1,460 m, Mt Buller village about 1,600 m (1,590 m at the
+clock tower on PJAMM; this file stops 20 m short), Lake Mountain resort base 1,330 m
+(summit 1,433 m; the road ends at the resort, 19 m above the published base).
 
 ## Around Melbourne
 
@@ -33,6 +43,29 @@ Castelló de la Plana and Benicàssim:
 And both sides in one ride, `desierto-de-las-palmas-loop.gpx`: up from Castelló, down to
 Benicàssim, back up from Benicàssim and down to where you started. 32.0 km and 746 m of
 climbing, with two Cat 2 climbs (8.7 km, 384 m and 7.2 km, 365 m), start and finish at 36 m.
+
+## Castellón
+
+`castellon-vilafames-loop.gpx` is a loop through the hills north-west of Castelló de la Plana:
+out to Sant Joan de Moró, up to Vilafamés, across to la Pobla Tornesa and back through Borriol.
+It starts and finishes on the Ronda Oest at the Carretera de Borriol roundabout (west side of
+Castelló), where the road out and the cycle path back meet. 49.4 km and 423 m of climbing,
+from 64 m to 321 m at Vilafamés; openride finds one uncategorised climb, the ramp up into
+Vilafamés (1.3 km, 51 m, 3.9%). It stays off the CV-10 autovía and the AP-7, which bikes may
+not use:
+
+- Ronda Oest, Carretera de Borriol (CV-1520), Avinguda de Vicent Sos Baynat and Avinguda de
+  l'Alcora (CV-1540) out of Castelló
+- CV-16 (Carretera Castelló de la Plana – l'Alcora) to the Sant Joan de Moró turn
+- CV-160 (Carretera Sant Joan de Moró – la Pobla Tornesa) through Sant Joan de Moró
+- CV-1620 through Vilafamés (Carretera a Sant Joan de Moró, Avinguda de Barceló, Avinguda de
+  Fabián Ribes, Camí de l'Estepar), back onto the CV-160
+- the CR-160 and CR-15 cycle links past the CV-15 junction, then CV-1600 and CV-1601 through
+  la Pobla Tornesa
+- the CR-10 cycle road beside the CV-10 down to Borriol (with short stretches of the Camí Vell
+  de Borriol a la Pobla), Borriol's streets and the CV-1530
+- the CR-10 and the CR-151 cycle path (Castellón – Borriol) beside the CV-151, which is closed
+  to bikes, back to the Ronda Oest
 
 ## California Alps: Monitor, Ebbetts and Carson passes (Markleeville, CA)
 
@@ -92,4 +125,5 @@ itself is within a few metres there, but the profile's smoothing rounds off the 
 
 Road geometry © OpenStreetMap contributors, available under the
 [Open Database License](https://www.openstreetmap.org/copyright), routed with OSRM (the
-Desierto files follow the CV-147 ways directly).
+Desierto files follow the CV-147 ways directly; the Castellón loop uses the OSRM bike profile
+from la Pobla Tornesa back to Castelló, for the cycle roads).
