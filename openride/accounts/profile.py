@@ -16,14 +16,27 @@ CHOICES = {
     "units": ("Preferred units", {"metric": "Metric", "imperial": "Imperial"}),
     "avatar": ("Avatar", {"bike": "🚲 Bicycle", "mountain": "⛰ Mountain", "bolt": "⚡ Lightning", "flag": "🏁 Finish"}),
 }
-FIELDS = ("display_name", *NUMBERS, *PLACES, *CHOICES)
+FIELDS = ("display_name", *NUMBERS, *PLACES, *CHOICES, "jersey_color", "sync_location")
+
+
+def shared(user):
+    """Only these fields may cross the app boundary. Age stays on the website."""
+    return {k: user[k] for k in FIELDS if k not in ("age", "sync_location")
+            and (k not in PLACES or user["sync_location"])}
 
 
 def parse(form, clean_name):
     values, errors = {}, {}
     for key in FIELDS:
         raw = str(form.get(key, "")).strip()
-        if key in NUMBERS:
+        if key == "sync_location":
+            values[key] = int(raw in ("yes", "1"))
+            continue
+        if key == "jersey_color":
+            raw = (raw or "#ff6a13").lower()
+            if not re.fullmatch(r"#[a-fA-F0-9]{6}", raw):
+                errors[key] = tr("accounts.profile.errors.choose")
+        elif key in NUMBERS:
             _, low, high = NUMBERS[key]
             if not raw:
                 values[key] = None

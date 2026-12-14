@@ -190,6 +190,10 @@ class Settings:
     scenery_from_osm: bool = True     # buildings, guardrails, bridges, road widths from OpenStreetMap
     # group rides: your name on the road, the code others need to join you, the last host you joined
     rider_name: str = ""
+    rider_height_cm: int = 0
+    rider_avatar: str = "bike"
+    rider_country: str = ""
+    rider_region: str = ""
     group_code: str = ""
     join_host: str = ""
     join_code: str = ""

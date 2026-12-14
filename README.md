@@ -447,15 +447,36 @@ rider can sign up with a name, an email address and a password, confirm the addr
 a link sent by email, log in and out (on one device or all of them), change the password,
 and reset a forgotten one by email. They can also sign in with Google or Microsoft, turn on
 two-step login with an authenticator app, and see their devices and recent activity on a
-security page. Online accounts are optional. Subscriptions, ride uploads and synchronisation
-with the local cycling app are still planned.
+security page. Online accounts are optional. Subscriptions and ride uploads are still planned.
 
 **Rider profile.** After login, choose *Edit rider profile* to change your display name,
 age, weight, height, functional threshold power (FTP), maximum heart rate, country, region,
-preferred units and avatar. Only the display name is required. Clear an optional measurement
+preferred units, avatar and primary jersey colour. Only the display name is required. Clear an optional measurement
 to remove it. Age is entered in years and does not update automatically. Enter weight in kg
 and height in cm. The overview shows weight in your preferred units and calculates W/kg
-when both FTP and weight are present. These settings apply only to the online account.
+when both FTP and weight are present. The dashboard also shows your jersey, the number of
+connected apps and the most recent profile sync among active connections.
+
+**Sync rider settings.** Sync is manual and optional. You can still ride offline.
+
+1. On the computer running openride, save the accounts address in the Rider settings and
+   choose *Sign in*. If already connected without sync permission, sign out and reconnect.
+   Tick the optional profile access box on the approval page. Only approve a trusted computer.
+2. Save your local edits before choosing *Compare profiles*. The comparison reads your
+   online profile and shows differences from the last saved settings on this computer.
+3. Select fields, then choose *Use online values* to import or *Use local values* to upload.
+   Confirm the replacement. If either side changed, compare again before retrying.
+   Weight is compared in kg to one decimal place. Height is in cm. Missing values, automatic
+   units and values outside the supported range cannot replace a setting.
+4. Revoke a connection under *Security → Apps* or sign out locally to end access.
+   Revocation does not erase values already copied to a device.
+
+The permission covers display name, weight, height, FTP, maximum heart rate, units, avatar
+and primary jersey colour. Display name is also used for local group rides. To include
+country and region, enable their sync in *Edit rider profile*. Age, credentials, hardware
+settings and activities are excluded. The account does not create a public profile.
+The selected fields control each copy. A computer with permission can read and update
+all allowed fields until revoked or expired.
 
 **Account settings.** Confirm your password before changing your email, downloading your
 account data or deleting your account. With provider-only login, confirm your identity on
@@ -566,7 +587,9 @@ and race servers can call:
 
 | Call | What |
 | --- | --- |
-| `POST /api/connect/token` `{code, redirect_uri}` | openride exchanges the code: `{token, id, name, expires_at}` |
+| `POST /api/connect/token` `{code, redirect_uri}` | openride exchanges the code for `{token, id, name, expires_at}` plus a separate `sync_token` only when approved |
+| `GET /api/profile` with the sync bearer token | Read allowed fields and the current revision. The race sign-in token cannot access this endpoint. |
+| `POST /api/profile` with the sync bearer token | Send `{revision, changes}` with selected fields. Empty changes acknowledge an import. A stale revision returns 409. |
 | `GET /api/me`, `Authorization: Bearer TOKEN` | `{id: "acct-N", name, email_verified, created}`; never the email address; 401 for a revoked or expired token |
 | `POST /api/token/revoke`, `Authorization: Bearer TOKEN` | the token ends (204) |
 | `POST /api/introspect` `{token}`, `X-Openride-Introspect-Key: KEY` | for race servers: `{active: true, id, name, verified}` or `{active: false}`; not counted as a use |

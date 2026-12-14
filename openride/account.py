@@ -73,14 +73,7 @@ def current(accounts_url: str) -> Optional[dict]:
 
 
 def save(d: dict) -> None:
-    p = _path()
-    tmp = p.with_name(p.name + ".part")
-    tmp.write_text(json.dumps(d))
-    try:
-        tmp.chmod(0o600)
-    except OSError:
-        pass
-    tmp.replace(p)
+    config.write_private(_path(), json.dumps(d))
 
 
 def clear() -> None:
@@ -93,8 +86,12 @@ def clear() -> None:
 def public(accounts_url: str) -> dict:
     """What the browser may see: no token."""
     acc = current(accounts_url)
-    return {"configured": bool(clean_url(accounts_url)), "url": clean_url(accounts_url), "signed_in": bool(acc),
-            "name": acc.get("name", "") if acc else "", "id": acc.get("id", "") if acc else ""}
+    status = {"configured": bool(clean_url(accounts_url)), "url": clean_url(accounts_url), "signed_in": bool(acc),
+              "name": acc.get("name", "") if acc else "", "id": acc.get("id", "") if acc else ""}
+
+    if acc and acc.get("sync_token"):
+        status.update(can_sync=True, synced_at=acc.get("synced_at"))
+    return status
 
 
 def authorize_url(accounts_url: str, host: str) -> str:
@@ -137,6 +134,9 @@ async def exchange(accounts_url: str, code: str, redirect_uri: str) -> dict:
         raise AccountError("the accounts service sent something unexpected")
     acc = {"url": accounts_url, "token": tok, "id": aid, "name": " ".join(str(d.get("name") or "").split())[:40],
            "expires_at": float(d.get("expires_at") or 0)}
+    if (isinstance(d.get("sync_token"), str) and TOKEN.fullmatch(d["sync_token"])
+            and d["sync_token"] != tok):
+        acc["sync_token"] = d["sync_token"]
     save(acc)
     return acc
 

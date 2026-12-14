@@ -8,6 +8,33 @@
     "duplicate": "Duplicar"
   },
   "settings": {
+    "sync": {
+      "compare": "Comparar perfiles",
+      "last": "Última sincronización · {when}",
+      "grant": "Para sincronizar, cierra la sesión y vuelve a iniciarla con acceso al perfil.",
+      "local": "Este equipo",
+      "online": "En línea",
+      "field": "Dato del ciclista",
+      "pull": "Usar valores en línea",
+      "push": "Usar valores locales",
+      "hint": "Selecciona los valores guardados que quieras reemplazar. No se pueden copiar valores vacíos o incompatibles.",
+      "confirm": "¿Reemplazar los valores seleccionados en este equipo? Guarda antes los cambios pendientes.",
+      "upload": "¿Reemplazar los valores seleccionados en tu perfil en línea?",
+      "same": "Los perfiles guardados coinciden.",
+      "conflict": "El perfil ha cambiado. Vuelve a comparar.",
+      "failed": "No se pudo sincronizar. Comprueba la conexión e inténtalo de nuevo.",
+      "choose": "Selecciona valores disponibles en esa dirección.",
+      "display_name": "Nombre visible",
+      "weight_kg": "Peso (kg)",
+      "ftp_w": "Potencia umbral (W)",
+      "max_hr": "Frecuencia máxima (lpm)",
+      "units": "Unidades",
+      "height_cm": "Altura (cm)",
+      "avatar": "Icono de ciclista",
+      "country": "País",
+      "region": "Región",
+      "jersey_color": "Color del maillot"
+    },
     "language": {
       "label": "Idioma",
       "auto": "Automático (el del navegador)"

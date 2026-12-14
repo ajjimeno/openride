@@ -940,7 +940,8 @@ class Accounts:
             note = tr("accounts.notes.profile_saved")
         if "email_updated" in request.query:
             note = tr("accounts.notes.email_updated")
-        return self._page(request, pages.account(self._csrf(request)[0], user, note))
+        return self._page(request, pages.account(self._csrf(request)[0], user, note,
+                                                 await asyncio.to_thread(self.store.app_tokens, user["id"])))
 
     async def rider_profile(self, request):
         user = self._member(request)
@@ -950,11 +951,14 @@ class Accounts:
         form = await request.post()
         if not self._csrf_ok(request, form):
             return self._expired_form(request)
+        if str(form.get("revision", user["profile_revision"])) != str(user["profile_revision"]):
+            return self._page(request, pages.edit_profile(csrf, user, {"form": tr("accounts.dash.conflict")}), 409)
         values, errors = profile.parse(form, clean_name)
+        values["profile_revision"] = user["profile_revision"]
         if errors:
             return self._page(request, pages.edit_profile(csrf, values, errors), 400)
-        if not await asyncio.to_thread(self.store.save_profile, request[SESSION], values):
-            raise web.HTTPSeeOther("/login")
+        if not await asyncio.to_thread(self.store.save_profile, request[SESSION], values, user["profile_revision"]):
+            raise web.HTTPConflict(text=tr("accounts.dash.conflict"))
         raise web.HTTPSeeOther("/account?saved")
 
     async def account_action(self, request):
@@ -1462,7 +1466,8 @@ class Accounts:
             label = urlsplit(redirect).netloc
         else:
             label = f"openride ({pages.browser(request.headers.get('User-Agent', ''))})"
-        code = await asyncio.to_thread(self.store.create_app_code, user["id"], redirect, label)
+        code = await asyncio.to_thread(self.store.create_app_code, user["id"], redirect, label,
+                                       not server and form.get("profile_sync") == "yes")
         await self._event(request, user["id"], "server_signin" if server else "app_connected", label)
         log.info("app connected: user %s", user["id"])
         raise web.HTTPSeeOther(redirect + "?" + urlencode({"code": code, "state": state}))
@@ -1494,11 +1499,15 @@ class Accounts:
             # a race server's admin sign-in: who it is, and nothing that lasts (no app token)
             return web.json_response({"id": app_id(user), "name": user["display_name"], "server": True,
                                       "two_step": bool(user["totp_enabled_at"])})
-        token = await asyncio.to_thread(self.store.create_app_token, user["id"], "openride", row["label"])
-        return web.json_response({"token": token, "id": app_id(user), "name": user["display_name"],
-                                  "expires_at": int(self.store.now()) + APP_TOKEN_TTL_S})
+        sync_token = secrets.token_urlsafe(32) if row["sync_allowed"] else None
+        token = await asyncio.to_thread(self.store.create_app_token, user["id"], "openride", row["label"], sync_token)
+        data = {"token": token, "id": app_id(user), "name": user["display_name"],
+                "expires_at": int(self.store.now()) + APP_TOKEN_TTL_S}
+        if sync_token:
+            data["sync_token"] = sync_token
+        return web.json_response(data)
 
-    async def _bearer_user(self, request, touch: bool):
+    async def _bearer_user(self, request, touch: bool, sync=False):
         """The user behind the request's app token, or an error response. Unknown tokens are
         counted per address and slowed down."""
         ip = self._ip(request)
@@ -1507,11 +1516,38 @@ class Accounts:
         if await asyncio.to_thread(self.limiter.blocked, "api-fail:" + ip, *API_FAILS_PER_IP):
             return None, self._json_error(429, "too many bad tokens from this address: wait 15 minutes")
         m = _BEARER.match(request.headers.get("Authorization", ""))
-        user = await asyncio.to_thread(self.store.app_token_user, m.group(1), touch) if m else None
+        user = await asyncio.to_thread(self.store.app_token_user, m.group(1), touch, sync) if m else None
         if not user:
             await asyncio.to_thread(self.limiter.hit, "api-fail:" + ip)
             return None, self._json_error(401, "sign in again: this app token is not valid")
         return user, None
+
+    async def api_profile(self, request):
+        user, bad = await self._bearer_user(request, touch=True, sync=True)
+        if bad:
+            return bad
+        if user["must_change_password"]:
+            return self._json_error(403, "change your password first")
+        if request.method == "POST":
+            body = await self._json_body(request)
+            revision, changes = body.get("revision"), body.get("changes")
+            if type(revision) is not int or not isinstance(changes, dict) or not changes.keys() <= profile.shared(user).keys():
+                return self._json_error(400, "invalid profile fields")
+            if revision != user["profile_revision"]:
+                return self._json_error(409, "review the latest profile")
+            raw = {k: "" if user[k] is None else user[k] for k in profile.FIELDS}
+            raw.update({k: "" if v is None else v for k, v in changes.items()})
+            values, errors = profile.parse(raw, clean_name)
+            if (errors.keys() & changes.keys()
+                    or any(not isinstance(v, str) for k, v in changes.items() if k not in profile.NUMBERS)
+                    or any(isinstance(v, (list, dict, bool)) for v in changes.values())):
+                return self._json_error(400, "invalid profile values")
+            token = _BEARER.match(request.headers["Authorization"]).group(1)
+            user = await asyncio.to_thread(self.store.sync_profile, token, user["id"], revision,
+                                           {k: values[k] for k in changes})
+            if not user:
+                return self._json_error(409, "review the latest profile")
+        return web.json_response({"id": app_id(user), "revision": user["profile_revision"], "profile": profile.shared(user)})
 
     async def api_me(self, request):
         """Who the app acts for. Never the email address."""
@@ -2076,6 +2112,8 @@ class Accounts:
         r.add_post("/account/apps/revoke", self.apps_revoke)
         r.add_post("/api/connect/token", self.api_token)
         r.add_get("/api/me", self.api_me)
+        r.add_get("/api/profile", self.api_profile)
+        r.add_post("/api/profile", self.api_profile)
         r.add_post("/api/token/revoke", self.api_revoke)
         r.add_post("/api/introspect", self.api_introspect)
         r.add_get("/admin", self.admin_home)

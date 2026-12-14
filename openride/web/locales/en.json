@@ -8,6 +8,33 @@
     "duplicate": "Duplicate"
   },
   "settings": {
+    "sync": {
+      "compare": "Compare profiles",
+      "last": "Last sync · {when}",
+      "grant": "To sync, sign out and sign in again with profile access.",
+      "local": "This computer",
+      "online": "Online",
+      "field": "Rider detail",
+      "pull": "Use online values",
+      "push": "Use local values",
+      "hint": "Select saved values to replace. Empty or unsupported values cannot overwrite a setting.",
+      "confirm": "Replace the selected values on this computer? Save any unsaved edits first.",
+      "upload": "Replace the selected values in your online profile?",
+      "same": "Saved profiles match.",
+      "conflict": "Profile changed. Compare again.",
+      "failed": "Could not sync. Check your connection and try again.",
+      "choose": "Select values available in that direction.",
+      "display_name": "Display name",
+      "weight_kg": "Weight (kg)",
+      "ftp_w": "Threshold power (W)",
+      "max_hr": "Max heart rate (bpm)",
+      "units": "Units",
+      "height_cm": "Height (cm)",
+      "avatar": "Rider icon",
+      "country": "Country",
+      "region": "Region",
+      "jersey_color": "Jersey colour"
+    },
     "language": {
       "label": "Language",
       "auto": "Automatic (from the browser)"

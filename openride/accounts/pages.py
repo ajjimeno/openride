@@ -174,21 +174,45 @@ def login_code(csrf: str, errors: dict | None = None) -> str:
 <p class="foot"><a href="/login">{s("accounts.code.again")}</a></p>""")
 
 
-def account(csrf: str, user, note: str = "") -> str:
-    return layout(tr("accounts.account.title"), f"""<h1>{esc(user["display_name"])}</h1>
-<p class="dim">{esc(user["email"])}</p>
+def account(csrf: str, user, note: str = "", apps=()) -> str:
+    avatar = tr(f"accounts.profile.avatar.{user['avatar']}").split()[0]
+    place = ", ".join(filter(None, (user["region"], user["country"])))
+    complete = sum(bool(user[k]) for k in ("display_name", "weight_kg", "ftp_w", "height_cm", "max_hr"))
+    synced = max((a["synced_at"] or 0 for a in apps), default=0)
+    latest = esc(when(synced)) if synced else s("accounts.dash.never")
+    location = s("accounts.dash.shared" if user["sync_location"] else "accounts.dash.private")
+    grant_count = sum(a["can_sync"] for a in apps)
+    return layout(tr("accounts.account.title"), f"""
 {f'<p class="ok" role="status">{esc(note)}</p>' if note else ''}
+<header class="rider-head">
+<div class="rider-icon" aria-hidden="true">{esc(avatar)}</div>
+<div><h1>{esc(user["display_name"])}</h1><span class="dim">{esc(user["email"])}</span>
+<div>{esc(place)}</div></div>
+<a class="edit-rider" href="/account/profile">{s("accounts.account.edit_profile")}</a>
+</header>
 {rider_stats(user)}
-<p><a href="/account/profile">{s("accounts.account.edit_profile")}</a></p>
-<h2>{s("accounts.account.settings")}</h2>
+<div class="dash">
+<section><h2>{s("accounts.profile.title")}</h2>
+<svg class="jersey" viewBox="0 0 100 90" role="img" aria-label="{s('accounts.dash.jersey')}">
+<path fill="{esc(user["jersey_color"])}" stroke="#abb9cb" d="M33 5Q50 23 67 5L85 12L99 38L79 48L75 40V86H25V40L21 48L1 38L15 12Z"/>
+<path d="M25 55H75M50 16V86" stroke="#fff" opacity=".55" stroke-width="3"/></svg>
+<p>{s("accounts.dash.progress", count=complete)}</p>
+<progress value="{complete}" max="5"></progress>
+<p class="hint">{s("accounts.dash.jersey")} · {esc(user["jersey_color"])}</p>
+</section>
+<section><h2>{s("accounts.dash.connections")}</h2>
+<p>{s("accounts.dash.apps", count=len(apps), grants=grant_count)}</p>
+<p class="dim">{s("accounts.dash.last")} · {latest}</p>
+<p>{location}</p><a href="/account/security">{s("accounts.dash.manage")}</a></section>
+<section><h2>{s("accounts.account.settings")}</h2>
 <p><a href="/account/email">{s("accounts.actions.email.title")}</a></p>
 <p><a href="/account/security">{s("accounts.account.security_link")}</a></p>
 <p><a href="/account/export">{s("accounts.actions.export.title")}</a></p>
-<p><a class="danger" href="/account/delete">{s("accounts.actions.delete.title")}</a></p>
-<form method="post" action="/logout"><input type="hidden" name="csrf" value="{esc(csrf)}">
-<button class="quiet">{s("accounts.account.log_out")}</button></form>
-<form method="post" action="/logout/everywhere"><input type="hidden" name="csrf" value="{esc(csrf)}">
-<button class="quiet">{s("accounts.security.log_out_all")}</button></form>""")
+<a class="danger" href="/account/delete">{s("accounts.actions.delete.title")}</a></section>
+<section><h2>{s("accounts.dash.sessions")}</h2>
+{_post("/logout", csrf, tr("accounts.account.log_out"))}
+{_post("/logout/everywhere", csrf, tr("accounts.security.log_out_all"))}
+</section></div>""", wide=True)
 
 
 def change_password(csrf: str, errors: dict | None = None, forced: bool = False) -> str:
@@ -311,6 +335,7 @@ def security(csrf: str, user, sessions, current_session: int, events, identities
     connected = "".join(
         f'<li><b>{esc(a["label"] or a["app"])}</b><br>'
         f'<span class="dim">{_app_line(a)}</span>'
+        + (f'<p>{s("accounts.dash.enabled")}</p>' if a["can_sync"] else "")
         + _post("/account/apps/revoke", csrf, tr("accounts.apps.revoke"), f'<input type="hidden" name="id" value="{int(a["id"])}">')
         + "</li>" for a in apps)
     log = "".join(
@@ -339,8 +364,8 @@ def security(csrf: str, user, sessions, current_session: int, events, identities
 <p class="foot"><a href="/account">{s("accounts.account.back")}</a></p>""")
 
 
-def _decision_forms(hidden: str, allow: str) -> str:
-    return (f'<form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="allow">\n'
+def _decision_forms(hidden: str, allow: str, extra: str = "") -> str:
+    return (f'<form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="allow">{extra}\n'
             f'<button>{esc(allow)}</button></form>\n'
             f'<form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="deny">\n'
             f'<button class="quiet">{s("accounts.cancel")}</button></form>')
@@ -350,11 +375,13 @@ def connect_app(csrf: str, user, redirect_uri: str, state: str, port) -> str:
     hidden = (f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
               f'<input type="hidden" name="redirect_uri" value="{esc(redirect_uri)}">'
               f'<input type="hidden" name="state" value="{esc(state)}">')
+    grant = ('<label class="check"><input type="checkbox" name="profile_sync" value="yes">'
+             + s("accounts.dash.grant") + "</label>")
     return layout(tr("accounts.connect_app.title"), f"""<h1>{s("accounts.connect_app.title")}</h1>
 <p>{h("accounts.connect_app.ask", port=int(port), name=user["display_name"])}</p>
 <p>{tr("accounts.connect_app.sees")}</p>
 <p class="dim">{s("accounts.connect_app.only")}</p>
-{_decision_forms(hidden, tr("accounts.connect_app.approve"))}""")
+{_decision_forms(hidden, tr("accounts.connect_app.approve"), grant)}""")
 
 
 def connect_server(csrf: str, user, redirect_uri: str, state: str, host: str) -> str:
@@ -568,17 +595,15 @@ def confirm_new_email(csrf: str, token: str, email: str) -> str:
 
 
 def rider_stats(user):
-    avatar = tr(f"accounts.profile.avatar.{user['avatar']}").split()[0]
     weight, power = user["weight_kg"], user["ftp_w"]
-    stats = []
-    if power:
-        stats.append(f"{power} W FTP")
+    mass = "—"
     if weight:
-        stats.append(f"{weight * 2.20462262:.1f} lb" if user["units"] == "imperial" else f"{weight:g} kg")
-    if power and weight:
-        stats.append(f"{power / weight:.2f} W/kg")
-    place = ", ".join(filter(None, (user["region"], user["country"])))
-    return f'<p class="stats">{esc(avatar)} {esc(" · ".join(stats) or tr("accounts.profile.title"))}</p><p>{esc(place)}</p>'
+        mass = f"{weight * 2.20462262:.1f} lb" if user["units"] == "imperial" else f"{weight:g} kg"
+    stats = (("ftp", f"{power} W" if power else "—"), ("weight", mass),
+             ("ratio", f"{power / weight:.2f} W/kg" if power and weight else "—"),
+             ("pulse", f'{user["max_hr"]} bpm' if user["max_hr"] else "—"))
+    return '<dl class="rider-metrics">' + "".join(
+        f'<div><dt>{s(f"accounts.dash.{key}")}</dt><dd>{esc(value)}</dd></div>' for key, value in stats) + "</dl>"
 
 
 def edit_profile(csrf, values, errors):
@@ -601,9 +626,15 @@ def edit_profile(csrf, values, errors):
         fields += "</select>"
         if key in errors:
             fields += f'<p class="error">{esc(errors[key])}</p>'
+    fields += field("jersey_color", tr("accounts.dash.jersey"), "color", "")
+    checked = " checked" if values["sync_location"] else ""
+    fields += (f'<label class="check"><input type="checkbox" name="sync_location" value="yes"{checked}>'
+               f'{s("accounts.dash.location")}</label><p class="hint">{s("accounts.dash.privacy")}</p>')
     return layout(tr("accounts.profile.title"), f"""<h1>{s("accounts.profile.title")}</h1>
 <p class="dim">{s("accounts.profile.lead")}</p>
+{_notice(errors)}
 <form method="post" action="/account/profile" novalidate>
+<input type="hidden" name="revision" value="{int(values['profile_revision'])}">
 <input type="hidden" name="csrf" value="{esc(csrf)}">{fields}
 <button>{s("accounts.profile.save")}</button></form><p class="foot"><a href="/account">{s("accounts.cancel")}</a></p>""")
 

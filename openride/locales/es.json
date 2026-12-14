@@ -1,5 +1,26 @@
 {
   "accounts": {
+    "dash": {
+      "conflict": "Otro dispositivo guardó cambios. Revisa el perfil actual e inténtalo de nuevo.",
+      "progress": "Datos del ciclista · {count} de 5",
+      "jersey": "Color del maillot",
+      "ftp": "Potencia umbral",
+      "weight": "Peso del ciclista",
+      "ratio": "Potencia relativa",
+      "pulse": "Frecuencia máxima",
+      "connections": "Aplicaciones conectadas",
+      "apps": "{count} conectadas · {grants} con acceso al perfil",
+      "last": "Última sincronización",
+      "never": "Nunca",
+      "private": "El país y la región se quedan en este sitio.",
+      "shared": "Las aplicaciones autorizadas pueden sincronizar el país y la región.",
+      "manage": "Revisar o revocar el acceso",
+      "sessions": "Sesiones",
+      "location": "Incluir país y región en la sincronización",
+      "privacy": "La edad se mantiene privada. Desactivar esta opción no borra las copias ya guardadas en dispositivos.",
+      "grant": "Permitir que este equipo lea y actualice mi nombre, peso, altura, FTP, frecuencia máxima, unidades, avatar y color del maillot, además de la ubicación si está activada.",
+      "enabled": "Sincronización de perfil permitida"
+    },
     "show_password": "Mostrar contraseña",
     "show_passwords": "Mostrar contraseñas",
     "cancel": "Cancelar",
