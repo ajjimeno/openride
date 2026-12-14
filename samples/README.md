@@ -30,17 +30,17 @@ Castelló de la Plana and Benicàssim:
 | `desierto-de-las-palmas-castellon.gpx` | From Castelló (north side of town), CV-147 | 8.7 km | 382 m | 36 → 419 m |
 | `desierto-de-las-palmas-benicassim.gpx` | From Benicàssim, CV-147 | 7.3 km | 365 m | 56 → 421 m |
 
-## The Death Ride: Tour of the California Alps (Markleeville, CA)
+## California Alps: Monitor, Ebbetts and Carson passes (Markleeville, CA)
 
-The five passes in ride order, one file per climb:
+The five passes, one file per climb:
 
 | File | Climb | Distance | Climbing | Start → summit |
 | --- | --- | --- | --- | --- |
-| `deathride-1-monitor-pass-west.gpx` | Monitor Pass from Monitor Junction (CA 4/89), CA 89 | 13.1 km | 783 m | 1,755 → 2,534 m |
-| `deathride-2-monitor-pass-east.gpx` | Monitor Pass from US 395, CA 89 | 15.2 km | 971 m | 1,561 → 2,533 m |
-| `deathride-3-ebbetts-pass-east.gpx` | Ebbetts Pass from Monitor Junction, CA 4 | 21.1 km | 910 m | 1,741 → 2,652 m |
-| `deathride-4-ebbetts-pass-west.gpx` | Ebbetts Pass from Hermit Valley, CA 4 | 8.1 km | 496 m | 2,167 → 2,665 m |
-| `deathride-5-carson-pass.gpx` | Carson Pass from Woodfords, CA 88 | 23.9 km | 917 m | 1,712 → 2,617 m |
+| `monitor-pass-west.gpx` | Monitor Pass from Monitor Junction (CA 4/89), CA 89 | 13.1 km | 783 m | 1,755 → 2,534 m |
+| `monitor-pass-east.gpx` | Monitor Pass from US 395, CA 89 | 15.2 km | 971 m | 1,561 → 2,533 m |
+| `ebbetts-pass-east.gpx` | Ebbetts Pass from Monitor Junction, CA 4 | 21.1 km | 910 m | 1,741 → 2,652 m |
+| `ebbetts-pass-west.gpx` | Ebbetts Pass from Hermit Valley, CA 4 | 8.1 km | 496 m | 2,167 → 2,665 m |
+| `carson-pass.gpx` | Carson Pass from Woodfords, CA 88 | 23.9 km | 917 m | 1,712 → 2,617 m |
 
 Published summit elevations: Monitor 2,534 m (8,314 ft), Ebbetts 2,661 m (8,730 ft),
 Carson 2,613 m (8,574 ft).

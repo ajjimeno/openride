@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="openride sample (road geometry: OpenStreetMap contributors via OSRM)" xmlns="http://www.topografix.com/GPX/1/1">
-  <metadata><name>Death Ride 2 - Monitor Pass East (from US 395)</name></metadata>
-  <trk><name>Death Ride 2 - Monitor Pass East (from US 395)</name><trkseg>
+  <metadata><name>Monitor Pass East (from US 395)</name></metadata>
+  <trk><name>Monitor Pass East (from US 395)</name><trkseg>
       <trkpt lat="38.642672" lon="-119.527626"/>
       <trkpt lat="38.642655" lon="-119.527751"/>
       <trkpt lat="38.64256" lon="-119.528354"/>

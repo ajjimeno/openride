@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="openride sample (road geometry: OpenStreetMap contributors via OSRM)" xmlns="http://www.topografix.com/GPX/1/1">
-  <metadata><name>Death Ride 1 - Monitor Pass West (from Monitor Junction)</name></metadata>
-  <trk><name>Death Ride 1 - Monitor Pass West (from Monitor Junction)</name><trkseg>
+  <metadata><name>Monitor Pass West (from Monitor Junction)</name></metadata>
+  <trk><name>Monitor Pass West (from Monitor Junction)</name><trkseg>
       <trkpt lat="38.660568" lon="-119.726486"/>
       <trkpt lat="38.660576" lon="-119.726405"/>
       <trkpt lat="38.660577" lon="-119.726311"/>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="openride sample (road geometry: OpenStreetMap contributors via OSRM)" xmlns="http://www.topografix.com/GPX/1/1">
-  <metadata><name>Death Ride 5 - Carson Pass (from Woodfords)</name></metadata>
-  <trk><name>Death Ride 5 - Carson Pass (from Woodfords)</name><trkseg>
+  <metadata><name>Carson Pass (from Woodfords)</name></metadata>
+  <trk><name>Carson Pass (from Woodfords)</name><trkseg>
       <trkpt lat="38.778258" lon="-119.821545"/>
       <trkpt lat="38.777962" lon="-119.821582"/>
       <trkpt lat="38.777676" lon="-119.821666"/>

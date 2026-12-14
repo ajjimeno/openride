@@ -9,10 +9,13 @@ merged.
 
 ## How to agree
 
-Add this line to the description of your first pull request, using your real name:
+When you open your first pull request, a bot comments on it with a link to the agreement.
+Agree by replying to the pull request with exactly this sentence:
 
 > I have read and agree to the openride Contributor License Agreement, version 1.0.
-> — Your Name, GitHub @your-login
+
+You only do this once: the bot remembers it for your later pull requests. Reply `recheck` if
+the check doesn't update.
 
 If you contribute on behalf of an employer, make sure you are allowed to, or ask your employer to
 contact the maintainers first.
