@@ -17,7 +17,7 @@ from .config import Settings
 from .erg import ErgEase
 from .ble.protocol import SIM_GRADE_MAX, SIM_GRADE_MIN
 from .physics import G, BikeModel
-from .route import Route
+from .route import RidePlan, Route
 from .workout import Workout
 
 if TYPE_CHECKING:
@@ -99,6 +99,8 @@ class RideSession:
         self.race_event_id: Optional[str] = None
         self.finish_at: Optional[float] = None
         self.race: Optional[dict] = None
+        # a solo ride's "Repeat" choice (route.ride_plan): laps, where it ends; None: ridden once
+        self.plan: Optional[RidePlan] = None
         # pacers (pacer.py): computer riders holding a target beside you, None when off
         self.pacers: Optional["PacerGroup"] = None
         # ride assist (ride_assist.py): sensor dropouts and auto-pause. group_ride is set by
@@ -118,6 +120,13 @@ class RideSession:
         self._trainer_key: Optional[tuple[int, int]] = None   # (which trainer, its connection)
         self.erg_ease = ErgEase()   # eases ERG when cadence drops (see erg.py)
         self.clock: Callable[[], float] = time.monotonic   # trainer timing (tests step it)
+
+    def set_plan(self, plan: RidePlan) -> None:
+        """Ride the route as the rider's "Repeat" choice says (set before the ride starts,
+        with the session made on ``Route(plan.data)``): the ride ends at its finish."""
+        self.plan = plan
+        self.finish_at = plan.finish_at
+        self.segment_tracker.end_m = plan.finish_at
 
     # ------------------------------------------------------------ control --
     async def start(self) -> None:
@@ -550,6 +559,7 @@ class RideSession:
             "gear_effort": None if (ge := self.gear_effort(pos.grade)) is None else round(ge, 2),
             "virtual_shifting": self.settings.virtual_shifting,
             "distance": round(self.distance, 1), "route_length": self.route.length,
+            "ride_length": self.ride_length(), "lap": self.lap_info(),
             "lat": pos.lat, "lon": pos.lon, "ele": round(pos.ele, 1), "grade": round(pos.grade, 1),
             "heading": round(pos.heading, 1), "trainer_grade": round(self.trainer_grade(pos.grade), 1),
             "speed_kmh": round(self.speed * 3.6, 1), "power": round(r["power"]),
@@ -584,6 +594,7 @@ class RideSession:
         return {
             "id": self.activity_id, "route_id": self.route.id, "route_name": self.route.name,
             "out_and_back": bool(self.route.data.get("out_and_back")),
+            **(self.plan.summary(self.distance) if self.plan else {}),
             "segments": self.segment_results(),
             "start": self.started_at, "distance_m": snap["distance"], "elapsed_s": snap["elapsed"],
             "moving_s": snap["moving"], "avg_power": snap["avg_power"], "max_power": round(self.max_power),
@@ -608,9 +619,24 @@ class RideSession:
                if self.pacers and self.pacers.pacers else {}),
         }
 
+    def ride_length(self) -> Optional[float]:
+        """Where this ride ends (None: lap after lap until the rider stops)."""
+        return self.finish_at or (None if self.route.loop else self.route.length)
+
     def _at_finish(self) -> bool:
-        end = self.finish_at or (None if self.route.loop else self.route.length)
+        end = self.ride_length()
         return end is not None and self.distance >= end - 0.5
+
+    def lap_info(self) -> Optional[dict]:
+        """{"n": the lap being ridden, "of": planned laps (None: until I stop)} on a solo ride
+        that repeats its route; None otherwise (races show their own laps)."""
+        p = self.plan
+        if p is None or not p.lap_m or self.race_event_id:
+            return None
+        n = int(self.distance // p.lap_m) + 1
+        if p.laps:
+            n = min(n, p.laps)
+        return {"n": n, "of": p.laps or None}
 
     def intervals(self) -> list[dict]:
         """Per-segment results for a workout ride (target vs actual)."""

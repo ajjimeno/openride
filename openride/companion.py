@@ -55,7 +55,7 @@ PUSH_INTERVAL_S = 1.0        # state to the phones about once a second (low band
 CMD_PER_S = 15               # commands a phone may send per second (more are dropped)
 STATE_KEYS = ("state", "route_id", "route_name", "power", "hr", "cadence", "speed_kmh", "gear", "gears", "grade",
               "elapsed", "distance", "route_length", "mode", "erg_watts", "avg_power", "climbed", "wkg",
-              "lat", "lon", "markers", "clock", "moving", "auto_pause", "dropouts", "climb")
+              "lat", "lon", "markers", "clock", "moving", "auto_pause", "dropouts", "climb", "ride_length", "lap")
 WORKOUT_KEYS = ("name", "label", "kind", "target_w", "remaining", "scale", "erg", "done", "next", "index", "cadence")
 
 now = time.monotonic          # patched by tests
