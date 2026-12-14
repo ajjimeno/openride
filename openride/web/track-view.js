@@ -135,7 +135,12 @@ export class TrackView {
   }
 
   // the look (road + track, look.js) and the event and gear ridden: the track bike and kit
-  setLook(look) { if (look) { this.rider.userData.setLook(look); this.look = look; this.applyKit(); } }
+  setLook(look) {
+    if (!look) return;
+    const json = JSON.stringify(look);
+    if (json !== this.lookJson) { this.lookJson = json; this.rider.userData.setLook(look); }
+    this.look = look; this.applyKit();
+  }
   setEvent(event, gear) { this.event = event; this.gear = gear; this.applyKit(); }
   applyKit() {
     const eq = trackEquipment(this.look || this.rider.userData.getLook(), this.event || 'free', this.gear);

@@ -23,7 +23,8 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
   const pick = { event: 'kilo', gears: {}, options: {}, vsPb: true };
 
   // ----------------------------------------------------------- the tab ---
-  async function load() {
+  // keepPick: after a ride, only the bests are new (what the rider picked meanwhile stays)
+  async function load(keepPick = false) {
     try {
       const r = await fetch('/api/track');
       if (!r.ok) throw new Error(String(r.status));
@@ -33,6 +34,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
       return false;
     }
     track = makeTrack(info.geometry);
+    if (keepPick && pick.gears[pick.event]) return true;
     const st = info.settings || {};
     pick.event = EVENTS.includes(st.event) ? st.event : pick.event;
     for (const e of EVENTS) {
@@ -447,7 +449,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
     const onTab = !$('#tab-track').classList.contains('hidden');
     if (view && onTab) { view.setPreview(true, startS(pick.event)); setView(true); }
     else setView(false);
-    if (onTab) load().then(ok => ok && render());     // new bests
+    if (onTab) load(true).then(ok => ok && render());     // new bests
   }
 
   // keys on the track (app.js handles Space, C, M...; arrows up/down would shift: no gears here)
