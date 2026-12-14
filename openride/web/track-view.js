@@ -1,5 +1,6 @@
 // Track mode's 3D view: a 250 m indoor velodrome in an empty arena, your rider (leaning with
-// the banking), the derny, your best as a ghost, and the gain-a-lap marker.
+// the banking) on the track bike in track kit for the event (track-kit.js trackEquipment), the
+// derny (derny.js), your best as a ghost, and the gain-a-lap marker.
 //
 // It draws with the route world's renderer and camera (world.js setOverride): while a track
 // ride is on (or the Track tab is open) the world hands each frame to TrackView.frame(dt).
@@ -9,6 +10,8 @@ import * as THREE from 'three';
 import { makeRider } from './rider.js';
 import { kitLook } from './look.js';
 import { makeTrack, trackS, yawOf, follow, ease } from './track-logic.js';
+import { trackEquipment, kitKey } from './track-kit.js';
+import { makeDerny } from './derny.js';
 
 const FLOOR = -0.45;              // the arena floor, below the inner edge of the track
 const APRON = 3.0;                // the safety zone inside the côte d'azur (m, plan)
@@ -17,6 +20,8 @@ const ROWS = 14, TREAD = 0.85, RISE = 0.42;   // the stands
 const ROOF_H = 26;
 const LINE_W = 0.05;
 const LIFT = 0.006;               // painted lines sit this far off the boards
+
+const GHOST_LOOK = kitLook('#8fd8ff', '#2b6f99');   // your best: a see-through rider in pale blue
 
 // three.js point from the plan (x, y) and a height
 const V = (x, y, h) => new THREE.Vector3(x, h, -y);
@@ -91,59 +96,6 @@ function ribbon(pairs, colors = null) {
   return geo;
 }
 
-// The derny: a small motorbike with a roller at the back, and its driver sitting up.
-function makeDerny() {
-  const g = new THREE.Group();
-  const black = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.5, metalness: 0.4 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.25, metalness: 0.9 });
-  const tank = new THREE.MeshStandardMaterial({ color: 0xd62828, roughness: 0.35, metalness: 0.3 });
-  const leather = new THREE.MeshStandardMaterial({ color: 0x23262d, roughness: 0.8 });
-  const skin = new THREE.MeshStandardMaterial({ color: 0xc89a7a, roughness: 0.8 });
-  const helmet = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.3 });
-  const wheel = (z) => {
-    const w = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.035, 8, 28), black);
-    w.rotation.y = Math.PI / 2; w.position.set(0, 0.36, z); g.add(w);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 10), chrome);
-    hub.rotation.z = Math.PI / 2; hub.position.set(0, 0.36, z); g.add(hub);
-  };
-  wheel(-0.62); wheel(0.62);
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.25), black);
-  frame.position.set(0, 0.55, 0); frame.rotation.x = -0.08; g.add(frame);
-  const motor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.34), chrome);
-  motor.position.set(0, 0.5, 0.05); g.add(motor);
-  const fuel = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.42), tank);
-  fuel.position.set(0, 0.78, -0.22); g.add(fuel);
-  const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.75, 8), chrome);
-  fork.position.set(0, 0.68, -0.56); fork.rotation.x = 0.35; g.add(fork);
-  const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.62, 8), chrome);
-  bars.rotation.z = Math.PI / 2; bars.position.set(0, 1.05, -0.42); g.add(bars);
-  // the roller behind the back wheel: what the rider's front wheel sits behind
-  const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 12), chrome);
-  roller.rotation.z = Math.PI / 2; roller.position.set(0, 0.36, 1.02); g.add(roller);
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.4), chrome);
-  for (const x of [-0.22, 0.22]) { const a = arm.clone(); a.position.set(x, 0.38, 0.84); g.add(a); }
-  // the driver, sitting bolt upright to make the biggest hole in the air
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.34), leather);
-  seat.position.set(0, 0.86, 0.26); g.add(seat);
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.66, 0.3), leather);
-  torso.position.set(0, 1.25, 0.24); torso.rotation.x = -0.06; g.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), helmet);
-  head.position.set(0, 1.74, 0.2); g.add(head);
-  const face = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), skin);
-  face.position.set(0, 1.7, 0.08); g.add(face);
-  for (const x of [-0.23, 0.23]) {
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.46, 8), leather);
-    upper.position.set(x, 1.22, -0.06); upper.rotation.x = 1.0; g.add(upper);
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.46, 8), leather);
-    thigh.position.set(x * 0.8, 0.86, 0.02); thigh.rotation.x = 1.45; g.add(thigh);
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.46, 8), leather);
-    shin.position.set(x * 0.85, 0.6, -0.18); shin.rotation.x = 0.2; g.add(shin);
-  }
-  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  // the model faces -Z like the riders; its back (the roller) is at +Z
-  return g;
-}
-
 // The gain-a-lap marker: where the bunch would be, a glowing band across the track.
 function makeMarker(T) {
   const geo = strip(T, 0, T.width, -0.6, 0.6, { lift: 0.02, step: 0.3 });
@@ -167,10 +119,12 @@ export class TrackView {
     this.camPos = null; this.camLook = new THREE.Vector3();
     this.startS = 0;
     this.build();
+    this.look = look; this.event = 'free'; this.gear = null; this.kitKey = '';
     this.rider = makeRider({ detail: world.riderDetail || 'high', model: true, look: look || undefined });
     this.rider.rotation.order = 'YXZ';
+    this.applyKit();
     this.scene.add(this.rider);
-    this.dernyObj = makeDerny();
+    this.dernyObj = makeDerny({ detail: world.riderDetail === 'low' ? 'low' : 'high' });
     this.dernyObj.rotation.order = 'YXZ';
     this.dernyObj.visible = false;
     this.scene.add(this.dernyObj);
@@ -180,7 +134,22 @@ export class TrackView {
     this.scene.add(this.marker);
   }
 
-  setLook(look) { if (look) this.rider.userData.setLook(look); }
+  // the look (road + track, look.js) and the event and gear ridden: the track bike and kit
+  setLook(look) {
+    if (!look) return;
+    const json = JSON.stringify(look);
+    if (json !== this.lookJson) { this.lookJson = json; this.rider.userData.setLook(look); }
+    this.look = look; this.applyKit();
+  }
+  setEvent(event, gear) { this.event = event; this.gear = gear; this.applyKit(); }
+  applyKit() {
+    const eq = trackEquipment(this.look || this.rider.userData.getLook(), this.event || 'free', this.gear);
+    const key = kitKey(eq) + eq.helmetColor + eq.overshoes + eq.suit;
+    if (key === this.kitKey) return;
+    this.kitKey = key;
+    this.rider.userData.setTrack(eq);
+    if (this.ghostObj) this.ghostObj.userData.setTrack(trackEquipment(GHOST_LOOK, this.event || 'free', this.gear));
+  }
 
   // ------------------------------------------------------------- build ---
   build() {
@@ -328,6 +297,9 @@ export class TrackView {
     this.state = s;
     this.startS = s.track.start_s;
     this.stateAt = performance.now();
+    const g = s.track.gear;
+    if (s.track.event !== this.event || (g && (!this.gear || g.chainring !== this.gear.chainring || g.sprocket !== this.gear.sprocket)))
+      this.setEvent(s.track.event, g ? { chainring: g.chainring, sprocket: g.sprocket } : null);
   }
 
   placeOn(obj, s, lane, speed, leanKey, dt, lift = 0.01) {
@@ -365,12 +337,13 @@ export class TrackView {
       this.dernyLane = ease(this.dernyLane, d.lane || 0, 2, dt);
       // its front is at pos: the model's centre half its length back
       this.placeOn(this.dernyObj, trackS(tr.start_s, pos - 1.05, T.L), this.dernyLane, dv, 'dernyLean', dt);
+      this.dernyObj.userData.update(dv, dt, cam.position.distanceTo(this.dernyObj.position));
     }
     // your best, as a ghost
     const gp = tr && tr.ghost_pos;
     if (gp != null) {
       if (!this.ghostObj) {
-        this.ghostObj = makeRider({ detail: 'low', fade: 0.45, look: kitLook('#8fd8ff', '#2b6f99') });
+        this.ghostObj = makeRider({ detail: 'low', fade: 0.45, look: GHOST_LOOK, track: trackEquipment(GHOST_LOOK, this.event, this.gear) });
         this.ghostObj.rotation.order = 'YXZ';
         this.ghostObj.renderOrder = 2;
         this.scene.add(this.ghostObj);

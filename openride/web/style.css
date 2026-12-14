@@ -424,3 +424,12 @@ i.dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; marg
 #sync-values .sync-dir { width: 2.2em; text-align: center; font-size: 1.15em; color: var(--accent); }
 #sync-values input[type=checkbox]:disabled + * , #sync-values label.check:has(input:disabled) { opacity: .55; }
 #sync-values .sync-actions button:disabled { opacity: .45; cursor: default; }
+.look-editor .look-mode { grid-column: 1 / -1; margin: 0; }
+.look-editor .look-grid[hidden] { display: none; }
+.look-editor .look-grid .full { grid-column: 1 / -1; margin: 4px 0 0; }
+.look-editor .look-tk-pv { max-width: 220px; }
+/* the preview beside the form (Road or Track), the unlock note under both */
+.look-editor > .look-grid { grid-column: 1; grid-row: 3; }
+.look-editor > .look-preview { grid-column: 2; grid-row: 3; position: sticky; top: 8px; }
+.look-editor > .look-locks { grid-column: 1 / -1; grid-row: 4; margin: 0; }
+@media (max-width: 700px) { .look-editor > .look-locks { grid-row: auto; } .look-editor > .look-grid { grid-row: auto; } }

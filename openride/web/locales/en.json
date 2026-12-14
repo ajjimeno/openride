@@ -909,6 +909,26 @@
         "streak": "streak",
         "power": "power",
         "globe": "globe"
+      },
+      "track_suit": {
+        "short": "short sleeves",
+        "long": "long sleeves"
+      },
+      "track_overshoes": {
+        "none": "none",
+        "matched": "matching",
+        "white": "white",
+        "black": "black"
+      },
+      "track_helmet": {
+        "aero": "aero (long tail)",
+        "road": "road"
+      },
+      "track_wheels": {
+        "disc": "disc + tri-spoke",
+        "disc_deep": "disc + deep",
+        "deep": "deep pair",
+        "spoked": "spoked pair"
       }
     },
     "badges": {
@@ -921,6 +941,22 @@
       "streak": "Rode 12 weeks in a row",
       "power": "4 W/kg for 20 minutes",
       "globe": "Around the world: {dist}"
+    },
+    "mode": {
+      "road": "Road",
+      "track": "Track"
+    },
+    "track": {
+      "suit": "Skinsuit",
+      "helmet_color": "Helmet colour",
+      "visor": "Visor on the aero helmet",
+      "overshoes": "Overshoes",
+      "timed": "Timed events",
+      "timed_events": "pursuit, kilo, hour, flying 200, 500 m",
+      "bunch": "Bunch",
+      "bunch_events": "derny, free ride",
+      "preview": "Preview",
+      "hint": "The skinsuit uses your jersey's colours and design; the track bike, your frame colour, finish and bar tape. The bars come with the event: aero extensions for the pursuits, the kilo and the hour; sprint drops for the flying 200, the 500 m, the derny and free rides."
     }
   },
   "race": {
@@ -2322,6 +2358,7 @@
       "workout": "Workout",
       "erg": "ERG (the trainer holds the workout's power)",
       "hint": "In ERG the trainer holds the power whatever your legs do, so the fixed gear can't tie your cadence to your speed: the cadence shown is your real one and the speed comes from your power. With ERG off you ride the workout by feel on the fixed gear."
-    }
+    },
+    "kit_hint": "Your track bike and kit (skinsuit, helmet, wheels) come with the event: change them in the Rider tab → Your look → Track."
   }
 }
