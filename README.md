@@ -864,6 +864,15 @@ nothing is lost if the computer crashes.
   the cues it needs Sound on and stays quiet in races. Each milestone shows once per climb:
   riding back down or wobbling around a mark doesn't repeat it. The phone companion shows
   them too. Uncategorised climbs have none.
+- **Screen stays on** (on by default; **Rider** tab → *Keep the screen awake while riding*).
+  Trainer data isn't keyboard or mouse input, so a long ERG workout would otherwise let the
+  screensaver or display sleep start. From the start of a ride to its end (paused included),
+  and in a race's waiting room or while watching one, the browser holds a screen wake lock,
+  and openride asks the computer it runs on not to sleep (`caffeinate` on macOS, the
+  Windows power request, `systemd-inhibit` on Linux where it exists). Both are let go when
+  the ride ends or openride quits. A browser on another device that opens openride over the
+  network by IP (`http://192.168…`) isn't allowed to keep its own screen on, as that needs
+  https or this computer; set that device's screen timeout instead.
 
 ## ANT+
 

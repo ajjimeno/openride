@@ -13,6 +13,7 @@ import { initBackupSettings } from './backup-settings.js';
 import { initMotivation } from './motivation.js';
 import { t, has, fmt, errorText, LANGUAGES, languagePref, setLanguage, onLanguageChange, setUnits, unitsPreference, toUnit, unitInput, readUnitInput } from './i18n.js';
 import { initRideAssist } from './ride-assist.js';
+import { ScreenWakeLock } from './wake-lock.js';
 import { ClimbMilestones, categorised, marks, badge } from './climb-milestones.js';
 import { ZONE_COLORS, zoneOf, zoneColor, configureZones, powerZone, powerZoneColor, zonesBlock, zoneStrip, zonesEditorHtml, bindZonesEditor, readZonesEditor } from './zones.js';
 
@@ -576,12 +577,15 @@ async function loadSettings() {
   if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
   if ((app.settings.units || 'auto') !== unitsPreference()) setUnits(app.settings.units || 'auto');
   applyHudTextSize();
+  syncWakeLock();
   $('#settings-form').innerHTML = `<label>${t('settings.language.label')}<select name="language">${['auto', ...Object.keys(LANGUAGES)]
     .map(code => `<option value="${code}" ${(app.settings.language || 'auto') === code ? 'selected' : ''}>${code === 'auto' ? t('settings.language.auto') : LANGUAGES[code]}</option>`).join('')}</select></label>` +
     `<label>${t('settings.units.label')}<select name="units">${['auto', 'metric', 'imperial']
     .map(u => `<option value="${u}" ${(app.settings.units || 'auto') === u ? 'selected' : ''}>${t(`settings.units.${u}`)}</option>`).join('')}</select></label>` +
     `<label>${t('settings.hud_text_size.label')}<select name="hud_text_size">${Object.keys(HUD_TEXT_SIZES)
     .map(k => `<option value="${k}" ${(app.settings.hud_text_size || 'normal') === k ? 'selected' : ''}>${t(`settings.hud_text_size.${k}`)}</option>`).join('')}</select></label>` +
+    `<label class="check"><input name="keep_awake" type="checkbox" ${app.settings.keep_awake !== false ? 'checked' : ''}> ${t('settings.keep_awake.label')}</label>` +
+    (window.isSecureContext ? '' : `<p class="hint full">${t('settings.keep_awake.insecure')}</p>`) +
     FIELDS.map(([k, type, step]) => {
       const label = t(`settings.field.${k}`, { unit: fmt.unit('weight') });
       return type === 'weight'
@@ -627,6 +631,7 @@ $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target).entries());
   for (const [k, type] of FIELDS) if (type === 'check') data[k] = e.target.elements[k].checked;
+  data.keep_awake = e.target.elements.keep_awake.checked;
   // weights typed in lb are saved in kg; an untouched field keeps its exact value (no drift)
   for (const [k, type] of FIELDS) if (type === 'weight') data[k] = readUnitInput('weight', data[k], app.settings[k], 1);
   for (const [k, type, , range] of FIELDS) {   // an empty or impossible number is refused here, with a reason
@@ -666,6 +671,7 @@ $('#settings-form').onsubmit = async (e) => {
   if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
   if ((app.settings.units || 'auto') !== unitsPreference()) setUnits(app.settings.units || 'auto');
   applyHudTextSize();
+  syncWakeLock();
   training.configure(app.settings);
   if (app.settings.look) { app.look = normalizeLook(app.settings.look); applyLook(app.look); }   // locked choices are not taken on
   motivation.configure(app.settings);
@@ -976,6 +982,13 @@ async function startRide() {
     || (app.extraWorkout && app.extraWorkout.id === app.workoutId ? app.extraWorkout : null) });
 }
 
+// The screen stays on while a ride is on: riding, paused, a race's waiting room, or watching
+// a race (wake-lock.js; the server keeps the computer awake too). Off in the menu and summary.
+const wakeLock = new ScreenWakeLock();
+function syncWakeLock() {
+  wakeLock.set((app.riding || app.spectating) && !!app.settings && app.settings.keep_awake !== false);
+}
+
 // The HUD over the 3D view: riding (a session on the server), or watching a race (spectator:
 // no session, no trainer controls). racing: a competition (race.js drives the race panels).
 function enterHud(rideRoute, { workout = null, spectator = false, racing = false } = {}) {
@@ -999,6 +1012,7 @@ function enterHud(rideRoute, { workout = null, spectator = false, racing = false
   world.setPreview(false);
   world.dist = 0; world.targetDist = 0;
   setTimeout(drawHudProfile, 50);
+  syncWakeLock();
 }
 
 // Back from the HUD (or the ride summary) to the menu.
@@ -1007,6 +1021,7 @@ function leaveHud() {
   $('#hud').classList.remove('spectating');
   if (race.active) race.leave();
   app.riding = app.spectating = app.racing = false; app.autoStarted = false;
+  syncWakeLock();
   sound.update(0, 0, false);
   loadActivities();
   app.rideRoute = null; world.setTurnaround(null); world.setGhost(false); world.setGroup([]); world.setRace(null);
@@ -1312,6 +1327,7 @@ function showSummary(m) {
   if (!app.riding && $('#hud').classList.contains('hidden')) return;   // no ride on this page
   clearTimeout(sendEnd.t);
   app.riding = false; app.autoStarted = false;
+  syncWakeLock();
   sound.update(0, 0, false);
   $('#hud').classList.add('hidden');
   $('#summary').classList.remove('hidden');
@@ -1455,7 +1471,7 @@ const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
 const backups = initBackupSettings({ toast });        // Rider tab → Backup & restore
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, rideAssist, milestones, showClimbMilestone, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, wakeLock, rideAssist, milestones, showClimbMilestone, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
 // A new language: everything drawn from JS draws again (static HTML is done by i18n.js).
 // The HUD catches up on its next update.
 onLanguageChange(() => {

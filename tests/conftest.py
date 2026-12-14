@@ -1,7 +1,13 @@
+import os
+
 import pytest
 
 from openride import places
 from openride.accounts import passwords
+
+# Never keep the developer's computer awake (no caffeinate, no SetThreadExecutionState), in
+# this process or in the servers the tests start; tests of keep_awake.py inject fakes.
+os.environ["OPENRIDE_KEEP_AWAKE"] = "off"
 
 
 @pytest.fixture(autouse=True)
