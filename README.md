@@ -22,7 +22,12 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), draped with satellite imagery,
   the road carved into the hillside, trees placed where the imagery shows forest, sun shadows,
   roadside guide posts and alpine snow poles. From OpenStreetMap: the **buildings** along the
-  route (mapped heights, pitched roofs on houses, regional colours), the road at its **real
+  route, built from what is mapped: heights and storeys (filled from Overture Maps where
+  OpenStreetMap has none), roof shapes (flat, gabled, hipped, half-hipped, pyramidal,
+  skillion, gambrel, mansard, round, dome, onion; guessed from the footprint and the kind of
+  building when unmapped), roof and wall colours and materials, building parts, and church
+  bell towers. Facades have a row of windows per storey and a door facing the road, in brick,
+  stone, plaster, timber, concrete, glass or metal (plain colours at low quality), the road at its **real
   width**, **bridges** with parapets and piers over open valleys, and **guardrails** where they
   are mapped or wherever the mountainside drops away. The sun sits where it would at mid-morning
   on that day at that latitude. Distant ranges 60–80 km away fade into the
@@ -1469,6 +1474,11 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 - Buildings, road widths, bridges, guardrails and road surfaces: © OpenStreetMap contributors
   (ODbL), downloaded once per route from a public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
   server and cached. Turn it off under Rider (*Buildings, guardrails, bridges and road widths*).
+- Building heights OpenStreetMap doesn't have: © [Overture Maps Foundation](https://overturemaps.org)
+  (CDLA Permissive 2.0 / ODbL; Microsoft and Esri building heights, national cadastres), read once
+  per route from Overture's public buildings PMTiles archive (only the few tiles under the route)
+  and cached. Turn it off under Rider (*Fill missing building heights from Overture Maps*);
+  offline, buildings keep their mapped or typical heights.
 - Route areas (country and region): © OpenStreetMap contributors, from
   [Nominatim](https://nominatim.org/), asked once per route when it is imported. Only the
   route's start, rounded to about a kilometre, is sent. Routes imported offline are listed

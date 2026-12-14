@@ -1,0 +1,202 @@
+// Building geometry (openride/web/buildings.js) under node, run by tests/test_buildings.py:
+// every roof shape is closed and sane, sits on its walls, gables follow roof:orientation and
+// the long side, and the window rows match the storeys.
+import assert from 'node:assert/strict';
+
+const B = await import(new URL('../../openride/web/buildings.js', import.meta.url));
+const { Mesher, addBuilding, analyse, roofPlan, cell, earClip, cleanRing } = B;
+
+const rect = (w, d, x0 = 0, z0 = 0) => [[x0, z0], [x0 + w, z0], [x0 + w, z0 + d], [x0, z0 + d]];
+const rot = (ring, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return ring.map(([x, z]) => [x * c - z * s, x * s + z * c]); };
+const octagon = (r) => Array.from({ length: 8 }, (_, i) => [r * Math.cos(i * Math.PI / 4), r * Math.sin(i * Math.PI / 4)]);
+const BASE = 100;
+
+function build(b, ring, opts = {}) {
+  const m = new Mesher(opts.textured ?? true);
+  const r = addBuilding(m, { ...b }, ring, BASE, { region: 'other', street: [0, -50], ...opts });
+  return { m, r, tris: tris(m) };
+}
+
+function tris(m) {
+  const out = [], p = m.pos, n = m.nor;
+  for (let i = 0; i < m.n; i += 3) {
+    out.push({ v: [0, 1, 2].map(k => [p[(i + k) * 3], p[(i + k) * 3 + 1], p[(i + k) * 3 + 2]]),
+      n: [n[i * 3], n[i * 3 + 1], n[i * 3 + 2]], tile: m.tile ? m.tile[i] : -1,
+      uv: m.uv ? [0, 1, 2].map(k => [m.uv[(i + k) * 2], m.uv[(i + k) * 2 + 1]]) : null });
+  }
+  return out;
+}
+
+const area3 = (t) => {
+  const [a, b, c] = t.v;
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  return [(uy * vz - uz * vy) / 2, (uz * vx - ux * vz) / 2, (ux * vy - uy * vx) / 2];
+};
+const footArea = (ring) => { let a = 0; for (let i = 0; i < ring.length; i++) { const [x1, z1] = ring[i], [x2, z2] = ring[(i + 1) % ring.length]; a += x1 * z2 - x2 * z1; } return Math.abs(a) / 2; };
+
+// Closed, with no floor: the area vectors of all faces add up to the missing floor's, i.e.
+// (0, footprint area, 0), and every face is outward (stored normal = winding).
+function assertClosed(tri, ring, what) {
+  const doorCells = new Set(B.WALLS.map(w => cell.door(w)));
+  const s = [0, 0, 0];
+  for (const t of tri) {
+    for (const p of t.v) for (const c of p) assert.ok(Number.isFinite(c), `${what}: NaN vertex`);
+    const A = area3(t), L = Math.hypot(...A);
+    assert.ok(L > 0, `${what}: degenerate triangle`);
+    const dot = (A[0] * t.n[0] + A[1] * t.n[1] + A[2] * t.n[2]) / L;
+    assert.ok(dot > 0.999, `${what}: normal against the winding`);
+    if (doorCells.has(t.tile)) continue;        // the door is a decal in front of the wall
+    s[0] += A[0]; s[1] += A[1]; s[2] += A[2];
+  }
+  const fa = footArea(ring);
+  assert.ok(Math.abs(s[0]) < 1e-6 * fa + 1e-6 && Math.abs(s[2]) < 1e-6 * fa + 1e-6, `${what}: not closed (${s.map(v => v.toFixed(4))})`);
+  assert.ok(Math.abs(s[1] - fa) < 1e-4 * fa, `${what}: roof/walls don't close over the footprint (${s[1].toFixed(3)} vs ${fa.toFixed(3)})`);
+}
+
+// Every wall corner at the top of the walls meets the roof: the roof's lowest vertices sit at
+// the eaves or above, and no roof vertex is outside the footprint's box.
+function assertRoofOnWalls(res, ring, what, bulge = false) {
+  const { tris: tri, r } = res;
+  const roofCells = new Set(B.ROOFS.map(x => cell.roof(x)));
+  const roof = tri.filter(t => roofCells.has(t.tile));
+  assert.ok(roof.length, `${what}: no roof`);
+  const xs = ring.map(p => p[0]), zs = ring.map(p => p[1]);
+  let lo = Infinity, hi = -Infinity, cover = 0;
+  for (const t of roof) for (const p of t.v) {
+    lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]);
+    if (!bulge) assert.ok(p[0] >= Math.min(...xs) - 1e-6 && p[0] <= Math.max(...xs) + 1e-6 && p[2] >= Math.min(...zs) - 1e-6 && p[2] <= Math.max(...zs) + 1e-6, `${what}: roof outside the footprint`);
+  }
+  for (const t of roof) cover += Math.abs(area3(t)[1]);
+  assert.ok(Math.abs(lo - r.eave) < 1e-6, `${what}: roof starts at ${lo}, eaves at ${r.eave}`);
+  assert.ok(hi >= r.eave - 1e-9, `${what}: roof below the walls`);
+  if (!bulge) assert.ok(Math.abs(cover - footArea(ring)) < 1e-3 * footArea(ring), `${what}: roof covers ${cover.toFixed(2)} of ${footArea(ring).toFixed(2)} m²`);
+  // the walls' tops are exactly where the roof is along the outline
+  const wallTop = Math.max(...tri.filter(t => !roofCells.has(t.tile)).flatMap(t => t.v.map(p => p[1])));
+  assert.ok(Math.abs(wallTop - Math.max(r.eave, Math.min(hi, wallTop))) < 1e-6, `${what}: wall top ${wallTop}`);
+  return { lo, hi };
+}
+
+// --- every roof shape on a rectangle, a rotated rectangle and (where it fits) an octagon
+const SHAPES = ['flat', 'gabled', 'hipped', 'half-hipped', 'pyramidal', 'skillion', 'gambrel', 'mansard', 'round', 'dome', 'onion'];
+for (const shape of SHAPES) {
+  for (const [name, ring] of [['rect', rect(14, 8)], ['rotated', rot(rect(14, 8, -7, -4), 33)], ['square', rect(9, 9)], ['octagon', octagon(6)]]) {
+    const b = { k: 'house', h: 6, r: shape };
+    const res = build(b, ring);
+    const what = `${shape} on ${name}`;
+    assert.ok(res.r, `${what}: nothing built`);
+    assertClosed(res.tris, ring, what);
+    if (res.r.shape !== 'flat') {
+      const { hi } = assertRoofOnWalls(res, ring, what, shape === 'onion');   // an onion bulges out
+      assert.ok(hi > res.r.eave + 0.3 && hi <= res.r.eave + res.r.rh + 1e-3, `${what}: ridge ${hi - res.r.eave} for roof height ${res.r.rh}`);
+    }
+    if (['gabled', 'hipped', 'pyramidal', 'skillion', 'dome'].includes(shape) && name !== 'octagon') assert.equal(res.r.shape, shape, what);
+  }
+}
+console.log(`ok: ${SHAPES.length} roof shapes closed and on their walls`);
+
+// --- a mapped roof height is the roof's height; untextured (low quality) builds the same shape
+{
+  const { r, tris: t } = build({ k: 'house', h: 5, r: 'gabled', rh: 3.5 }, rect(12, 7));
+  const top = Math.max(...t.flatMap(x => x.v.map(p => p[1])));
+  assert.ok(Math.abs(top - (BASE + 5 + 3.5)) < 1e-9 && r.rh === 3.5);
+  const low = build({ k: 'house', h: 5, r: 'gabled', rh: 3.5 }, rect(12, 7), { textured: false });
+  assert.equal(low.m.uv, undefined);
+  assert.equal(low.tris.length + 2, t.length);       // the same, less the door
+  assertClosed(low.tris, rect(12, 7), 'untextured');
+}
+
+// --- the gable's ridge runs along the long side, or across it when mapped so
+function ridgeDir(res) {
+  const pts = res.tris.flatMap(t => t.v);
+  const hi = Math.max(...pts.map(p => p[1]));
+  const top = pts.filter(p => p[1] > hi - 1e-6);
+  const xs = top.map(p => p[0]), zs = top.map(p => p[2]);
+  return (Math.max(...xs) - Math.min(...xs)) > (Math.max(...zs) - Math.min(...zs)) ? 'x' : 'z';
+}
+assert.equal(ridgeDir(build({ k: 'house', h: 6, r: 'gabled' }, rect(16, 7))), 'x');
+assert.equal(ridgeDir(build({ k: 'house', h: 6, r: 'gabled' }, rect(7, 16))), 'z');
+assert.equal(ridgeDir(build({ k: 'house', h: 6, r: 'gabled', ro: 'across' }, rect(16, 7))), 'z');
+assert.equal(ridgeDir(build({ k: 'house', h: 6, r: 'gabled', ro: 'along' }, rect(7, 16))), 'z');
+{   // a ring along 30°: the ridge too
+  const res = build({ k: 'house', h: 6, r: 'gabled' }, rot(rect(16, 7, -8, -3.5), 30));
+  const pts = res.tris.flatMap(t => t.v), hi = Math.max(...pts.map(p => p[1]));
+  const top = pts.filter(p => p[1] > hi - 1e-6);
+  let far = [top[0], top[0]], d = 0;
+  for (const a of top) for (const b of top) { const e = Math.hypot(a[0] - b[0], a[2] - b[2]); if (e > d) { d = e; far = [a, b]; } }
+  const ang = Math.atan2(far[1][2] - far[0][2], far[1][0] - far[0][0]) * 180 / Math.PI;
+  assert.ok(Math.abs(((ang % 180) + 180) % 180 - 30) < 0.5, `ridge at ${ang}°`);
+}
+// skillion: high side opposite roof:direction (the way it faces); 180 = facing south (+z)
+{
+  const res = build({ k: 'shed', h: 3, r: 'skillion', rd: 180, rh: 1 }, rect(6, 4));
+  const roof = res.tris.filter(t => t.tile === cell.roof(res.r.roof)).flatMap(t => t.v);
+  const north = roof.filter(p => p[2] < 1e-6), south = roof.filter(p => p[2] > 4 - 1e-6);
+  assert.ok(Math.min(...north.map(p => p[1])) > Math.max(...south.map(p => p[1])) + 0.9, 'skillion slopes to the south');
+}
+console.log('ok: gables follow the long side and roof:orientation, skillions roof:direction');
+
+// --- windows: one row per storey, whole bays across every side
+for (const [b, levels] of [[{ k: 'apartments', h: 15.6, lv: 5, r: 'flat' }, 5], [{ k: 'house', h: 9, r: 'flat' }, 3],
+  [{ k: 'office', h: 36, lv: 10, r: 'flat', wm: 'glass' }, 10], [{ k: 'house', h: 3.2, r: 'gabled' }, 1]]) {
+  const res = build(b, rect(12, 9));
+  assert.equal(res.r.levels, levels);
+  const wallCell = cell.window(res.r.wall);
+  const walls = res.tris.filter(t => t.tile === wallCell);
+  assert.ok(walls.length >= 8, 'window walls');
+  for (const t of walls) for (let k = 0; k < 3; k++) {
+    const y = t.v[k][1], v = t.uv[k][1];
+    assert.ok(Math.abs(v - (y - BASE) / (b.h / levels)) < 1e-6, 'v counts storeys from the ground');
+  }
+  const vTop = Math.max(...walls.flatMap(t => t.uv.map(u => u[1])));
+  assert.ok(Math.abs(vTop - levels) < 1e-6, `${levels} rows of windows, got ${vTop}`);
+  for (const t of walls) for (const u of t.uv) assert.ok(Math.abs(u[0] - Math.round(u[0])) < 1e-9, 'whole bays across a wall');
+}
+{   // windowless kinds and gable ends get the plain wall; the door faces the street
+  const barn = build({ k: 'barn', h: 5, r: 'gabled' }, rect(20, 10));
+  assert.ok(!barn.tris.some(t => B.WALLS.some(w => t.tile === cell.window(w))), 'no windows on a barn');
+  const house = build({ k: 'house', h: 6, r: 'gabled', wm: 'brick' }, rect(14, 8), { street: [7, 30] });
+  const gable = house.tris.filter(t => t.tile === cell.plain('brick'));
+  assert.ok(gable.length >= 2 && gable.every(t => t.v.every(p => p[1] >= BASE + 6 - 1e-9)), 'gable ends above the eaves');
+  const door = house.tris.filter(t => t.tile === cell.door('brick'));
+  assert.equal(door.length, 2);
+  assert.ok(door.every(t => t.v.every(p => p[2] > 8)), 'door on the side facing the road');
+  assert.ok(door.every(t => t.n[2] > 0.99), 'door faces out');
+}
+console.log('ok: window rows match storeys');
+
+// --- parts start above the ground (min_height) and are closed with an underside
+{
+  const ring = rect(6, 6);
+  const res = build({ k: 'yes', h: 20, mh: 12, r: 'pyramidal', pt: 1 }, ring);
+  const ys = res.tris.flatMap(t => t.v.map(p => p[1]));
+  assert.ok(Math.abs(Math.min(...ys) - (BASE + 12)) < 1e-9, 'a part starts at min_height');
+  const s = [0, 0, 0];
+  for (const t of res.tris) { if (B.WALLS.some(w => t.tile === cell.door(w))) continue; const A = area3(t); s[0] += A[0]; s[1] += A[1]; s[2] += A[2]; }
+  assert.ok(Math.hypot(...s) < 1e-6, 'a part is fully closed');
+}
+// --- a church gets a bell tower unless one is mapped, a spire if tagged
+{
+  const ring = rect(30, 12);
+  const plain = build({ k: 'church', h: 12 }, ring), none = build({ k: 'church', h: 12, tw: 'no' }, ring), spire = build({ k: 'church', h: 12, tw: 'spire' }, ring);
+  const top = (res) => Math.max(...res.tris.flatMap(t => t.v.map(p => p[1])));
+  assert.ok(top(plain) > top(none) + 5, 'bell tower above the nave');
+  assert.ok(top(spire) > top(plain) + 5, 'a spire is taller');
+  assert.equal(none.r.shape, 'gabled');
+}
+// --- guesses: houses pitched, big or complex buildings flat, compact ones pyramidal
+{
+  const info = (ring) => { const i = analyse(cleanRing(ring)); i.ring = cleanRing(ring); return i; };
+  assert.equal(roofPlan({ k: 'house', h: 6 }, info(rect(12, 8)), 'other', 0.9).shape, 'gabled');
+  assert.equal(roofPlan({ k: 'house', h: 6 }, info(rect(12, 8)), 'au', 0.1).shape, 'hipped');
+  assert.equal(roofPlan({ k: 'commercial', h: 8 }, info(rect(40, 30)), 'other', 0.5).shape, 'flat');
+  assert.equal(roofPlan({ k: 'yes', h: 6, pt: 1 }, info(rect(12, 8)), 'other', 0.9).shape, 'flat');   // a part
+  assert.equal(roofPlan({ k: 'house', h: 6 }, info(rect(60, 40)), 'other', 0.5).shape, 'flat');
+  assert.equal(roofPlan({ k: 'house', h: 6 }, info(octagon(6)), 'other', 0.9).shape, 'pyramidal');
+  const ell = [[0, 0], [20, 0], [20, 6], [6, 6], [6, 20], [0, 20]];
+  assert.equal(roofPlan({ k: 'house', h: 6 }, info(ell), 'other', 0.9).shape, 'flat');
+  assert.equal(roofPlan({ k: 'house', h: 6, r: 'gabled' }, info(ell), 'other', 0.9).shape, 'flat');   // can't sit on it
+  // an L-shaped flat roof is still closed (ear clipping, concave)
+  assertClosed(build({ k: 'house', h: 6 }, ell).tris, ell, 'L-shaped flat');
+  assert.equal(earClip(ell).length, ell.length - 2);
+}
+console.log('ok: parts, church towers, guessed roofs');

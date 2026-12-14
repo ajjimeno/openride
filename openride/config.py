@@ -218,6 +218,7 @@ class Settings:
     network_pin: str = ""
     network_secret: str = ""
     scenery_from_osm: bool = True     # buildings, guardrails, bridges, road widths from OpenStreetMap
+    building_heights_overture: bool = True    # heights OpenStreetMap lacks, from Overture Maps (overture.py)
     # group rides: your name on the road, the code others need to join you, the last host you joined
     rider_name: str = ""
     rider_avatar: str = "bike"

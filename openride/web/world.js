@@ -8,6 +8,10 @@ import { lodPlan, safeColor } from './race.js';
 import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
+import { Mesher, addBuilding, regionOf, drawAtlas, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
+
+// roofs and footprints are triangulated with Three.js's earcut (robust on big, odd footprints)
+setTriangulator((poly) => THREE.ShapeUtils.triangulateShape(poly.map(([x, z]) => new THREE.Vector2(x, z)), []));
 
 const R = 6378137;
 const NEAR_Z = 14, NEAR_SEGS = 128, NEAR_IMG_Z = 16;
@@ -298,7 +302,7 @@ class RouteGeo {
         t = Math.max(0, Math.min(1, t));
         const px = ax + dx * t, pz = az + dz * t;
         const d = Math.hypot(x - px, z - pz);
-        if (d < bestD) { bestD = d; best = { dist: d, y: this.y[i] + (this.y[i + 1] - this.y[i]) * t, half: this.half[i], bridge: this.bridge[i] && this.bridge[i + 1] }; }
+        if (d < bestD) { bestD = d; best = { dist: d, x: px, z: pz, y: this.y[i] + (this.y[i + 1] - this.y[i]) * t, half: this.half[i], bridge: this.bridge[i] && this.bridge[i + 1] }; }
       }
     }
     return best;
@@ -619,38 +623,6 @@ export function sunDirection(lat, date = new Date(), solarHour = 10.5) {
   const az = Math.atan2(-Math.sin(H), Math.tan(decl) * Math.cos(phi) - Math.sin(phi) * Math.cos(H));   // from north, clockwise
   const e = Math.max(14 * rad, Math.min(65 * rad, el));      // keep some light and some shadow, whatever the season
   return new THREE.Vector3(Math.sin(az) * Math.cos(e), Math.sin(e), -Math.cos(az) * Math.cos(e));
-}
-
-// Building colours by region: whitewash and terracotta around the Mediterranean, brick and
-// Colorbond steel in Australia, timber and shingles elsewhere.
-function buildingPalette(lat, lon) {
-  if (lat > 34 && lat < 45 && lon > -10 && lon < 30)
-    return { walls: ['#efe9dd', '#e8dcc4', '#f4f1ea', '#dccbaa', '#e6d3b3', '#f1e4cf'], roofs: ['#a9553a', '#b8643f', '#9a4a32', '#b06a4a'] };
-  if (lat > -45 && lat < -10 && lon > 112 && lon < 155)
-    return { walls: ['#c9b79c', '#a35d43', '#d8d2c4', '#b4a48c', '#e3ddd0', '#8f6d55'], roofs: ['#5b6770', '#3b4a52', '#7a8b80', '#8d3b2c', '#c2c5c4', '#4f5d55'] };
-  return { walls: ['#d7cfc1', '#b8a48a', '#8c7a63', '#e0dbd0', '#a8a39a', '#c4b8a5'], roofs: ['#4a4a4a', '#5c4a3d', '#3d4248', '#6b6b6b', '#704c3b'] };
-}
-function safeColour(c) { return /^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{3,20})$/i.test(c) ? c : null; }
-
-// A gabled roof over a 4-corner footprint: the ridge runs along the long side. Returns
-// triangles [a, b, c, isRoof]; the two gable ends are wall.
-function gableRoof(ring, top) {
-  const [p0, p1, p2, p3] = ring;
-  const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  // roughly rectangular only: opposite sides similar
-  if (Math.abs(len(p0, p1) - len(p2, p3)) > 0.25 * len(p0, p1) || Math.abs(len(p1, p2) - len(p3, p0)) > 0.25 * len(p1, p2)) return null;
-  // rotate so that p0-p1 is a short side (a gable end)
-  let r = ring;
-  if (len(p0, p1) > len(p1, p2)) r = [p1, p2, p3, p0];
-  const [a, b, c, d] = r;
-  const short = len(a, b), rise = Math.min(4, Math.max(1, short * 0.32));
-  const m1 = [(a[0] + b[0]) / 2, top + rise, (a[1] + b[1]) / 2], m2 = [(c[0] + d[0]) / 2, top + rise, (c[1] + d[1]) / 2];
-  const A = [a[0], top, a[1]], B = [b[0], top, b[1]], C = [c[0], top, c[1]], D = [d[0], top, d[1]];
-  return [
-    [A, B, m1, false], [C, D, m2, false],          // gable triangles
-    [B, C, m2, true], [B, m2, m1, true],           // roof slope on the b-c side
-    [D, A, m1, true], [D, m1, m2, true],           // and on the d-a side
-  ];
 }
 
 // Group ride riders: a kit colour pair from the rider's id, and a name tag over their head.
@@ -1289,32 +1261,30 @@ export class World {
     return out;
   }
 
-  // Buildings from OpenStreetMap footprints: walls to the mapped (or typical) height, pitched
-  // roofs on houses, regional colours. All merged into one mesh: one draw call however many.
+  // Buildings from OpenStreetMap footprints (buildings.js): walls to the mapped (or typical)
+  // height, the mapped roof shapes (or a guess), materials and colours, building parts. All
+  // merged into one mesh: one draw call however many. Medium and high quality texture the
+  // facades and roofs from one atlas (windows on every storey, a door facing the road).
   makeBuildings() {
     const list = this.scenery.buildings || [];
     if (!list.length) return [];
+    const t0 = performance.now();
     const cap = this.q.maxBuildings || 12000;
-    const [lat0, lon0] = [this.originLat, this.originLon];
-    const pal = buildingPalette(lat0, lon0);
-    const pos = [], col = [];
-    const c = new THREE.Color(), cr = new THREE.Color();
-    const tri = (a, b, d, colour) => { pos.push(...a, ...b, ...d); for (let k = 0; k < 3; k++) col.push(colour.r, colour.g, colour.b); };
+    const region = regionOf(this.originLat, this.originLon);
+    const textured = !!this.renderer && this.q.shadows > 0;      // medium / high
+    const m = new Mesher(textured, 1 << 16);
     let n = 0;
     for (const b of list) {
       if (n >= cap) break;
-      let ring = b.p.map(([la, lo]) => this.origin.toLocal(lo, la));
-      // counter-clockwise seen from above (x east, z south): positive area in x/-z
-      let area = 0;
-      for (let i = 0; i < ring.length; i++) { const [x1, z1] = ring[i], [x2, z2] = ring[(i + 1) % ring.length]; area += x1 * -z2 - x2 * -z1; }
-      if (Math.abs(area) < 8) continue;
-      if (area < 0) ring = ring.reverse();
+      if (!b || !Array.isArray(b.p) || b.p.length < 3 || !(b.h > 0)) continue;
+      const ring = b.p.map(([la, lo]) => this.origin.toLocal(lo, la));
       // the ground: the terrain height (server), lowered where the road bed was cut; skip ones on the road
-      let base = b.g ?? null, onRoad = false;
+      let base = b.g ?? null, onRoad = false, street = null, sd = Infinity;
       for (const [x, z] of ring) {
         const r = this.geo.nearest(x, z, 32);
         if (!r) continue;
         if (r.dist < r.half + 1.2) { onRoad = true; break; }
+        if (r.dist < sd) { sd = r.dist; street = [r.x, r.z]; }
         if (!r.bridge) {
           const bed = r.y - 0.4;
           let y = bed;
@@ -1323,34 +1293,46 @@ export class World {
         }
       }
       if (onRoad || base == null) continue;
-      n++;
-      const h = hashId(b.p[0][0] + ',' + b.p[0][1]);
-      c.set(b.wc && safeColour(b.wc) || pal.walls[h % pal.walls.length]);
-      cr.set(b.rc && safeColour(b.rc) || pal.roofs[(h >> 4) % pal.roofs.length]);
-      const y0 = base - 3, top = base + b.h;     // walls start below ground: no gaps on slopes
-      for (let i = 0; i < ring.length; i++) {
-        const [x1, z1] = ring[i], [x2, z2] = ring[(i + 1) % ring.length];
-        tri([x1, y0, z1], [x2, y0, z2], [x2, top, z2], c);
-        tri([x1, y0, z1], [x2, top, z2], [x1, top, z1], c);
-      }
-      const gable = b.r === 'pitched' && ring.length === 4 ? gableRoof(ring, top) : null;
-      if (gable) {
-        for (const [a, bb, d, isRoof] of gable) tri(a, bb, d, isRoof ? cr : c);
-      } else {
-        const pts = ring.map(([x, z]) => new THREE.Vector2(x, -z));
-        const faces = THREE.ShapeUtils.triangulateShape(pts, []);
-        const flat = b.r === 'pitched' ? cr : cr.clone().lerp(c, 0.5);
-        for (const [i, j, k] of faces) tri([ring[i][0], top, ring[i][1]], [ring[j][0], top, ring[j][1]], [ring[k][0], top, ring[k][1]], flat);
-      }
+      if (addBuilding(m, b, ring, base, { region, street, detail: textured ? 'high' : 'low', hash: hashStr(b.p[0][0] + ',' + b.p[0][1]) })) n++;
     }
-    if (!pos.length) return [];
+    if (!m.n) return [];
+    const a = m.arrays();
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    g.setAttribute('position', new THREE.BufferAttribute(a.position, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(a.normal, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(a.color, 3));
+    if (textured) {
+      g.setAttribute('uv', new THREE.BufferAttribute(a.uv, 2));
+      g.setAttribute('atile', new THREE.BufferAttribute(a.tile, 1));
+    }
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, this.buildingMaterial(textured));
     mesh.castShadow = mesh.receiveShadow = true;
+    this.buildingStats = { buildings: n, triangles: m.n / 3, ms: Math.round(performance.now() - t0), textured };
     return [mesh];
+  }
+
+  // One material for every building; the facade atlas is drawn once and kept.
+  buildingMaterial(textured) {
+    if (!textured) return new THREE.MeshLambertMaterial({ vertexColors: true });
+    if (!this.buildingAtlas) {
+      const c = document.createElement('canvas');
+      c.width = ATLAS.cols * ATLAS.cell; c.height = ATLAS.rows * ATLAS.cell;
+      drawAtlas(c.getContext('2d'));
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(4, this.maxAniso);
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      this.buildingAtlas = t;
+    }
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.buildingAtlas });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + ATLAS_GLSL.vertexHead)
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + ATLAS_GLSL.vertexBody);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + ATLAS_GLSL.fragmentHead)
+        .replace('#include <map_fragment>', ATLAS_GLSL.fragment);
+    };
+    mat.customProgramCacheKey = () => 'openride-buildings';
+    return mat;
   }
 
   placeArch(text, color, d) {

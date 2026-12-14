@@ -292,7 +292,8 @@ class App:
         return web.json_response({**data, "climbs": find_climbs(data["points"])})
 
     async def route_scenery(self, request):
-        """Buildings, guardrails, bridges and road widths along a route (OpenStreetMap)."""
+        """Buildings, guardrails, bridges and road widths along a route (OpenStreetMap), with
+        building heights from Overture Maps where OpenStreetMap has none (a setting)."""
         rid = request.match_info["id"]
         try:
             route = self.routes.get(rid)
@@ -303,6 +304,8 @@ class App:
         lock = self._scenery_locks.setdefault(rid, asyncio.Lock())
         async with lock:      # one download per route, however many pages ask
             data = await asyncio.to_thread(osm.fetch, route, config.cache_dir(), DemSampler(self.tiles))
+            if data and self.settings.building_heights_overture:
+                data = await asyncio.to_thread(osm.with_heights, route, data, config.cache_dir())
         return web.json_response(data or {})
 
     async def delete_route(self, request):

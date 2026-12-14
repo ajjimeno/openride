@@ -57,7 +57,7 @@ def test_buildings_and_rails():
     s = osm.build(route(), raw(), flat_dem)
     assert len(s["buildings"]) == 1
     b = s["buildings"][0]
-    assert b["k"] == "house" and b["r"] == "pitched" and b["g"] == 500.0 and len(b["p"]) == 4
+    assert b["k"] == "house" and "r" not in b and b["g"] == 500.0 and len(b["p"]) == 4   # roof guessed in 3D
     left = [r for r in s["rails"] if r[2] == 1]
     assert left and abs(left[0][0] - 100) <= 10 and abs(left[0][1] - 250) <= 10
 
@@ -74,7 +74,7 @@ def test_steep_side_gets_a_rail():
 def test_heights_from_tags():
     assert osm.building_height({"building": "apartments", "building:levels": "5"}) == (15.6, "flat")
     assert osm.building_height({"building": "shed"})[0] == 2.8
-    assert osm.building_height({"building": "house", "height": "10 m", "roof:shape": "gabled"}) == (7.8, "pitched")
+    assert osm.building_height({"building": "house", "height": "10 m", "roof:shape": "gabled"}) == (7.0, "pitched")
     assert osm.road_width({"highway": "tertiary", "width": "4.5"}) == 4.5
     assert round(osm.road_width({"highway": "primary", "lanes": "2"}), 2) == 6.6
 
