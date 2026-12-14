@@ -15,15 +15,12 @@
       "local": "This computer",
       "online": "Online",
       "field": "Rider detail",
-      "pull": "Use online values",
-      "push": "Use local values",
-      "hint": "Select saved values to replace. Empty or unsupported values cannot overwrite a setting.",
+      "hint": "This computer and your online profile differ in these details. An empty or unsupported value cannot replace the other side.",
       "confirm": "Replace the selected values on this computer? Save any unsaved edits first.",
       "upload": "Replace the selected values in your online profile?",
       "same": "Saved profiles match.",
       "conflict": "Profile changed. Compare again.",
       "failed": "Could not sync. Check your connection and try again.",
-      "choose": "Select values available in that direction.",
       "display_name": "Display name",
       "weight_kg": "Weight (kg)",
       "ftp_w": "Threshold power (W)",
@@ -33,7 +30,30 @@
       "avatar": "Rider icon",
       "country": "Country",
       "region": "Region",
-      "jersey_color": "Jersey colour"
+      "jersey_color": "Jersey colour",
+      "pull_n": {
+        "one": "← Copy {count} value to this computer",
+        "other": "← Copy {count} values to this computer"
+      },
+      "push_n": {
+        "one": "Upload {count} value to my profile →",
+        "other": "Upload {count} values to my profile →"
+      },
+      "skip_pull": {
+        "one": "{count} ticked value can only be uploaded: copying here leaves it as it is.",
+        "other": "{count} ticked values can only be uploaded: copying here leaves them as they are."
+      },
+      "skip_push": {
+        "one": "{count} ticked value can only be copied here: uploading leaves it as it is.",
+        "other": "{count} ticked values can only be copied here: uploading leaves them as they are."
+      },
+      "tick": "Tick the details to copy. The arrow shows which way each one can go.",
+      "dir": {
+        "both": "Can go either way",
+        "up": "Can only be uploaded to your profile",
+        "down": "Can only be copied to this computer",
+        "none": "Empty or not supported on one side: cannot be copied"
+      }
     },
     "language": {
       "label": "Language",
