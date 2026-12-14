@@ -1,0 +1,61 @@
+/* Track mode (track.js): the Track tab, the ride's panel and cues, and the results. */
+#tab-track .tk-setup h3 { margin: 4px 0; }
+#tab-track .tk-gear, #tab-track .tk-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; }
+#tab-track select, #tab-track input[type=number] { font: inherit; background: #1c222c; color: var(--fg); border: 1px solid #3a4352; border-radius: 8px; padding: 6px; }
+#tab-track input[type=number] { width: 5.5em; }
+#tab-track .tk-derny { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 16px; width: 100%; }
+#tab-track .tk-derny label { color: var(--dim); font-size: .9rem; }
+#tab-track .tk-derny .full { grid-column: 1 / -1; }
+#tab-track .tk-bike { margin: 10px 0; }
+#tab-track .tk-bike summary { cursor: pointer; color: var(--dim); }
+#tab-track .tk-bike .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 14px; margin-top: 8px; }
+#tab-track .tk-bike .full { grid-column: 1 / -1; }
+#tab-track .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+
+/* on the HUD: things a track bike has not got (ERG: only on a free ride) */
+#hud.track #btn-down, #hud.track #gear, #hud.track #btn-up,
+#hud.track:not(.tk-free) #btn-erg, #hud.track:not(.tk-free) #erg-box,
+#hud.track #btn-pacer-hud, #hud.track #btn-street, #hud.track #street, #hud.track .metric.grade,
+#hud.track #climb-panel, #hud.track #minimap, #hud.track .bottom, #hud.track #m-ghost-box,
+#hud.track #erg-hint, #hud.track #pacer-panel { display: none !important; }
+/* no map tiles on the track: no tile credits over it either (menu and HUD) */
+body.on-track #attrib { display: none; }
+/* a workout on the derny: the wheel sets your power, so no ERG button */
+#hud.track.derny-wk #wk-ergb { display: none !important; }
+#tab-track .tk-mins { margin: 4px 0 0; }
+
+#track-panel { background: var(--bg); backdrop-filter: blur(10px); border-radius: 14px; padding: 8px 12px; font-variant-numeric: tabular-nums; }
+#track-panel.hidden { display: none; }
+#track-panel .tk-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: calc(1rem * var(--hud-scale)); }
+#track-panel .tk-head .hint { font-size: calc(.82rem * var(--hud-scale)); }
+#track-panel .tk-clock { font-size: calc(2.4rem * var(--hud-scale)); font-weight: 700; color: var(--accent); line-height: 1.1; }
+#track-panel .tk-phase { color: var(--dim); font-size: calc(.88rem * var(--hud-scale)); min-height: 1.2em; }
+#track-panel .tk-grid, #track-panel #tk-derny { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; margin-top: 6px; }
+#track-panel .tk-grid > div, #track-panel #tk-derny > div { display: flex; flex-direction: column; }
+#track-panel #tk-derny { border-top: 1px solid rgba(255,255,255,.12); padding-top: 6px; }
+#track-panel #tk-derny.hidden { display: none; }
+#track-panel #tk-derny .full { grid-column: 1 / -1; }
+#track-panel small { color: var(--dim); font-size: calc(.75rem * var(--hud-scale)); }
+#track-panel b { font-size: calc(1.15rem * var(--hud-scale)); }
+#track-panel .behind { color: #ff9b8f; } #track-panel .ahead { color: #7be495; }
+#track-panel .tk-sprint { color: #ffd60a; font-weight: 700; font-size: calc(1.1rem * var(--hud-scale)); }
+#track-panel .tk-gain .bar { height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; margin-top: 3px; }
+#track-panel .tk-gain .bar i { display: block; height: 100%; background: #ff8c1a; }
+#track-panel #tk-splits > div { display: grid; grid-template-columns: 4.5em 1fr 1fr 4em; gap: 6px; font-size: calc(.85rem * var(--hud-scale)); }
+#track-panel #tk-splits i { font-style: normal; text-align: right; }
+#track-panel #tk-map { display: block; margin: 6px auto 2px; }
+#track-panel .tk-lane { display: flex; align-items: center; gap: 6px; font-size: calc(.85rem * var(--hud-scale)); }
+#track-panel .tk-lane button { padding: 2px 8px; min-width: 0; font-size: calc(.85rem * var(--hud-scale)); }
+#track-panel .tk-lane #tk-attack { margin-left: auto; }
+
+#track-cue { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%) scale(.9); opacity: 0; pointer-events: none;
+  font-size: calc(2.2rem * var(--hud-scale)); font-weight: 800; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.8);
+  transition: opacity .2s, transform .2s; white-space: nowrap; }
+#track-cue.big { font-size: calc(4rem * var(--hud-scale)); color: #ffd60a; }
+#track-cue.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+#track-cue.hidden { opacity: 0; }
+
+/* results */
+.tk-result .tk-big { font-size: 2.2rem; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.tk-result .pr { font-size: 1rem; color: #ffd60a; }
+.tk-result td.good { color: #7be495; } .tk-result td.bad { color: #ff9b8f; }

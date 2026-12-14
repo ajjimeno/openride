@@ -437,6 +437,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await motivation_step(b, shots)
         await pacer_step(b, shots)
         await ride_assist_step(b, shots)
+        await track_step(b, shots)
         await race_step(b, ids, shots)
         await builder_step(b, shots)
         await companion_step(b, shots)
@@ -717,6 +718,66 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
     await b.until("!document.querySelector('#menu').classList.contains('hidden') && document.querySelector('#pacer-count').textContent === ''",
                   10, "back to the menu, pacers off")
     print("  pacer drawn, gap updating, +5% and the result in the summary")
+
+
+async def track_step(b: Browser, shots: Path | None) -> None:
+    """Track mode: the velodrome behind the Track tab, a few seconds of a flying 200 (the
+    rider on the banking, the lap panel, the result in the summary), then the derny following
+    a zone 2 workout (the derny in 3D, its panel, the workout panel without ERG)."""
+    grab = """const v = window.openride.track.view, w = window.openride.world; v.frame(0.016);
+      return w.renderer.domElement.toDataURL('image/png').split(',')[1];"""
+    await b.js("document.querySelector('[data-tab=track]').click();")
+    await b.until("document.querySelector('#track-body [data-ev=f200]') && window.openride.world.override", 30, "the Track tab and the velodrome")
+    await b.js("document.querySelector('#track-body [data-ev=f200]').click(); document.querySelector('#tk-go').click();")
+    await b.until("window.openride.app.last && window.openride.app.last.track && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "track ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 15"
+                  " && /^[0-9]+\\/[0-9]+$/.test(document.querySelector('#tk-lap').textContent)", 60, "riding the flying 200's wind-up")
+    tr = await b.js("return window.openride.app.last.track;")
+    assert tr["event"] == "f200" and tr["phase"] == "windup" and tr["laps"] == 4, tr      # 2.5 + 0.8 laps
+    assert await b.js("return getComputedStyle(document.querySelector('#gear')).display === 'none' && !document.querySelector('#track-panel').classList.contains('hidden');")
+    if shots:
+        # the chase camera with the rider leaning on the banking of the next bend
+        await b.js("const w = window.openride.world; w.cameraMode = 0; window.openride.track.view.camPos = null;")
+        await b.until("(s => (s > 60 && s < 110) || (s > 185 && s < 235))(window.openride.app.last.track.s)", 90, "the rider in a bend")
+        await asyncio.sleep(1.5)
+        (shots / "track-banking.png").write_bytes(base64.b64decode(await b.js(grab)))
+        await b.shot(shots / "track-hud.png")
+    print("  track: flying 200 wind-up,", await b.js("return document.querySelector('#tk-phase').textContent;"))
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .tk-result')", 60, "track summary")
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && window.openride.world.override", 15, "back to the Track tab")
+    # the derny, following a zone 2 workout
+    await b.js("""document.querySelector('#track-body [data-ev=derny]').click();
+      const sel = document.querySelector('#tk-d-target'); sel.value = 'workout'; sel.onchange();""")
+    await b.until("document.querySelector('#tk-d-wk')", 10, "the derny's workout picker")
+    await b.js("""const wk = document.querySelector('#tk-d-wk'); wk.value = 'builtin-zone2-2h';
+      document.querySelector('#tk-go').click();""")
+    await b.until("window.openride.app.last && window.openride.app.last.track && window.openride.app.last.track.event === 'derny'", 30, "derny ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.track.derny.power"
+                  " && window.openride.app.last.track.derny.power.target_w > 0 && window.openride.track.view.dernyObj.visible"
+                  " && !document.querySelector('#tk-derny').classList.contains('hidden')"
+                  " && !document.querySelector('#workout-panel').classList.contains('hidden')"
+                  " && getComputedStyle(document.querySelector('#wk-ergb')).display === 'none'", 60, "the derny pacing a workout")
+    d = await b.js("return window.openride.app.last.track.derny;")
+    assert d["target"] == "workout" and window_ok(d), d
+    if shots:     # the infield camera: the derny and you on its wheel, side on
+        await b.js("const w = window.openride.world; w.cameraMode = 2; window.openride.track.view.camPos = null;")
+        await asyncio.sleep(4)
+        (shots / "track-derny.png").write_bytes(base64.b64decode(await b.js(grab)))
+        await b.shot(shots / "track-derny-hud.png")
+    print(f"  derny: {d['mode']}, pace {d['target_kmh']} km/h for {d['power']['target_w']} W, gap {d['gap_m']} m")
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .tk-result')", 60, "derny summary")
+    await b.js("document.querySelector('#sum-close').click(); document.querySelector('[data-tab=routes]').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.openride.world.override", 15, "back to the routes")
+
+
+def window_ok(d: dict) -> bool:
+    """The derny's state has its pace and power target."""
+    return d["target_kmh"] > 15 and d["power"]["target_w"] > 0
 
 
 async def sim_cmd(b: Browser, cmd: dict) -> None:

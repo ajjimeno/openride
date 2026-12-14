@@ -1556,7 +1556,8 @@
     "activities": "Activities",
     "progress": "Progress",
     "group": "Group ride",
-    "events": "Events"
+    "events": "Events",
+    "track": "Track"
   },
   "misc": {
     "loading_terrain": "Loading terrain…",
@@ -2141,5 +2142,184 @@
     "summit": "Summit",
     "climb_n": "Climb {n}",
     "road_paint": "KOM"
+  },
+  "track": {
+    "loading": "Loading the velodrome…",
+    "load_failed": "Couldn't load the velodrome. Is openride still running?",
+    "ride": "Ride on the track",
+    "keys": "On the track: ← → down / up the track, C camera, A attack (derny drill)",
+    "vs_pb": "Race my best (live gap and ghost)",
+    "unit": {
+      "m": "{m} m"
+    },
+    "event": {
+      "f200": "Flying 200 m",
+      "500": "500 m",
+      "kilo": "Kilo",
+      "ip3000": "Pursuit 3 km",
+      "ip4000": "Pursuit 4 km",
+      "hour": "Hour",
+      "derny": "Derny (tras moto)",
+      "free": "Free ride / workout"
+    },
+    "desc": {
+      "f200": "Wind up for a few laps, dive off the banking and go flat out: the clock runs over the last 200 m, from the 200 m line to the finish.",
+      "500": "Standing start on the finish line, two laps against the clock.",
+      "kilo": "Standing start on the finish line, four laps flat out: the kilometre time trial.",
+      "ip3000": "Standing start on the pursuit line, 12 laps. Pace it: the first lap is the slowest, then hold your lap time.",
+      "ip4000": "Standing start on the pursuit line, 16 laps. Pace it: the first lap is the slowest, then hold your lap time.",
+      "hour": "Standing start, then as far as you can until the clock runs out.",
+      "derny": "Ride behind a derny that holds a set speed: on its wheel you save up to 60% of your air drag. It winds up every few laps and pulls up for a sprint lap now and then.",
+      "free": "Ride laps with no clock, for as long as you like, with a workout from your library if you want one (ERG or by feel, as on the road). Zone 2 on the boards."
+    },
+    "gear": {
+      "label": "Gear",
+      "chainring": "Chainring",
+      "sprocket": "Sprocket",
+      "info": "{dev} m per pedal turn · {inches} gear inches",
+      "at": "{rpm} rpm: {speed}",
+      "dev": "{dev} m"
+    },
+    "opt": {
+      "windup": "Wind-up",
+      "laps_n": "{n} laps",
+      "duration": "Length",
+      "minutes_n": "{n} min",
+      "until_stop": "Until I stop"
+    },
+    "derny": {
+      "start": "Start at",
+      "step": "Then",
+      "every": "faster every",
+      "laps": "laps",
+      "max": "Up to",
+      "sprint": "A sprint every",
+      "length": "Session",
+      "or": "or",
+      "minutes": "minutes (0: until I stop)",
+      "gain": "Gain a lap",
+      "gain_off": "Off",
+      "gain_half": "Half a lap",
+      "gain_full": "A whole lap",
+      "hint": "The sprint: on a sprint lap the derny pulls up the track, you go past and sprint the lap on your own, then it comes back round and paces you back on. Gain a lap: press Attack (A) on the derny's wheel; the derny carries on at the pace as the head of the bunch, and the orange marker shows where the bunch is. Get half a lap ahead of it, or a whole lap and onto the derny's wheel again. No bunch riders are drawn.",
+      "gap": "Gap",
+      "ahead": "ahead",
+      "shelter": "Shelter",
+      "pace": "Pace",
+      "next_step": {
+        "one": "faster next lap",
+        "other": "faster in {n} laps"
+      },
+      "next_sprint": {
+        "one": "sprint next lap",
+        "other": "sprint in {n} laps"
+      },
+      "sprint_lap": "sprint lap",
+      "gained": "{m} m of {of} m on the bunch",
+      "mode": {
+        "pickup": "The derny picks you up",
+        "pace": "On the derny",
+        "pull_up": "The derny pulls up: go!",
+        "sprint": "Sprint!",
+        "rejoin": "The derny comes round to pick you up",
+        "attack": "Gain a lap: ride away from the bunch"
+      },
+      "pace_by": "Pace by",
+      "by_speed": "A set speed",
+      "by_power": "A power (zone 2 or % FTP)",
+      "by_workout": "A workout",
+      "power": "Power",
+      "zone2": "Zone 2 ({w} W)",
+      "pct_ftp": "% of FTP",
+      "cruise": "Cruise control: the driver adjusts his speed, slowly, to hold your power",
+      "power_hint": "The derny rides at the speed at which holding its wheel takes this power. With cruise control on, it corrects by your real power, at most 0.5 km/h a lap. ERG is off: your power comes from following the wheel.",
+      "workout_hint": "Every step of the workout sets the derny's speed: on its wheel you ride at the step's power. It warns you a few seconds before each change. ERG is off: your power comes from following the wheel, and the workout panel shows target and actual.",
+      "pick_workout": "Choose a workout for the derny to follow",
+      "power_now": "Target {w} W",
+      "you_avg": "you {w} W",
+      "next_in": "next in {s} s: {w} W"
+    },
+    "bike": {
+      "title": "Track bike",
+      "cda": "CdA (m²)",
+      "crr": "Rolling resistance (Crr)",
+      "inertia": "Inertia felt (0 to 1)",
+      "bike_kg": "Bike weight (kg)",
+      "hint": "A track position and a track bike on wooden boards, in still indoor air. Inertia: how much of your and the bike's mass the trainer adds while you speed up (a standing start); 0 leaves it all to the trainer's flywheel.",
+      "not_saved": "The track bike was not saved"
+    },
+    "pb": {
+      "title": "Your bests",
+      "none": "No bests yet: ride an event to set one.",
+      "event": "Event",
+      "best": "Best",
+      "speed": "Speed",
+      "date": "Date",
+      "yours": "your best {best}",
+      "new": "New best!",
+      "first": "First time: your best"
+    },
+    "hud": {
+      "lap": "Lap",
+      "to_go": "To go",
+      "lap_time": "This lap",
+      "last_lap": "Last lap",
+      "vs_pb": "vs best",
+      "cadence": "Cadence",
+      "laps_n": {
+        "one": "{n} lap",
+        "other": "{n} laps"
+      },
+      "black_line": "On the black line",
+      "lane": "{m} m up the track",
+      "down_title": "Down the track (←)",
+      "up_title": "Up the track (→)",
+      "attack": "Attack",
+      "erg": "ERG"
+    },
+    "phase": {
+      "countdown": "In the start gate",
+      "windup": "Wind up: {laps} laps to the 200 m line",
+      "timed": "On the clock",
+      "hour": "{left} left",
+      "done": "Finished"
+    },
+    "cue": {
+      "go": "Go!",
+      "finish": "Finish!",
+      "sprint": "Sprint!",
+      "sprint_done": "Back on the derny",
+      "gained": "Lap gained!",
+      "gain_failed": "Caught by the bunch",
+      "derny_up": "Derny up",
+      "derny_up_step": "Derny up: {label}",
+      "derny_down": "Derny easing",
+      "derny_down_step": "Derny easing: {label}"
+    },
+    "result": {
+      "avg_speed": "Average speed",
+      "max_power": "Max power",
+      "avg_power": "Average power",
+      "max_speed": "Top speed",
+      "best_before": "Best before",
+      "at": "At",
+      "time": "Time",
+      "split": "Split",
+      "vs_pb": "vs best",
+      "unfinished": "Not finished: no time.",
+      "laps": "Laps",
+      "sprints": "Sprint laps",
+      "gains": "Gain a lap",
+      "target": "Target",
+      "gained": "Gained",
+      "missed": "Missed",
+      "lap_times": "Lap times"
+    },
+    "free": {
+      "no_workout": "No workout",
+      "workout": "Workout",
+      "erg": "ERG (the trainer holds the workout's power)",
+      "hint": "In ERG the trainer holds the power whatever your legs do, so the fixed gear can't tie your cadence to your speed: the cadence shown is your real one and the speed comes from your power. With ERG off you ride the workout by feel on the fixed gear."
+    }
   }
 }

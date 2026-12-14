@@ -3,6 +3,7 @@ import { StreetView } from './street.js';
 import { RideSound } from './sound.js';
 import { initRace } from './race.js';
 import { initPacers } from './pacer.js';
+import { initTrack } from './track.js';
 import { initTraining } from './training.js';
 import { mountLookEditor, kitLook, normalizeLook } from './look.js';
 import { mountRiderPreview } from './rider.js';
@@ -110,6 +111,7 @@ function onMessage(m) {
         pacers.onState(m);
         motivation.onState(m);
         updateHud(m);
+        track.onState(m);     // a ride on the velodrome (track.js): its panel and 3D view
       }
       break;
     case 'race': if (app.spectating) race.onView(m); break;   // watching a race: no session
@@ -1063,6 +1065,7 @@ async function showActivity(id) {
   m.classList.remove('hidden');
   m.innerHTML = `<div class="box wide"><h2>${esc(s.route_name)}${lapsDone(s)}</h2>
     <div class="hint">${fmt.dateTime(s.start * 1000)}${s.workout ? ' · ' + t('ride.selection.workout', { name: esc(s.workout) }) + (s.workout_scale && s.workout_scale !== 1 ? ' ' + t('activity.at_scale', { pct: Math.round(s.workout_scale * 100) }) : '') : ''} · FTP ${s.ftp ?? '--'} W</div>
+    ${track.summaryBlock(s)}
     ${statsGrid(s)}
     ${rideAssist.summaryBlock(s)}
     <canvas id="act-chart" style="width:100%;height:180px"></canvas>
@@ -1140,6 +1143,7 @@ function leaveHud() {
   app.rideRoute = null; app.rideChoice = null; world.setTurnaround(null); world.setGhost(false); world.setGroup([]); world.setRace(null);
   showClimbSigns(app.route);    // the ride's way back had its own: back to the route's
   pacers.leave();
+  track.leave();
   $('#group-panel').classList.add('hidden');
   world.setPreview(true);
   // today's plan workout ("Ride it") is for that one ride: the next Ride is what the menu shows
@@ -1455,6 +1459,7 @@ function showSummary(m) {
   $('#summary').classList.remove('hidden');
   $('#summary').innerHTML = `<div class="box wide"><h2>${s.race ? t('summary.race_complete') : t('summary.ride_complete')}</h2><div>${esc(s.route_name)}${lapsDone(s)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
     ${race.summaryBlock(s)}
+    ${track.summaryBlock(s)}
     ${pacers.summaryBlock(s)}
     ${training.summaryBlock(s, m.activity_id)}
     ${motivation.summaryBlock(s, m.activity_id)}
@@ -1589,11 +1594,12 @@ const training = initTraining({ app, toast, esc, fmtTime, startRide, showActivit
 const motivation = initMotivation({ app, toast, esc });   // goals & achievements
 const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, hudScale, loadRoutes, selectRoute,
   outAndBack, fmtTime });
+const track = initTrack({ world, send, toast, app, enterHud, esc, hudScale });   // Track tab, velodrome rides
 const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
 const backups = initBackupSettings({ toast });        // Rider tab → Backup & restore
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, wakeLock, rideAssist, milestones, showClimbMilestone, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, track, wakeLock, rideAssist, milestones, showClimbMilestone, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
 // A new language: everything drawn from JS draws again (static HTML is done by i18n.js).
 // The HUD catches up on its next update.
 onLanguageChange(() => {
