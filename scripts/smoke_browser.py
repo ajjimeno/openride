@@ -281,7 +281,8 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
                 window: str = "1600,900") -> list[str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"), OPENRIDE_COMPANION_BIND="127.0.0.1")
+    # OPENRIDE_KEEP_AWAKE=off: the smoke never keeps this computer awake (no caffeinate)
+    env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"), OPENRIDE_COMPANION_BIND="127.0.0.1", OPENRIDE_KEEP_AWAKE="off")
     (workdir / "home").mkdir(parents=True, exist_ok=True)       # the phone companion on a free port
     (workdir / "home" / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}))
     # Log to a file, not a pipe: an unread pipe fills after ~64 KB of access-log lines and then
@@ -306,6 +307,12 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.cmd("Page.addScriptToEvaluateOnNewDocument",
                     source=f"localStorage.setItem('openride.quality', {json.dumps(quality)});"
                            f"localStorage.setItem('openride.maxfps', '{max_fps}');"
+                           # a stand-in Screen Wake Lock that counts what the app holds
+                           "window.__wake = { requests: 0, held: 0 };"
+                           "Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { async request(type) {"
+                           " window.__wake.requests++; window.__wake.held++;"
+                           " return { type, released: false, addEventListener() {}, async release() {"
+                           " if (!this.released) { this.released = true; window.__wake.held--; } } }; } } });"
                            # record main-thread blocks (>50 ms) to explain slowness on CI
                            "window.__long = [];"
                            "try { new PerformanceObserver(l => { for (const e of l.getEntries())"
@@ -341,6 +348,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ride to open")
         await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
         await b.until("window.openride.app.last.state === 'riding'", 30, "ride to start")
+        await b.until("window.__wake.held === 1", 10, "a screen wake lock during the ride")
         await b.until("window.openride.app.last.distance > 5 && window.openride.world.dist > 1", 40, "rider to move")
         # ride sounds: the audio graph exists and follows the speed (browsers may keep it suspended without a real click)
         snd = await b.js("const s = window.openride.sound; return [!!s.ctx, s.ctx ? s.ctx.state : null, s.ctx ? s.windGain.gain.value : 0];")
@@ -372,6 +380,8 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
             await b.shot(shots / "smoke-ride.png")
         await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
         await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-detail')", 60, "summary")
+        await b.until("window.__wake.held === 0 && window.__wake.requests >= 1", 10, "the wake lock released after the ride")
+        print("  screen wake lock held during the ride, released after it")
         # goals & achievements (on by default): the first ride earns "First pedal strokes"
         await b.until("/First pedal strokes/.test((document.querySelector('#mot-sum') || {}).textContent || '')", 20, "achievement in the summary")
         if shots:
@@ -1174,7 +1184,7 @@ async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: 
     port = free_port()
     logf = open(workdir / "server2.log", "w+", encoding="utf-8")
     srv = _spawn([sys.executable, "-m", "openride", "serve", "--sim", "--no-browser", "--port", str(port)],
-                           env=dict(os.environ, OPENRIDE_HOME=str(home2), OPENRIDE_COMPANION_BIND="127.0.0.1"),
+                           env=dict(os.environ, OPENRIDE_HOME=str(home2), OPENRIDE_COMPANION_BIND="127.0.0.1", OPENRIDE_KEEP_AWAKE="off"),
                            cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, text=True)
     tab = None
     try:

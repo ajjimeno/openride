@@ -27,6 +27,7 @@ from .i18n import api_error, error_response
 from .ble.devices import EFFORT_MAX, EFFORT_MIN, ROLES, DeviceManager
 from . import ghost as ghosts
 from . import group as groups
+from . import keep_awake
 from . import netguard
 from . import osm
 from . import training_api
@@ -93,6 +94,7 @@ class App:
         self.race_error = ""
         self._race_rides: dict[str, tuple] = {}           # event id -> (activity id, race block, rider id)
         self._race_waits: set[asyncio.Task] = set()       # fetching results of races we left
+        self.awake = keep_awake.KeepAwake()               # the computer doesn't sleep mid-ride
 
     # ------------------------------------------------------------ helpers --
     def _configure_devices(self) -> None:
@@ -183,11 +185,25 @@ class App:
                 if r["id"] != self.rider_id and groups.same_route(r, mine)
                 and r["out_and_back"] == oab and r["state"] in ("ready", "riding", "paused")]
 
+    def ride_active(self) -> bool:
+        """A ride is on: riding, paused, about to start, or in a race (its waiting room, or
+        watching one)."""
+        s = self.session
+        if s is not None and s.state != "finished":
+            return True
+        ctl = self.race_ctl
+        return ctl is not None and bool(ctl.joined)
+
+    def update_keep_awake(self) -> None:
+        """Ask the OS to stay awake while a ride is on (and the setting allows), else let it sleep."""
+        self.awake.set(bool(self.settings.keep_awake) and self.ride_active())
+
     async def ticker(self) -> None:
         while True:
             await asyncio.sleep(0.25)
             self._ticks += 1
             try:
+                self.update_keep_awake()
                 if self._dev_dirty:
                     self._dev_dirty = False
                     await self.broadcast({"type": "devices", "devices": self.devices.info(), "ant": self.devices.ant_status()})
@@ -1119,6 +1135,7 @@ class App:
                 try:
                     cmd = json.loads(msg.data)
                     reply = await self.command(cmd)
+                    self.update_keep_awake()     # at once, not on the next tick
                 except Exception as e:
                     log.exception("command failed")
                     reply = {"type": "error", "message": str(e)}
@@ -1503,6 +1520,7 @@ def make_app(sim: bool = False) -> web.Application:
 
     async def on_stop(app):
         app[TICKER].cancel()
+        core.awake.stop()        # first: whatever fails below, the computer may sleep again
         if PROBE in app:
             app[PROBE].cancel()
         if core.link:

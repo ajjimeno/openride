@@ -39,6 +39,10 @@
       "label": "Language",
       "auto": "Automatic (from the browser)"
     },
+    "keep_awake": {
+      "label": "Keep the screen awake while riding",
+      "insecure": "Opened over the network, this browser can't keep its own screen on (that needs https or this computer). The computer running openride still stays awake during rides."
+    },
     "hud_text_size": {
       "label": "Ride screen text size",
       "normal": "Normal",

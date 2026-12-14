@@ -39,6 +39,10 @@
       "label": "Idioma",
       "auto": "Automático (el del navegador)"
     },
+    "keep_awake": {
+      "label": "Mantener la pantalla encendida mientras pedaleas",
+      "insecure": "Abierto por la red, este navegador no puede mantener su pantalla encendida (hace falta https o este ordenador). El ordenador donde corre openride sigue sin dormirse durante las salidas."
+    },
     "hud_text_size": {
       "label": "Tamaño del texto al rodar",
       "normal": "Normal",

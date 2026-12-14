@@ -264,6 +264,9 @@ class Settings:
     # Text size on the ride screen (top bar, controls, panels, elevation profile), for reading
     # it from the bike: "normal", "large" (125%) or "xlarge" (150%). Only the browser uses it.
     hud_text_size: str = "normal"
+    # Keep the screen and the computer awake while riding: a Screen Wake Lock in the browser,
+    # and caffeinate / SetThreadExecutionState / systemd-inhibit here (keep_awake.py).
+    keep_awake: bool = True
     # Automatic weekly backups (backup.py): a full path to a folder ("" = off) and how many
     # to keep there. They never include API keys or tokens.
     auto_backup_dir: str = ""
