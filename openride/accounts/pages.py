@@ -336,6 +336,8 @@ def security(csrf: str, user, sessions, current_session: int, events, identities
         f'<li><b>{esc(a["label"] or a["app"])}</b><br>'
         f'<span class="dim">{_app_line(a)}</span>'
         + (f'<p>{s("accounts.dash.enabled")}</p>' if a["can_sync"] else "")
+        + (f'<p>{s("accounts.rides.with_gps" if a["gps_allowed"] else "accounts.rides.no_gps")}</p>'
+           if a["can_upload"] else "")
         + _post("/account/apps/revoke", csrf, tr("accounts.apps.revoke"), f'<input type="hidden" name="id" value="{int(a["id"])}">')
         + "</li>" for a in apps)
     log = "".join(
@@ -376,7 +378,11 @@ def connect_app(csrf: str, user, redirect_uri: str, state: str, port) -> str:
               f'<input type="hidden" name="redirect_uri" value="{esc(redirect_uri)}">'
               f'<input type="hidden" name="state" value="{esc(state)}">')
     grant = ('<label class="check"><input type="checkbox" name="profile_sync" value="yes">'
-             + s("accounts.dash.grant") + "</label>")
+             + s("accounts.dash.grant") + "</label>"
+             + '<label class="check"><input type="checkbox" name="activities" value="yes">'
+             + s("accounts.rides.allow") + "</label>"
+             + '<label class="check"><input type="checkbox" name="gps" value="yes">'
+             + s("accounts.rides.gps") + "</label>")
     return layout(tr("accounts.connect_app.title"), f"""<h1>{s("accounts.connect_app.title")}</h1>
 <p>{h("accounts.connect_app.ask", port=int(port), name=user["display_name"])}</p>
 <p>{tr("accounts.connect_app.sees")}</p>

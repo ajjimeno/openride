@@ -1,5 +1,11 @@
 {
   "accounts": {
+    "rides": {
+      "allow": "Permitir que este equipo suba y lea recorridos privados de los últimos 30 días, incluidos nombres de rutas, potencia y frecuencia cardíaca.",
+      "gps": "Permitir también coordenadas de ruta. Requiere acceso a recorridos.",
+      "with_gps": "Acceso a recorridos con GPS",
+      "no_gps": "Acceso a recorridos sin GPS"
+    },
     "dash": {
       "conflict": "Otro dispositivo guardó cambios. Revisa el perfil actual e inténtalo de nuevo.",
       "progress": "Datos del ciclista · {count} de 5",

@@ -11,6 +11,7 @@ by email are kept as SHA-256 digests, so a copy of the database opens no account
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import secrets
 import sqlite3
@@ -18,6 +19,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional
+
+from . import activities
 
 MIGRATIONS = [
     # 1: accounts and the single-use links sent by email
@@ -202,6 +205,30 @@ MIGRATIONS = [
     ALTER TABLE app_tokens ADD COLUMN sync_hash TEXT;
     CREATE UNIQUE INDEX sync_tokens ON app_tokens(sync_hash);
     ALTER TABLE app_tokens ADD COLUMN synced_at INTEGER;
+    """,
+    # 11: private rides and an independent app permission, off for every existing connection.
+    """
+    ALTER TABLE app_codes ADD COLUMN activities_allowed INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE app_codes ADD COLUMN gps_allowed INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE app_tokens ADD COLUMN activity_hash TEXT;
+    ALTER TABLE app_tokens ADD COLUMN gps_allowed INTEGER NOT NULL DEFAULT 0;
+    CREATE UNIQUE INDEX activity_tokens ON app_tokens(activity_hash);
+    CREATE TABLE activities (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        local_id TEXT NOT NULL,
+        started_at REAL NOT NULL,
+        uploaded_at REAL NOT NULL,
+        route_id TEXT,
+        summary TEXT NOT NULL,
+        detail TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        UNIQUE(user_id, local_id)
+    );
+    CREATE INDEX activity_history ON activities(user_id, started_at, id);
+    CREATE INDEX activity_expiry ON activities(started_at);
+    CREATE INDEX activity_route ON activities(user_id, route_id, started_at);
     """,
 ]
 
@@ -399,7 +426,10 @@ class Store:
                                    ("devices", "first_seen")):
                 rows = self.db.execute(f"SELECT {columns} FROM {table} WHERE user_id = ?", (user["id"],))
                 data[table] = [dict(row) for row in rows]
-            return data
+            rides = self.db.execute("SELECT id, summary, detail FROM activities WHERE user_id=? AND started_at>? "
+                                    "ORDER BY started_at DESC", (user["id"], self.now() - activities.WINDOW)).fetchall()
+        data["activities"] = [activities.document(row) for row in rides]
+        return data
 
     def request_email(self, session, email):
         with self._lock, self.db:
@@ -824,6 +854,55 @@ class Store:
         with self._lock:
             self.db.execute("DELETE FROM attempts WHERE key_hash = ?", (token_hash(key),))
 
+    def add_activity(self, uid, token, recording):
+        """Serialise competing retries and recheck the grant after reading the request."""
+        summary, head, body, digest = recording
+        now = self.now()
+        with self._lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if not self.db.execute(
+                    "SELECT 1 FROM app_tokens a JOIN users u ON a.user_id=u.id WHERE u.id=? AND a.activity_hash=? "
+                    "AND a.revoked_at IS NULL AND a.expires_at>? AND u.disabled_at IS NULL AND u.must_change_password=0",
+                    (uid, token_hash(token), now)).fetchone():
+                return 403, None
+            previous = self.db.execute("SELECT id, digest FROM activities WHERE user_id=? AND local_id=? AND started_at>?",
+                                       (uid, summary["id"], now - activities.WINDOW)).fetchone()
+            if previous:
+                if previous["digest"] != digest:
+                    return 409, None
+                return 200, previous["id"]
+            self.db.execute("DELETE FROM activities WHERE user_id=? AND started_at<=?", (uid, now - activities.WINDOW))
+            count, used = self.db.execute("SELECT count(*), COALESCE(sum(size_bytes),0) FROM activities WHERE user_id=?",
+                                          (uid,)).fetchone()
+            size = len(head) + len(body)  # Both use ASCII JSON escapes.
+            if count >= activities.MAX_RIDES or used + size > activities.MAX_STORAGE:
+                return 413, None
+            aid = secrets.token_hex(16)
+            self.db.execute("INSERT INTO activities (id,user_id,local_id,started_at,uploaded_at,route_id,summary,detail,"
+                            "digest,size_bytes) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            (aid, uid, summary["id"], summary["start"], now, summary.get("route_id"), head, body, digest, size))
+            return 201, aid
+
+    def activity_list(self, uid, offset):
+        with self._lock:
+            rows = self.db.execute("SELECT id, summary FROM activities WHERE user_id=? AND started_at>? "
+                                   "ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
+                                   (uid, self.now() - activities.WINDOW, activities.PAGE + 1, offset)).fetchall()
+        return {"activities": [{"id": row["id"], "summary": json.loads(row["summary"])} for row in rows[:activities.PAGE]],
+                "next_offset": offset + activities.PAGE if len(rows) > activities.PAGE else None}
+
+    def activity(self, uid, aid, gps):
+        with self._lock:
+            row = self.db.execute("SELECT id, summary, detail FROM activities WHERE user_id=? AND id=? AND started_at>?",
+                                  (uid, aid, self.now() - activities.WINDOW)).fetchone()
+        return activities.document(row, gps) if row else None
+
+    def delete_activity(self, session, aid):
+        with self._lock:
+            return self.db.execute("DELETE FROM activities WHERE id=? AND user_id="
+                                   "(SELECT user_id FROM sessions WHERE token_hash=?) AND started_at>?",
+                                   (aid, token_hash(session), self.now() - activities.WINDOW)).rowcount == 1
+
     def purge(self) -> int:
         """Forget sign-ups that were never confirmed, and links and logins that have ended."""
         now = int(self.now())
@@ -831,6 +910,7 @@ class Store:
             n = self.db.execute("DELETE FROM users WHERE email_verified_at IS NULL AND created_at < ? "
                                 "AND (invited_at IS NULL OR invited_at < ?)",
                                 (now - UNVERIFIED_TTL_S, now - INVITE_TTL_S)).rowcount
+            self.db.execute("DELETE FROM activities WHERE started_at<=?", (now - activities.WINDOW,))
             self.db.execute("DELETE FROM email_tokens WHERE expires_at < ? OR used_at IS NOT NULL", (now,))
             self.db.execute("DELETE FROM sessions WHERE expires_at < ? OR last_seen_at < ?", (now, now - SESSION_IDLE_S))
             self.db.execute("DELETE FROM attempts WHERE at < ?", (now - ATTEMPTS_KEEP_S,))
@@ -848,12 +928,15 @@ class Store:
         self.db.execute("UPDATE app_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", (now, user_id))
         self.db.execute("DELETE FROM app_codes WHERE user_id = ?", (user_id,))
 
-    def create_app_code(self, user_id: int, redirect_uri: str, label: str = "", sync=False) -> str:
+    def create_app_code(self, user_id: int, redirect_uri: str, label: str = "", sync=False,
+                        allow_activities=False, gps=False) -> str:
         """A one-time code for the app at ``redirect_uri`` to exchange for a token."""
         code = secrets.token_urlsafe(32)
         with self._lock:
-            self.db.execute("INSERT INTO app_codes (code_hash, user_id, redirect_uri, label, expires_at, sync_allowed) VALUES (?, ?, ?, ?, ?, ?)",
-                            (token_hash(code), user_id, redirect_uri, label[:120], int(self.now()) + APP_CODE_TTL_S, int(sync)))
+            self.db.execute("INSERT INTO app_codes (code_hash, user_id, redirect_uri, label, expires_at, sync_allowed, "
+                            "activities_allowed, gps_allowed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (token_hash(code), user_id, redirect_uri, label[:120], int(self.now()) + APP_CODE_TTL_S,
+                             int(sync), int(allow_activities), int(allow_activities and gps)))
         return code
 
     def take_app_code(self, code: str, redirect_uri: str) -> Optional[int]:
@@ -872,22 +955,25 @@ class Store:
                 return None
         return row if row["redirect_uri"] == redirect_uri else None
 
-    def create_app_token(self, user_id: int, app: str, label: str = "", sync_token=None) -> str:
+    def create_app_token(self, user_id: int, app: str, label: str = "", sync_token=None,
+                         activity_token=None, gps=False) -> str:
         now, token = int(self.now()), secrets.token_urlsafe(32)
         with self._lock:
-            self.db.execute("INSERT INTO app_tokens (user_id, token_hash, app, label, created_at, expires_at, sync_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            self.db.execute("INSERT INTO app_tokens (user_id, token_hash, app, label, created_at, expires_at, sync_hash, "
+                            "activity_hash, gps_allowed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (user_id, token_hash(token), app[:40], label[:120], now, now + APP_TOKEN_TTL_S,
-                             token_hash(sync_token) if sync_token else None))
+                             token_hash(sync_token) if sync_token else None,
+                             token_hash(activity_token) if activity_token else None, int(bool(activity_token and gps))))
         return token
 
-    def app_token_user(self, token: str, touch: bool = True, sync=False) -> Optional[sqlite3.Row]:
+    def app_token_user(self, token: str, touch: bool = True, sync=False, activity=False) -> Optional[sqlite3.Row]:
         """The user an app token acts for (with the token's id, scope, expires_at), or None when
         it is unknown, revoked or expired. ``touch`` records the use (at most every few minutes)."""
         now, h = int(self.now()), token_hash(token)
-        column = "sync_hash" if sync else "token_hash"
+        column = "activity_hash" if activity else "sync_hash" if sync else "token_hash"
         with self._lock:
             row = self.db.execute(
-                "SELECT u.*, a.id AS app_id, a.scope AS app_scope, a.expires_at AS app_expires_at, a.last_used_at AS app_used "
+                "SELECT u.*, a.gps_allowed, a.id AS app_id, a.scope AS app_scope, a.expires_at AS app_expires_at, a.last_used_at AS app_used "
                 "FROM app_tokens a JOIN users u ON u.id = a.user_id "
                 f"WHERE a.{column} = ? AND a.revoked_at IS NULL AND a.expires_at > ? AND u.disabled_at IS NULL",
                 (h, now)).fetchone()
@@ -929,7 +1015,8 @@ class Store:
     def app_tokens(self, user_id: int) -> list[sqlite3.Row]:
         """The account's connected apps (live tokens), newest first."""
         with self._lock:
-            return self.db.execute("SELECT id, app, label, scope, created_at, last_used_at, expires_at, synced_at, sync_hash IS NOT NULL AS can_sync FROM app_tokens "
+            return self.db.execute("SELECT id, app, label, scope, created_at, last_used_at, expires_at, synced_at, sync_hash IS NOT NULL AS can_sync, "
+                                   "activity_hash IS NOT NULL AS can_upload, gps_allowed FROM app_tokens "
                                    "WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC, id DESC",
                                    (user_id, int(self.now()))).fetchall()
 

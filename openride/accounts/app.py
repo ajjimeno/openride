@@ -80,7 +80,7 @@ from aiohttp import web
 
 from .. import config as core_config
 from ..i18n import language_middleware, tr
-from . import pages, profile, passwords, providers as provider_mod, totp
+from . import activities, pages, profile, passwords, providers as provider_mod, totp
 from .providers import ProviderError
 from .db import APP_TOKEN_TTL_S, SESSION_TTL_S, Store
 from .mail import MailError, SmtpMailer
@@ -989,7 +989,7 @@ class Accounts:
             if data is None:
                 raise web.HTTPSeeOther("/login")
             await self._event(request, user["id"], "export")
-            return web.json_response(data, headers={"Content-Disposition": 'attachment; filename="openride-account.json"'})
+            return await asyncio.to_thread(web.json_response, data, headers={"Content-Disposition": 'attachment; filename="openride-account.json"'})
         if action == "delete":
             if not await asyncio.to_thread(self.store.delete_account, session):
                 raise web.HTTPSeeOther("/login")
@@ -1467,7 +1467,8 @@ class Accounts:
         else:
             label = f"openride ({pages.browser(request.headers.get('User-Agent', ''))})"
         code = await asyncio.to_thread(self.store.create_app_code, user["id"], redirect, label,
-                                       not server and form.get("profile_sync") == "yes")
+                                       not server and form.get("profile_sync") == "yes",
+                                       not server and form.get("activities") == "yes", form.get("gps") == "yes")
         await self._event(request, user["id"], "server_signin" if server else "app_connected", label)
         log.info("app connected: user %s", user["id"])
         raise web.HTTPSeeOther(redirect + "?" + urlencode({"code": code, "state": state}))
@@ -1500,14 +1501,18 @@ class Accounts:
             return web.json_response({"id": app_id(user), "name": user["display_name"], "server": True,
                                       "two_step": bool(user["totp_enabled_at"])})
         sync_token = secrets.token_urlsafe(32) if row["sync_allowed"] else None
-        token = await asyncio.to_thread(self.store.create_app_token, user["id"], "openride", row["label"], sync_token)
+        activity_token = secrets.token_urlsafe(32) if row["activities_allowed"] else None
+        token = await asyncio.to_thread(self.store.create_app_token, user["id"], "openride", row["label"],
+                                        sync_token, activity_token, row["gps_allowed"])
         data = {"token": token, "id": app_id(user), "name": user["display_name"],
                 "expires_at": int(self.store.now()) + APP_TOKEN_TTL_S}
         if sync_token:
             data["sync_token"] = sync_token
+        if activity_token:
+            data.update(activity_token=activity_token, gps_allowed=bool(row["gps_allowed"]))
         return web.json_response(data)
 
-    async def _bearer_user(self, request, touch: bool, sync=False):
+    async def _bearer_user(self, request, touch: bool, sync=False, activity=False):
         """The user behind the request's app token, or an error response. Unknown tokens are
         counted per address and slowed down."""
         ip = self._ip(request)
@@ -1516,11 +1521,59 @@ class Accounts:
         if await asyncio.to_thread(self.limiter.blocked, "api-fail:" + ip, *API_FAILS_PER_IP):
             return None, self._json_error(429, "too many bad tokens from this address: wait 15 minutes")
         m = _BEARER.match(request.headers.get("Authorization", ""))
-        user = await asyncio.to_thread(self.store.app_token_user, m.group(1), touch, sync) if m else None
+        user = await asyncio.to_thread(self.store.app_token_user, m.group(1), touch, sync, activity) if m else None
         if not user:
             await asyncio.to_thread(self.limiter.hit, "api-fail:" + ip)
             return None, self._json_error(401, "sign in again: this app token is not valid")
         return user, None
+
+    async def api_activities(self, request):
+        user, bad = await self._bearer_user(request, touch=True, activity=True)
+        if bad:
+            return bad
+        if user["must_change_password"]:
+            return self._json_error(403, "change your password first")
+        uid = user["id"]
+        gps = bool(user["gps_allowed"])
+        if request.method == "POST":
+            if request.content_type != "application/json" or request.headers.get("Content-Encoding", "identity") != "identity":
+                return self._json_error(415, "send uncompressed JSON")
+            if not await self._allow(f"activity-upload:{uid}", 60, 3600):
+                return self._json_error(429, "too many ride uploads")
+            # Stream only this route. Keep the smaller limit on every account form.
+            raw = bytearray()
+            async for chunk in request.content.iter_chunked(65536):
+                if len(raw) + len(chunk) > activities.MAX_UPLOAD:
+                    return self._json_error(413, "ride too large")
+                raw.extend(chunk)
+            try:
+                recording = await asyncio.to_thread(activities.parse, raw, self.store.now(), gps)
+            except (ValueError, RecursionError, OverflowError):
+                return self._json_error(400, "invalid recording or ride outside the last 30 days")
+            token = _BEARER.match(request.headers["Authorization"]).group(1)
+            status, aid = await asyncio.to_thread(self.store.add_activity, uid, token, recording)
+            if not aid:
+                return self._json_error(status, {403: "access expired", 409: "ride ID already used",
+                                                 413: "activity storage limit reached"}[status])
+            return web.json_response({"id": aid}, status=status)
+        aid = request.match_info.get("aid")
+        if aid:
+            ride = await asyncio.to_thread(self.store.activity, uid, aid, gps)
+            if not ride:
+                return self._json_error(404, "activity unavailable")
+            return await asyncio.to_thread(web.json_response, ride)
+        offset = request.query.get("offset", "0")
+        if not re.fullmatch("[0-9]{1,4}", offset):
+            return self._json_error(400, "invalid offset")
+        return web.json_response(await asyncio.to_thread(self.store.activity_list, uid, int(offset)))
+
+    async def delete_activity(self, request):
+        self._member(request)
+        if not self._csrf_ok(request, await request.post()):
+            return self._expired_form(request)
+        if not await asyncio.to_thread(self.store.delete_activity, request[SESSION], request.match_info["aid"]):
+            return self._json_error(404, "activity unavailable")
+        return web.Response(status=204)
 
     async def api_profile(self, request):
         user, bad = await self._bearer_user(request, touch=True, sync=True)
@@ -2112,6 +2165,10 @@ class Accounts:
         r.add_post("/account/apps/revoke", self.apps_revoke)
         r.add_post("/api/connect/token", self.api_token)
         r.add_get("/api/me", self.api_me)
+        r.add_get("/api/activities", self.api_activities)
+        r.add_post("/api/activities", self.api_activities)
+        r.add_get("/api/activities/{aid}", self.api_activities)
+        r.add_post("/account/activities/{aid}/delete", self.delete_activity)
         r.add_get("/api/profile", self.api_profile)
         r.add_post("/api/profile", self.api_profile)
         r.add_post("/api/token/revoke", self.api_revoke)
