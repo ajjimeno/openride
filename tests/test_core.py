@@ -135,9 +135,9 @@ def test_filters():
 
 @pytest.mark.parametrize("fname,km", [
     ("falls-creek.gpx", 30.3), ("mt-hotham.gpx", 29.3), ("mt-buffalo.gpx", 28.1),
-    ("deathride-1-monitor-pass-west.gpx", 13.1), ("deathride-2-monitor-pass-east.gpx", 15.2),
-    ("deathride-3-ebbetts-pass-east.gpx", 21.1), ("deathride-4-ebbetts-pass-west.gpx", 8.1),
-    ("deathride-5-carson-pass.gpx", 23.9),
+    ("monitor-pass-west.gpx", 13.1), ("monitor-pass-east.gpx", 15.2),
+    ("ebbetts-pass-east.gpx", 21.1), ("ebbetts-pass-west.gpx", 8.1),
+    ("carson-pass.gpx", 23.9),
 ])
 def test_sample_climbs_parse(fname, km):
     r = build_route((SAMPLES / fname).read_bytes())   # offline: no DEM, flat but valid

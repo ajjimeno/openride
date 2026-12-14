@@ -234,7 +234,7 @@ def test_out_and_back_ride_over_websocket(env, monkeypatch):
     async def go():
         c = await client(sim=True)
         try:
-            body = await (await upload(c, "/api/routes", ROOT / "samples" / "deathride-4-ebbetts-pass-west.gpx")).json()
+            body = await (await upload(c, "/api/routes", ROOT / "samples" / "ebbetts-pass-west.gpx")).json()
             ws = await c.ws_connect("/ws")
             await ws.send_json({"cmd": "start_route", "route_id": body["id"], "out_and_back": True})
             while True:
