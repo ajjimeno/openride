@@ -39,6 +39,12 @@
       "label": "Language",
       "auto": "Automatic (from the browser)"
     },
+    "hud_text_size": {
+      "label": "Ride screen text size",
+      "normal": "Normal",
+      "large": "Large",
+      "xlarge": "Extra large"
+    },
     "units": {
       "label": "Units",
       "auto": "Automatic (from your language and region)",

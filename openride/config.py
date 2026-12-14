@@ -103,6 +103,8 @@ class SettingsError(ValueError):
 _POSITIVE = {"rider_weight_kg", "ftp_w", "cda_m2", "drivetrain_efficiency",
              "physical_chainring", "physical_cog"}
 _NON_NEGATIVE = {"bike_weight_kg", "crr", "trainer_difficulty"}
+# the ride screen's text sizes (100%, 125%, 150%: web/app.js HUD_TEXT_SIZES)
+HUD_TEXT_SIZES = ("normal", "large", "xlarge")
 # Settings that are one of a few choices: anything else is refused (keeps the current value)
 _CHOICES = {"climb_milestones": ("off", "visual", "voice"), "climb_milestones_every": (10, 25)}
 
@@ -259,6 +261,9 @@ class Settings:
     # Units shown and typed: "auto" (imperial for US English, metric otherwise), "metric" or
     # "imperial" (miles, feet, mph, lb, °F). Everything stored, sent and exported stays metric.
     units: str = "auto"
+    # Text size on the ride screen (top bar, controls, panels, elevation profile), for reading
+    # it from the bike: "normal", "large" (125%) or "xlarge" (150%). Only the browser uses it.
+    hud_text_size: str = "normal"
     # Automatic weekly backups (backup.py): a full path to a folder ("" = off) and how many
     # to keep there. They never include API keys or tokens.
     auto_backup_dir: str = ""
@@ -319,6 +324,11 @@ class Settings:
             return int(x) if isinstance(cur, int) else x
         if k == "units":
             return clean_units(v)
+        if k == "hud_text_size":
+            t = str(v or "normal").strip().lower()
+            if t not in HUD_TEXT_SIZES:
+                raise ValueError("must be normal, large or xlarge")
+            return t
         if isinstance(cur, str):
             if v is None:
                 return ""

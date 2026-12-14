@@ -56,25 +56,25 @@ nav button.active { background: var(--btn); color: var(--fg); }
 .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .m { background: var(--card); border-radius: 12px; padding: 6px 4px; text-align: center; min-width: 0; }
 .m b { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; line-height: 1.15; }
-.m i { font-style: normal; color: var(--dim); font-size: .75rem; }
+.m i { font-style: normal; color: var(--dim); font-size: .875rem; }   /* 14 px: read at arm's length */
 .m.big { grid-column: span 3; }
 .m.big b { font-size: 3.4rem; color: #fff; }
 #m-grade.up { color: #ff8b6b; }
 #m-grade.down { color: #7fd1ff; }
 .workout { background: var(--card); border-radius: 12px; padding: 8px 12px; border-left: 5px solid var(--accent); }
-.wk-top { display: flex; justify-content: space-between; color: var(--dim); font-size: .85rem; gap: 8px; }
+.wk-top { display: flex; justify-content: space-between; color: var(--dim); font-size: .9rem; gap: 8px; }
 #wk-label { color: var(--fg); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wk-row { display: flex; justify-content: space-between; font-size: 1.9rem; font-variant-numeric: tabular-nums; }
-.wk-next { color: var(--dim); font-size: .8rem; min-height: 1em; }
+.wk-next { color: var(--dim); font-size: .875rem; min-height: 1em; }
 
 .controls { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
 .gear-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: stretch; }
 .gear-btn { min-height: 96px; font-size: 2.6rem; line-height: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.gear-btn small { font-size: .75rem; color: var(--dim); font-weight: 500; margin-top: 4px; }
+.gear-btn small { font-size: .875rem; color: var(--dim); font-weight: 500; margin-top: 4px; }
 #b-up { background: #3a2a1f; border-color: #6e4528; }
 .gear { min-width: 84px; background: var(--card); border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .gear b { font-size: 2.6rem; font-variant-numeric: tabular-nums; }
-.gear i { font-style: normal; color: var(--dim); font-size: .75rem; }
+.gear i { font-style: normal; color: var(--dim); font-size: .875rem; }
 .gear.bump b { color: var(--accent); }
 .row { display: flex; gap: 8px; }
 .row > button { flex: 1; }

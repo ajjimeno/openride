@@ -37,6 +37,8 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * units: switches to imperial in the Rider tab (no reload), sees miles / mph / lb in the HUD
     labels, the ride history and the weight fields, saves the untouched form and finds the
     weights still exactly the same kg, then switches back to metric
+  * ride screen text size: Extra large in the Rider tab (no reload); on a ride at 1366×768 and
+    1280×720 the top bar stays inside the window and the panels start under it; back to Normal
   * phone companion: turns it on in the Rider tab (listening on 127.0.0.1 only here, so no
     firewall prompt), pairs a second, phone-sized page through the QR code's URL, shifts a gear
     and pauses / resumes from the phone and sees it on the desktop HUD, ends the ride from the phone
@@ -411,6 +413,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await companion_step(b, shots)
         await i18n_step(b, shots)
         await units_step(b, shots)
+        await hud_text_step(b, shots)
         await backup_step(b, workdir, shots, len(samples))
         return b.errors
     except Exception:
@@ -1090,6 +1093,55 @@ async def units_step(b: Browser, shots: Path | None) -> None:
     await b.js(set_units % "'metric'")
     await b.until("document.querySelector('#hud [data-unit=speed]').textContent === 'km/h'", 15, "km/h on the HUD again")
     print(f"  units: imperial without reloading (HUD, ride history, {float(shown):.1f} lb), weights kept exactly, and back to metric")
+
+
+async def hud_text_step(b: Browser, shots: Path | None) -> None:
+    """Rider tab → Ride screen text size → Extra large: applied without reloading; on a ride at
+    1366×768 and 1280×720 the top bar stays inside the window (wrapping onto two rows if it has
+    to) and the panels under it start below it; then back to Normal."""
+    set_size = """document.querySelector('[data-tab=settings]').click();
+      const f = document.querySelector('#settings-form'); f.elements.hud_text_size.value = %s;
+      f.querySelector('button[type=submit]').click();"""
+    await b.js("window.__boot = performance.timeOrigin;")
+    await b.js(set_size % "'xlarge'")
+    await b.until("getComputedStyle(document.documentElement).getPropertyValue('--hud-scale').trim() === '1.5'", 15, "the HUD scale at 150%")
+    assert await b.js("return window.__boot === performance.timeOrigin;"), "the text size reloaded the page"
+    await b.js("document.querySelector('[data-tab=routes]').click(); window.openride.app.workoutId = null;"
+               "document.querySelector('#ghost').value = ''; document.querySelector('#btn-ride').click();")
+    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 2", 40, "ride to start")
+    check = """const bar = document.querySelector('.topbar').getBoundingClientRect();
+      const ms = [...document.querySelectorAll('.topbar .metric')].filter(m => m.offsetParent);
+      const lc = document.querySelector('#left-col').getBoundingClientRect();
+      const ctl = [...document.querySelectorAll('.controls > *')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect());
+      return { w: innerWidth, left: bar.left, right: bar.right, bottom: bar.bottom, lcTop: lc.top,
+        rows: new Set(ms.map(m => Math.round(m.getBoundingClientRect().top))).size,
+        label: parseFloat(getComputedStyle(document.querySelector('.topbar .metric em[data-i18n]')).fontSize),
+        ctlOut: ctl.some(r => r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) };"""
+    seen = []
+    try:
+        for w, h in ((1366, 768), (1280, 720)):
+            await b.cmd("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            await asyncio.sleep(1.5)
+            r = await b.js(check)
+            assert r["w"] == w, r
+            assert r["left"] >= 0 and r["right"] <= w + 0.5, f"the top bar leaves the {w}×{h} window at Extra large: {r}"
+            assert r["lcTop"] >= r["bottom"], f"the panels start under the top bar at {w}×{h}: {r}"
+            assert not r["ctlOut"], f"a control is outside the {w}×{h} window: {r}"
+            assert r["label"] >= 19, f"the top bar labels are not at 150%: {r}"
+            seen.append(f"{w}×{h}: {r['rows']} row(s), {r['right'] - r['left']:.0f} px wide")
+            if shots:
+                await b.shot(shots / f"hud-xlarge-{w}x{h}.png")
+    finally:
+        await b.cmd("Emulation.setDeviceMetricsOverride", width=1600, height=900, deviceScaleFactor=1, mobile=False)
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden')", 60, "the ride summary")
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+    await b.js(set_size % "'normal'")
+    await b.until("getComputedStyle(document.documentElement).getPropertyValue('--hud-scale').trim() === '1'", 15, "the HUD scale back at 100%")
+    print("  ride screen text Extra large without reloading; top bar inside the window (" + "; ".join(seen) + "), and back to Normal")
 
 
 async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: int) -> None:

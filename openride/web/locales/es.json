@@ -39,6 +39,12 @@
       "label": "Idioma",
       "auto": "Automático (el del navegador)"
     },
+    "hud_text_size": {
+      "label": "Tamaño del texto al rodar",
+      "normal": "Normal",
+      "large": "Grande",
+      "xlarge": "Muy grande"
+    },
     "units": {
       "label": "Unidades",
       "auto": "Automáticas (según tu idioma y región)",

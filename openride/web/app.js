@@ -33,6 +33,31 @@ new ResizeObserver(() => {
   const h = $('.controls').offsetHeight;
   if (h) document.documentElement.style.setProperty('--controls-h', `${h}px`);
 }).observe($('.controls'));
+// ... and the top bar wraps onto two rows at the larger text sizes: the panels under it follow it
+new ResizeObserver(() => {
+  const bar = $('.topbar');
+  fitTopbar();
+  if (bar.offsetHeight) document.documentElement.style.setProperty('--topbar-h', `${bar.offsetTop + bar.offsetHeight}px`);
+}).observe($('.topbar'));
+addEventListener('resize', () => fitTopbar());
+// When the metrics don't fit on one line they go in two even rows (4 + 3), not 6 and one alone;
+// if even that is too wide they wrap freely.
+function fitTopbar() {
+  const bar = $('.topbar');
+  bar.classList.remove('rows2');
+  const ms = [...bar.children].filter(m => m.offsetParent);
+  if (new Set(ms.map(m => m.offsetTop)).size < 2) return;
+  bar.style.setProperty('--tb-cols', Math.ceil(ms.length / 2));
+  bar.classList.add('rows2');
+  if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.remove('rows2');
+}
+// "Ride screen text size" (Rider tab): every text on the ride HUD, its canvases included, is
+// multiplied by --hud-scale (style.css). The rider reads it from the bike, 1-2 m from the screen.
+const HUD_TEXT_SIZES = { normal: 1, large: 1.25, xlarge: 1.5 };
+const hudScale = () => HUD_TEXT_SIZES[app.settings.hud_text_size] || 1;
+// Set on the page's root (the map credits outside the HUD follow the profile's height too); the
+// HUD canvases read hudScale() each time they draw, so a change shows without a reload.
+const applyHudTextSize = () => document.documentElement.style.setProperty('--hud-scale', String(hudScale()));
 if (world.noGL) { $('#no3d').classList.remove('hidden'); console.warn('openride: no WebGL, 3D view off:', world.noGL); }
 // Your look (Rider tab) lives in settings.json. Until the settings load, and to migrate them
 // there once, use the two jersey colours this browser used to keep.
@@ -550,10 +575,13 @@ async function loadSettings() {
   configureMilestones();
   if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
   if ((app.settings.units || 'auto') !== unitsPreference()) setUnits(app.settings.units || 'auto');
+  applyHudTextSize();
   $('#settings-form').innerHTML = `<label>${t('settings.language.label')}<select name="language">${['auto', ...Object.keys(LANGUAGES)]
     .map(code => `<option value="${code}" ${(app.settings.language || 'auto') === code ? 'selected' : ''}>${code === 'auto' ? t('settings.language.auto') : LANGUAGES[code]}</option>`).join('')}</select></label>` +
     `<label>${t('settings.units.label')}<select name="units">${['auto', 'metric', 'imperial']
     .map(u => `<option value="${u}" ${(app.settings.units || 'auto') === u ? 'selected' : ''}>${t(`settings.units.${u}`)}</option>`).join('')}</select></label>` +
+    `<label>${t('settings.hud_text_size.label')}<select name="hud_text_size">${Object.keys(HUD_TEXT_SIZES)
+    .map(k => `<option value="${k}" ${(app.settings.hud_text_size || 'normal') === k ? 'selected' : ''}>${t(`settings.hud_text_size.${k}`)}</option>`).join('')}</select></label>` +
     FIELDS.map(([k, type, step]) => {
       const label = t(`settings.field.${k}`, { unit: fmt.unit('weight') });
       return type === 'weight'
@@ -637,6 +665,7 @@ $('#settings-form').onsubmit = async (e) => {
   toast(t('common.saved'));
   if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
   if ((app.settings.units || 'auto') !== unitsPreference()) setUnits(app.settings.units || 'auto');
+  applyHudTextSize();
   training.configure(app.settings);
   if (app.settings.look) { app.look = normalizeLook(app.settings.look); applyLook(app.look); }   // locked choices are not taken on
   motivation.configure(app.settings);
@@ -996,27 +1025,31 @@ function drawHudProfile(pos) {
   const c = $('#profile');
   const step = Math.max(1, Math.floor(r.points.length / 900));
   const pts = r.points.filter((_, i) => i % step === 0);
-  const info = drawProfile(c, pts, { dist: pts.map(p => p[3]), pad: 8, top: 18 });
+  // text sizes in CSS px (drawProfile draws at devicePixelRatio): 13 px and up, times the HUD text size
+  const sc = hudScale(), fs = Math.round(13 * sc), font = (px, bold = '') => `${bold}${px}px system-ui, sans-serif`;
+  const info = drawProfile(c, pts, { dist: pts.map(p => p[3]), pad: 8, top: fs + 8 });
   if (pos != null && info) {
     const g = c.getContext('2d');
     const i = Math.min(pts.length - 1, Math.round(pos / r.distance_m * (pts.length - 1)));
     const X = info.x(i), Y = info.y(pts[i][2]);
     g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(X, 0, info.W - X, info.H);
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fill();
-    g.font = '12px system-ui'; g.fillText(fmt.elevation(pts[i][2]), Math.min(info.W - 50, X + 8), Math.max(14, Y - 8));
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(X, Y, 5 * sc, 0, 7); g.fill();
+    g.font = font(Math.round(14 * sc), 'bold ');
+    const here = fmt.elevation(pts[i][2]), hw = g.measureText(here).width;
+    g.fillText(here, Math.min(info.W - hw - 6, X + 8 * sc), Math.max(fs + 2, Y - 8 * sc));
   }
   // labels
-  const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '11px system-ui';
-  g.fillText(`${fmt.value('height', Math.min(...r.points.map(p => p[2])))}–${fmt.elevation(Math.max(...r.points.map(p => p[2])))}`, 10, 13);
+  const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.85)'; g.font = font(fs);
+  g.fillText(`${fmt.value('height', Math.min(...r.points.map(p => p[2])))}–${fmt.elevation(Math.max(...r.points.map(p => p[2])))}`, 10, fs);
   // climbs: a bracket along the top with the category
   if (info && r.climbs) {
     const xd = (d) => info.x(Math.min(pts.length - 1, Math.max(0, Math.round(d / r.distance_m * (pts.length - 1)))));
     for (const cl of r.climbs) {
       const a = xd(cl.start_m), b = xd(cl.end_m);
-      g.fillStyle = 'rgba(215,38,61,.85)'; g.fillRect(a, 16, Math.max(2, b - a), 3);
-      g.fillStyle = 'rgba(255,255,255,.85)';
+      g.fillStyle = 'rgba(215,38,61,.85)'; g.fillRect(a, fs + 3, Math.max(2, b - a), 3);
+      g.fillStyle = 'rgba(255,255,255,.9)';
       const label = `${climbCat(cl.category)} · ${fmt.distance(cl.length_m)} @ ${fmt.dec(cl.avg_grade, 1)}%`;
-      if (b - a > g.measureText(label).width + 8) g.fillText(label, a + 4, 30);
+      if (b - a > g.measureText(label).width + 8) g.fillText(label, a + 4, 2 * fs + 7);
     }
   }
   if (!info) return null;
@@ -1416,7 +1449,7 @@ const tileInfo = fetch('/api/tiles').then(r => r.json()).then(tiles => {
 const pacers = initPacers({ world, send, toast, app });
 const training = initTraining({ app, toast, esc, fmtTime, startRide, showActivity, drawWorkout });
 const motivation = initMotivation({ app, toast, esc });   // goals & achievements
-const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, loadRoutes, selectRoute,
+const race = initRace({ world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, hudScale, loadRoutes, selectRoute,
   outAndBack, fmtTime });
 const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
