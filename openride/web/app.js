@@ -561,8 +561,7 @@ async function loadSettings() {
     : type === 'url' ? `<label>${label}<input name="${k}" type="url" autocomplete="off" placeholder="https://accounts.example.org" value="${esc(app.settings[k] || '')}"></label>`
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`;
     }).join('') +
-    `<label>${t('settings.sync.display_name')}<input name="rider_name" maxlength="40" value="${esc(app.settings.rider_name)}"></label>
-     <label>${t('settings.sync.height_cm')}<input type="number" name="rider_height_cm" min="30" max="300" value="${esc(app.settings.rider_height_cm || '')}"></label>
+    `<label>${t('settings.sync.display_name')}<input name="rider_name" maxlength="24" value="${esc(app.settings.rider_name)}"></label>
      <label>${t('settings.sync.country')}<input name="rider_country" maxlength="80" value="${esc(app.settings.rider_country)}"></label>
      <label>${t('settings.sync.region')}<input name="rider_region" maxlength="80" value="${esc(app.settings.rider_region)}"></label>
      <label>${t('settings.sync.avatar')}<select name="rider_avatar">${Object.entries({bike:'🚲', mountain:'⛰', bolt:'⚡', flag:'🏁'})
@@ -594,7 +593,6 @@ async function loadSettings() {
 $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target).entries());
-  if (!data.rider_height_cm) data.rider_height_cm = 0;
   for (const [k, type] of FIELDS) if (type === 'check') data[k] = e.target.elements[k].checked;
   // weights typed in lb are saved in kg; an untouched field keeps its exact value (no drift)
   for (const [k, type] of FIELDS) if (type === 'weight') data[k] = readUnitInput('weight', data[k], app.settings[k], 1);

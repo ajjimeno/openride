@@ -241,6 +241,8 @@ const KINDS = {
   climbRate: ['m/h', 'ft/h', (m) => m / M_PER_FT, (ft) => ft * M_PER_FT],
 };
 KINDS.elevation = KINDS.height;
+// a person's height: metres, or inches (5 ft 10 in = 70 in)
+KINDS.bodyHeight = ['m', 'in', (m) => m / (M_PER_FT / 12), (inch) => inch * (M_PER_FT / 12)];
 
 /** The units the locale suggests: imperial for US English (en-US), metric everywhere else. */
 export function localeUnits(list = typeof navigator !== 'undefined' ? navigator.languages || [navigator.language] : []) {
@@ -268,7 +270,7 @@ export function fromUnit(kind, v, system = units) {
   if (system === 'imperial') return k[3](Number(v));
   return k[5] ? k[5](Number(v)) : Number(v);
 }
-function unitLabel(kind, system = units) { return KINDS[kind][system === 'imperial' ? 1 : 0]; }
+export function unitLabel(kind, system = units) { return KINDS[kind][system === 'imperial' ? 1 : 0]; }
 function q(kind, v, digits) {
   const x = toUnit(kind, v);
   return `${Number.isFinite(x) ? nf(digits, digits).format(x) : '--'} ${unitLabel(kind)}`;

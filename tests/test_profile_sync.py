@@ -80,7 +80,8 @@ def test_profile_round_trip(tmp_path, monkeypatch):
             keys = ["display_name", "weight_kg", "country", "region", "height_cm", "avatar", "jersey_color"]
             assert (await sync("pull", view["preview"], keys)).status == 200
             settings = await (await c.get("/api/settings")).json()
-            assert settings["rider_weight_kg"] == 62.5 and settings["rider_height_cm"] == 166
+            assert settings["rider_weight_kg"] == 62.5 and settings["look"]["body"]["height"] == 1.66
+            assert "rider_height_cm" not in settings      # one height: the rider's body in the look
             assert settings["rider_name"] == "Ada Rider" and settings["rider_region"] == "Madrid"
             assert settings["look"]["jersey"]["colors"][0] == "#0088ff"
             assert settings["bike_weight_kg"] == 11 and settings["ftp_w"] == 275
@@ -97,3 +98,13 @@ def test_profile_round_trip(tmp_path, monkeypatch):
             await c.delete("/api/account")
             assert (await sync()).status == 403
     run(test, tmp_path)
+
+
+def test_names_fit_the_road_and_height_is_the_look_body():
+    from openride import profile_sync
+    long = "Alexandra Catalina de la Fuente"               # 31 characters: fine online, too long on the road
+    online = profile_sync.remote_values({"display_name": long, "height_cm": 166})
+    assert online["display_name"] == long[:24].strip() and len(online["display_name"]) <= profile_sync.ROAD_NAME
+    # a height the 3D rider cannot take (1.50-2.05 m) is shown but cannot be pulled
+    assert "height_cm" not in profile_sync.checked({"height_cm": 120})
+    assert profile_sync.checked({"height_cm": 166})["height_cm"] == 166

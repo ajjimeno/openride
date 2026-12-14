@@ -773,7 +773,7 @@
     "shoes": "Shoes",
     "skin": "Skin",
     "ponytail": "Ponytail",
-    "height": "Height (m)",
+    "height": "Height ({unit})",
     "build": "Build",
     "frame": "Frame",
     "wheels": "Wheels",

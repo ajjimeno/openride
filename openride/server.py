@@ -502,7 +502,7 @@ class App:
             if accounts.current(self.settings.accounts_url) != acc:
                 raise profile_sync.ProfileChanged
             local = profile_sync.local_values(self.settings)
-            online = remote["profile"]
+            online = profile_sync.remote_values(remote["profile"])
             preview = profile_sync.preview_id(acc, local, remote)
             upload = profile_sync.checked(local)
             download = profile_sync.checked(online)

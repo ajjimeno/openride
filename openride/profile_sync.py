@@ -10,23 +10,36 @@ import aiohttp
 
 from . import account, zones
 from .accounts import profile
-from .look import clean_look
+from .look import HEIGHT_MAX, HEIGHT_MIN, clean_look
+
+ROAD_NAME = 24   # the longest name shown on the road (group rides, races, pacers)
 
 MAPPING = {
     "display_name": "rider_name", "weight_kg": "rider_weight_kg", "ftp_w": "ftp_w",
-    "max_hr": "max_hr", "units": "units", "height_cm": "rider_height_cm",
+    "max_hr": "max_hr", "units": "units",
     "avatar": "rider_avatar", "country": "rider_country", "region": "rider_region",
 }
 
 
 def local_values(settings):
     values = {k: getattr(settings, name) for k, name in MAPPING.items()}
-    values["jersey_color"] = clean_look(settings.look)["jersey"]["colors"][0]
+    look = clean_look(settings.look)
+    values["jersey_color"] = look["jersey"]["colors"][0]
+    # one height: the rider's body in the look editor (metres), which also sizes the 3D rider
+    values["height_cm"] = round(look["body"]["height"] * 100)
     values["weight_kg"] = round(values["weight_kg"], 1)
-    for k in ("height_cm", "max_hr"):
-        values[k] = values[k] or None
+    values["max_hr"] = values["max_hr"] or None
     if values["units"] == "auto":
         values["units"] = None
+    return values
+
+
+def remote_values(online):
+    """The online profile as this app would hold it: names cut to the road's length, so a
+    longer online name does not show as a difference that pulling can never settle."""
+    values = dict(online)
+    if isinstance(values.get("display_name"), str):
+        values["display_name"] = values["display_name"][:ROAD_NAME].strip()
     return values
 
 
@@ -38,13 +51,15 @@ def checked(values):
     parsed, errors = profile.parse({k: v for k, v in values.items() if v is not None}, clean)
     result = {}
     for key, value in values.items():
-        if key not in MAPPING and key != "jersey_color":
+        if key not in MAPPING and key not in ("jersey_color", "height_cm"):
             continue
         if key in errors or value in (None, "") or isinstance(value, (list, dict, bool)):
             continue
         if key == "weight_kg" and not 20 <= parsed[key] <= 250:
             continue
         if key == "ftp_w" and not 30 <= parsed[key] <= 2000:
+            continue
+        if key == "height_cm" and not HEIGHT_MIN <= parsed[key] / 100 <= HEIGHT_MAX:
             continue
         if key == "max_hr" and zones.check_settings({"max_hr": parsed[key]}):
             continue
@@ -59,10 +74,15 @@ def preview_id(acc, local, remote):
 
 def apply_local(settings, values):
     update = {MAPPING[k]: v for k, v in values.items() if k in MAPPING}
-    if "jersey_color" in values:
+    if "rider_name" in update:
+        update["rider_name"] = str(update["rider_name"])[:ROAD_NAME].strip()
+    if "jersey_color" in values or "height_cm" in values:
         look = clean_look(settings.look)
-        look["jersey"]["colors"][0] = values["jersey_color"]
-        update["look"] = look
+        if "jersey_color" in values:
+            look["jersey"]["colors"][0] = values["jersey_color"]
+        if "height_cm" in values:
+            look["body"]["height"] = round(values["height_cm"] / 100, 2)
+        update["look"] = clean_look(look)
     candidate = replace(settings)
     candidate.update(update, strict=True)
     candidate.save()

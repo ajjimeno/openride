@@ -773,7 +773,7 @@
     "shoes": "Zapatillas",
     "skin": "Piel",
     "ponytail": "Coleta",
-    "height": "Altura (m)",
+    "height": "Altura ({unit})",
     "build": "Complexión",
     "frame": "Cuadro",
     "wheels": "Ruedas",
