@@ -38,6 +38,8 @@ from .i18n import api_error
 
 log = logging.getLogger("openride.companion")
 WEB = Path(__file__).parent / "web" / "companion"
+# the desktop's modules the phone page imports (../i18n.js from /companion/static/companion.js)
+SHARED_JS = ("/companion/i18n.js", "/companion/climb-milestones.js")
 COOKIE = "openride_phone"
 DEVICE = web.RequestKey("device", dict)
 DEFAULT_PORT = 8769
@@ -53,7 +55,7 @@ PUSH_INTERVAL_S = 1.0        # state to the phones about once a second (low band
 CMD_PER_S = 15               # commands a phone may send per second (more are dropped)
 STATE_KEYS = ("state", "route_id", "route_name", "power", "hr", "cadence", "speed_kmh", "gear", "gears", "grade",
               "elapsed", "distance", "route_length", "mode", "erg_watts", "avg_power", "climbed", "wkg",
-              "lat", "lon", "markers", "clock", "moving", "auto_pause", "dropouts")
+              "lat", "lon", "markers", "clock", "moving", "auto_pause", "dropouts", "climb")
 WORKOUT_KEYS = ("name", "label", "kind", "target_w", "remaining", "scale", "erg", "done", "next", "index", "cadence")
 
 now = time.monotonic          # patched by tests
@@ -267,6 +269,7 @@ class Companion:
         r.add_get("/companion/", self.page)
         # translations: companion.js imports ../i18n.js, which fetches ./locales/<lang>.json
         r.add_get("/companion/i18n.js", self.i18n_js)
+        r.add_get("/companion/climb-milestones.js", self.shared_js)   # the same climb milestones as the HUD
         r.add_static("/companion/locales", WEB.parent / "locales")
         r.add_static("/companion/static", WEB)
         r.add_post("/companion/api/pair", self.pair_endpoint)
@@ -280,7 +283,7 @@ class Companion:
     def is_open(request) -> bool:
         """The requests a phone that is not paired yet may make."""
         p, m = request.path, request.method
-        if m in ("GET", "HEAD") and (p in ("/", "/companion", "/companion/", "/companion/i18n.js")
+        if m in ("GET", "HEAD") and (p in ("/", "/companion", "/companion/", *SHARED_JS)
                                      or p.startswith(("/companion/static/", "/companion/locales/"))):
             return True
         return m == "POST" and p == "/companion/api/pair"
@@ -304,7 +307,7 @@ class Companion:
             h["X-Content-Type-Options"] = "nosniff"
             h["Referrer-Policy"] = "no-referrer"
             h["Cache-Control"] = ("no-cache" if request.path.startswith(("/companion/static/", "/companion/locales/"))
-                                  or request.path in ("/companion/", "/companion/i18n.js") else "no-store")
+                                  or request.path in ("/companion/", *SHARED_JS) else "no-store")
             if request.path == "/companion/":
                 h["Content-Security-Policy"] = ("default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; "
                                                 "style-src 'self'; script-src 'self'; frame-ancestors 'none'")
@@ -318,6 +321,9 @@ class Companion:
 
     async def i18n_js(self, request):
         return web.FileResponse(WEB.parent / "i18n.js")
+
+    async def shared_js(self, request):
+        return web.FileResponse(WEB.parent / request.path.rsplit("/", 1)[1])
 
     async def pair_endpoint(self, request):
         ip = request.remote or "?"
@@ -427,7 +433,10 @@ class Companion:
         if s is None:
             return {"type": "idle", "rider": core.settings.rider_name.strip() or "Rider", "units": units}
         snap = s.snapshot()
-        out = {"type": "state", **{k: snap.get(k) for k in STATE_KEYS}, "units": units}
+        out = {"type": "state", **{k: snap.get(k) for k in STATE_KEYS}, "units": units,
+               # climb milestones (web/climb-milestones.js): the phone shows them too, unless off
+               "climb_milestones": core.settings.climb_milestones,
+               "climb_milestones_every": core.settings.climb_milestones_every}
         w = snap.get("workout")
         if w:
             out["workout"] = {k: w.get(k) for k in WORKOUT_KEYS if k in w}

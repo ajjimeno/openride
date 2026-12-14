@@ -350,6 +350,15 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         assert hud[0] != "0" and "W" in hud[1], f"HUD not updating: {hud}"
         await b.until("!document.querySelector('#climb-panel').classList.contains('hidden') && /to the top|starts in/.test(document.querySelector('#climb-panel').textContent)",
                       20, "climb panel on the HUD")
+        # climb milestones: ticks on a categorised climb's bar; a milestone badge on the panel
+        # (injected: the smoke ride is too short to pass 10 % of a real climb)
+        ticks = await b.js("""const c = window.openride.app.last.climb;
+          return c && c.phase === 'on' && c.category !== 'Uncategorised' ? document.querySelectorAll('#climb-panel .cm-tick').length : null;""")
+        assert ticks in (None, 9), f"{ticks} milestone ticks on the climb bar"
+        await b.js("window.openride.showClimbMilestone({ kind: 'mark', pct: 30, to_go_m: 2100, time_s: 200, pb_s: 400, vs_pb_s: -15 });")
+        await b.until("/30% · 2.1 km to go/.test(document.querySelector('#climb-panel .cm-badge.show').textContent)"
+                      " && !document.querySelector('#climb-panel').classList.contains('hidden')", 10, "climb milestone badge")
+        print(f"  climb milestone badge shown{'' if ticks is None else ', 9 ticks on the climb bar'}")
         # a handlebar controller button, injected the way the server receives presses
         await b.js("""const w = new WebSocket(`ws://${location.host}/ws`);
           await new Promise(r => w.onopen = r);

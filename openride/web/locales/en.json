@@ -85,7 +85,9 @@
       "erg_step_ramp_s": "ERG: spread workout step-ups over (s, 0 = at once)",
       "auto_pause": "Auto-pause: stop the ride clock when you stop pedalling (never in races or group rides)",
       "auto_pause_s": "Auto-pause after stopped for (s)",
-      "dropout_warn_s": "Warn when a sensor sends nothing for (s)"
+      "dropout_warn_s": "Warn when a sensor sends nothing for (s)",
+      "climb_milestones": "Climb milestones on categorised climbs (every 10% or 25% and the top)",
+      "climb_milestones_every": "Climb milestone every"
     },
     "option": {
       "virtual_shifting": {
@@ -110,6 +112,15 @@
         "auto": "auto",
         "power": "power (the power meter)",
         "trainer": "trainer"
+      },
+      "climb_milestones": {
+        "off": "Off",
+        "visual": "On (visual)",
+        "voice": "On with voice (while Sound is on, never in races)"
+      },
+      "climb_milestones_every": {
+        "10": "10% of the climb",
+        "25": "25% of the climb"
       }
     },
     "quality": {
@@ -1813,7 +1824,11 @@
       "to_top": "{dist} to the top",
       "best": "best {time}",
       "name_one": "The climb",
-      "name_n": "Climb {n}"
+      "name_n": "Climb {n}",
+      "mark": "{pct} · {dist} to go",
+      "vs_best": "{gap} vs best",
+      "summit": "Summit! {time}",
+      "summit_pb": "(PB {gap})"
     },
     "street_tools": "<kbd>V</kbd> hide · <kbd>F</kbd> or tap to enlarge",
     "street_off": "Choose Mapillary or Google under Rider → Street-level photos",
@@ -2045,6 +2060,29 @@
       "seconds": {
         "one": "{count} second",
         "other": "{count} seconds"
+      }
+    },
+    "climb": {
+      "mark": "{pct} percent. {dist} to go.",
+      "summit": "Summit! {time}.",
+      "faster": "{duration} faster than your best.",
+      "slower": "{duration} slower than your best.",
+      "same": "Equal to your best.",
+      "kilometres": {
+        "one": "{n} kilometre",
+        "other": "{n} kilometres"
+      },
+      "metres": {
+        "one": "{n} metre",
+        "other": "{n} metres"
+      },
+      "miles": {
+        "one": "{n} mile",
+        "other": "{n} miles"
+      },
+      "feet": {
+        "one": "{n} foot",
+        "other": "{n} feet"
       }
     }
   }

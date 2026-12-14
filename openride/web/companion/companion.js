@@ -3,6 +3,7 @@
 // Its language is the phone's (i18n.js, "Automatic"); the files come from /companion/. Its units
 // are the rider's setting (sent with every update; "auto" follows the phone's locale).
 import { t, fmt, errorText, onLanguageChange, setUnits, unitsPreference } from '../i18n.js';
+import { ClimbMilestones, badge } from '../climb-milestones.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -10,6 +11,7 @@ const fmtTime = (s) => { s = Math.max(0, Math.round(s || 0)); const h = Math.flo
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
 const fmtGap = (m) => `${m > 0 ? '+' : m < 0 ? '−' : ''}${fmt.distanceAuto(Math.abs(Math.round(m)))}`;
 
+const milestones = new ClimbMilestones();   // the climb milestones the computer shows, here too
 const st = { ws: null, last: null, route: null, routeFor: null, backoff: 1000, tab: 'ride', gearShown: null, gearHold: 0,
   skipArmed: 0, connected: false, retry: null, paired: false };
 window.companion = st;      // for the browser smoke test
@@ -106,10 +108,25 @@ function onMessage(m) {
     st.last = m;
     if (m.units && m.units !== unitsPreference()) setUnits(m.units);   // re-renders through onLanguageChange
     render(m);
+    climbMilestones(m);
   }
   else if (m.type === 'ack') {
     if (!m.ok) toast(m.message || t('companion.not_done'));
     else if (m.cmd !== 'shift' && m.message) toast(m.message);
+  }
+}
+
+// Climb milestones: each 10 % (or 25 %) of a categorised climb and its top, as a toast.
+const fmtGapS = (x) => { const a = Math.abs(Math.round(x));
+  return `${x > 0.5 ? '+' : x < -0.5 ? '−' : '±'}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`; };
+function climbMilestones(m) {
+  if (m.type !== 'state' || m.route_id !== st.climbRoute || m.state === 'ready') { milestones.reset(); st.climbRoute = m.route_id; }
+  if (m.type !== 'state' || !m.climb_milestones || m.climb_milestones === 'off') return;
+  milestones.setStep(m.climb_milestones_every);
+  for (const ev of milestones.update({ climb: m.climb, distance: m.distance, elapsed: m.elapsed })) {
+    const b = badge(ev, { t, fmt, dur: fmtTime, gap: fmtGapS });
+    toast(b.gap ? `${b.text} ${b.gap}` : b.text, ev.kind === 'top' ? 4000 : 2600);
+    haptic();
   }
 }
 

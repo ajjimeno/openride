@@ -85,7 +85,9 @@
       "erg_step_ramp_s": "ERG: repartir las subidas de bloque en (s, 0 = de golpe)",
       "auto_pause": "Pausa automática: parar el reloj de la salida cuando dejas de pedalear (nunca en carreras ni en grupo)",
       "auto_pause_s": "Pausa automática tras estar parado (s)",
-      "dropout_warn_s": "Avisar si un sensor no envía nada durante (s)"
+      "dropout_warn_s": "Avisar si un sensor no envía nada durante (s)",
+      "climb_milestones": "Hitos en las subidas categorizadas (cada 10 % o 25 % y la cima)",
+      "climb_milestones_every": "Un hito cada"
     },
     "option": {
       "virtual_shifting": {
@@ -110,6 +112,15 @@
         "auto": "automática",
         "power": "potenciómetro",
         "trainer": "rodillo"
+      },
+      "climb_milestones": {
+        "off": "Desactivados",
+        "visual": "Activados (en pantalla)",
+        "voice": "Activados con voz (con el sonido activado, nunca en carreras)"
+      },
+      "climb_milestones_every": {
+        "10": "10 % de la subida",
+        "25": "25 % de la subida"
       }
     },
     "quality": {
@@ -1813,7 +1824,11 @@
       "to_top": "{dist} a la cima",
       "best": "mejor {time}",
       "name_one": "La subida",
-      "name_n": "Subida {n}"
+      "name_n": "Subida {n}",
+      "mark": "{pct} · faltan {dist}",
+      "vs_best": "{gap} frente a tu mejor marca",
+      "summit": "¡Cima! {time}",
+      "summit_pb": "(récord {gap})"
     },
     "street_tools": "<kbd>V</kbd> ocultar · <kbd>F</kbd> o toca para ampliar",
     "street_off": "Elige Mapillary o Google en Ciclista → Fotos a pie de calle",
@@ -2045,6 +2060,29 @@
       "seconds": {
         "one": "{count} segundo",
         "other": "{count} segundos"
+      }
+    },
+    "climb": {
+      "mark": "{pct} por ciento. Quedan {dist}.",
+      "summit": "¡Cima! {time}.",
+      "faster": "{duration} más rápido que tu mejor marca.",
+      "slower": "{duration} más lento que tu mejor marca.",
+      "same": "Igual que tu mejor marca.",
+      "kilometres": {
+        "one": "{n} kilómetro",
+        "other": "{n} kilómetros"
+      },
+      "metres": {
+        "one": "{n} metro",
+        "other": "{n} metros"
+      },
+      "miles": {
+        "one": "{n} milla",
+        "other": "{n} millas"
+      },
+      "feet": {
+        "one": "{n} pie",
+        "other": "{n} pies"
       }
     }
   }
