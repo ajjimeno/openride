@@ -41,7 +41,7 @@
 .mot-sum h3 { margin: 12px 0 4px; font-size: 1rem; }
 .mot-sum-goals { display: flex; align-items: center; gap: 14px; margin: 8px 0; color: var(--dim); font-size: .85rem; }
 /* in a ride: small, top centre under the metrics, never in the way of clicks */
-#mot-toast { position: fixed; top: 92px; left: 50%; transform: translate(-50%, -8px); opacity: 0; pointer-events: none; z-index: 30;
+#mot-toast { position: fixed; top: calc(var(--topbar-h, 120px) + 10px); left: 50%; transform: translate(-50%, -8px); opacity: 0; pointer-events: none; z-index: 30;
   background: rgba(14,17,22,.78); color: #fff; border-radius: 999px; padding: 6px 14px; font-size: .9rem;
   display: flex; align-items: center; gap: 8px; transition: opacity .4s, transform .4s; }
 #mot-toast.show { opacity: 1; transform: translate(-50%, 0); }

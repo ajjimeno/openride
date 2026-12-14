@@ -222,7 +222,7 @@ export function mockView({ t = 120, n = 100, lapM = 20000, laps = 1, format = 'r
 }
 
 // ------------------------------------------------------------------ the page --
-// ctx: {world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, loadRoutes,
+// ctx: {world, send, toast, app, enterHud, leaveHud, drawHudProfile, drawMinimap, hudScale, loadRoutes,
 //       selectRoute, outAndBack, fmtTime}
 export function initRace(ctx) {
   const $ = (s) => document.querySelector(s);
@@ -778,7 +778,9 @@ export function initRace(ctx) {
       const [x] = at(tp.distance_m);
       g.fillStyle = tp.kind === 'kom' ? '#d7263d' : tp.kind === 'sprint' ? '#2ecc71' : 'rgba(255,255,255,.8)';
       g.globalAlpha = 0.7; g.fillRect(x - 1, 0, 2, 200); g.globalAlpha = 1;
-      g.font = '10px system-ui'; g.fillText(tp.kind === 'kom' ? 'KOM' : tp.kind === 'sprint' ? 'S' : '|', x + 3, 46);
+      const fs = Math.round(13 * (ctx.hudScale ? ctx.hudScale() : 1));   // under the climb labels
+      g.font = `bold ${fs}px system-ui, sans-serif`;
+      g.fillText(tp.kind === 'kom' ? 'KOM' : tp.kind === 'sprint' ? 'S' : '|', x + 3, 3 * fs + 7);
     }
     const dots = [];
     for (const r of v.riders) {
