@@ -91,6 +91,8 @@ def public(accounts_url: str) -> dict:
 
     if acc and acc.get("sync_token"):
         status.update(can_sync=True, synced_at=acc.get("synced_at"))
+    if acc and acc.get("activity_token"):
+        status.update(can_upload_activities=True, gps_allowed=acc.get("gps_allowed") is True)
     return status
 
 
@@ -137,6 +139,9 @@ async def exchange(accounts_url: str, code: str, redirect_uri: str) -> dict:
     if (isinstance(d.get("sync_token"), str) and TOKEN.fullmatch(d["sync_token"])
             and d["sync_token"] != tok):
         acc["sync_token"] = d["sync_token"]
+    activity = d.get("activity_token")
+    if isinstance(activity, str) and TOKEN.fullmatch(activity) and activity not in (tok, acc.get("sync_token")):
+        acc.update(activity_token=activity, gps_allowed=d.get("gps_allowed") is True)
     save(acc)
     return acc
 

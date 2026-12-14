@@ -1,5 +1,11 @@
 {
   "accounts": {
+    "rides": {
+      "allow": "Allow this computer to upload and read private rides from the last 30 days, including route names, power and heart rate.",
+      "gps": "Also allow route coordinates for these rides. Requires activity access.",
+      "with_gps": "Ride access including GPS",
+      "no_gps": "Ride access without GPS"
+    },
     "dash": {
       "conflict": "Another device saved changes. Review the current profile and try again.",
       "progress": "Rider details · {count} of 5",
