@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from openride import places
+from openride import overture, places
 from openride.accounts import passwords
 
 # Never keep the developer's computer awake (no caffeinate, no SetThreadExecutionState), in
@@ -18,6 +18,16 @@ def offline_places(monkeypatch):
     monkeypatch.setattr(places, "_request", refuse)
     monkeypatch.setattr(places, "MIN_INTERVAL_S", 0.0)
     monkeypatch.setattr(places, "_failed_at", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def offline_overture(monkeypatch):
+    """No test downloads building heights from Overture Maps; tests that need them patch _range."""
+    def refuse(*a, **k):
+        raise OSError("offline in tests")
+    monkeypatch.setattr(overture, "_range", refuse)
+    monkeypatch.setattr(overture, "_get_json", refuse)
+    monkeypatch.setattr(overture, "_failed", {})
 
 
 @pytest.fixture(autouse=True)

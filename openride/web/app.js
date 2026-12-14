@@ -251,6 +251,7 @@ async function selectRoute(id) {
       world.setScenery(sc);
       const at = $('#attrib');
       if (!at.textContent.includes('OpenStreetMap')) at.textContent += ' · ' + t('routes.osm_attribution');
+      if (sc.overture && !at.textContent.includes('Overture')) at.textContent += ' · ' + t('routes.overture_attribution');
     }
   }).catch(() => {});
 }
@@ -634,6 +635,7 @@ const FIELDS = [
   ['auto_upload_strava', 'check'],
   ['auto_upload_intervals', 'check'],
   ['scenery_from_osm', 'check'],
+  ['building_heights_overture', 'check'],
   ['accounts_url', 'url'],
   ['auto_pause', 'check'],
   ['auto_pause_s', 'number', 0.5],

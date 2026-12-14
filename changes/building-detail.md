@@ -1,0 +1,7 @@
+---
+type: added
+---
+- Buildings closer to the real ones: roofs follow OpenStreetMap's roof:shape (flat, gabled, hipped, half-hipped, pyramidal, skillion, gambrel, mansard, round, dome, onion), roof:height / roof:levels, roof:orientation and roof:direction, over any footprint, not only four-cornered houses. Unmapped roofs are guessed from the footprint, the kind of building and the region (pitched houses and barns, flat blocks, shops and big buildings).
+- Facades have a row of windows on every storey and a door on the side facing the road, in brick, stone, plaster, timber, concrete, glass or metal from building:material (or what is usual for the kind of building and the region), tinted by building:colour; roofs in tiles, slate, metal, shingles, thatch or copper from roof:material and roof:colour. Everything is still one draw call; at low and tablet quality buildings stay plain colours.
+- Building parts (min_height, building:min_level, building:part) are drawn instead of the outline where mapped, churches get a bell tower (a spire when tagged) unless their tower is mapped, and barns, sheds, garages, greenhouses, apartments, offices and industrial buildings each look like what they are.
+- Building heights OpenStreetMap doesn't have come from Overture Maps (Microsoft and Esri heights, national cadastres' storeys), downloaded once per route and cached. Turn it off in the Rider tab ("Fill missing building heights from Overture Maps").
