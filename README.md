@@ -447,7 +447,7 @@ rider can sign up with a name, an email address and a password, confirm the addr
 a link sent by email, log in and out (on one device or all of them), change the password,
 and reset a forgotten one by email. They can also sign in with Google or Microsoft, turn on
 two-step login with an authenticator app, and see their devices and recent activity on a
-security page. Online accounts are optional. Subscriptions and ride uploads are still planned.
+security page. Online accounts are optional. Subscriptions and local activity upload controls are still planned.
 
 **Rider profile.** After login, choose *Edit rider profile* to change your display name,
 age, weight, height, functional threshold power (FTP), maximum heart rate, country, region,
@@ -474,7 +474,21 @@ connected apps and the most recent profile sync among active connections.
 The permission covers display name, weight, height, FTP, maximum heart rate, units, avatar
 and primary jersey colour. Display name is also used for local group rides. To include
 country and region, enable their sync in *Edit rider profile*. Age, credentials, hardware
-settings and activities are excluded. The account does not create a public profile.
+settings and activities are excluded from profile sync. The account does not create a public profile.
+
+**Private ride storage (API only).** When connecting a computer, you can separately allow
+it to upload and read rides, including route names, power, weight and heart rate. Existing
+connections have no activity access. GPS access requires a second checkbox and is off by
+default. Without it, the service strips sample coordinates on upload and download. Route
+names may still reveal a place. Review or revoke the connection under *Security → Apps*.
+Granting permission alone uploads nothing. The local uploader and history pages are still
+in development.
+
+The service accepts rides started within the past 30 days and hides them as soon as that
+window ends. Scheduled cleanup removes expired rows. Account downloads include retained
+rides and deleting the account removes its online activities. Local copies are unaffected.
+Initial limits per rider are 300 recordings, 32 MiB of stored JSON and 60 upload attempts
+per hour. Each request is limited to 8 MiB and 43,200 samples.
 The selected fields control each copy. A computer with permission can read and update
 all allowed fields until revoked or expired.
 
@@ -587,14 +601,26 @@ and race servers can call:
 
 | Call | What |
 | --- | --- |
-| `POST /api/connect/token` `{code, redirect_uri}` | openride exchanges the code for `{token, id, name, expires_at}` plus a separate `sync_token` only when approved |
+| `POST /api/connect/token` `{code, redirect_uri}` | openride exchanges the code for `{token, id, name, expires_at}` plus separate `sync_token` and `activity_token` credentials only for approved permissions |
 | `GET /api/profile` with the sync bearer token | Read allowed fields and the current revision. The race sign-in token cannot access this endpoint. |
 | `POST /api/profile` with the sync bearer token | Send `{revision, changes}` with selected fields. Empty changes acknowledge an import. A stale revision returns 409. |
+| `POST /api/activities` | Activity bearer token. Send an uncompressed JSON recording. Returns an opaque ID with 201, 200 on an identical retry or 409 for different content under the same local ride ID. |
+| `GET /api/activities?offset=0` | Activity bearer token. Up to 30 summaries, newest first. Use `next_offset` until null. |
+| `GET /api/activities/{id}` | Activity bearer token. Returns the rider’s recording or 404. |
+| `POST /account/activities/{id}/delete` | Signed-in owner’s browser session and CSRF form token only. Returns 204. |
 | `GET /api/me`, `Authorization: Bearer TOKEN` | `{id: "acct-N", name, email_verified, created}`; never the email address; 401 for a revoked or expired token |
 | `POST /api/token/revoke`, `Authorization: Bearer TOKEN` | the token ends (204) |
 | `POST /api/introspect` `{token}`, `X-Openride-Introspect-Key: KEY` | for race servers: `{active: true, id, name, verified}` or `{active: false}`; not counted as a use |
 
-They are rate-limited per network address, and unknown tokens or wrong keys are slowed down.
+For the activity API, send `Authorization: Bearer ACTIVITY_TOKEN`. Use the local activity
+JSON structure with `summary`, `samples` and optional `intervals`. The local ID is
+`summary.id` and the start is Unix seconds. The server keeps allowlisted performance
+fields, zones, workout names and interval results. It skips the workout definition and
+unrelated metadata. Optional `source` accepts `device` and `version` strings. Include
+`include_gps: true` only for rides selected for coordinate sharing and omit coordinates
+from the request otherwise. The activity token cannot access profile or race endpoints.
+
+These endpoints are rate-limited per network address, and unknown tokens or wrong keys are slowed down.
 
 **Admin pages.** Administrators (the owners listed in `OPENRIDE_ACCOUNTS_ADMINS`, and accounts
 given the role on these pages) open `/admin` once they
