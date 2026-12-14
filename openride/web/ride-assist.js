@@ -3,7 +3,7 @@
 // Web Audio beeps as the fallback or by choice). Cues are off until the rider turns them on,
 // stay quiet while Sound is off (M) and never play in races.
 
-import { t, lang as uiLang } from './i18n.js';
+import { t, fmt, lang as uiLang, unitSystem, M_PER_FT, M_PER_MI } from './i18n.js';
 
 // Every string this module shows or says, in one place: read at the time of use, so they follow
 // the language (keys under assist.* in web/locales/*.json).
@@ -36,6 +36,15 @@ const STR = {
     min: (m) => t('assist.cues.minutes', { count: m }),
     sec: (s) => t('assist.cues.seconds', { count: s }),
   },
+  climb: {   // climb milestones, spoken (the HUD shows them with hud.climb.*)
+    mark: (pct, dist) => t('assist.climb.mark', { pct, dist }),
+    summit: (time) => t('assist.climb.summit', { time }),
+    faster: (d) => t('assist.climb.faster', { duration: d }),
+    slower: (d) => t('assist.climb.slower', { duration: d }),
+    get same() { return t('assist.climb.same'); },
+    // a distance to say: n is the number as the language writes it, count picks the plural
+    unit: (key, v, digits) => { const n = Number(v.toFixed(digits)); return t(`assist.climb.${key}`, { count: n, n: fmt.dec(n, digits) }); },
+  },
 };
 
 const $ = (s) => document.querySelector(s);
@@ -45,6 +54,27 @@ const spoken = (s) => { s = Math.round(s); const m = Math.floor(s / 60), r = s %
   return m && r ? `${STR.cues.min(m)} ${STR.cues.sec(r)}` : m ? STR.cues.min(m) : STR.cues.sec(r); };
 const sensorName = (k) => STR.sensors[k] || k;
 
+// A distance in words, in the rider's units: "2.1 kilometres", "750 metres", "1.3 miles", "900 feet".
+export function spokenDistance(m) {
+  const U = STR.climb.unit;
+  if (unitSystem() === 'imperial') {
+    const ft = m / M_PER_FT;
+    return ft < 1000 ? U('feet', Math.max(50, Math.round(ft / 50) * 50), 0) : U('miles', m / M_PER_MI, 1);
+  }
+  return m < 1000 ? U('metres', Math.max(10, Math.round(m / 10) * 10), 0) : U('kilometres', m / 1000, 1);
+}
+
+/** What is said at a climb milestone (an event of climb-milestones.js). */
+export function climbLine(ev) {
+  if (ev.kind !== 'top') return STR.climb.mark(ev.pct, spokenDistance(ev.to_go_m));
+  let line = STR.climb.summit(ev.time_s != null ? spoken(ev.time_s) : '');
+  if (ev.vs_pb_s != null) {
+    const d = Math.abs(ev.vs_pb_s);
+    line += ' ' + (d < 1 ? STR.climb.same : ev.vs_pb_s < 0 ? STR.climb.faster(spoken(d)) : STR.climb.slower(spoken(d)));
+  }
+  return line.replace(/\s+/g, ' ').trim();
+}
+
 // ------------------------------------------------------------------ cues --
 export class WorkoutCues {
   constructor(sound) {
@@ -52,6 +82,7 @@ export class WorkoutCues {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem('openride.cues') || '{}') || {}; } catch (e) { saved = {}; }
     this.cfg = { on: false, speech: true, voice: '', volume: 0.8, ...saved };
+    this.climbVoice = false;   // climb milestones spoken (the climb_milestones setting, saved on the server)
     this.ctx = null;
     this.spoke = [];      // what was said (for the smoke test and debugging)
     this.reset();
@@ -71,12 +102,19 @@ export class WorkoutCues {
 
   // From a click or key press (browsers want one before audio): the beep context.
   prime() {
-    if (!this.cfg.on || this.ctx) { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (!(this.cfg.on || this.climbVoice) || this.ctx) { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC) this.ctx = new AC();
   }
 
   audible(racing) { return this.cfg.on && this.sound.enabled && !racing; }
+
+  // A climb milestone, when they are to be spoken: its own setting (not the workout cues'),
+  // still only with Sound on and never in races.
+  climb(ev, racing) {
+    if (!this.climbVoice || !this.sound.enabled || racing) return;
+    this.say(climbLine(ev), ev.kind === 'top' ? 3 : 1);
+  }
 
   beep(freq = 880, dur = 0.12, delay = 0) {
     const ctx = this.ctx;
@@ -207,5 +245,9 @@ export function initRideAssist({ sound, esc }) {
     };
   }
 
-  return { enter, onState, summaryBlock, mountSettings, cues, strings: STR };
+  // climb milestones (climb-milestones.js): spoken when the setting says so
+  function setClimbVoice(on) { cues.climbVoice = !!on; if (on) cues.prime(); }
+  const climbMilestone = (ev) => cues.climb(ev, racing);
+
+  return { enter, onState, summaryBlock, mountSettings, cues, strings: STR, setClimbVoice, climbMilestone };
 }

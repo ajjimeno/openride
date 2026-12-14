@@ -13,6 +13,7 @@ import { initBackupSettings } from './backup-settings.js';
 import { initMotivation } from './motivation.js';
 import { t, has, fmt, errorText, LANGUAGES, languagePref, setLanguage, onLanguageChange, setUnits, unitsPreference, toUnit, unitInput, readUnitInput } from './i18n.js';
 import { initRideAssist } from './ride-assist.js';
+import { ClimbMilestones, categorised, marks, badge } from './climb-milestones.js';
 import { ZONE_COLORS, zoneOf, zoneColor, configureZones, powerZone, powerZoneColor, zonesBlock, zoneStrip, zonesEditorHtml, bindZonesEditor, readZonesEditor } from './zones.js';
 
 const $ = (s) => document.querySelector(s);
@@ -42,6 +43,7 @@ let lookEditor = null;
 const street = new StreetView($('#street'));
 const sound = new RideSound();
 const rideAssist = initRideAssist({ sound, esc });   // dropout warnings, auto-pause, workout cues
+const milestones = new ClimbMilestones();            // every 10 % of a categorised climb, and its top
 const app = {
   routes: [], workouts: [], settings: {}, devices: [],
   routeId: null, workoutId: null, route: null, riding: false, last: null, ftp: 200,
@@ -527,6 +529,8 @@ const FIELDS = [
   ['auto_pause', 'check'],
   ['auto_pause_s', 'number', 0.5],
   ['dropout_warn_s', 'number', 1],
+  ['climb_milestones', 'select', ['off', 'visual', 'voice']],
+  ['climb_milestones_every', 'select', ['10', '25']],
   ['training_enabled', 'check'],
   ['motivation_enabled', 'check'],
 ];
@@ -543,6 +547,7 @@ async function loadSettings() {
   app.ftp = app.settings.ftp_w;
   configureZones(app.settings);
   street.configure(app.settings);
+  configureMilestones();
   if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
   if ((app.settings.units || 'auto') !== unitsPreference()) setUnits(app.settings.units || 'auto');
   $('#settings-form').innerHTML = `<label>${t('settings.language.label')}<select name="language">${['auto', ...Object.keys(LANGUAGES)]
@@ -556,7 +561,7 @@ async function loadSettings() {
     : type === 'check'
     ? `<label class="check"><input name="${k}" type="checkbox" ${app.settings[k] ? 'checked' : ''}> ${label}</label>`
     : type === 'select'
-    ? `<label>${label}<select name="${k}">${step.map(o => `<option value="${o}" ${app.settings[k] === o ? 'selected' : ''}>${t(`settings.option.${k}.${o}`)}</option>`).join('')}</select></label>`
+    ? `<label>${label}<select name="${k}">${step.map(o => `<option value="${o}" ${String(app.settings[k]) === o ? 'selected' : ''}>${t(`settings.option.${k}.${o}`)}</option>`).join('')}</select></label>`
     : type === 'text' ? `<label>${label}<input name="${k}" type="password" autocomplete="off" value="${esc(app.settings[k])}"></label>`
     : type === 'url' ? `<label>${label}<input name="${k}" type="url" autocomplete="off" placeholder="https://accounts.example.org" value="${esc(app.settings[k] || '')}"></label>`
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`;
@@ -628,6 +633,7 @@ $('#settings-form').onsubmit = async (e) => {
   app.ftp = app.settings.ftp_w;
   configureZones(app.settings);
   street.configure(app.settings);
+  configureMilestones();
   toast(t('common.saved'));
   if ((app.settings.language || 'auto') !== languagePref()) await setLanguage(app.settings.language || 'auto');
   if ((app.settings.units || 'auto') !== unitsPreference()) setUnits(app.settings.units || 'auto');
@@ -786,8 +792,48 @@ function fmtGap(s) {
 const climbName = (name) => name === 'The climb' ? t('hud.climb.name_one')
   : /^Climb \d+$/.test(name) ? t('hud.climb.name_n', { n: name.slice(6) }) : name;
 
+// Climb milestones (climb-milestones.js; the climb_milestones setting: off, visual, voice):
+// ticks on the climb's bar, a short badge on the panel as each one is passed and at the top,
+// spoken by ride-assist.js when asked for.
+const milestoneMode = () => (app.settings && app.settings.climb_milestones) || 'visual';
+function configureMilestones() {
+  milestones.setStep(app.settings.climb_milestones_every);
+  rideAssist.setClimbVoice(milestoneMode() === 'voice');
+}
+const climbBadge = { until: 0, timer: null };
+function showClimbMilestone(ev) {
+  const b = badge(ev, { t, fmt, dur: fmtDur, gap: fmtGap });
+  const el = $('#climb-panel .cm-badge');
+  if (!el) return;
+  el.className = `cm-badge ${b.cls}`;
+  el.innerHTML = `${esc(b.text)}${b.gap ? ` <b class="${b.ahead ? 'ahead' : 'behind'}">${esc(b.gap)}</b>` : ''}`;
+  void el.offsetWidth; el.classList.add('show');      // restart the pop-in
+  const ms = ev.kind === 'top' ? 4000 : 2600;
+  climbBadge.until = performance.now() + ms;
+  clearTimeout(climbBadge.timer);
+  climbBadge.timer = setTimeout(() => { el.classList.remove('show'); updateClimbPanel(app.last && app.last.climb); }, ms);
+  $('#climb-panel').classList.remove('hidden');
+}
+function climbMilestonesTick(s) {
+  if (!app.riding || milestoneMode() === 'off') return;
+  for (const ev of milestones.update({ climb: s.climb, distance: s.distance, elapsed: s.elapsed })) {
+    showClimbMilestone(ev);
+    rideAssist.climbMilestone(ev);
+  }
+}
+// the climb's bar, with a tick at each milestone (passed ones lit) on categorised climbs
+function climbBar(c, done) {
+  const ticks = milestoneMode() !== 'off' && categorised(c)
+    ? marks(milestones.step).map(p => `<s class="cm-tick${milestones.passed(p) ? ' on' : ''}" style="left:${p}%"></s>`).join('') : '';
+  return `<div class="bar cm-bar"><i style="width:${(done * 100).toFixed(1)}%"></i>${ticks}</div>`;
+}
+
 function updateClimbPanel(c) {
-  const el = $('#climb-panel');
+  const panel = $('#climb-panel');
+  if (!panel.querySelector('.cp-body')) panel.innerHTML = '<div class="cp-body"></div><div class="cm-badge" role="status"></div>';
+  const el = panel.querySelector('.cp-body');
+  const badgeOn = performance.now() < climbBadge.until;
+  panel.classList.toggle('hidden', !c && !badgeOn);
   el.classList.toggle('hidden', !c);
   if (!c) return;
   const head = `<div class="cname"><span>${esc(climbName(c.name))}${c.count > 1 ? ` <small class="hint">${c.index}/${c.count}</small>` : ''}</span><span class="cat">${esc(climbCat(c.category))}</span></div>
@@ -797,7 +843,7 @@ function updateClimbPanel(c) {
     return;
   }
   const done = Math.max(0, Math.min(1, 1 - c.to_top_m / c.length_m));
-  el.innerHTML = `${head}<div class="bar"><i style="width:${(done * 100).toFixed(1)}%"></i></div>
+  el.innerHTML = `${head}${climbBar(c, done)}
     <div>${t('hud.climb.to_top', { dist: `<span class="big">${fmt.distanceAuto(c.to_top_m)}</span>` })}</div>
     <div>${fmtDur(c.time_s)}${c.pb_s != null ? ' · ' + t('hud.climb.best', { time: fmtDur(c.pb_s) }) : ''}
     ${c.vs_pb_s != null ? ` · <b class="${c.vs_pb_s > 0.5 ? 'behind' : 'ahead'}">${fmtGap(c.vs_pb_s)}</b>` : ''}</div>`;
@@ -920,6 +966,7 @@ function enterHud(rideRoute, { workout = null, spectator = false, racing = false
   if (racing) { world.setGhost(false); $('#m-ghost-box').classList.add('hidden'); }
   pacers.enter(racing || spectator);
   rideAssist.enter({ racing, workout });
+  milestones.reset(); climbBadge.until = 0; clearTimeout(climbBadge.timer); $('#climb-panel').innerHTML = '';
   world.setPreview(false);
   world.dist = 0; world.targetDist = 0;
   setTimeout(drawHudProfile, 50);
@@ -1050,6 +1097,7 @@ function updateHud(s) {
   // watts × gear_effort (air drag makes that grow faster than the ratio)
   $('#gear').title = t('hud.gear_title', { gear: s.gear, gears: s.gears, ratio: fmt.num(s.gear_ratio, 2), factor: fmt.num(s.gear_factor, 2) })
     + (s.gear_effort != null ? ' · ' + (s.gear_effort >= 1 ? t('hud.gear_effort_harder', { effort: fmt.num(s.gear_effort, 1) }) : t('hud.gear_effort_easier', { effort: fmt.num(s.gear_effort, 1) })) : '');
+  climbMilestonesTick(s);
   updateClimbPanel(s.climb);
   updateGroupPanel(s);
   sound.update(s.speed_kmh / 3.6, s.cadence, s.state === 'riding');
@@ -1374,7 +1422,7 @@ const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
 const backups = initBackupSettings({ toast });        // Rider tab → Backup & restore
 // handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, rideAssist, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
+window.openride = { world, app, sound, rideAssist, milestones, showClimbMilestone, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
 // A new language: everything drawn from JS draws again (static HTML is done by i18n.js).
 // The HUD catches up on its next update.
 onLanguageChange(() => {

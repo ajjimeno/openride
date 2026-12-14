@@ -1,0 +1,16 @@
+/* Climb milestones on the climb panel (app.js, climb-milestones.js): ticks on the bar and a
+   short badge as each one is passed. Sizes in em, so they follow the panel's font size. */
+#climb-panel .cm-bar { position: relative; overflow: visible; }
+#climb-panel .cm-bar > i { border-radius: 3px; }
+#climb-panel .cm-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px;
+  background: rgba(255, 255, 255, .35); border-radius: 1px; pointer-events: none; }
+#climb-panel .cm-tick.on { background: #ffd166; box-shadow: 0 0 4px rgba(255, 209, 102, .8); }
+#climb-panel .cp-body.hidden { display: none; }
+#climb-panel .cm-badge { display: none; margin-top: 6px; padding: .3em .6em; border-radius: 8px; pointer-events: none;
+  background: rgba(255, 209, 102, .16); color: var(--fg); font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+#climb-panel .cm-badge.show { display: block; animation: cm-pop .35s ease-out; }
+#climb-panel .cm-badge.top { background: linear-gradient(90deg, rgba(215, 38, 61, .85), rgba(255, 106, 19, .85)); color: #fff;
+  font-size: 1.15em; padding: .45em .6em; }
+#climb-panel .cm-badge.top .ahead { color: #c9ffd6; } #climb-panel .cm-badge.top .behind { color: #ffe1dc; }
+@keyframes cm-pop { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #climb-panel .cm-badge.show { animation: none; } }

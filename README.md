@@ -829,6 +829,15 @@ nothing is lost if the computer crashes.
   browser's language), the volume, or *Beeps only*. Without speech in the browser, cues fall
   back to beeps. Cues follow the Sound switch (`M`), so they're silent when sound is off, and
   they never play in races.
+- **Climb milestones** (on by default; **Rider** tab → *Climb milestones*). On a categorised
+  climb (Cat 4 to HC), the climb panel's bar has a tick every 10 % (or every 25 %), lit once
+  you pass it. Each time you pass one, a short badge on the panel says how far is left ("30%
+  · 2.1 km to go"), with how you stand against your best time there if you have one. At the
+  top it says "Summit! 12:34 (PB −0:15)". *On with voice* also says it ("Thirty percent. 2.1
+  kilometres to go."), in your language and units, with the cue voice and volume above; like
+  the cues it needs Sound on and stays quiet in races. Each milestone shows once per climb:
+  riding back down or wobbling around a mark doesn't repeat it. The phone companion shows
+  them too. Uncategorised climbs have none.
 
 ## ANT+
 

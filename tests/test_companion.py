@@ -210,7 +210,8 @@ def test_lan_listener_serves_only_the_companion(env):
         p = await lan(comp)
         try:
             for url in ["/companion/", "/companion/static/companion.js", "/companion/static/companion.css",
-                        "/companion/i18n.js", "/companion/locales/en.json", "/companion/locales/es.json"]:   # + translations
+                        "/companion/i18n.js", "/companion/climb-milestones.js",
+                        "/companion/locales/en.json", "/companion/locales/es.json"]:   # + translations, shared modules
                 r = await p.get(url)
                 assert r.status == 200, url
                 assert r.headers["X-Frame-Options"] == "DENY"
@@ -468,6 +469,10 @@ def test_phone_route_and_standings(env, monkeypatch):
             st = comp.state()
             assert st["group"] == [{"name": "Ann", "gap_m": 12.0, "wkg": 3.1, "d": 40}]
             assert len(json.dumps(st)) < 2000           # small: about once a second over Wi-Fi
+            # the climb and the climb milestones setting, for the phone's milestone toasts
+            assert "climb" in st and st["climb_milestones"] == "visual" and st["climb_milestones_every"] == 10
+            core.settings.update({"climb_milestones": "off"})
+            assert comp.state()["climb_milestones"] == "off"
         finally:
             await p.close()
             await d.close()
