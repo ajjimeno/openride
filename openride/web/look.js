@@ -16,7 +16,7 @@
 // Optional extras, unlocked by achievements (openride/motivation.py) and only present when not
 // plain: helmet.design, bike.finish and badge (a label next to your name in group rides).
 
-import { t, tOr } from './i18n.js';
+import { t, tOr, unitInput, readUnitInput, unitLabel, unitSystem } from './i18n.js';
 
 export const PATTERNS = ['plain', 'sash', 'hoops', 'chevron', 'panels', 'gradient', 'polka', 'pinstripe', 'split', 'stars', 'rainbow'];
 export const SHORTS = ['black', 'matched', 'bib'];
@@ -107,6 +107,8 @@ const opts = (list, v, key) => list.map(o => `<option value="${o}" ${o === v ? '
 export function mountLookEditor(el, look, onChange, makePreview) {
   let L = normalizeLook(look);
   el.classList.add('look-editor');
+  // body height is typed in the units shown when the editor was drawn (inches in imperial)
+  const drawn = unitSystem(), hDigits = drawn === 'imperial' ? 1 : 2;
   el.innerHTML = `<b>${t('look.title')}</b>
     <div class="look-grid">
       <label>${t('look.jersey')}<select data-k="jersey.pattern">${opts(PATTERNS, L.jersey.pattern, 'jersey.pattern')}</select></label>
@@ -120,7 +122,7 @@ export function mountLookEditor(el, look, onChange, makePreview) {
       <label>${t('look.shoes')}<input type="color" data-k="shoes" value="${L.shoes}"></label>
       <label>${t('look.skin')}<select data-k="skin">${opts(Object.keys(SKIN_TONES), L.skin, 'skin')}</select></label>
       <label class="check"><input type="checkbox" data-k="ponytail" ${L.ponytail ? 'checked' : ''}> ${t('look.ponytail')}</label>
-      <label>${t('look.height')}<input type="number" min="${HEIGHT_MIN}" max="${HEIGHT_MAX}" step="0.01" data-k="body.height" value="${L.body.height}"></label>
+      <label>${t('look.height', { unit: unitLabel('bodyHeight', drawn) })}<input type="number" min="${unitInput('bodyHeight', HEIGHT_MIN, hDigits, drawn)}" max="${unitInput('bodyHeight', HEIGHT_MAX, hDigits, drawn)}" step="${drawn === 'imperial' ? 0.5 : 0.01}" data-k="body.height" data-unit-kind="bodyHeight" value="${unitInput('bodyHeight', L.body.height, hDigits, drawn)}"></label>
       <label>${t('look.build')}<select data-k="body.build">${opts(BUILDS, L.body.build, 'body.build')}</select></label>
       <label>${t('look.frame')}<input type="color" data-k="bike.frame" value="${L.bike.frame}"></label>
       <label>${t('look.wheels')}<select data-k="bike.wheels">${opts(WHEELS, L.bike.wheels, 'bike.wheels')}</select></label>
@@ -138,7 +140,9 @@ export function mountLookEditor(el, look, onChange, makePreview) {
       let o = raw;
       for (const p of path.slice(0, -1)) o = o[p];
       const last = path[path.length - 1];
-      o[last] = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' ? Number(inp.value) : inp.value;
+      o[last] = inp.type === 'checkbox' ? inp.checked
+        : inp.dataset.unitKind ? readUnitInput(inp.dataset.unitKind, inp.value, L.body.height, hDigits, drawn)
+        : inp.type === 'number' ? Number(inp.value) : inp.value;
     }
     return normalizeLook(raw);
   };

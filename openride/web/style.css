@@ -390,3 +390,11 @@ i.dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; marg
 .zones-ed .zedge input { width: 64px; padding: 5px 8px; }
 .zones-ed .row { gap: 6px; }
 .zones-ed .zerr { color: #ff8f8f; min-height: 1em; margin: 4px 0; }
+
+#profile-sync { min-width: 0; }
+#sync-values { overflow-x: auto; }
+#sync-values table { width: 100%; table-layout: fixed; text-align: left; }
+#sync-values td, #sync-values th { overflow-wrap: anywhere; padding: 8px 4px; border-bottom: 1px solid #ffffff26; }
+#sync-values label.check { display: flex; align-items: center; }
+#sync-values input[type=checkbox] { width: auto; }
+#profile-sync button { margin: 8px 8px 8px 0; }

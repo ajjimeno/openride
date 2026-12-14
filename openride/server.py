@@ -22,7 +22,7 @@ from . import account as accounts
 from . import backup_api
 from . import builder
 from . import companion as companions
-from . import config, places
+from . import config, places, profile_sync
 from .i18n import api_error, error_response
 from .ble.devices import EFFORT_MAX, EFFORT_MIN, ROLES, DeviceManager
 from . import ghost as ghosts
@@ -487,9 +487,58 @@ class App:
         await accounts.sign_out()
         return web.json_response(accounts.public(self.settings.accounts_url))
 
+    async def account_profile(self, request):
+        """Compare saved values first. Reject stale previews on either side."""
+        if not _is_local(request):
+            raise web.HTTPForbidden()
+        acc = accounts.current(self.settings.accounts_url)
+        if not acc or not acc.get("sync_token"):
+            raise web.HTTPForbidden()
+        try:
+            data = await request.json()
+            if not isinstance(data, dict) or data.get("action") not in ("preview", "pull", "push"):
+                raise web.HTTPBadRequest()
+            remote = await profile_sync.exchange(acc)
+            if accounts.current(self.settings.accounts_url) != acc:
+                raise profile_sync.ProfileChanged
+            local = profile_sync.local_values(self.settings)
+            online = profile_sync.remote_values(remote["profile"])
+            preview = profile_sync.preview_id(acc, local, remote)
+            upload = profile_sync.checked(local)
+            download = profile_sync.checked(online)
+            keys = [k for k in local if k in online and local[k] != online[k]]
+            if data["action"] == "preview":
+                rows = [{"key": k, "local": local[k], "online": online[k],
+                         "push": k in upload, "pull": k in download} for k in keys]
+                return web.json_response({"preview": preview, "rows": rows}, headers={"Cache-Control": "no-store"})
+            if data.get("preview") != preview:
+                raise profile_sync.ProfileChanged
+            selected = data.get("fields")
+            push = data["action"] == "push"
+            source = upload if push else download
+            if not isinstance(selected, list) or not selected or not all(k in keys and k in source for k in selected):
+                raise web.HTTPBadRequest()
+            changes = {k: source[k] for k in selected}
+            saved = await profile_sync.exchange(acc, {"revision": remote["revision"], "changes": changes if push else {}})
+            if accounts.current(self.settings.accounts_url) != acc or profile_sync.local_values(self.settings) != local:
+                raise profile_sync.ProfileChanged
+            if not push:
+                profile_sync.apply_local(self.settings, changes)
+            acc["synced_at"] = int(time.time())
+            acc["name"] = saved["profile"]["display_name"]
+            accounts.save(acc)
+            return web.json_response({"ok": True})
+        except profile_sync.ProfileChanged:
+            raise web.HTTPConflict()
+        except accounts.AccountError:
+            raise web.HTTPForbidden()
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, KeyError):
+            raise web.HTTPBadGateway()
+
     def race_account(self) -> Optional[dict]:
         """The accounts sign-in race servers may get (with the accounts address in settings)."""
-        return accounts.current(self.settings.accounts_url)
+        acc = accounts.current(self.settings.accounts_url)
+        return {k: acc[k] for k in ("id", "url", "name", "token", "expires_at") if k in acc} if acc else None
 
     async def upload_activity(self, request):
         aid = request.match_info["id"]
@@ -1411,6 +1460,7 @@ def make_app(sim: bool = False) -> web.Application:
     core.training = training_api.add_routes(r, core)     # optional training & progress
     core.motivation = motivation_api.add_routes(r, core)  # goals & achievements (motivation.py)
     r.add_get("/api/account", core.account_status)
+    r.add_post("/api/account/profile", core.account_profile)
     r.add_get("/api/account/connect", core.account_connect)
     r.add_get("/api/account/callback", core.account_callback)
     r.add_delete("/api/account", core.account_sign_out)

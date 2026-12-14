@@ -193,6 +193,16 @@ MIGRATIONS = [
         updated_by TEXT NOT NULL DEFAULT ''
     );
     """,
+    # 10: Profile sync is a separate grant. Race servers only receive the identity token.
+    """
+    ALTER TABLE users ADD COLUMN jersey_color TEXT NOT NULL DEFAULT '#ff6a13';
+    ALTER TABLE users ADD COLUMN sync_location INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN profile_revision INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE app_codes ADD COLUMN sync_allowed INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE app_tokens ADD COLUMN sync_hash TEXT;
+    CREATE UNIQUE INDEX sync_tokens ON app_tokens(sync_hash);
+    ALTER TABLE app_tokens ADD COLUMN synced_at INTEGER;
+    """,
 ]
 
 VERIFY_TTL_S = 3600            # an emailed confirmation link works for an hour
@@ -359,13 +369,13 @@ class Store:
                 raise
 
     # Rider profile and account settings
-    def save_profile(self, session, values):
+    def save_profile(self, session, values, revision):
         from .profile import FIELDS
         columns = ", ".join(f"{key} = ?" for key in FIELDS)
         with self._lock:
-            return self.db.execute(f"UPDATE users SET {columns} WHERE id = "
-                                   "(SELECT user_id FROM sessions WHERE token_hash = ?)",
-                                   (*[values[k] for k in FIELDS], token_hash(session))).rowcount == 1
+            return self.db.execute(f"UPDATE users SET {columns}, profile_revision = profile_revision + 1 WHERE id = "
+                                   "(SELECT user_id FROM sessions WHERE token_hash = ?) AND profile_revision = ?",
+                                   (*[values[k] for k in FIELDS], token_hash(session), revision)).rowcount == 1
 
     def delete_account(self, session):
         with self._lock:
@@ -838,12 +848,12 @@ class Store:
         self.db.execute("UPDATE app_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", (now, user_id))
         self.db.execute("DELETE FROM app_codes WHERE user_id = ?", (user_id,))
 
-    def create_app_code(self, user_id: int, redirect_uri: str, label: str = "") -> str:
+    def create_app_code(self, user_id: int, redirect_uri: str, label: str = "", sync=False) -> str:
         """A one-time code for the app at ``redirect_uri`` to exchange for a token."""
         code = secrets.token_urlsafe(32)
         with self._lock:
-            self.db.execute("INSERT INTO app_codes (code_hash, user_id, redirect_uri, label, expires_at) VALUES (?, ?, ?, ?, ?)",
-                            (token_hash(code), user_id, redirect_uri, label[:120], int(self.now()) + APP_CODE_TTL_S))
+            self.db.execute("INSERT INTO app_codes (code_hash, user_id, redirect_uri, label, expires_at, sync_allowed) VALUES (?, ?, ?, ?, ?, ?)",
+                            (token_hash(code), user_id, redirect_uri, label[:120], int(self.now()) + APP_CODE_TTL_S, int(sync)))
         return code
 
     def take_app_code(self, code: str, redirect_uri: str) -> Optional[int]:
@@ -862,26 +872,48 @@ class Store:
                 return None
         return row if row["redirect_uri"] == redirect_uri else None
 
-    def create_app_token(self, user_id: int, app: str, label: str = "") -> str:
+    def create_app_token(self, user_id: int, app: str, label: str = "", sync_token=None) -> str:
         now, token = int(self.now()), secrets.token_urlsafe(32)
         with self._lock:
-            self.db.execute("INSERT INTO app_tokens (user_id, token_hash, app, label, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-                            (user_id, token_hash(token), app[:40], label[:120], now, now + APP_TOKEN_TTL_S))
+            self.db.execute("INSERT INTO app_tokens (user_id, token_hash, app, label, created_at, expires_at, sync_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (user_id, token_hash(token), app[:40], label[:120], now, now + APP_TOKEN_TTL_S,
+                             token_hash(sync_token) if sync_token else None))
         return token
 
-    def app_token_user(self, token: str, touch: bool = True) -> Optional[sqlite3.Row]:
+    def app_token_user(self, token: str, touch: bool = True, sync=False) -> Optional[sqlite3.Row]:
         """The user an app token acts for (with the token's id, scope, expires_at), or None when
         it is unknown, revoked or expired. ``touch`` records the use (at most every few minutes)."""
         now, h = int(self.now()), token_hash(token)
+        column = "sync_hash" if sync else "token_hash"
         with self._lock:
             row = self.db.execute(
                 "SELECT u.*, a.id AS app_id, a.scope AS app_scope, a.expires_at AS app_expires_at, a.last_used_at AS app_used "
                 "FROM app_tokens a JOIN users u ON u.id = a.user_id "
-                "WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > ? AND u.disabled_at IS NULL",
+                f"WHERE a.{column} = ? AND a.revoked_at IS NULL AND a.expires_at > ? AND u.disabled_at IS NULL",
                 (h, now)).fetchone()
             if row and touch and (row["app_used"] is None or now - row["app_used"] >= APP_TOUCH_S):
-                self.db.execute("UPDATE app_tokens SET last_used_at = ? WHERE token_hash = ?", (now, h))
+                self.db.execute("UPDATE app_tokens SET last_used_at = ? WHERE id = ?", (now, row["app_id"]))
         return row
+
+    def sync_profile(self, token, uid, revision, changes):
+        """Compare and apply in one transaction, including a fresh permission check."""
+        from .profile import shared
+        with self._lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            user = self.db.execute("SELECT * FROM users WHERE id = ? AND profile_revision = ? "
+                                   "AND disabled_at IS NULL AND must_change_password = 0", (uid, revision)).fetchone()
+            if not user or not changes.keys() <= shared(user).keys():
+                return None
+            now = int(self.now())
+            updated = self.db.execute("UPDATE app_tokens SET synced_at = ? WHERE sync_hash = ? AND user_id = ? "
+                                      "AND revoked_at IS NULL AND expires_at > ?", (now, token_hash(token), uid, now))
+            if not updated.rowcount:
+                return None
+            if changes:
+                columns = ", ".join(f"{k} = ?" for k in changes)
+                self.db.execute(f"UPDATE users SET {columns}, profile_revision = profile_revision + 1 WHERE id = ?",
+                                (*changes.values(), uid))
+            return self.db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
 
     def revoke_app_token(self, token: str) -> bool:
         with self._lock:
@@ -897,7 +929,7 @@ class Store:
     def app_tokens(self, user_id: int) -> list[sqlite3.Row]:
         """The account's connected apps (live tokens), newest first."""
         with self._lock:
-            return self.db.execute("SELECT id, app, label, scope, created_at, last_used_at, expires_at FROM app_tokens "
+            return self.db.execute("SELECT id, app, label, scope, created_at, last_used_at, expires_at, synced_at, sync_hash IS NOT NULL AS can_sync FROM app_tokens "
                                    "WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC, id DESC",
                                    (user_id, int(self.now()))).fetchall()
 

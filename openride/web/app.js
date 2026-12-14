@@ -561,6 +561,11 @@ async function loadSettings() {
     : type === 'url' ? `<label>${label}<input name="${k}" type="url" autocomplete="off" placeholder="https://accounts.example.org" value="${esc(app.settings[k] || '')}"></label>`
     : `<label>${label}<input name="${k}" type="number" step="${step}" value="${app.settings[k]}"></label>`;
     }).join('') +
+    `<label>${t('settings.sync.display_name')}<input name="rider_name" maxlength="24" value="${esc(app.settings.rider_name)}"></label>
+     <label>${t('settings.sync.country')}<input name="rider_country" maxlength="80" value="${esc(app.settings.rider_country)}"></label>
+     <label>${t('settings.sync.region')}<input name="rider_region" maxlength="80" value="${esc(app.settings.rider_region)}"></label>
+     <label>${t('settings.sync.avatar')}<select name="rider_avatar">${Object.entries({bike:'🚲', mountain:'⛰', bolt:'⚡', flag:'🏁'})
+       .map(([id, icon]) => `<option value="${id}" ${app.settings.rider_avatar === id ? 'selected' : ''}>${icon}</option>`).join('')}</select></label>` +
     zonesEditorHtml(app.settings) +
     `<p class="hint full">${t('settings.hint.trainer')}</p>
     <p class="hint full">${t('settings.hint.erg')}</p>
@@ -573,6 +578,7 @@ async function loadSettings() {
      <div class="full uploads"><b>Strava</b> <span id="strava-state" class="hint">…</span> <span id="strava-btns"></span></div>
      <p class="hint full">${t('settings.hint.uploads')}</p>
      <div class="full uploads"><b>${t('settings.account.title')}</b> <span id="acct-state" class="hint">…</span> <span id="acct-btns"></span></div>
+     <div class="full" id="profile-sync"></div>
      <p class="hint full">${t('settings.hint.account')}</p>
      <div class="full"><button class="primary" type="submit">${t('common.save')}</button></div>`;
   bindZonesEditor($('#settings-form'));
@@ -628,6 +634,7 @@ $('#settings-form').onsubmit = async (e) => {
   training.configure(app.settings);
   if (app.settings.look) { app.look = normalizeLook(app.settings.look); applyLook(app.look); }   // locked choices are not taken on
   motivation.configure(app.settings);
+  await refreshAccount();
   const imageryChanged = before[0] !== app.settings.imagery_provider || before[1] !== app.settings.cesium_ion_token;
   if (q !== quality || imageryChanged) setTimeout(() => location.reload(), 400);
 };
@@ -692,6 +699,52 @@ async function refreshAccount() {
   b.innerHTML = st.signed_in ? `<button type="button" id="acct-off">${t('settings.account.sign_out')}</button>`
     : st.configured ? `<a class="upload primary" href="/api/account/connect">${t('settings.account.sign_in')}</a>` : '';
   if (st.signed_in) $('#acct-off').onclick = async () => { await fetch('/api/account', { method: 'DELETE' }); refreshAccount(); };
+  const panel = $('#profile-sync');
+  panel.replaceChildren();
+  if (!st.signed_in) return;
+  if (!st.can_sync) { panel.textContent = t('settings.sync.grant'); return; }
+  panel.innerHTML = `<button type="button" id="compare-profiles">${t('settings.sync.compare')}</button>
+    <span class="hint">${st.synced_at ? t('settings.sync.last', { when: fmt.dateTime(st.synced_at * 1000) }) : ''}</span>
+    <div id="sync-values" aria-live="polite"></div>`;
+  $('#compare-profiles').onclick = () => syncProfile('preview');
+}
+
+async function syncProfile(action, preview, fields) {
+  const panel = $('#sync-values');
+  panel.textContent = '…';
+  try {
+    const r = await fetch('/api/account/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, preview, fields }) });
+    if (!r.ok) {
+      panel.textContent = t(r.status === 409 ? 'settings.sync.conflict' : r.status === 403 ? 'settings.sync.grant' : 'settings.sync.failed');
+      return;
+    }
+    if (action !== 'preview') {
+      if (action === 'pull') await loadSettings();
+      else await refreshAccount();
+      toast(t('common.saved'));
+      return;
+    }
+    const result = await r.json();
+    if (!result.rows.length) { panel.textContent = t('settings.sync.same'); return; }
+    const cell = (value, allowed) => `<td class="${allowed ? '' : 'hint'}">${esc(value || '—')}</td>`;
+    panel.innerHTML = `<p class="hint">${t('settings.sync.hint')}</p>
+      <table><thead><tr><th>${t('settings.sync.field')}</th><th>${t('settings.sync.local')}</th><th>${t('settings.sync.online')}</th></tr></thead>
+      <tbody>${result.rows.map(row => `<tr><td><label class="check"><input type="checkbox" value="${esc(row.key)}">
+        ${t(`settings.sync.${row.key}`)}</label></td>${cell(row.local, row.push)}${cell(row.online, row.pull)}</tr>`).join('')}</tbody></table>
+      <button type="button" data-mode="pull">${t('settings.sync.pull')}</button>
+      <button type="button" data-mode="push">${t('settings.sync.push')}</button>`;
+    for (const button of panel.querySelectorAll('button')) button.onclick = () => {
+      const mode = button.dataset.mode;
+      const selected = Array.from(panel.querySelectorAll('input:checked'), input => input.value);
+      if (!selected.length || result.rows.some(row => selected.includes(row.key) && !row[mode])) {
+        toast(t('settings.sync.choose')); return;
+      }
+      if (confirm(t(mode === 'pull' ? 'settings.sync.confirm' : 'settings.sync.upload'))) {
+        syncProfile(mode, result.preview, selected);
+      }
+    };
+  } catch { panel.textContent = t('settings.sync.failed'); }
 }
 
 const SERVICES = { strava: 'Strava', intervals: 'intervals.icu' };

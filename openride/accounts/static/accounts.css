@@ -64,3 +64,26 @@ button.danger-button { background: #ae3027; width: auto; }
 button.danger-button:hover { background: #c33b31; }
 main.wide button { width: auto; }
 b.danger { color: var(--bad); }
+
+/* Rider overview */
+.rider-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.rider-head > div { min-width: 0; }
+.rider-head h1 { font-size: 1.6rem; margin: 0; }
+.rider-icon { font-size: 2rem; background: #131923; padding: 10px; border-radius: 50%; }
+.edit-rider { margin-left: auto; background: var(--accent); color: #161310; font-weight: 700;
+  border-radius: 10px; text-decoration: none; padding: 11px 16px; }
+.rider-metrics, .dash { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.rider-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); margin: 28px 0 14px; }
+.rider-metrics div, .dash section { padding: 20px; background: #111720; border-radius: 14px; }
+.rider-metrics dt { color: #bcc9d8; font-size: .86rem; }
+.rider-metrics dd { margin: 6px 0 0; font-size: clamp(1rem,2.1vw,1.45rem); font-weight: 700; font-variant-numeric: tabular-nums; }
+.dash h2 { margin: 0 0 16px; padding: 0; border: 0; }
+.dash progress { width: 65%; accent-color: var(--accent); }
+.jersey { width: 26%; max-width: 94px; float: right; }
+input[type=color] { width: 100%; height: 42px; padding: 3px; background: #111720; border: 1px solid var(--line); }
+@media (max-width: 700px) {
+  .rider-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .rider-metrics div, .dash section { padding: 14px; }
+  .dash { grid-template-columns: 1fr; }
+  .edit-rider { width: 100%; text-align: center; }
+}

@@ -1,5 +1,26 @@
 {
   "accounts": {
+    "dash": {
+      "conflict": "Another device saved changes. Review the current profile and try again.",
+      "progress": "Rider details · {count} of 5",
+      "jersey": "Jersey colour",
+      "ftp": "Threshold power",
+      "weight": "Rider weight",
+      "ratio": "Power to weight",
+      "pulse": "Max heart rate",
+      "connections": "Connected apps",
+      "apps": "{count} connected · {grants} with profile access",
+      "last": "Last profile sync",
+      "never": "Never",
+      "private": "Country and region stay on this site.",
+      "shared": "Authorised apps can sync your country and region.",
+      "manage": "Review or revoke access",
+      "sessions": "Sessions",
+      "location": "Include country and region in profile sync",
+      "privacy": "Age stays private. Turning this off does not erase copies already saved on devices.",
+      "grant": "Allow this computer to read and update my display name, weight, height, FTP, max heart rate, units, avatar and jersey colour, plus location if enabled.",
+      "enabled": "Profile sync allowed"
+    },
     "show_password": "Show password",
     "show_passwords": "Show passwords",
     "cancel": "Cancel",
