@@ -30,6 +30,10 @@ Castelló de la Plana and Benicàssim:
 | `desierto-de-las-palmas-castellon.gpx` | From Castelló (north side of town), CV-147 | 8.7 km | 382 m | 36 → 419 m |
 | `desierto-de-las-palmas-benicassim.gpx` | From Benicàssim, CV-147 | 7.3 km | 365 m | 56 → 421 m |
 
+And both sides in one ride, `desierto-de-las-palmas-loop.gpx`: up from Castelló, down to
+Benicàssim, back up from Benicàssim and down to where you started. 32.0 km and 746 m of
+climbing, with two Cat 2 climbs (8.7 km, 384 m and 7.2 km, 365 m), start and finish at 36 m.
+
 ## California Alps: Monitor, Ebbetts and Carson passes (Markleeville, CA)
 
 The five passes, one file per climb:
