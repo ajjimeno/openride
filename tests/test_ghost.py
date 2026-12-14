@@ -38,7 +38,7 @@ def save(d, aid, route_id, elapsed, dist, back=False, samples=None):
                        "elapsed_s": elapsed, "distance_m": dist},
            "samples": samples if samples is not None else
            [{"el": float(t), "dist": dist * t / elapsed} for t in range(0, int(elapsed) + 1)]}
-    (d / f"{aid}.json").write_text(json.dumps(doc))
+    (d / f"{aid}.json").write_text(json.dumps(doc), encoding="utf-8")
 
 
 def test_candidates_best_first_same_route_and_direction(tmp_path):
@@ -47,7 +47,7 @@ def test_candidates_best_first_same_route_and_direction(tmp_path):
     save(tmp_path, "20261203-080000", "r1", 900, 3000)               # unfinished
     save(tmp_path, "20261204-080000", "r1", 1000, 10000, back=True)  # other variant
     save(tmp_path, "20261205-080000", "r2", 100, 5000)               # other route
-    (tmp_path / "20261206-080000.json").write_text("{broken")
+    (tmp_path / "20261206-080000.json").write_text("{broken", encoding="utf-8")
     c = ghosts.candidates(tmp_path, "r1", False, 5000)
     assert [x["id"] for x in c] == ["20261202-080000", "20261201-080000", "20261203-080000"]
     assert c[0]["finished"] and not c[2]["finished"]

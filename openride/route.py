@@ -419,7 +419,7 @@ class RouteStore:
         was in the list (newest first)."""
         p = self._path(route["id"])
         st = p.stat() if keep_time and p.exists() else None
-        p.write_text(json.dumps(route, separators=(",", ":")))
+        p.write_text(json.dumps(route, separators=(",", ":")), encoding="utf-8")
         if st:
             os.utime(p, (st.st_atime, st.st_mtime))
 
@@ -427,7 +427,7 @@ class RouteStore:
         p = self._path(rid)
         if not p.exists():
             raise KeyError(rid)
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
 
     def delete(self, rid: str) -> None:
         p = self._path(rid)
@@ -438,7 +438,7 @@ class RouteStore:
         out = []
         for p in sorted(self.dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
             try:
-                r = json.loads(p.read_text())
+                r = json.loads(p.read_text(encoding="utf-8"))
             except ValueError:
                 continue
             pts = r["points"]
@@ -476,14 +476,14 @@ class RouteBlobs:
         if not p.exists():
             self.dir.mkdir(parents=True, exist_ok=True)
             tmp = p.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, separators=(",", ":")))
+            tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
             os.replace(tmp, p)
         return fp
 
     def get(self, fingerprint: str) -> dict:
         p = self._path(fingerprint)
         try:
-            data = json.loads(p.read_text())
+            data = json.loads(p.read_text(encoding="utf-8"))
             ok = route_fingerprint(data) == fingerprint
         except (OSError, ValueError, TypeError, KeyError, IndexError) as e:
             raise KeyError(fingerprint) from e
@@ -555,7 +555,7 @@ def remove_copies(store: RouteStore, keep_hashes: set = frozenset(), keep_ids: s
     gone = []
     for p in list(store.dir.glob("*.json")):
         try:
-            data = json.loads(p.read_text())
+            data = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if not copy_kind(data) or data.get("id") != p.stem or p.stem in keep_ids:

@@ -557,9 +557,9 @@ def test_signup_identity(hub):
     with pytest.raises(RaceError) as e:                     # a made-up key
         asyncio.run(hub.identify({"auth": "rk_" + "x" * 40}))
     assert e.value.status == 401
-    assert json.loads((hub.dir / "rider_keys.json").read_text()) and key not in (hub.dir / "rider_keys.json").read_text()
+    assert json.loads((hub.dir / "rider_keys.json").read_text(encoding="utf-8")) and key not in (hub.dir / "rider_keys.json").read_text(encoding="utf-8")
     # an id an older server bound to a credential
-    (hub.dir / "rider_claims.json").write_text(json.dumps({"old-1": hashlib.sha256(CRED.encode()).hexdigest()}))
+    (hub.dir / "rider_claims.json").write_text(json.dumps({"old-1": hashlib.sha256(CRED.encode()).hexdigest()}), encoding="utf-8")
     again = RaceHub(hub.dir, hub.profiles, clock=hub.clock)
     assert again.signup(b, prof("old-1"), credential=CRED)["entry"]["id"] == "old-1"
     assert again.signup(a, prof("old-1"), credential="d" * 24)["entry"]["id"] != "old-1"

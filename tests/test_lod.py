@@ -15,8 +15,8 @@ pytestmark = pytest.mark.skipif(not NODE, reason="node not installed")
 
 def run_node(tmp_path, script: str):
     shutil.copy(WEB / "lod.js", tmp_path / "lod.mjs")
-    (tmp_path / "t.mjs").write_text("import * as L from './lod.mjs';\n" + script)
-    r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60)
+    (tmp_path / "t.mjs").write_text("import * as L from './lod.mjs';\n" + script, encoding="utf-8")
+    r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
@@ -94,8 +94,8 @@ def test_low_detail_colours_keep_the_unlockables(tmp_path):
       const L = (pattern, finish, design) => ({ jersey: { pattern, colors: ['#ffffff', '#d7263d', '#111111'] },
         bike: { frame: '#d11f2f', finish }, helmet: { color: '#ffffff', design } });
       console.log(JSON.stringify([flatColors(L('panels', 'gloss', 'classic')), flatColors(L('polka', 'chrome', 'gold')),
-        flatColors(L('stars', 'gold', 'stripe'))]));""")
-    r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60)
+        flatColors(L('stars', 'gold', 'stripe'))]));""", encoding="utf-8")
+    r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     plain, polka, stars = json.loads(r.stdout)
     assert plain == {"jersey": "#ffffff", "frame": "#d11f2f", "helmet": "#ffffff"}

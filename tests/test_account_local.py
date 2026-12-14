@@ -4,6 +4,7 @@ routes of server.py) and the token going only to race servers that use that serv
 import asyncio
 import json
 import stat
+import sys
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -90,8 +91,9 @@ def test_sign_in_and_out_through_the_local_server(home):
             for url in ("/api/account", "/api/settings", "/api/race"):
                 assert TOKEN not in await (await c.get(url)).text(), url
             f = home / "account.json"
-            assert json.loads(f.read_text())["token"] == TOKEN
-            assert stat.S_IMODE(f.stat().st_mode) == 0o600
+            assert json.loads(f.read_text(encoding="utf-8"))["token"] == TOKEN
+            if sys.platform != "win32":  # POSIX file modes: Windows has none
+                assert stat.S_IMODE(f.stat().st_mode) == 0o600
             # a replayed or forged callback
             r = await c.get(f"/api/account/callback?code=the-code-123&state={state}", allow_redirects=False)
             assert r.status == 400

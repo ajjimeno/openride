@@ -140,7 +140,7 @@ def test_text_rules_at_creation_and_signup(hub, tmp_path):
     # accounts: the account's own name is used, whatever the body says
     assert hub.signup(eid, prof("x", name="Someone Else"), identity=Identity("acct-3", "Real Name"))["entry"]["name"] \
         == "Real Name"
-    (tmp_path / "words.txt").write_text("velo\n")
+    (tmp_path / "words.txt").write_text("velo\n", encoding="utf-8")
     own = RaceHub(tmp_path / "own", hub.profiles, clock=hub.clock, policy=Policy(banned_words_file=str(tmp_path / "words.txt")))
     assert own.text.banned("Velo club") and not own.text.banned("fuck")
 
@@ -233,7 +233,7 @@ def test_implausible_rider_is_capped_and_flagged_in_results(hub):
         rows = {r["id"]: r for r in res["overall"]}
         assert rows[ANN.id]["under_review"] and not rows[BOB.id]["under_review"]
         assert res["review"] == {ANN.id: ["power_5s"]}
-        log = (hub.dir / "moderation.log.jsonl").read_text()
+        log = (hub.dir / "moderation.log.jsonl").read_text(encoding="utf-8")
         assert '"review"' in log and ANN.id in log
     asyncio.run(go())
 
@@ -319,7 +319,7 @@ def test_event_ban_server_ban_and_hidden_events(hub, tmp_path):
         asyncio.run(hub.identify({"auth": "x" * 30}))
     assert e.value.status == 401
     assert hub.moderation.address_banned("203.0.113.7") and not hub.moderation.address_banned("203.0.114.7")
-    log = [json.loads(line) for line in (hub.dir / "moderation.log.jsonl").read_text().splitlines()]
+    log = [json.loads(line) for line in (hub.dir / "moderation.log.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [x["action"] for x in log] == ["event_ban", "event_unban", "ban", "ban", "hide", "unhide"]
     assert log[2]["reason"] == "cheating" and log[3]["address"] == "203.0.113.0/24"
     assert hub.hide_event(eid, True, "ck-secret-key")["hidden"] and err(hub.get_event, eid)[0] == 404
@@ -441,7 +441,7 @@ def test_bearer_and_rider_keys(tmp_path):
     ident, key = rk.register()
     assert asyncio.run(rk.authenticate({"auth": key})) == ident
     assert asyncio.run(RiderKeyAuth(tmp_path).authenticate({"auth": key})).id == ident.id     # survives a restart
-    assert key not in (tmp_path / "rider_keys.json").read_text()
+    assert key not in (tmp_path / "rider_keys.json").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------------- privacy --

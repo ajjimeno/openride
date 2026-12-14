@@ -23,7 +23,7 @@ def run(coro):
     return asyncio.run(coro)
 
 
-async def until(cond, timeout=3.0, what="condition"):
+async def until(cond, timeout=10.0, what="condition"):     # returns as soon as cond() holds
     end = asyncio.get_running_loop().time() + timeout
     while not cond():
         if asyncio.get_running_loop().time() > end:

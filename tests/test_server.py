@@ -151,7 +151,7 @@ def test_settings_roundtrip(env):
                                                    "street_provider": "mapillary", "bogus": 1})
             s = await r.json()
             assert s["ftp_w"] == 250 and s["rider_weight_kg"] == 70.5 and s["street_provider"] == "mapillary"
-            assert json.loads((env / "settings.json").read_text())["ftp_w"] == 250
+            assert json.loads((env / "settings.json").read_text(encoding="utf-8"))["ftp_w"] == 250
         finally:
             await c.close()
     run(go())
@@ -196,7 +196,11 @@ def test_full_ride_over_websocket_with_workout(env, monkeypatch):
                 if msg["type"] == "state" and not started:
                     await ws.send_json({"cmd": "resume"})
                     started = True
-                if msg["type"] == "state" and msg["state"] == "riding" and msg["elapsed"] > 3 and msg["hr"] > 0:
+                # moving, not just riding: in ERG the simulated rider starts from a standstill
+                # under a light target and may need more than 3 s to roll (how long depends on
+                # the random noise in its power, so on which tests ran before)
+                if msg["type"] == "state" and msg["state"] == "riding" and msg["elapsed"] > 3 and msg["hr"] > 0 \
+                        and msg["distance"] > 0:
                     break
             st = seen["state"]
             assert st["state"] == "riding" and st["power"] > 0 and st["distance"] > 0
@@ -257,8 +261,8 @@ def test_cli_deletes_activities(env, capsys):
     d = env / "activities"
     d.mkdir(exist_ok=True)
     (d / "20261201-101010.json").write_text(json.dumps({"summary": {
-        "id": "20261201-101010", "distance_m": 1000, "elapsed_s": 60, "avg_power": 100, "avg_hr": 0, "route_name": "x"}}))
-    (d / "20261201-101010.tcx").write_text("<x/>")
+        "id": "20261201-101010", "distance_m": 1000, "elapsed_s": 60, "avg_power": 100, "avg_hr": 0, "route_name": "x"}}), encoding="utf-8")
+    (d / "20261201-101010.tcx").write_text("<x/>", encoding="utf-8")
     main(["activities", "rm", "20261201-101010", "../../etc/passwd"])
     out = capsys.readouterr().out
     assert "deleted 20261201-101010" in out and "no ride" in out
@@ -605,9 +609,9 @@ def test_route_scenery_endpoint_and_gravel(env, monkeypatch):
             # mark the whole route as gravel in the cache: a new ride rolls slower
             from openride import config
             p = osm.cache_path(config.cache_dir(), rid)
-            data = json.loads(p.read_text())
+            data = json.loads(p.read_text(encoding="utf-8"))
             data["surface"] = [[0, 1e6, "gravel"]]
-            p.write_text(json.dumps(data))
+            p.write_text(json.dumps(data), encoding="utf-8")
             core = c.server.app[server.CORE]
             ws = await c.ws_connect("/ws")
             await ws.send_json({"cmd": "start_route", "route_id": rid})
@@ -638,7 +642,7 @@ def test_imagery_switches_to_bing_only_with_a_cesium_token(env):
             t = await (await c.get("/api/tiles")).json()
             assert t["imagery"]["kind"] == "bing" and "Cesium ion" in t["imagery"]["attribution"]
             assert t["elevation"]["kind"] == "elevation"
-            assert json.loads((env / "settings.json").read_text())["cesium_ion_token"] == "tok"
+            assert json.loads((env / "settings.json").read_text(encoding="utf-8"))["cesium_ion_token"] == "tok"
             assert (await c.get("/tiles/nope/1/0/0")).status == 404
         finally:
             await c.close()

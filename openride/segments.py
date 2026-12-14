@@ -152,7 +152,7 @@ def best_times(activities_dir: Path, route_id: str, climbs: list[dict], exclude:
         if p.stem == exclude:
             continue
         try:
-            doc = json.loads(p.read_text())
+            doc = json.loads(p.read_text(encoding="utf-8"))
             s = doc["summary"]
         except (ValueError, KeyError, OSError):
             continue
@@ -223,6 +223,6 @@ class SegmentTracker:
 
 def load_track(activities_dir: Path, activity_id: str):
     try:
-        return _track(json.loads((activities_dir / f"{activity_id}.json").read_text()).get("samples", []))
+        return _track(json.loads((activities_dir / f"{activity_id}.json").read_text(encoding="utf-8")).get("samples", []))
     except (ValueError, OSError):
         return None

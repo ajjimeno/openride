@@ -427,10 +427,10 @@ class App:
         out = []
         for p in sorted(config.activities_dir().glob("*.json"), reverse=True):
             try:
-                doc = json.loads(p.read_text())
+                doc = json.loads(p.read_text(encoding="utf-8"))
                 if zones.backfill(doc, self.settings):   # rides saved before zones: once, then kept
                     tmp = p.with_suffix(".json.part")
-                    tmp.write_text(json.dumps(doc, separators=(",", ":")))
+                    tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
                     tmp.replace(p)
                 out.append(doc["summary"])
             except (OSError, ValueError, KeyError, TypeError):
@@ -1085,7 +1085,7 @@ class App:
         p = config.activities_dir() / f"{aid}.json"
         if not p.exists():
             raise web.HTTPNotFound()
-        return web.Response(text=p.read_text(), content_type="application/json")
+        return web.Response(text=p.read_text(encoding="utf-8"), content_type="application/json")
 
     async def delete_activity(self, request):
         aid = request.match_info["id"]

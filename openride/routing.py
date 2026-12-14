@@ -156,7 +156,7 @@ class Router:
             raise RoutingError("the routing service URL must start with http:// or https://")
         p = self._key(base, profile, a, b)
         try:
-            return self._answer([tuple(x) for x in json.loads(p.read_text())], "road")
+            return self._answer([tuple(x) for x in json.loads(p.read_text(encoding="utf-8"))], "road")
         except (OSError, ValueError, TypeError):
             pass
         osrm = is_osrm(base)
@@ -190,7 +190,7 @@ class Router:
         pts = [_round(x) for x in pts]
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".part")
-        tmp.write_text(json.dumps(pts, separators=(",", ":")))
+        tmp.write_text(json.dumps(pts, separators=(",", ":")), encoding="utf-8")
         tmp.replace(p)
         return self._answer(pts, "road")
 

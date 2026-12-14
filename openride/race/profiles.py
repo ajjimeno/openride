@@ -228,7 +228,7 @@ class JsonProfileStore:
             return self._cache
         out, bad = {}, []
         try:
-            data = json.loads(self.path.read_text())
+            data = json.loads(self.path.read_text(encoding="utf-8"))
             rows = data.get("profiles", []) if isinstance(data, dict) else []
         except (OSError, ValueError):
             rows = []
@@ -269,7 +269,7 @@ class JsonProfileStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             doc = {"version": 1, "profiles": [p.to_dict() for p in all_.values()] + self._bad}
             tmp = self.path.with_suffix(".json.part")
-            tmp.write_text(json.dumps(doc, indent=1))
+            tmp.write_text(json.dumps(doc, indent=1), encoding="utf-8")
             os.replace(tmp, self.path)
             self._cache, self._mtime = None, None
 

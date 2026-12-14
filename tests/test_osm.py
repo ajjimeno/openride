@@ -87,7 +87,7 @@ def test_fetch_caches_and_backs_off(tmp_path, monkeypatch):
     a = osm.fetch(r, tmp_path, flat_dem)
     b = osm.fetch(r, tmp_path, flat_dem)
     assert a == b and len(calls) == 1 and "around:" in calls[0]
-    assert json.loads(osm.cache_path(tmp_path, "abc123").read_text())["version"] == osm.VERSION
+    assert json.loads(osm.cache_path(tmp_path, "abc123").read_text(encoding="utf-8"))["version"] == osm.VERSION
 
     def down(q, urls=None):
         calls.append(q)

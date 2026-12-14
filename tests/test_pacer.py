@@ -229,8 +229,8 @@ def test_a_waiting_pacer_drafts_behind_you():
 
 
 def test_pacer_dots_on_the_elevation_profile():
-    js = (WEB / "pacer.js").read_text()
-    app = (WEB / "app.js").read_text()
+    js = (WEB / "pacer.js").read_text(encoding="utf-8")
+    app = (WEB / "app.js").read_text(encoding="utf-8")
     assert "drawOnProfile(canvas, at, lap)" in js
     assert "pacers.drawOnProfile($('#profile'), drawHudProfile(lapD)" in app      # on a loop: where on this lap
     assert "s.distance % r.distance_m" in app
@@ -302,7 +302,7 @@ def test_session_moves_pacers_and_saves_the_result(tmp_path):
     assert abs(even["gap_m"]) < 5 and abs(even["gap_s"]) < 2           # same watts, same bike: side by side
     assert hard["finish_s"] < sess.elapsed and hard["gap_m"] == pytest.approx(0, abs=0.5)
     sess.save()
-    doc = json.loads((tmp_path / f"{sess.activity_id}.json").read_text())
+    doc = json.loads((tmp_path / f"{sess.activity_id}.json").read_text(encoding="utf-8"))
     res = {x["name"]: x for x in doc["summary"]["pacers"]}
     assert res["Hard"]["vs_s"] == pytest.approx(sess.elapsed - res["Hard"]["finish_s"], abs=0.3)
     assert res["Hard"]["vs_s"] > 10 and abs(res["Even"]["vs_s"]) < 2
@@ -379,13 +379,13 @@ WEB = ROOT / "openride" / "web"
 
 
 def test_pacer_ui_elements_exist():
-    html = (WEB / "index.html").read_text()
-    js = (WEB / "pacer.js").read_text()
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    js = (WEB / "pacer.js").read_text(encoding="utf-8")
     import re
     for el in set(re.findall(r"\$\('#([\w-]+)'\)", js)):
         assert f'id="{el}"' in html, el
     assert "/static/pacer.css" in html and "world.extras" in js
-    assert "this.extras" in (WEB / "world.js").read_text()
+    assert "this.extras" in (WEB / "world.js").read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
@@ -393,16 +393,16 @@ def test_pacer_js_parses_and_formats_gaps(tmp_path):
     import shutil
     import subprocess
     node = shutil.which("node")
-    src = (WEB / "pacer.js").read_text()
+    src = (WEB / "pacer.js").read_text(encoding="utf-8")
     # no three.js / rider.js in node: stub the imports, keep the pure helper
     src = src.replace("import * as THREE from 'three';", "const THREE = {};").replace(
         "import { makeRider } from './rider.js';", "const makeRider = null;")
-    (tmp_path / "p.mjs").write_text(src)
+    (tmp_path / "p.mjs").write_text(src, encoding="utf-8")
     shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")
     (tmp_path / "t.mjs").write_text(
         "import { gapText } from './p.mjs';\n"
         "console.log(JSON.stringify([gapText({gap_m: 85, gap_s: 12.4}), gapText({gap_m: -40.2, gap_s: -6}),"
-        " gapText({gap_m: 400, gap_s: 75}), gapText({gap_m: 3, gap_s: null}), gapText({gap_m: -1500, gap_s: -200})]));\n")
-    r = subprocess.run([node, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60)
+        " gapText({gap_m: 400, gap_s: 75}), gapText({gap_m: 3, gap_s: null}), gapText({gap_m: -1500, gap_s: -200})]));\n", encoding="utf-8")
+    r = subprocess.run([node, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == ["+12 s", "−40 m", "+1:15", "+3 m", "−1.5 km"]

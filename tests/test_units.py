@@ -107,7 +107,7 @@ def test_settings_default_and_override(tmp_path, monkeypatch):
     assert again.units == "imperial"
     assert again.rider_weight_kg == 74.84274105            # kg kept exactly, never in lb
     # a hand-edited bad value keeps the default; the rest loads
-    (tmp_path / "settings.json").write_text(json.dumps({"units": 3, "ftp_w": 250}))
+    (tmp_path / "settings.json").write_text(json.dumps({"units": 3, "ftp_w": 250}), encoding="utf-8")
     s = Settings.load()
     assert s.units == "auto" and s.ftp_w == 250
 
@@ -133,7 +133,7 @@ def test_settings_api_keeps_weights_metric(tmp_path, monkeypatch):
             assert units.display_value("weight", st["rider_weight_kg"], "imperial") == 180.0
             r = await c.put("/api/settings", json={"units": "stone"})
             assert r.status == 400 and "units" in (await r.json())["fields"]
-            saved = json.loads((tmp_path / "settings.json").read_text())
+            saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
             assert saved["units"] == "imperial" and saved["rider_weight_kg"] == kg
         finally:
             await c.close()
@@ -162,7 +162,7 @@ def test_companion_state_carries_the_choice(tmp_path, monkeypatch):
 # ------------------------------------------------------------ the browser --
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
 def test_units_js_under_node():
-    r = subprocess.run(["node", str(ROOT / "tests/js/units.test.mjs")], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["node", str(ROOT / "tests/js/units.test.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "units: ok" in r.stdout
 

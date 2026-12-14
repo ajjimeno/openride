@@ -180,9 +180,9 @@ def test_event_list_parses_only_changed_files(hub, monkeypatch):
     assert len(store.list(now=NOW)) == 2
     # a file changed behind the store's back is seen too (its stamp changed)
     p = store.dir / f"{eids[2]}.json"
-    doc = json.loads(p.read_text())
+    doc = json.loads(p.read_text(encoding="utf-8"))
     doc["name"] = "Edited by hand"
-    p.write_text(json.dumps(doc))
+    p.write_text(json.dumps(doc), encoding="utf-8")
     assert "Edited by hand" in {e.name for e in store.list(now=NOW)}
 
 

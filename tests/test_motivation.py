@@ -226,7 +226,7 @@ def save_ride(home: Path, day: date, hour=10, km=30.0, climbed=300, extra=None) 
                "climbed_m": climbed, **(extra or {})}
     d = home / "activities"
     d.mkdir(exist_ok=True)
-    (d / f"{aid}.json").write_text(json.dumps({"summary": summary, "samples": samples}))
+    (d / f"{aid}.json").write_text(json.dumps({"summary": summary, "samples": samples}), encoding="utf-8")
     return aid
 
 
@@ -273,9 +273,9 @@ def test_index_records_carry_what_achievements_need(home):
     aid = save_ride(home, date.today(), extra={"race": {"pos": 2, "of": 9, "time_s": 1234.5, "event_id": "e"},
                                               "pacers": [{"id": "p", "vs_s": -3.0}, {"id": "q", "vs_s": 5}]})
     p = home / "activities" / f"{aid}.json"
-    doc = json.loads(p.read_text())
+    doc = json.loads(p.read_text(encoding="utf-8"))
     doc["workout"], doc["intervals"] = w, [{"duration_s": 95}]
-    p.write_text(json.dumps(doc))
+    p.write_text(json.dumps(doc), encoding="utf-8")
     (r,) = TrainingIndex().update()
     assert r["route_id"] == "r1" and r["workout_done"] is True
     assert r["race"] == {"finished": True, "pos": 2, "of": 9} and r["pacers"] == {"n": 2, "beat": 1}
@@ -381,7 +381,7 @@ def test_http_goals_ride_view_and_look_locks(home):
 
 def test_off_switch(home):
     save_ride(home, date.today(), km=120)
-    (home / "settings.json").write_text(json.dumps({"motivation_enabled": False}))
+    (home / "settings.json").write_text(json.dumps({"motivation_enabled": False}), encoding="utf-8")
 
     async def go():
         c = await _client()

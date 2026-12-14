@@ -862,7 +862,7 @@ def needed_route_hashes(tokens_path: Path, now: Optional[float] = None) -> set:
     "Remove copies" keeps their race copies."""
     now = time.time() if now is None else now
     try:
-        all_ = json.loads(Path(tokens_path).read_text())
+        all_ = json.loads(Path(tokens_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return set()
     out = set()
@@ -911,7 +911,7 @@ class RaceController:
 
     def _tokens(self) -> dict:
         try:
-            d = json.loads(self.tokens_path.read_text())
+            d = json.loads(self.tokens_path.read_text(encoding="utf-8"))
             return d if isinstance(d, dict) else {}
         except (OSError, ValueError):
             return {}
@@ -930,7 +930,7 @@ class RaceController:
 
     def _write(self, all_: dict) -> None:
         tmp = self.tokens_path.with_suffix(".json.part")
-        tmp.write_text(json.dumps(all_, indent=1))
+        tmp.write_text(json.dumps(all_, indent=1), encoding="utf-8")
         try:
             os.chmod(tmp, 0o600)       # tokens let anyone withdraw us / edit our events
         except OSError:

@@ -291,7 +291,7 @@ class Settings:
         s = cls()
         if path.exists():
             try:
-                data = json.loads(path.read_text())
+                data = json.loads(path.read_text(encoding="utf-8"))
             except (ValueError, OSError):
                 data = None
             if isinstance(data, dict):

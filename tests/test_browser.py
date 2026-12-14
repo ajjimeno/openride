@@ -19,6 +19,6 @@ def test_browser_smoke():
     if not find_chrome(None):
         pytest.skip("Chrome not found")
     r = subprocess.run([sys.executable, str(ROOT / "scripts" / "smoke_browser.py")], cwd=ROOT,
-                       capture_output=True, text=True, timeout=600)
+                       capture_output=True, text=True, timeout=600, encoding="utf-8")
     print(r.stdout[-4000:], r.stderr[-4000:])
     assert r.returncode == 0, r.stdout[-2000:]

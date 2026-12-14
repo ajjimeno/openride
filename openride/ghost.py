@@ -95,7 +95,7 @@ def candidates(activities_dir: Path, route_id: str, out_and_back: bool, route_le
     out = []
     for p in activities_dir.glob("*.json"):
         try:
-            s = json.loads(p.read_text())["summary"]
+            s = json.loads(p.read_text(encoding="utf-8"))["summary"]
         except (ValueError, KeyError, OSError):
             continue
         if s.get("route_id") != route_id or is_out_and_back(s) != out_and_back:
@@ -110,6 +110,6 @@ def candidates(activities_dir: Path, route_id: str, out_and_back: bool, route_le
 def load(activities_dir: Path, activity_id: str) -> Optional[Ghost]:
     p = activities_dir / f"{activity_id}.json"
     try:
-        return Ghost.from_activity(json.loads(p.read_text()))
+        return Ghost.from_activity(json.loads(p.read_text(encoding="utf-8")))
     except (ValueError, KeyError, OSError):
         return None

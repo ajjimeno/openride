@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import sys
 import time
 
 import pytest
@@ -313,7 +314,8 @@ def test_local_race_calendar_signup_join_view_and_results(tmp_path):
                                        "bots_per_category": 2}, route)
         eid = made["event"]["id"]
         assert made["admin"] is True and ctl.tokens(eid)["admin"]
-        assert (tmp_path / "race_tokens.json").stat().st_mode & 0o077 == 0     # tokens are private
+        if sys.platform != "win32":  # POSIX file modes: Windows has none
+            assert (tmp_path / "race_tokens.json").stat().st_mode & 0o077 == 0     # tokens are private
         lst = await ctl.list_events()
         assert lst["events"][0]["me"] == {"signed_up": False, "category": None, "admin": True}
         d = await ctl.get_event(eid)
@@ -546,7 +548,7 @@ def test_session_finishes_at_the_race_distance_and_rewrites_its_summary(tmp_path
     aid = s.save()
     assert s.summary()["race"]["pos"] == 3
     assert update_race_summary(tmp_path, aid, {"event_id": "0123456789ab", "pos": 1})
-    doc = json.loads((tmp_path / f"{aid}.json").read_text())
+    doc = json.loads((tmp_path / f"{aid}.json").read_text(encoding="utf-8"))
     assert doc["summary"]["race"]["pos"] == 1 and doc["samples"]
     assert not update_race_summary(tmp_path, "20000101-000000", {})
     plain = RideSession(route, Settings(), SteadyDevices(), tmp_path)

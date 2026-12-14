@@ -151,14 +151,14 @@ def test_checker_finds_hard_coded_text(tmp_path):
 def test_checker_cli_exit_status(tmp_path):
     root = _tree(tmp_path, dict(BASE))
     assert i18n_check.main(["--root", str(root), "--quiet"]) == 0
-    (root / "openride/web/app.js").write_text("toast('Unlocalised message here');\n")
+    (root / "openride/web/app.js").write_text("toast('Unlocalised message here');\n", encoding="utf-8")
     assert i18n_check.main(["--root", str(root), "--quiet"]) == 1
 
 
 # ------------------------------------------------------- i18n.js --
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
 def test_i18n_js_under_node():
-    r = subprocess.run(["node", str(ROOT / "tests/js/i18n.test.mjs")], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["node", str(ROOT / "tests/js/i18n.test.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "i18n.js: ok" in r.stdout
 

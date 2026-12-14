@@ -87,7 +87,7 @@ class RiderKeyAuth:
     def _load(self) -> dict:
         if self._keys is None:
             try:
-                d = json.loads(self.path.read_text())
+                d = json.loads(self.path.read_text(encoding="utf-8"))
                 self._keys = {k: v for k, v in d.items() if isinstance(v, dict) and isinstance(v.get("id"), str)} \
                     if isinstance(d, dict) else {}
             except (OSError, ValueError):
@@ -97,7 +97,7 @@ class RiderKeyAuth:
     def _claimed(self) -> dict:
         if self._claims is None:
             try:
-                d = json.loads(self.claims_path.read_text())
+                d = json.loads(self.claims_path.read_text(encoding="utf-8"))
                 self._claims = {k: v for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {}
             except (OSError, ValueError):
                 self._claims = {}
@@ -106,7 +106,7 @@ class RiderKeyAuth:
     def _save(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".part")
-        tmp.write_text(json.dumps(self._keys))
+        tmp.write_text(json.dumps(self._keys), encoding="utf-8")
         os.replace(tmp, self.path)
 
     def register(self) -> tuple[Identity, str]:

@@ -394,7 +394,7 @@ def cache_path(cache_dir: Path, rid: str) -> Path:
 def load(cache_dir: Path, rid: str) -> Optional[dict]:
     p = cache_path(cache_dir, rid)
     try:
-        data = json.loads(p.read_text())
+        data = json.loads(p.read_text(encoding="utf-8"))
         return data if data.get("version") == VERSION else None
     except (OSError, ValueError):
         return None
@@ -418,7 +418,7 @@ def fetch(route: dict, cache_dir: Path, dem: Optional[Callable] = None,
         return None
     p = cache_path(cache_dir, rid)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data, separators=(",", ":")))
+    p.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     log.info("scenery for %s: %d buildings, %d rails, %d bridges", route.get("name", rid),
              len(data["buildings"]), len(data["rails"]), len(data["bridges"]))
     return data

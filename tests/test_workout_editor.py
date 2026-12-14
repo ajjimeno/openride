@@ -283,12 +283,12 @@ def test_api_rejects_invalid_and_oversized_input(env):
 @pytest.mark.parametrize("wid", ["..", "..%2F..%2Fsettings", "%2e%2e", "builtin-..%2F..%2Fsetup", "UPPER-case", "a" * 65, "x"])
 def test_api_path_traversal_is_not_found(env, wid):
     async def test(c):
-        (env / "settings.json").write_text("{}")
+        (env / "settings.json").write_text("{}", encoding="utf-8")
         for method, url in (("GET", f"/api/workouts/{wid}/edit"), ("PUT", f"/api/workouts/{wid}"),
                             ("GET", f"/api/workouts/{wid}.zwo"), ("DELETE", f"/api/workouts/{wid}")):
             r = await c.request(method, url, json=MODEL)
             assert r.status == 404, (method, url, r.status)
-        assert (env / "settings.json").read_text() == "{}"
+        assert (env / "settings.json").read_text(encoding="utf-8") == "{}"
     api(test)
 
 
@@ -331,8 +331,8 @@ def test_browser_preview_matches_the_server(tmp_path):
       }}
       out.dur = ['5', '1:30', '1:02:03', '90s', '1h30m', '2m30s', '1:75', '', 'abc'].map(parseDur);
       out.fmt = [0, 59, 90, 3600, 3723.4].map(fmtDur);
-      console.log(JSON.stringify(out));""")
-    r = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+      console.log(JSON.stringify(out));""", encoding="utf-8")
+    r = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
     for p in BUILTIN:

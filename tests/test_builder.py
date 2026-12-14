@@ -228,8 +228,8 @@ def test_builder_endpoints_save_a_normal_route(env):
 def run_node(tmp_path, script: str):
     shutil.copy(WEB / "builder.js", tmp_path / "builder.mjs")
     shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")      # builder.js imports it
-    (tmp_path / "t.mjs").write_text("import * as B from './builder.mjs';\n" + script)
-    r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60)
+    (tmp_path / "t.mjs").write_text("import * as B from './builder.mjs';\n" + script, encoding="utf-8")
+    r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
@@ -238,7 +238,7 @@ def run_node(tmp_path, script: str):
 def test_builder_js_parses(tmp_path):
     shutil.copy(WEB / "builder.js", tmp_path / "builder.mjs")
     shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")
-    r = subprocess.run([NODE, "--check", str(tmp_path / "builder.mjs")], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([NODE, "--check", str(tmp_path / "builder.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
 
 

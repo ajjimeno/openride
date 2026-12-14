@@ -293,7 +293,7 @@ def test_dropouts_are_saved_flagged_in_samples_and_left_out_of_np(tmp_path, monk
     assert any("power" in x.get("gap", ()) for x in sess.samples)
     assert s["np"] == 250                     # the dropout's zeros don't drag NP down
     sess.save()
-    doc = json.loads((tmp_path / f"{sess.activity_id}.json").read_text())
+    doc = json.loads((tmp_path / f"{sess.activity_id}.json").read_text(encoding="utf-8"))
     assert doc["summary"]["dropouts"][0]["sensor"] == "trainer"
 
 

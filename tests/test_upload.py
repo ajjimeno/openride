@@ -72,8 +72,8 @@ def env(tmp_path, monkeypatch):
     (acts / f"{AID}.json").write_text(json.dumps({"summary": {
         "id": AID, "route_id": "r", "route_name": "Mt Hotham", "workout": "Zone 2 – 2 Hours",
         "segments": [{"name": "The climb", "category": "HC", "length_m": 29300, "avg_grade": 4.5,
-                      "time_s": 5410, "avg_power": 210, "pr": True, "pb_s": 5500}]}, "samples": []}))
-    (acts / f"{AID}.tcx").write_text("<TrainingCenterDatabase/>")
+                      "time_s": 5410, "avg_power": 210, "pr": True, "pb_s": 5500}]}, "samples": []}), encoding="utf-8")
+    (acts / f"{AID}.tcx").write_text("<TrainingCenterDatabase/>", encoding="utf-8")
     return tmp_path
 
 
@@ -110,7 +110,7 @@ def test_intervals_upload(env, monkeypatch):
             call = svc.calls[-1][1]
             assert call["athlete"] == "0" and call["external_id"] == f"openride-{AID}"
             assert call["name"] == "Zone 2 – 2 Hours on Mt Hotham" and call["file"] == "<TrainingCenterDatabase/>"
-            saved = json.loads((env / "activities" / f"{AID}.json").read_text())["summary"]["uploads"]["intervals"]
+            saved = json.loads((env / "activities" / f"{AID}.json").read_text(encoding="utf-8"))["summary"]["uploads"]["intervals"]
             assert saved["id"] == "i777"
             bad = settings(); bad.intervals_api_key = "nope"
             with pytest.raises(up.UploadError, match="API key"):

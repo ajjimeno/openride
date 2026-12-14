@@ -56,9 +56,9 @@ def test_time_segments_and_bests(tmp_path):
     assert time_segments(slow[:40], cs) == []              # didn't reach the top
     for aid, samples in (("20261201-080000", slow), ("20261202-080000", fast)):
         (tmp_path / f"{aid}.json").write_text(json.dumps(
-            {"summary": {"id": aid, "route_id": "r"}, "samples": samples}))     # old file: no "segments"
+            {"summary": {"id": aid, "route_id": "r"}, "samples": samples}), encoding="utf-8")     # old file: no "segments"
     (tmp_path / "20261203-080000.json").write_text(json.dumps(
-        {"summary": {"id": "20261203-080000", "route_id": "other"}, "samples": fast}))
+        {"summary": {"id": "20261203-080000", "route_id": "other"}, "samples": fast}), encoding="utf-8")
     best = segments.best_times(tmp_path, "r", cs)
     assert best[cs[0]["id"]]["activity_id"] == "20261202-080000"
     assert best[cs[0]["id"]]["time_s"] == pytest.approx(400, abs=6)

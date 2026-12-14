@@ -185,7 +185,7 @@ class Builder:
         out = {}
         for p in self.core.routes.dir.glob("*.json"):
             try:
-                m = CLIMB_ID.search(p.read_text())
+                m = CLIMB_ID.search(p.read_text(encoding="utf-8"))
             except OSError:
                 continue
             if m:

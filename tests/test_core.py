@@ -207,13 +207,13 @@ def test_session_records_workout_and_writes_tcx(tmp_path):
             sess.tick(0.25)
         assert sess.distance > 1000
         aid = sess.save()
-        doc = json.loads((tmp_path / f"{aid}.json").read_text())
+        doc = json.loads((tmp_path / f"{aid}.json").read_text(encoding="utf-8"))
         iv = doc["intervals"]
         assert iv[0]["label"] == "Warm up" and iv[0]["avg_power"] == 250
         assert iv[1]["target_w"] == 240 and iv[1]["compliance"] == 104
         assert doc["summary"]["np"] == 250 and doc["summary"]["tss"] > 0
         assert doc["samples"][10]["target"] is not None
-        root = ET.fromstring((tmp_path / f"{aid}.tcx").read_text())
+        root = ET.fromstring((tmp_path / f"{aid}.tcx").read_text(encoding="utf-8"))
         laps = [e for e in root.iter() if e.tag.endswith("Lap")]
         assert len(laps) >= 3
     asyncio.run(run())
@@ -467,9 +467,9 @@ def test_older_saved_workouts_get_derived_fields(tmp_path):
     store = WorkoutStore(tmp_path)
     w = store.add(ZWO)
     p = tmp_path / f"{w['id']}.json"
-    old = json.loads(p.read_text())
+    old = json.loads(p.read_text(encoding="utf-8"))
     del old["tss"], old["category"]
-    p.write_text(json.dumps(old))
+    p.write_text(json.dumps(old), encoding="utf-8")
     mine = [x for x in store.list() if x["id"] == w["id"]][0]
     assert mine["tss"] > 0 and mine["category"] == ""
 

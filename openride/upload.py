@@ -46,14 +46,14 @@ def _token_path() -> Path:
 
 def strava_token() -> Optional[dict]:
     try:
-        return json.loads(_token_path().read_text())
+        return json.loads(_token_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
 
 def _save_token(tok: dict) -> None:
     p = _token_path()
-    p.write_text(json.dumps(tok))
+    p.write_text(json.dumps(tok), encoding="utf-8")
     try:
         p.chmod(0o600)
     except OSError:
@@ -215,7 +215,7 @@ async def upload_activity(settings: config.Settings, activity_id: str, service: 
         raise UploadError("unknown ride", "upload_unknown_ride")
     base = config.activities_dir() / activity_id
     try:
-        doc = json.loads(base.with_suffix(".json").read_text())
+        doc = json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))
         tcx = base.with_suffix(".tcx").read_bytes()
     except (OSError, ValueError):
         raise UploadError("unknown ride", "upload_unknown_ride")
@@ -229,9 +229,9 @@ async def upload_activity(settings: config.Settings, activity_id: str, service: 
     else:
         raise UploadError(f"unknown service {service!r}")
     # re-read: the file may have changed while we waited for Strava
-    doc = json.loads(base.with_suffix(".json").read_text())
+    doc = json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))
     doc["summary"].setdefault("uploads", {})[service] = {**res, "at": round(time.time())}
     tmp = base.with_suffix(".json.part")
-    tmp.write_text(json.dumps(doc, separators=(",", ":")))
+    tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
     tmp.replace(base.with_suffix(".json"))
     return res

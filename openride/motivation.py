@@ -252,7 +252,7 @@ def climb_routes(routes_dir: Optional[Path] = None) -> dict[str, tuple[str, floa
     cid_re, len_re = re.compile(r'"climb_id":"([a-z0-9-]+)"'), re.compile(r'"distance_m":([0-9.]+)')
     for p in (routes_dir or config.routes_dir()).glob("*.json"):
         try:
-            text = p.read_text()
+            text = p.read_text(encoding="utf-8")
         except OSError:
             continue
         m = cid_re.search(text)
@@ -384,7 +384,7 @@ class Motivation:
 
     def _load(self) -> dict:
         try:
-            d = json.loads(self.path.read_text())
+            d = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(d, dict) and d.get("version") == VERSION:
                 d["goals"] = {**clean_goals(d.get("goals")), "since": d.get("goals", {}).get("since")}
                 d.setdefault("earned", {})
@@ -395,7 +395,7 @@ class Motivation:
 
     def save(self) -> None:
         tmp = self.path.with_suffix(".part")
-        tmp.write_text(json.dumps(self.data, indent=1))
+        tmp.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
         tmp.replace(self.path)
 
     @property

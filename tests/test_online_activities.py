@@ -27,7 +27,7 @@ def ride(e, seconds=3):
     for _ in range(seconds * 4):
         session.tick(0.25)
     path = e.tmp / f"{session.save()}.json"
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 async def code(e, gps=False, allow=True, c=None):
