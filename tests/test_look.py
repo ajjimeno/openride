@@ -58,11 +58,11 @@ def test_settings_look_is_validated_and_saved(tmp_path, monkeypatch):
     assert s.look["jersey"]["colors"] == ["#00ff00", "#1d3557", "#0000ff"] and s.look["skin"] == "light"
     assert "junk" not in s.look
     s.save()
-    data = json.loads((tmp_path / "settings.json").read_text())
+    data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert data["look"]["skin"] == "light"
     # a hand-edited settings.json is cleaned on load
     data["look"]["bike"] = {"wheels": "<img>"}
-    (tmp_path / "settings.json").write_text(json.dumps(data))
+    (tmp_path / "settings.json").write_text(json.dumps(data), encoding="utf-8")
     assert config.Settings.load().look["bike"]["wheels"] == "deep"
     s.update({"look": "nonsense"})
     assert s.look == {}
@@ -84,7 +84,7 @@ def test_model_file_only_serves_the_models_folder(tmp_path, monkeypatch):
     models.mkdir(parents=True)
     (models / "rider.glb").write_bytes(b"glTF")
     (models / "tex.png").write_bytes(b"png")
-    (tmp_path / "home" / "settings.json").write_text("{}")
+    (tmp_path / "home" / "settings.json").write_text("{}", encoding="utf-8")
     (tmp_path / "secret.glb").write_bytes(b"nope")
     assert server.model_file("rider.glb") == (models / "rider.glb").resolve()
     assert server.model_file("tex.png") is not None

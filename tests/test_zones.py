@@ -101,7 +101,7 @@ def test_settings_api_validates_zones(home):
                                                    "hr_zones": [0.85, 0.95, 1.05], "lthr": "165"})
             s = await r.json()
             assert r.status == 200 and s["power_zones"] == [0.6, 0.8, 1.0] and s["lthr"] == 165
-            assert json.loads((home / "settings.json").read_text())["hr_zones"] == [0.85, 0.95, 1.05]
+            assert json.loads((home / "settings.json").read_text(encoding="utf-8"))["hr_zones"] == [0.85, 0.95, 1.05]
         finally:
             await c.close()
     asyncio.run(go())
@@ -110,7 +110,7 @@ def test_settings_api_validates_zones(home):
 def test_activity_list_backfills_old_rides_once(home):
     aid = save_ride(home, date(2026, 12, 10), [100] * 30 + [300] * 30, ftp=200)
     p = home / "activities" / f"{aid}.json"
-    assert "zones" not in json.loads(p.read_text())["summary"]
+    assert "zones" not in json.loads(p.read_text(encoding="utf-8"))["summary"]
 
     async def go():
         c = TestClient(TestServer(server.make_app(sim=True)))
@@ -122,7 +122,7 @@ def test_activity_list_backfills_old_rides_once(home):
     acts = asyncio.run(go())
     z = acts[0]["zones"]
     assert z["power"]["s"] == [30, 0, 0, 0, 0, 30, 0] and z["hr"] is None     # no max HR set
-    saved = json.loads(p.read_text())
+    saved = json.loads(p.read_text(encoding="utf-8"))
     assert saved["summary"]["zones"] == z and len(saved["samples"]) == 60
     mtime = p.stat().st_mtime_ns
     asyncio.run(go())
@@ -135,9 +135,9 @@ def test_weekly_totals_sum_time_in_zone(home):
     for d, pw in ((date(2026, 12, 7), [100] * 60), (date(2026, 12, 9), [200] * 30)):
         aid = save_ride(home, d, pw, ftp=200)
         p = home / "activities" / f"{aid}.json"
-        doc = json.loads(p.read_text())
+        doc = json.loads(p.read_text(encoding="utf-8"))
         zones.backfill(doc, st)
-        p.write_text(json.dumps(doc))
+        p.write_text(json.dumps(doc), encoding="utf-8")
     save_ride(home, date(2026, 12, 8), [150] * 20, hour=9)     # an old ride without zones: not counted
     rides = training.TrainingIndex(home / "activities", home / "index.json").update()
     week = training.weekly_totals(rides, TODAY, weeks=1)[0]
@@ -158,8 +158,8 @@ def test_browser_zones_agree_with_the_server(tmp_path):
       configureZones({{ ftp_w: 250 }});
       console.log(JSON.stringify({{ zones: {json.dumps(values)}.map(v => zoneOf(v, {json.dumps(edges)})),
         hud: {json.dumps(values)}.map(powerZone), colours: ZONE_COLORS.length, power: POWER_DEFAULT, hr: HR_DEFAULT,
-        strip: zoneStrip([10, 0, 5]).split('<i ').length - 1, empty: zoneStrip([0, 0]) + zonesBlock({{}}) }}));""")
-    r = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+        strip: zoneStrip([10, 0, 5]).split('<i ').length - 1, empty: zoneStrip([0, 0]) + zonesBlock({{}}) }}));""", encoding="utf-8")
+    r = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
     want = [zones.zone_of(v, edges) for v in values]

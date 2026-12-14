@@ -280,13 +280,13 @@ def test_race_waiting_room_and_spectating_count(env):  # noqa: F811
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
 def test_wake_lock_js_under_node():
-    r = subprocess.run(["node", str(ROOT / "tests/js/wake-lock.test.mjs")], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["node", str(ROOT / "tests/js/wake-lock.test.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_settings_form_has_the_checkbox():
-    js = (ROOT / "openride/web/app.js").read_text()
+    js = (ROOT / "openride/web/app.js").read_text(encoding="utf-8")
     assert 'name="keep_awake"' in js and "data.keep_awake = e.target.elements.keep_awake.checked" in js
     for lang in ("en", "es"):
-        loc = json.loads((ROOT / f"openride/web/locales/{lang}.json").read_text())
+        loc = json.loads((ROOT / f"openride/web/locales/{lang}.json").read_text(encoding="utf-8"))
         assert loc["settings"]["keep_awake"]["label"]

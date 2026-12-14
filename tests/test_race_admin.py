@@ -5,6 +5,7 @@ that no secret shows on an admin page."""
 import asyncio
 import json
 import re
+import sys
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -81,7 +82,7 @@ def run(hub, test):
 
 
 def mod_log(hub):
-    return [json.loads(x) for x in (hub.dir / "moderation.log.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (hub.dir / "moderation.log.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 # --------------------------------------------------------------------- signing in --
@@ -389,7 +390,7 @@ def test_hostile_text_is_escaped_and_no_secret_is_shown(hub):
                     f"/admin/events?q={evil}", f"/admin/log?rider={evil}"):
             pages += await a.text(url)
         assert "<img src=x" not in pages and "&lt;img src=x onerror=alert(1)&gt;&quot;&#x27;&amp;" in pages
-        keys = json.loads((hub.dir / "rider_keys.json").read_text())
+        keys = json.loads((hub.dir / "rider_keys.json").read_text(encoding="utf-8"))
         for secret in [KEY, "ck-secret-key", admin_token, entry, made["rider_key"], made["entry_token"],
                        priv["invite_code"], *keys, *(e.token_hash for e in hub.admin_event(eid).entrants),
                        hub.admin_event(eid).admin_token_hash]:
@@ -586,8 +587,9 @@ def test_sessions_survive_a_restart(hub, tmp_path):
             cookies = {k: v.value for k, v in a.c.session.cookie_jar.filter_cookies(a.c.make_url("/admin")).items()}
             csrf = await a.csrf()
         path = hub.dir / adminmod.SESSIONS_FILE
-        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
-        raw = path.read_text()
+        if sys.platform != "win32":  # POSIX file modes: Windows has none
+            assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        raw = path.read_text(encoding="utf-8")
         assert cookies["openride_race_admin"] not in raw and KEY not in raw
         assert adminmod._sha(cookies["openride_race_admin"]) in raw
 
@@ -608,6 +610,6 @@ def test_sessions_survive_a_restart(hub, tmp_path):
         h = restart()
         assert h.admin._sessions == {}
         # a damaged file: nobody is signed in, nothing breaks
-        path.write_text("{not json")
+        path.write_text("{not json", encoding="utf-8")
         assert restart().admin._sessions == {}
     asyncio.run(go())

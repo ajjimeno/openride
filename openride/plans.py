@@ -167,7 +167,7 @@ def plan_path() -> Path:
 
 def load() -> Optional[dict]:
     try:
-        p = json.loads(plan_path().read_text())
+        p = json.loads(plan_path().read_text(encoding="utf-8"))
         return p if isinstance(p, dict) and p.get("entries") is not None else None
     except (OSError, ValueError):
         return None
@@ -175,7 +175,7 @@ def load() -> Optional[dict]:
 
 def save(plan: dict) -> None:
     tmp = plan_path().with_suffix(".part")
-    tmp.write_text(json.dumps(plan, indent=1))
+    tmp.write_text(json.dumps(plan, indent=1), encoding="utf-8")
     tmp.replace(plan_path())
 
 

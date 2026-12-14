@@ -64,9 +64,9 @@ def test_blobs_are_content_addressed(tmp_path):
     assert fa != fb and blobs.get(fa)["points"] == ROUTE["points"] and blobs.get(fb)["points"] == other["points"]
     assert blobs.put(ROUTE) == fa
     p = tmp_path / "b" / f"{fa[7:]}.json"           # tampered on disk: never served
-    d = json.loads(p.read_text())
+    d = json.loads(p.read_text(encoding="utf-8"))
     d["points"][1][2] = 999
-    p.write_text(json.dumps(d))
+    p.write_text(json.dumps(d), encoding="utf-8")
     with pytest.raises(KeyError):
         blobs.get(fa)
     with pytest.raises(KeyError):

@@ -128,9 +128,9 @@ def test_tampered_server_route_is_refused(tmp_path):
         # damaged on the server's disk: never served as the race's road
         hub.get_route = real
         p = hub.route_blobs._path(ev["route_hash"])
-        d = json.loads(p.read_text())
+        d = json.loads(p.read_text(encoding="utf-8"))
         d["points"][3][2] = 999.0
-        p.write_text(json.dumps(d))
+        p.write_text(json.dumps(d), encoding="utf-8")
         with pytest.raises(RaceError) as e:
             await ctl.join(ev["id"])
         assert e.value.status == 404
@@ -421,7 +421,7 @@ def test_remove_copies_keeps_own_routes_and_upcoming_races(tmp_path, monkeypatch
 
 def test_routes_tab_groups_copies_with_a_remove_button():
     from pathlib import Path
-    js = (Path(server.__file__).parent / "web" / "app.js").read_text()
+    js = (Path(server.__file__).parent / "web" / "app.js").read_text(encoding="utf-8")
     assert "r.copy ? COPIES" in js and "btn-remove-copies" in js and "/api/routes/remove-copies" in js
 
 

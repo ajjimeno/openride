@@ -73,7 +73,7 @@ class Policy:
         p = cls()
         data: dict = {}
         if path:
-            data = json.loads(Path(path).read_text())
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise ValueError(f"{path}: a JSON object")
         names = {f.name: f for f in fields(cls)}
@@ -354,7 +354,7 @@ class _Book:
             mtime = None
         if self._data is None or mtime != self._mtime:
             try:
-                d = json.loads(self.path.read_text())
+                d = json.loads(self.path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 d = None
             self._data = d if isinstance(d, type(self._default)) else json.loads(json.dumps(self._default))
@@ -365,7 +365,7 @@ class _Book:
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_name(self.path.name + ".part")
-            tmp.write_text(json.dumps(self._data, indent=1))
+            tmp.write_text(json.dumps(self._data, indent=1), encoding="utf-8")
             os.replace(tmp, self.path)
             try:
                 self._mtime = self.path.stat().st_mtime

@@ -625,7 +625,8 @@ class EventStore:
 
     def stale(self) -> bool:
         at = self._fresh_at
-        return at is None or time.monotonic() - at > self.LIST_TTL_S
+        # >=: Windows' monotonic clock moves in ~16 ms steps, and a TTL of 0 must still mean "always"
+        return at is None or time.monotonic() - at >= self.LIST_TTL_S
 
     def refresh(self) -> None:
         """Bring the index up to date with the directory (only changed files are parsed)."""
@@ -646,7 +647,7 @@ class EventStore:
                 seen[eid] = have
                 continue
             try:
-                seen[eid] = (stamp, Event.from_dict(json.loads(p.read_text())))
+                seen[eid] = (stamp, Event.from_dict(json.loads(p.read_text(encoding="utf-8"))))
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         with self._lock:
@@ -662,7 +663,7 @@ class EventStore:
     @staticmethod
     def _write(p: Path, doc: dict) -> None:
         tmp = p.with_name(p.name + ".part")
-        tmp.write_text(json.dumps(doc, separators=(",", ":")))
+        tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         os.replace(tmp, p)
 
     def create(self, event: Event) -> Event:
@@ -677,7 +678,7 @@ class EventStore:
         """Raises KeyError when there is no such event (or its file is damaged)."""
         p = self._path(eid)
         try:
-            return Event.from_dict(json.loads(p.read_text()))
+            return Event.from_dict(json.loads(p.read_text(encoding="utf-8")))
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise KeyError(eid) from e
 
@@ -715,6 +716,6 @@ class EventStore:
     def results(self, eid: str) -> Optional[dict]:
         p = self._path(eid, ".results.json")
         try:
-            return json.loads(p.read_text())
+            return json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None

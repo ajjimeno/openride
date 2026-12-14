@@ -97,7 +97,7 @@ def test_pairing_code_is_one_time_and_expires(env):
             r = await p.post("/companion/api/pair", json={"code": code})
             assert r.status == 401
             # the token is stored only as a hash
-            saved = json.loads((Path(comp.path)).read_text())
+            saved = json.loads((Path(comp.path)).read_text(encoding="utf-8"))
             assert len(saved["devices"]) == 1 and cookie.value not in json.dumps(saved)
             assert saved["devices"][0]["hash"] == companion._hash(cookie.value)
             # a code expires after two minutes
@@ -282,7 +282,7 @@ def test_listener_starts_and_stops_with_the_setting(env):
                 with pytest.raises(aiohttp.ClientConnectionError):
                     async with s.get(f"http://127.0.0.1:{port}/companion/") as r:
                         pass
-            assert json.loads(comp.path.read_text())["enabled"] is False
+            assert json.loads(comp.path.read_text(encoding="utf-8"))["enabled"] is False
             # a port in use: an error to show, not a crash
             with socket.socket() as busy:
                 busy.bind(("127.0.0.1", 0))
@@ -297,7 +297,7 @@ def test_listener_starts_and_stops_with_the_setting(env):
 
 
 def test_enabled_companion_starts_with_openride(env, tmp_path):
-    (tmp_path / "companion.json").write_text(json.dumps({"enabled": True, "port": 0, "devices": []}))
+    (tmp_path / "companion.json").write_text(json.dumps({"enabled": True, "port": 0, "devices": []}), encoding="utf-8")
 
     async def go():
         d, comp = await desktop()

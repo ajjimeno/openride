@@ -148,7 +148,7 @@ class RaceAdmin:
 
     def _load_sessions(self) -> None:
         try:
-            doc = json.loads(self._sessions_path.read_text())
+            doc = json.loads(self._sessions_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return
         except (OSError, ValueError):
@@ -176,7 +176,7 @@ class RaceAdmin:
         tmp = p.with_name(p.name + ".part")
         try:
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(doc, f, separators=(",", ":"))
             os.replace(tmp, p)
         except OSError:

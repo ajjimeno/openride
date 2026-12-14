@@ -33,7 +33,7 @@ def test_setting_defaults_and_choices(tmp_path, monkeypatch):
     s.save()
     assert Settings.load().climb_milestones == "voice"
     # a hand-edited bad value keeps the default; the rest loads
-    (tmp_path / "settings.json").write_text(json.dumps({"climb_milestones": "shout", "climb_milestones_every": 7, "ftp_w": 260}))
+    (tmp_path / "settings.json").write_text(json.dumps({"climb_milestones": "shout", "climb_milestones_every": 7, "ftp_w": 260}), encoding="utf-8")
     s = Settings.load()
     assert s.climb_milestones == "visual" and s.climb_milestones_every == 10 and s.ftp_w == 260
 
@@ -57,7 +57,7 @@ def test_setting_through_the_api(tmp_path, monkeypatch):
             assert st["climb_milestones"] == "voice" and st["climb_milestones_every"] == 25
             r = await c.put("/api/settings", json={"climb_milestones": "sometimes"})
             assert r.status == 400 and "climb_milestones" in (await r.json())["fields"]
-            saved = json.loads((tmp_path / "settings.json").read_text())
+            saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
             assert saved["climb_milestones"] == "voice" and saved["climb_milestones_every"] == 25
         finally:
             await c.close()
@@ -65,14 +65,14 @@ def test_setting_through_the_api(tmp_path, monkeypatch):
 
 
 def test_rider_tab_offers_the_setting():
-    app = (ROOT / "openride/web/app.js").read_text()
+    app = (ROOT / "openride/web/app.js").read_text(encoding="utf-8")
     assert "['climb_milestones', 'select', ['off', 'visual', 'voice']]" in app
     assert "['climb_milestones_every', 'select', ['10', '25']]" in app
-    assert 'href="/static/climb-milestones.css"' in (ROOT / "openride/web/index.html").read_text()
+    assert 'href="/static/climb-milestones.css"' in (ROOT / "openride/web/index.html").read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
 def test_climb_milestones_js_under_node():
-    r = subprocess.run(["node", str(ROOT / "tests/js/climb-milestones.test.mjs")], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["node", str(ROOT / "tests/js/climb-milestones.test.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "climb milestones: ok" in r.stdout

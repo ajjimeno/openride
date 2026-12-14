@@ -40,7 +40,7 @@ def save_ride(home: Path, day: date, powers, ftp=250, weight=70.0, workout_id=No
                "climbed_m": 50, "workout_id": workout_id, "workout": None, **(extra or {})}
     d = home / "activities"
     d.mkdir(exist_ok=True)
-    (d / f"{aid}.json").write_text(json.dumps({"summary": summary, "samples": samples}))
+    (d / f"{aid}.json").write_text(json.dumps({"summary": summary, "samples": samples}), encoding="utf-8")
     return aid
 
 
@@ -178,7 +178,7 @@ def test_index_is_incremental_and_rebuilt_when_missing(home):
     idx = training.TrainingIndex()
     assert [r["id"] for r in idx.update()] == [b] and idx.stats["read"] == 1 and idx.stats["dropped"] == 1
     # corrupt or missing: rebuilt from the activities
-    path.write_text("{nonsense")
+    path.write_text("{nonsense", encoding="utf-8")
     idx = training.TrainingIndex()
     assert [r["id"] for r in idx.update()] == [b] and idx.stats["rebuilt"]
     path.unlink()
@@ -186,9 +186,9 @@ def test_index_is_incremental_and_rebuilt_when_missing(home):
     assert [r["id"] for r in idx.update()] == [b] and idx.stats["rebuilt"] and path.exists()
     # a ride rewritten (e.g. race results added later) is read again
     p = home / "activities" / f"{b}.json"
-    doc = json.loads(p.read_text())
+    doc = json.loads(p.read_text(encoding="utf-8"))
     doc["summary"]["tss"] = 99
-    p.write_text(json.dumps(doc))
+    p.write_text(json.dumps(doc), encoding="utf-8")
     idx = training.TrainingIndex()
     assert idx.update()[0]["tss"] == 99 and idx.stats["read"] == 1
 
@@ -379,7 +379,7 @@ def test_off_switch(home):
             await c.close()
     asyncio.run(go())
     assert not (home / "training").exists() and not (home / "plan.json").exists()
-    assert json.loads((home / "settings.json").read_text() if (home / "settings.json").exists() else "{}").get("ftp_w", 200) == 200
+    assert json.loads((home / "settings.json").read_text(encoding="utf-8") if (home / "settings.json").exists() else "{}").get("ftp_w", 200) == 200
 
 
 def test_progress_ftp_accept_and_plan_over_http(home, monkeypatch):
@@ -439,9 +439,9 @@ def test_progress_ftp_accept_and_plan_over_http(home, monkeypatch):
             assert r.status == 404
             # ...the session's load does (stand-in for riding it to the end)
             f = home / "activities" / f"{aid}.json"
-            doc = json.loads(f.read_text())
+            doc = json.loads(f.read_text(encoding="utf-8"))
             doc["summary"]["tss"] = 999
-            f.write_text(json.dumps(doc))
+            f.write_text(json.dumps(doc), encoding="utf-8")
             r = await (await c.post("/api/training/feedback", json={"activity_id": aid, "feel": "easy"})).json()
             assert r["scale"] == 1.03
             v = await (await c.get("/api/training/plan")).json()

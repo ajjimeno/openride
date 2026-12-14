@@ -22,7 +22,7 @@ ROOT = Path(__file__).parent.parent
 
 def write(p: Path, data, mtime=None):
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(data if isinstance(data, str) else json.dumps(data))
+    p.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
     if mtime:
         os.utime(p, (mtime, mtime))
 
@@ -129,7 +129,7 @@ def test_tokens_left_out_by_default(homes, tmp_path):
     # restored elsewhere: no tokens there
     backup.restore(z, home=b)
     assert not (b / "strava_token.json").exists()
-    assert json.loads((b / "settings.json").read_text())["strava_client_secret"] == ""
+    assert json.loads((b / "settings.json").read_text(encoding="utf-8"))["strava_client_secret"] == ""
 
 
 def test_tokens_included_on_request(homes, tmp_path):
@@ -139,8 +139,8 @@ def test_tokens_included_on_request(homes, tmp_path):
     man = backup.create(z, include_secrets=True, home=a)
     assert man["include_secrets"] and man["counts"]["tokens"] == 4
     backup.restore(z, home=b)
-    assert json.loads((b / "strava_token.json").read_text()) == {"access_token": "tok"}
-    assert json.loads((b / "settings.json").read_text())["cesium_ion_token"] == "ion"
+    assert json.loads((b / "strava_token.json").read_text(encoding="utf-8")) == {"access_token": "tok"}
+    assert json.loads((b / "settings.json").read_text(encoding="utf-8"))["cesium_ion_token"] == "ion"
 
 
 # --------------------------------------------------------- merge, replace --
@@ -157,14 +157,14 @@ def test_merge_keeps_existing_adds_new_and_merges(homes, tmp_path):
     pv = backup.preview(z, home=b)
     assert pv["counts"]["routes"] == 1 and pv["current"]["routes"] == 1 and pv["conflicts"] == 0
     rep = backup.restore(z, "merge", home=b)
-    s = json.loads((b / "settings.json").read_text())
+    s = json.loads((b / "settings.json").read_text(encoding="utf-8"))
     assert s["ftp_w"] == 300                  # changed here: kept
     assert s["rider_weight_kg"] == 68.0       # default here: the backup's
     assert s["mapillary_token"] == "mine"
     assert (b / "routes" / "fff000fff0.json").exists() and (b / "routes" / "abc123def0.json").exists()
-    ftp = json.loads((b / "training" / "ftp.json").read_text())
+    ftp = json.loads((b / "training" / "ftp.json").read_text(encoding="utf-8"))
     assert [c["at"] for c in ftp["changes"]] == [1, 5] and ftp["dismissed"] == 290
-    mot = json.loads((b / "motivation.json").read_text())
+    mot = json.loads((b / "motivation.json").read_text(encoding="utf-8"))
     assert set(mot["earned"]) == {"first", "other"} and mot["goals"] == {"week": 100}
     assert rep["settings"] and rep["merged"] == 2
     # again: everything already there
@@ -183,17 +183,17 @@ def test_merge_conflicts_newer_and_both(homes, tmp_path):
     write(b / "workouts" / "0123456789.zwo", "<mine/>", time.time() + 100)
     assert backup.preview(z, home=b)["conflicts"] == 2
     rep = backup.restore(z, "merge", "newer", home=b)
-    assert json.loads((b / "routes" / "abc123def0.json").read_text())["name"] == "Hill"     # backup newer
-    assert json.loads((b / "workouts" / "0123456789.json").read_text())["name"] == "Mine"   # here newer
+    assert json.loads((b / "routes" / "abc123def0.json").read_text(encoding="utf-8"))["name"] == "Hill"     # backup newer
+    assert json.loads((b / "workouts" / "0123456789.json").read_text(encoding="utf-8"))["name"] == "Mine"   # here newer
     assert rep["replaced"] == 1 and rep["kept"] == 1
     # keep both: the backup's workout under a new id, with its .zwo
     rep = backup.restore(z, "merge", "both", home=b)
     assert rep["kept_both"] == 1
-    ws = {p.stem: json.loads(p.read_text()) for p in (b / "workouts").glob("*.json")}
+    ws = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (b / "workouts").glob("*.json")}
     assert len(ws) == 2
     new = [k for k in ws if k != "0123456789"][0]
     assert ws[new]["id"] == new and ws[new]["name"].startswith("SST")
-    assert (b / "workouts" / f"{new}.zwo").read_text() == "<workout_file/>"
+    assert (b / "workouts" / f"{new}.zwo").read_text(encoding="utf-8") == "<workout_file/>"
 
 
 def test_replace_moves_current_data_aside(homes, tmp_path):
@@ -211,9 +211,9 @@ def test_replace_moves_current_data_aside(homes, tmp_path):
     assert (aside / "routes" / "fff000fff0.json").exists()            # never deleted
     assert not (b / "routes" / "fff000fff0.json").exists()
     assert (b / "routes" / "abc123def0.json").exists()
-    s = json.loads((b / "settings.json").read_text())
+    s = json.loads((b / "settings.json").read_text(encoding="utf-8"))
     assert s["ftp_w"] == 255 and s["mapillary_token"] == "mine" and s["intervals_api_key"] == "k2"
-    assert json.loads((b / "strava_token.json").read_text()) == {"access_token": "here"}   # sign-in kept
+    assert json.loads((b / "strava_token.json").read_text(encoding="utf-8")) == {"access_token": "here"}   # sign-in kept
     assert (b / "cache" / "tiles" / "t.png").exists()                  # caches untouched
     assert not (b / "training" / "index.json").exists()
 
@@ -247,7 +247,10 @@ def make_zip(path: Path, entries: dict, manifest=None, version=1, symlink=None):
     man = manifest if manifest is not None else {"format": "openride-backup", "format_version": version, "files": files}
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
         for n, d in entries.items():
-            zf.writestr(n, d)
+            info = zipfile.ZipInfo(n)
+            info.filename = n            # as given: on Windows ZipInfo turns backslashes into slashes
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, d)
         if symlink:
             info = zipfile.ZipInfo(symlink[0])
             info.external_attr = (stat.S_IFLNK | 0o777) << 16
@@ -270,11 +273,30 @@ def test_path_traversal_and_absolute(tmp_path):
     refused(make_zip(tmp_path / "t.zip", {"data/../../evil.json": b"x"}), "leaves its folder")
     refused(make_zip(tmp_path / "a.zip", {"/etc/evil": b"x"}), "absolute")
     refused(make_zip(tmp_path / "w.zip", {"C:/evil": b"x"}), "absolute")
-    refused(make_zip(tmp_path / "b.zip", {"data\\..\\evil": b"x"}), "bad file name")
+    # Windows paths, refused on every OS. (Python's zipfile on Windows reads backslashes as
+    # slashes, so there the same entries are refused as climbing out or absolute.)
+    win = "bad file name|leaves its folder|absolute"
+    refused(make_zip(tmp_path / "b.zip", {"data\\..\\evil": b"x"}), win)
+    refused(make_zip(tmp_path / "b2.zip", {"data\\..\\..\\evil.json": b"x"}), win)
+    refused(make_zip(tmp_path / "w2.zip", {"C:\\Windows\\evil": b"x"}), win)
+    refused(make_zip(tmp_path / "w3.zip", {"c:evil": b"x"}), "absolute")
+    refused(make_zip(tmp_path / "u.zip", {"\\\\server\\share\\evil": b"x"}), win)
+    refused(make_zip(tmp_path / "u2.zip", {"//server/share/evil": b"x"}), "absolute")
+    refused(make_zip(tmp_path / "s.zip", {"data/routes/abc.json:hidden": b"x"}), "bad file name")
+    for bad in ("..\\x", "routes\\..\\..\\x", "C:\\x", "\\\\server\\share\\x", "C:x", "routes/x.json:s"):
+        p = make_zip(tmp_path / "mw.zip", {"data/x": b"x"}, manifest={"format": "openride-backup", "format_version": 1,
+                     "files": [{"path": bad, "size": 1, "sha256": "0" * 64}]})
+        refused(p, "bad path")
     # a manifest path that tries to climb out, even if the zip entry exists
     p = make_zip(tmp_path / "m.zip", {"data/x": b"x"}, manifest={"format": "openride-backup", "format_version": 1,
                  "files": [{"path": "../x", "size": 1, "sha256": "0" * 64}]})
     refused(p, "bad path")
+
+
+def test_names_windows_would_change_are_not_restored():
+    for rel in ("routes/NUL", "routes/con.json", "workouts/COM1.zwo", "routes/lpt9", "routes/abc.json.", "routes/abc.json "):
+        assert not backup.allowed(rel), rel
+    assert backup.allowed("routes/abc123def0.json") and backup.allowed("routes/console.json")
 
 
 def test_paths_outside_the_list_are_never_written(homes, tmp_path):
@@ -340,7 +362,7 @@ def test_wrong_format_version_and_not_a_backup(tmp_path):
     with zipfile.ZipFile(tmp_path / "n.zip", "w") as zf:
         zf.writestr("x.txt", "x")
     refused(tmp_path / "n.zip", "no manifest")
-    (tmp_path / "t.zip").write_text("not a zip")
+    (tmp_path / "t.zip").write_text("not a zip", encoding="utf-8")
     refused(tmp_path / "t.zip", "not a .zip")
 
 
@@ -355,7 +377,7 @@ def test_auto_backup_weekly_and_keeps_n(homes, tmp_path):
     assert backup.auto_backup(folder, 2, home=a, now=t0 + 3600) is None       # not due yet
     for i in range(1, 4):
         assert backup.auto_backup(folder, 2, home=a, now=t0 + i * backup.AUTO_EVERY_S + 10)
-    (folder / "mine.zip").write_text("not ours")
+    (folder / "mine.zip").write_text("not ours", encoding="utf-8")
     backup.auto_backup(folder, 2, home=a, now=t0 + 9 * backup.AUTO_EVERY_S)
     ours = sorted(p.name for p in folder.iterdir() if backup.AUTO_NAME.match(p.name))
     assert len(ours) == 2 and (folder / "mine.zip").exists()
@@ -457,7 +479,7 @@ def test_cli_backup_and_restore(homes, tmp_path, monkeypatch, capsys):
     cli.main(["restore", str(z), "--yes"])
     assert "restored:" in capsys.readouterr().out
     assert (b / "routes" / "abc123def0.json").exists()
-    (tmp_path / "bad.zip").write_text("x")
+    (tmp_path / "bad.zip").write_text("x", encoding="utf-8")
     with pytest.raises(SystemExit, match="not a .zip"):
         cli.main(["restore", str(tmp_path / "bad.zip"), "--yes"])
     cli.main(["restore", str(z), "--mode", "replace", "--yes"])

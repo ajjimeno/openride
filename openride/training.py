@@ -203,7 +203,7 @@ class TrainingIndex:
 
     def _load(self) -> bool:
         try:
-            d = json.loads(self.path.read_text())
+            d = json.loads(self.path.read_text(encoding="utf-8"))
             if d.get("version") != INDEX_VERSION or d.get("durations") != CURVE_DURATIONS:
                 return False
             self.rides = d["rides"]
@@ -214,7 +214,7 @@ class TrainingIndex:
     def _save(self) -> None:
         tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}-{threading.get_ident()}.part")
         tmp.write_text(json.dumps({"version": INDEX_VERSION, "durations": CURVE_DURATIONS, "rides": self.rides},
-                                  separators=(",", ":")))
+                                  separators=(",", ":")), encoding="utf-8")
         tmp.replace(self.path)
 
     def update(self) -> list[dict]:
@@ -240,7 +240,7 @@ class TrainingIndex:
             if r is not None and r.get("key") == key:
                 continue
             try:
-                rec = ride_record(aid, json.loads(p.read_text()))
+                rec = ride_record(aid, json.loads(p.read_text(encoding="utf-8")))
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 rec = None          # unreadable (or mid-write): remembered so it isn't re-read each time
             self.rides[aid] = {"key": key, **(rec or {"id": aid, "bad": True})}
@@ -404,14 +404,14 @@ class FtpHistory:
     def __init__(self, path: Optional[Path] = None):
         self.path = path or training_dir() / "ftp.json"
         try:
-            d = json.loads(self.path.read_text())
+            d = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             d = {}
         self.changes: list[dict] = d.get("changes", []) if isinstance(d, dict) else []
         self.dismissed: Optional[int] = d.get("dismissed") if isinstance(d, dict) else None
 
     def save(self) -> None:
-        self.path.write_text(json.dumps({"changes": self.changes, "dismissed": self.dismissed}, indent=1))
+        self.path.write_text(json.dumps({"changes": self.changes, "dismissed": self.dismissed}, indent=1), encoding="utf-8")
 
     def accept(self, old: int, new: int, method: str = "", rides: Optional[list] = None, today: Optional[date] = None) -> dict:
         ch = {"date": (today or date.today()).isoformat(), "at": time.time(), "from": old, "to": new,

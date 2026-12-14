@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import smtplib
 import ssl
+import unicodedata
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
@@ -23,6 +24,13 @@ def _is_local(host: str) -> bool:
         return False
 
 
+def _unsafe(value: str) -> bool:
+    """A CR, LF, NUL or other control character: in a header or an SMTP command it could start
+    a new header (Bcc:) or command. Refused on every Python version, whatever the email package
+    and smtplib of that version check themselves."""
+    return any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in str(value))
+
+
 @dataclass
 class SmtpMailer:
     """Any SMTP server: a provider's relay, or a local test inbox such as Mailpit."""
@@ -34,6 +42,9 @@ class SmtpMailer:
     tls: str = "auto"           # auto | starttls | ssl | none
 
     def __post_init__(self):
+        for name in ("host", "sender", "user"):
+            if _unsafe(getattr(self, name)):
+                raise MailError(f"the mail {name} holds a line break or another control character")
         if self.tls == "auto":
             self.tls = "none" if _is_local(self.host) else ("ssl" if self.port == 465 else "starttls")
         if self.tls not in ("starttls", "ssl", "none"):
@@ -43,6 +54,8 @@ class SmtpMailer:
             raise MailError(f"refusing to send mail to {self.host} without encryption: use starttls or ssl")
 
     def send(self, to: str, subject: str, text: str) -> None:
+        if _unsafe(to) or _unsafe(subject):
+            raise MailError("refusing to send mail whose recipient or subject holds a line break")
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = self.sender, to, subject
         # Our own name comes from the sender's domain: asking the system for it can stall for

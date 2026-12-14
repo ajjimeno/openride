@@ -180,7 +180,7 @@ def test_store_round_trip_list_and_results(tmp_path):
     assert store.results(done.id) is None
     store.save_results(done.id, {"event_id": done.id, "overall": []})
     assert store.results(done.id)["event_id"] == done.id
-    (tmp_path / "events" / "0123456789ab.json").write_text("{broken")
+    (tmp_path / "events" / "0123456789ab.json").write_text("{broken", encoding="utf-8")
     assert len(store.list(now=NOW)) == 3                  # damaged files are skipped
     for bad in ("../x", "ABC", "0123456789ab"):
         with pytest.raises(KeyError):

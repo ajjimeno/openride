@@ -30,8 +30,8 @@ def run_node(tmp_path, script: str):
     shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")
     en = (WEB / "locales" / "en.json").read_text(encoding="utf-8")
     (tmp_path / "t.mjs").write_text(f"import {{ _install }} from './i18n.js';\n_install({{ en: {en} }}, 'en');\n"
-                                    "const R = await import('./race.mjs');\n" + script)
-    r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60)
+                                    "const R = await import('./race.mjs');\n" + script, encoding="utf-8")
+    r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
@@ -40,7 +40,7 @@ def run_node(tmp_path, script: str):
 @pytest.mark.parametrize("name", ["app.js", "world.js", "rider.js", "race.js", "street.js", "sound.js"])
 def test_web_module_parses(tmp_path, name):
     shutil.copy(WEB / name, tmp_path / (name[:-3] + ".mjs"))
-    r = subprocess.run([NODE, "--check", str(tmp_path / (name[:-3] + ".mjs"))], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([NODE, "--check", str(tmp_path / (name[:-3] + ".mjs"))], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
 
 
@@ -156,9 +156,9 @@ def test_pure_helpers(tmp_path):
 
 def test_race_elements_exist_in_the_page():
     """Every element race.js (and app.js's race hooks) look up is in index.html or made by race.js."""
-    html = (WEB / "index.html").read_text()
+    html = (WEB / "index.html").read_text(encoding="utf-8")
     page_ids = set(re.findall(r'id="([\w-]+)"', html))
-    js = (WEB / "race.js").read_text()
+    js = (WEB / "race.js").read_text(encoding="utf-8")
     made = set(re.findall(r'id="([\w-]+)"', js))
     used = set(re.findall(r"\$\('#([\w-]+)", js))
     missing = used - page_ids - made
@@ -167,7 +167,7 @@ def test_race_elements_exist_in_the_page():
                    "race-leave", "race-spec", "race-count", "race-server"):
         assert needed in page_ids, needed
     assert 'data-tab="events"' in html
-    assert "import { initRace } from './race.js'" in (WEB / "app.js").read_text()
+    assert "import { initRace } from './race.js'" in (WEB / "app.js").read_text(encoding="utf-8")
 
 
 def test_race_js_served(tmp_path, monkeypatch):

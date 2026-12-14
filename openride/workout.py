@@ -242,7 +242,7 @@ class WorkoutStore:
         p = self._path(wid)
         if not p.exists():
             raise KeyError(wid)
-        return _with_derived(json.loads(p.read_text()))
+        return _with_derived(json.loads(p.read_text(encoding="utf-8")))
 
     def delete(self, wid: str) -> None:
         if wid.startswith("builtin-"):
@@ -256,7 +256,7 @@ class WorkoutStore:
         user = []
         for p in sorted(self.dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
             try:
-                user.append(_with_derived(json.loads(p.read_text())))
+                user.append(_with_derived(json.loads(p.read_text(encoding="utf-8"))))
             except ValueError:
                 continue
         return user + self._builtin()

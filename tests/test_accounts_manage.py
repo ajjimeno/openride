@@ -106,7 +106,13 @@ def test_mail_settings_are_checked(tmp_path):
         assert "pw" not in re.findall(r'name="password"[^>]*value="([^"]*)"', html)
         for bad, field in ((dict(port="0"), "port"), (dict(port="x"), "port"), (dict(host="bad host!"), "host"),
                            (dict(tls="plain"), "tls"), (dict(sender="nobody"), "sender"),
-                           (dict(sender="a <x@example.org>\r\nBcc: y@example.org"), "")):
+                           (dict(sender="a <x@example.org>\r\nBcc: y@example.org"), ""),
+                           (dict(sender="a <x@example.org>\rBcc: y@example.org"), ""),
+                           (dict(sender="a <x@example.org> Bcc: y@example.org"), ""),
+                           (dict(sender="a <x@example.org>, y@example.org"), ""),
+                           (dict(host="smtp.example.org\r\nRCPT TO:<y@example.org>"), ""),
+                           (dict(user="me\r\nRCPT TO:<y@example.org>"), ""),
+                           (dict(user="me\x00"), "")):
             r = await mail_post(e, "save", **{**MAIL, **bad}, password="pw")
             assert r.status == 400, bad
         assert e.acc.store.settings("mail.") == {}
@@ -114,6 +120,28 @@ def test_mail_settings_are_checked(tmp_path):
         r = await mail_post(e, "save", **{**MAIL, "host": "127.0.0.1", "port": "2525", "tls": "none"})
         assert r.status == 303 and e.acc.mail_settings()["port"] == (2525, "saved")
     admin_run(test, tmp_path)
+
+
+def test_mail_headers_refuse_line_breaks_on_every_python():
+    """Header injection is refused by our own checks, not only by newer Pythons' email package."""
+    from openride.accounts.app import sender_ok
+    from openride.accounts.mail import MailError, SmtpMailer
+    assert sender_ok("openride <no-reply@example.org>") and sender_ok("no-reply@example.org")
+    assert sender_ok('"Open, Ride" <no-reply@example.org>')
+    for bad in ("a <x@example.org>\r\nBcc: y@example.org", "a <x@example.org>\rBcc: y@example.org",
+                "a <x@example.org>\nBcc: y@example.org", "a <x@example.org> Bcc: y@example.org",
+                "a <x@example.org>, y@example.org", "x@example.org y@example.org", "nobody", "",
+                "a <x@example.org>\u2028Bcc: y@example.org", "a\x00 <x@example.org>"):
+        assert not sender_ok(bad), bad
+    for kw in (dict(sender="a <x@example.org>\r\nBcc: y@example.org"), dict(host="127.0.0.1\r\nQUIT"),
+               dict(user="me\nRCPT TO:<y@example.org>")):
+        with pytest.raises(MailError):
+            SmtpMailer(**kw)
+    m = SmtpMailer()
+    for to, subject in (("x@example.org\r\nBcc: y@example.org", "hi"), ("x@example.org", "hi\r\nBcc: y@example.org"),
+                        ("x@example.org", "hi\rBcc: y@example.org")):
+        with pytest.raises(MailError):
+            m.send(to, subject, "text")
 
 
 def test_environment_seeds_and_saved_settings_win(tmp_path):

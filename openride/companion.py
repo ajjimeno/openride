@@ -107,7 +107,7 @@ class Companion:
     def _load(self) -> dict:
         d = {"enabled": False, "port": DEFAULT_PORT, "devices": []}
         try:
-            raw = json.loads(self.path.read_text())
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 d["enabled"] = bool(raw.get("enabled"))
                 port = raw.get("port")
@@ -121,7 +121,7 @@ class Companion:
 
     def _save(self) -> None:
         tmp = self.path.with_suffix(".json.part")
-        tmp.write_text(json.dumps(self.data, indent=2))
+        tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
         try:
             os.chmod(tmp, 0o600)
         except OSError:

@@ -47,7 +47,7 @@ class AntStick:
         self.state = "off"        # off | ready | absent | error | unavailable
         self.message = ""
         self.users: list[AntDevice] = []
-        self.channels: dict[int, object] = {}    # channel number -> AntDevice or _ScanChannel
+        self.channels: dict[int, object] = {}    # channel number -> AntDevice, _ScanChannel or _CLOSING
         self.on_change: Callable[[], None] = lambda: None
         self._scans = 0
         self._task: Optional[asyncio.Task] = None
@@ -56,6 +56,7 @@ class AntStick:
         self._loop_thread = 0
         self._open_lock: Optional[asyncio.Lock] = None
         self._send_lock: Optional[asyncio.Lock] = None
+        self._stopping: Optional[asyncio.Future] = None     # node.stop() running in a thread
 
     # ------------------------------------------------------------ status --
     def status(self) -> dict:
@@ -149,7 +150,16 @@ class AntStick:
             node = None
             try:
                 node = self.node_factory()
-                await asyncio.to_thread(node.start, self._on_data, self._on_event, self._on_lost)
+                starting = asyncio.ensure_future(asyncio.to_thread(node.start, self._on_data, self._on_event,
+                                                                   self._on_lost))
+                try:
+                    await asyncio.shield(starting)
+                except asyncio.CancelledError:
+                    # closed while the stick was opening: the thread still opens it, so close
+                    # it again once it has, rather than leave it held with nobody using it
+                    starting.add_done_callback(lambda f, n=node: f.cancelled() or f.exception() is not None
+                                               or self._stop_later(n))
+                    raise
             except AntUnavailable as e:
                 self._set("unavailable", str(e))
             except AntNoStick as e:
@@ -166,31 +176,39 @@ class AntStick:
                 return True
             return False
 
+    def _stop_later(self, node: AntNode) -> asyncio.Future:
+        """Stop ``node`` in a thread; ``close`` waits for it even if the loop is cancelled meanwhile."""
+        self._stopping = asyncio.ensure_future(asyncio.to_thread(node.stop))
+        return self._stopping
+
     async def _close_node(self) -> None:
         node, self.node = self.node, None
         self.channels.clear()
         if node is not None:
-            await asyncio.to_thread(node.stop)
+            await asyncio.shield(self._stop_later(node))
         self._set("off")
 
     async def _run(self) -> None:
         try:
-            while self.users or self._scans:
-                if self.node is None and not await self._open():
+            while True:
+                while self.users or self._scans:
+                    if self.node is None and not await self._open():
+                        for u in self.users:
+                            u.stick_error(self.message)
+                        # no library: retrying won't help until openride restarts
+                        await self._sleep(60.0 if self.state == "unavailable" else self.RETRY_S)
+                        continue
+                    for u in list(self.users):
+                        if u.channel is None and u in self.users:
+                            await self._assign(u)
+                    now = time.monotonic()
                     for u in self.users:
-                        u.stick_error(self.message)
-                    # no library: retrying won't help until openride restarts
-                    await self._sleep(60.0 if self.state == "unavailable" else self.RETRY_S)
-                    continue
-                for u in list(self.users):
-                    if u.channel is None and u in self.users:
-                        await self._assign(u)
-                now = time.monotonic()
-                for u in self.users:
-                    u.watchdog(now)
-                await self._sleep(1.0)
-            if self.node is not None:
-                await self._close_node()   # nothing paired: free the stick for other programs
+                        u.watchdog(now)
+                    await self._sleep(1.0)
+                if self.node is not None:
+                    await self._close_node()   # nothing paired: free the stick for other programs
+                if not (self.users or self._scans):
+                    break                      # else a device came while the stick was closing
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -232,13 +250,22 @@ class AntStick:
             self.users.remove(u)
         ch, u.channel = u.channel, None
         if ch is not None and self.channels.get(ch) is u:
-            del self.channels[ch]
-            if self.node is not None:
-                try:
-                    await asyncio.to_thread(self.node.close_channel, ch)
-                except Exception:
-                    pass
+            await self._close_channel(ch)
         self._poke()
+
+    async def _close_channel(self, ch: int) -> None:
+        """Close one of our channels. It stays taken until the stick has closed it: given to
+        another device meanwhile, the open would fail, or the stick's "closed" event for the
+        old one would be taken for the new one (which is then closed and reopened for ever)."""
+        self.channels[ch] = _CLOSING
+        try:
+            if self.node is not None:
+                await asyncio.to_thread(self.node.close_channel, ch)
+        except Exception:
+            pass
+        finally:
+            if self.channels.get(ch) is _CLOSING:
+                del self.channels[ch]
 
     async def send(self, ch: int, payload: bytes, tries: int = 2) -> bool:
         """Send an acknowledged message on `ch`; True once the device acknowledged it."""
@@ -267,6 +294,14 @@ class AntStick:
             self._task = None
         if self.node is not None:
             await self._close_node()
+        # the loop may have been stopping the stick when it was cancelled: it is released
+        # once close returns, so another program (or the next start) can have it
+        stopping, self._stopping = self._stopping, None
+        if stopping is not None:
+            try:
+                await stopping
+            except Exception:
+                log.exception("ANT+ stick failed to close")
 
     # -------------------------------------------------------------- scan --
     async def scan(self, timeout: float = 8.0) -> tuple[list[dict], str]:
@@ -301,12 +336,7 @@ class AntStick:
         finally:
             for ch in scans:
                 if isinstance(self.channels.get(ch), _ScanChannel):
-                    del self.channels[ch]
-                    if self.node is not None:
-                        try:
-                            await asyncio.to_thread(self.node.close_channel, ch)
-                        except Exception:
-                            pass
+                    await self._close_channel(ch)
             self._scans -= 1
             self._poke()
         msg = "" if scans or found else "all ANT+ channels are in use"
@@ -318,6 +348,16 @@ def _entry(profile: str, number: int) -> dict:
     kinds = {"fec": ["trainer"], "pwr": ["power"], "hr": ["hr"]}.get(profile, ["cadence"])
     return {"address": A.address(profile, number), "name": f"{label} {number}", "rssi": None,
             "kinds": kinds, "ant": True, "profile": profile, "device_number": number}
+
+
+class _Closing:
+    """In AntStick.channels: a channel we are closing (what it still hears is dropped)."""
+
+    def on_page(self, payload: bytes, ext: Optional[tuple]) -> None:
+        pass
+
+
+_CLOSING = _Closing()
 
 
 class _ScanChannel:

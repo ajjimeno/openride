@@ -277,7 +277,7 @@ def cmd_activities(a) -> None:
     if not files:
         print("No activities yet.")
     for p in files:
-        s = json.loads(p.read_text())["summary"]
+        s = json.loads(p.read_text(encoding="utf-8"))["summary"]
         print(f"  {s['id']}  {s['distance_m'] / 1000:6.1f} km  {_fmt_time(s['elapsed_s'])}  "
               f"{s['avg_power']:4d} W avg  {s['avg_hr']:3d} bpm  {s['route_name']}")
     print(f"\nFiles (TCX for Strava/intervals.icu): {d}")
@@ -449,6 +449,14 @@ def cmd_restore(a) -> None:
 
 
 def main(argv=None) -> None:
+    # A Windows console or pipe may use a code page (cp1252) that has no letter for a route or
+    # workout name in another script: print a stand-in for it rather than fail the command.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except (ValueError, OSError):
+                pass
     p = argparse.ArgumentParser(prog="openride", description="Source-available indoor cycling on any GPX route (PolyForm Noncommercial).")
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("-v", "--verbose", action="store_true")

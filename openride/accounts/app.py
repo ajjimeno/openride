@@ -337,8 +337,14 @@ _HOST = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za
 def parse_mail_form(form) -> tuple[dict, dict]:
     """The mail server's settings from the admin form (all but the password), and what is wrong
     with them. SmtpMailer checks the combination (encryption off a local machine) after."""
-    values = {k: " ".join(str(form.get(k, "")).split()) for k in ("host", "port", "tls", "user", "sender")}
+    raw = {k: str(form.get(k, "")) for k in ("host", "port", "tls", "user", "sender")}
+    values = {k: v.strip() for k, v in raw.items()}
     errors = {}
+    for k, v in raw.items():
+        # These end up in mail headers and SMTP commands: a CR or LF there could add headers
+        # (Bcc:) or commands. Checked here on every Python version, not left to the email package.
+        if _has_control(v):
+            errors[k] = tr(f"accounts.mail_form.bad_{k}")
     values["host"] = values["host"].strip("[]")
     if not values["host"] or len(values["host"]) > 253 or not _HOST.match(values["host"]):
         errors["host"] = tr("accounts.mail_form.bad_host")
@@ -351,10 +357,33 @@ def parse_mail_form(form) -> tuple[dict, dict]:
         errors["tls"] = tr("accounts.mail_form.bad_tls")
     if len(values["user"]) > 254:
         errors["user"] = tr("accounts.mail_form.bad_user")
-    name, addr = parseaddr(values["sender"])
-    if not clean_email(addr) or len(values["sender"]) > 254 or any(ch in values["sender"] for ch in "\r\n\0"):
+    if not sender_ok(values["sender"]):
         errors["sender"] = tr("accounts.mail_form.bad_sender")
     return values, errors
+
+
+def _has_control(s: str) -> bool:
+    """Any control or format character (CR, LF, NUL, tab, the Unicode line separators...)."""
+    return any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in s)
+
+
+# "address" or "Display Name <address>", nothing before or after
+_SENDER = re.compile(r'^(?:[^<>"]*|"[^"\\]*")[ ]*<([^<>\s]+)>$|^([^<>\s]+)$')
+
+
+def sender_ok(sender: str) -> bool:
+    """A From value that is exactly one address, optionally with a display name, and nothing
+    else: no second address, no header smuggled after it, no control characters."""
+    if not isinstance(sender, str) or not sender or len(sender) > 254 or _has_control(sender):
+        return False
+    m = _SENDER.match(sender)
+    if not m:
+        return False
+    addr = m.group(1) or m.group(2)
+    if not clean_email(addr):
+        return False
+    name, parsed = parseaddr(sender)
+    return parsed.lower() == addr.lower()
 
 
 def app_id(user) -> str:

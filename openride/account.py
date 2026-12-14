@@ -55,7 +55,7 @@ def _path():
 def load() -> Optional[dict]:
     """{"url", "token", "id", "name", "expires_at"} or None."""
     try:
-        d = json.loads(_path().read_text())
+        d = json.loads(_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(d, dict) or not TOKEN.match(str(d.get("token") or "")) or not ACCOUNT_ID.match(str(d.get("id") or "")):

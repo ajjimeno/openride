@@ -61,14 +61,14 @@ def test_json_store_save_get_list(tmp_path):
     s.save(prof(name="Ann Two"))                                   # replace by id
     assert JsonProfileStore(path).get("r1").name == "Ann Two"     # persisted
     # a damaged entry is skipped, and kept through saves
-    doc = json.loads(path.read_text())
+    doc = json.loads(path.read_text(encoding="utf-8"))
     doc["profiles"].append({"id": "bad id"})
-    path.write_text(json.dumps(doc))
+    path.write_text(json.dumps(doc), encoding="utf-8")
     s2 = JsonProfileStore(path)
     assert len(s2.list()) == 3
     s2.save(prof(id="r2"))
-    assert {"id": "bad id"} in json.loads(path.read_text())["profiles"]
-    path.write_text("not json")
+    assert {"id": "bad id"} in json.loads(path.read_text(encoding="utf-8"))["profiles"]
+    path.write_text("not json", encoding="utf-8")
     assert JsonProfileStore(path).list() == []
 
 

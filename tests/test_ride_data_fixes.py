@@ -41,18 +41,18 @@ def test_settings_reject_values_that_break_the_ride(field, value):
 def test_settings_load_skips_bad_values_and_keeps_the_rest(home):
     (home / "settings.json").write_text(json.dumps(
         {"ftp_w": None, "rider_weight_kg": "abc", "strava_client_secret": "keepme",
-         "trainer_address": "AA:BB", "tile_sources": 5}))
+         "trainer_address": "AA:BB", "tile_sources": 5}), encoding="utf-8")
     s = Settings.load()
     assert s.ftp_w == 200 and s.rider_weight_kg == 75.0
     assert s.strava_client_secret == "keepme" and s.trainer_address == "AA:BB"
     assert isinstance(s.tile_sources, dict) and "elevation" in s.tile_sources
     s.save()
-    assert json.loads((home / "settings.json").read_text())["strava_client_secret"] == "keepme"
+    assert json.loads((home / "settings.json").read_text(encoding="utf-8"))["strava_client_secret"] == "keepme"
     assert not list(home.glob("*.part"))
 
 
 def test_settings_load_survives_a_non_object_file(home):
-    (home / "settings.json").write_text("[1, 2]")
+    (home / "settings.json").write_text("[1, 2]", encoding="utf-8")
     assert Settings.load().ftp_w == 200
 
 
@@ -110,7 +110,7 @@ def test_a_failing_summary_still_saves_the_samples(tmp_path, monkeypatch):
     monkeypatch.setattr(sess, "snapshot", boom)
     aid = asyncio.run(sess.stop())
     assert aid and sess.state == "finished" and finished == [sess]
-    doc = json.loads((tmp_path / f"{aid}.json").read_text())
+    doc = json.loads((tmp_path / f"{aid}.json").read_text(encoding="utf-8"))
     assert doc["summary"]["partial_summary"] and doc["summary"]["id"] == aid
     assert len(doc["samples"]) == len(sess.samples) > 5
     assert (tmp_path / f"{aid}.tcx").exists()
@@ -385,7 +385,7 @@ def test_concurrent_index_updates_dont_collide(tmp_path):
     errors = []
     for rnd in range(10):
         (acts / f"20261201-0800{rnd:02d}.json").write_text(json.dumps({"summary": {"start": 1.7e9}, "samples": [
-            {"el": float(i), "power": 200} for i in range(300)]}))
+            {"el": float(i), "power": 200} for i in range(300)]}), encoding="utf-8")
 
         def run():
             try:
@@ -429,9 +429,9 @@ def test_one_bad_zwo_doesnt_stop_the_folder_import(tmp_path, monkeypatch):
     folder = tmp_path / "zwift"
     folder.mkdir()
     (folder / "a-bad.zwo").write_text('<workout_file><name>bad</name><workout>'
-                                      '<SteadyState Duration="inf" Power="0.7"/></workout></workout_file>')
+                                      '<SteadyState Duration="inf" Power="0.7"/></workout></workout_file>', encoding="utf-8")
     (folder / "b-good.zwo").write_text('<workout_file><name>good</name><sportType>bike</sportType><workout>'
-                                       '<SteadyState Duration="600" Power="0.7"/></workout></workout_file>')
+                                       '<SteadyState Duration="600" Power="0.7"/></workout></workout_file>', encoding="utf-8")
     store = WorkoutStore(tmp_path / "workouts")
     (tmp_path / "workouts").mkdir(exist_ok=True)
     res = dict(import_zwift_folder(store, folder))

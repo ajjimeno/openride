@@ -81,13 +81,23 @@ def _home(home: Optional[Path]) -> Path:
 def allowed(rel: str, secrets: bool = True) -> bool:
     """May ``rel`` (a home-relative POSIX path) be written by a restore?"""
     parts = rel.split("/")
-    if not parts or any(not _PART.match(p) or p in (".", "..") for p in parts):
+    if not parts or any(not _PART.match(p) or p in (".", "..") or _windows_unsafe(p) for p in parts):
         return False
     if rel in USER_FILES or (secrets and rel in SECRET_FILES):
         return True
     if parts[0] in USER_DIRS and len(parts) >= 2:
         return parts[0] == "models" or len(parts) == 2     # models may have texture folders
     return False
+
+
+_WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+                    *(f"{d}{n}" for d in ("COM", "LPT") for n in "123456789")}
+
+
+def _windows_unsafe(part: str) -> bool:
+    """A name Windows would treat as a device (NUL, COM1.json) or silently change (a trailing
+    dot or space), so the file written would not be the one the backup meant."""
+    return part.endswith((".", " ")) or part.split(".")[0].rstrip(" ").upper() in _WINDOWS_DEVICES
 
 
 def _kind(rel: str) -> str:
@@ -120,7 +130,7 @@ def collect(home: Optional[Path] = None, include_secrets: bool = False) -> list[
 
 def _settings_bytes(path: Path, include_secrets: bool) -> bytes:
     try:
-        d = json.loads(path.read_text())
+        d = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
     if not isinstance(d, dict):
@@ -210,10 +220,15 @@ def default_name(now: Optional[float] = None) -> str:
 # --------------------------------------------------------------- checking --
 
 def _bad_name(name: str) -> Optional[str]:
+    """Why a name in a backup (a zip entry or a manifest path) is refused, or None. The same on
+    every OS: a Windows path (C:\\x, \\\\server\\share, ..\\x) is refused on a Mac too, and
+    Python's zipfile on Windows turning backslashes into slashes still ends up refused."""
     if not name or "\\" in name or "\x00" in name:
         return "a bad file name"
     if name.startswith("/") or re.match(r"^[A-Za-z]:", name):
         return "an absolute path"
+    if ":" in name:                       # C:x, or an NTFS stream (x.json:hidden)
+        return "a bad file name"
     parts = PurePosixPath(name).parts
     if any(p in ("..", ".") for p in name.split("/")) or not parts:
         return "a path that leaves its folder"
@@ -423,13 +438,13 @@ def _extract(zf: zipfile.ZipFile, e: dict, dest: Path) -> None:
 def _write_json(dest: Path, data) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".part")
-    tmp.write_text(json.dumps(data, indent=1))
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
     os.replace(tmp, dest)
 
 
 def _load_json(p: Path):
     try:
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 

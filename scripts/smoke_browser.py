@@ -284,7 +284,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
     # OPENRIDE_KEEP_AWAKE=off: the smoke never keeps this computer awake (no caffeinate)
     env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"), OPENRIDE_COMPANION_BIND="127.0.0.1", OPENRIDE_KEEP_AWAKE="off")
     (workdir / "home").mkdir(parents=True, exist_ok=True)       # the phone companion on a free port
-    (workdir / "home" / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}))
+    (workdir / "home" / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}), encoding="utf-8")
     # Log to a file, not a pipe: an unread pipe fills after ~64 KB of access-log lines and then
     # blocks the server's next log write, freezing the whole server mid-test.
     logf = open(workdir / "server.log", "w+", encoding="utf-8")
@@ -1180,7 +1180,7 @@ async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: 
     # a second openride with an empty data folder
     home2 = workdir / "home2"
     home2.mkdir()
-    (home2 / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}))
+    (home2 / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}), encoding="utf-8")
     port = free_port()
     logf = open(workdir / "server2.log", "w+", encoding="utf-8")
     srv = _spawn([sys.executable, "-m", "openride", "serve", "--sim", "--no-browser", "--port", str(port)],

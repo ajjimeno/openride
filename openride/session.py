@@ -695,11 +695,11 @@ class RideSession:
         doc = {"summary": summary, "intervals": intervals, "samples": self.samples,
                "workout": self.workout.data if self.workout else None}
         tmp = base.with_suffix(".json.part")
-        tmp.write_text(json.dumps(doc, separators=(",", ":")))
+        tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         tmp.replace(base.with_suffix(".json"))
         self.activity_id = aid
         base.with_suffix(".tcx").write_text(to_tcx(self.samples, self.route.name, intervals,
-                                                   self.workout.name if self.workout else ""))
+                                                   self.workout.name if self.workout else ""), encoding="utf-8")
         return self.activity_id
 
 
@@ -707,12 +707,12 @@ def update_race_summary(activities_dir: Path, activity_id: str, race: dict) -> b
     """Rewrite a saved ride's "race" block (the final results arrive after the ride)."""
     p = activities_dir / f"{activity_id}.json"
     try:
-        doc = json.loads(p.read_text())
+        doc = json.loads(p.read_text(encoding="utf-8"))
         doc["summary"]["race"] = race
     except (OSError, ValueError, KeyError, TypeError):
         return False
     tmp = p.with_suffix(".json.part")
-    tmp.write_text(json.dumps(doc, separators=(",", ":")))
+    tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
     tmp.replace(p)
     return True
 
