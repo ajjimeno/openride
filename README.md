@@ -42,8 +42,18 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   the workout sets the length), 2 to 5 laps, or *Until I stop*. The HUD shows "Lap 2/3", the
   ride ends and is saved at the finish, every repeat of a climb is timed (the best counts) and
   its milestones show again, and the summary records the laps ridden.
+- **Climb signs**: on every categorised climb, a roadside plate every km (every mile in
+  imperial units) with the distance to the top and the grade of the next km, banded green,
+  blue, red or black like the signs on the French and Spanish cols; at the top a summit sign
+  with the climb's name and altitude, and a chequered "KOM" line painted across the road.
+  They follow out-and-backs and repeats (on the way down you see their backs).
+- **Braking for bends**: on descents the rider brakes before tight bends to a speed it can
+  corner at (0.45 g sideways: a 20 m hairpin at about 33 km/h) instead of flying through
+  them; distance, recorded speed and pacers follow, power and the trainer don't change. The
+  rider leans into bends, the chase camera banks a little, and the hands go to the drops
+  when braking. Off in the Rider tab for free speed; races always ride free speed.
 - **Ride sounds**: wind that grows with speed, tyre hum, the freewheel buzzing when you coast,
-  a click on every gear change. All synthesised in the browser; `M` or the Sound button mutes.
+  a soft brake hiss when braking for a bend, a click on every gear change. All synthesised in the browser; `M` or the Sound button mutes.
 - **Road surface**: gravel and cobbles (from OpenStreetMap) roll slower, on screen and on the
   trainer. Not in races: there everyone rolls on the same tyres and tarmac.
 - **Street-level photos** (optional): Mapillary or Google Street View pictures that follow your

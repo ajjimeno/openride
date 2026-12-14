@@ -431,7 +431,9 @@ class Pacer:
         else:
             ctx = {**ctx, "pos": pos, "end_d": end_d if end_d is not None else self.distance + 10000.0, "dt": dt}
             self.power = self.target_power(pos.grade, ctx) * ease
-            self.speed = self.bike.step(self.speed, self.power, pos.grade, dt, pos.ele)
+            v = self.bike.step(self.speed, self.power, pos.grade, dt, pos.ele)
+            cap = ctx.get("speed_cap")
+            self.speed = cap(self.speed, v, self.distance, dt) if cap else v   # braking for bends
             self.clock += dt
         # never more than wait_s ahead: hold your speed there
         if self.spec.mode == "wait" and lead_m > 0 and lead_s >= self.spec.wait_s:
@@ -493,10 +495,13 @@ class PacerGroup:
                 p.scale = max(0.5, min(1.5, round(p.scale + delta, 2)))
 
     def tick(self, dt: float, rider_d: float, rider_speed: float, elapsed: float,
-             crr_at: Optional[Callable] = None, workout_w: Optional[float] = None) -> None:
+             crr_at: Optional[Callable] = None, workout_w: Optional[float] = None,
+             speed_cap: Optional[Callable] = None) -> None:
+        """speed_cap(v before, v from the physics, distance, dt): the rider's braking for
+        bends (session.corner_cap), so pacers slow for the same hairpins."""
         self.rider.add(elapsed, rider_d)
         ctx = {"rider_d": rider_d, "rider_speed": rider_speed, "elapsed": elapsed, "end_d": self.end_d,
-               "crr_at": crr_at, "workout_w": workout_w}
+               "crr_at": crr_at, "workout_w": workout_w, "speed_cap": speed_cap}
         for p in self.pacers:
             p.step(dt, self.route, ctx)
 

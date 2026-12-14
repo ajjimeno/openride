@@ -111,7 +111,8 @@
       "auto_pause_s": "Pausa automática tras estar parado (s)",
       "dropout_warn_s": "Avisar si un sensor no envía nada durante (s)",
       "climb_milestones": "Hitos en las subidas categorizadas (cada 10 % o 25 % y la cima)",
-      "climb_milestones_every": "Un hito cada"
+      "climb_milestones_every": "Un hito cada",
+      "corner_braking": "Frenar en las curvas al bajar: reducir antes de las curvas cerradas (nunca en carreras)"
     },
     "option": {
       "virtual_shifting": {
@@ -2133,5 +2134,12 @@
         "other": "{n} pies"
       }
     }
+  },
+  "climb_signs": {
+    "km": "{n} {unit} · {grade} %",
+    "to_top": "a la cima",
+    "summit": "Cima",
+    "climb_n": "Subida {n}",
+    "road_paint": "GPM"
   }
 }

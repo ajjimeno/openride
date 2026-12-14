@@ -7,6 +7,7 @@ import { makeRider, figureGeometry } from './rider.js';
 import { lodPlan, safeColor } from './race.js';
 import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
+import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 
 const R = 6378137;
 const NEAR_Z = 14, NEAR_SEGS = 128, NEAR_IMG_Z = 16;
@@ -25,16 +26,19 @@ export const QUALITY = {
   // budget tablets (Amazon Fire, entry Android): coarser terrain and imagery, few trees,
   // no antialiasing, 30 fps
   tablet: { maxBuildings: 2500, nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0, pixelRatio: 0.85,
-            maxTrees: 500, clouds: false, nearSegs: 64, nearImgZ: 15, antialias: false, maxFps: 30, rider: 'medium' },
-  low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, clouds: false, rider: 'medium' },
-  medium: { nearRadius: 2, farRadius: 2, horizonRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500, clouds: true },
-  high:   { nearRadius: 2, farRadius: 3, horizonRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500, clouds: true },
+            maxTrees: 500, clouds: false, nearSegs: 64, nearImgZ: 15, antialias: false, maxFps: 30, rider: 'medium', signRange: 350, signRes: 0.5 },
+  low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, clouds: false, rider: 'medium', signRange: 500, signRes: 0.5 },
+  medium: { nearRadius: 2, farRadius: 2, horizonRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500, clouds: true, signRange: 900, signRes: 1 },
+  high:   { nearRadius: 2, farRadius: 3, horizonRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500, clouds: true, signRange: 1400, signRes: 1 },
 };
 const ROAD_HALF = 3.2;
 // competitions: instanced figures and name tags at most; how many rider models depends on the
 // graphics quality (lod.js LOD_BANDS full)
 const GROUP_ADD_M = 2000, GROUP_DROP_M = 2200;   // group riders: drawn within / dropped past
 const RACE_MAX = 150, RACE_TAGS = 12, RACE_VIEW_M = 2000;
+const MAX_LEAN = 0.5;          // rad (29°): a little past what 0.45 g of cornering needs (24°)
+const CAMERA_BANK = 0.3;       // the chase camera rolls this fraction of the rider's lean
+const SIGNS_PER_CHUNK = 2;     // climb signs batched per mesh, so far-off ones can be hidden
 const _lodC = new THREE.Vector3(), _lodS = new THREE.Sphere(), _lodM = new THREE.Matrix4();
 
 const merc = (lon, lat) => [R * lon * Math.PI / 180,
@@ -762,6 +766,7 @@ export class World {
     this.tileFails.clear(); this.retryAt = Infinity;
     for (const o of [this.road, this.shoulder, this.startArch, this.finishArch, ...(this.furniture || [])]) if (o) this.dropObject(o);
     this.furniture = [];
+    this.dropClimbSigns(); this.signSpec = null;
     this.road = this.shoulder = this.startArch = this.finishArch = null;
   }
 
@@ -811,6 +816,7 @@ export class World {
     this.scene.add(this.shoulder, this.road);
     this.furniture = this.makeFurniture();
     for (const f of this.furniture) this.scene.add(f);
+    if (this.signSpec) this.setClimbSigns(this.signSpec);     // the road's real width moves them
     this.recarveNear();
   }
 
@@ -1067,6 +1073,137 @@ export class World {
     const dx = a.x - b.x, dz = a.z - b.z, L = Math.hypot(dx, dz) || 1;
     p.x += dz / L * off; p.z += -dx / L * off;
     return p;
+  }
+
+  // ------------------------------------------------------------ climb signs --
+  // The roadside plates of a climb (climb-signs.js signPlan: [{kind, d, ...}] in ride distance).
+  // All plates share one canvas atlas and one material; posts, fronts and backs of a couple of
+  // neighbouring signs are one mesh (one draw call), hidden past the quality's signRange. They
+  // face riders going up: on the way down (out and back) you see their grey backs. The top gets
+  // a chequered line and "KOM" painted across the road.
+  setClimbSigns(signs) {
+    this.dropClimbSigns();
+    this.signSpec = signs && signs.length ? signs : null;
+    if (!this.geo || !this.signSpec) return;
+    const res = this.q.signRes || 1, cw = Math.round(SIGN_CELL.w * res), ch = Math.round(SIGN_CELL.h * res);
+    const cols = 8;
+    let cell = 2;                                     // 0: white (posts), 1: grey (backs)
+    const at = signs.map(s => {
+      const n = s.kind === 'top' ? 2 : 1;
+      if ((cell % cols) + n > cols) cell += cols - (cell % cols);
+      const c = cell; cell += n; return c;
+    });
+    const rows = Math.ceil(cell / cols);
+    const canvas = document.createElement('canvas'); canvas.width = cols * cw; canvas.height = rows * ch;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#ecece6'; g.fillRect(0, 0, cw, ch);
+    g.fillStyle = '#8a8e93'; g.fillRect(cw, 0, cw, ch);
+    signs.forEach((s, i) => drawSign(g, s, (at[i] % cols) * cw, Math.floor(at[i] / cols) * ch, (s.kind === 'top' ? 2 : 1) * cw, ch));
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(4, this.maxAniso);
+    const mat = new THREE.MeshLambertMaterial({ map: tex });
+    const uvOf = (c, n = 1) => {                      // [u0, v0, u1, v1] of a cell, half a pixel in
+      const x = c % cols, y = Math.floor(c / cols), px = 0.5 / canvas.width, py = 0.5 / canvas.height;
+      return [x / cols + px, 1 - (y + 1) / rows + py, (x + n) / cols - px, 1 - y / rows - py];
+    };
+    const side = this.lane > 0 ? 1 : -1;              // the riders' side of the road
+    this.signChunks = [];
+    for (let k = 0; k < signs.length; k += SIGNS_PER_CHUNK) {
+      const pos = [], nor = [], uv = [];
+      const quad = (a, b, c, d, n, [u0, v0, u1, v1]) => {   // a b c d counter-clockwise from the front
+        for (const [p, u, v] of [[a, u0, v0], [b, u1, v0], [c, u1, v1], [a, u0, v0], [c, u1, v1], [d, u0, v1]]) {
+          pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uv.push(u, v);
+        }
+      };
+      const white = uvOf(0), grey = uvOf(1), up = new THREE.Vector3(0, 1, 0);
+      const post = (base, h, r = 0.045) => {
+        for (const [nx, nz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+          const n = new THREE.Vector3(nx, 0, nz), t = new THREE.Vector3(nz, 0, -nx);   // t: to the face's right
+          const a = base.clone().addScaledVector(n, r).addScaledVector(t, -r), b = base.clone().addScaledVector(n, r).addScaledVector(t, r);
+          quad(a, b, b.clone().setY(b.y + h), a.clone().setY(a.y + h), n, white);
+        }
+      };
+      for (let i = k; i < Math.min(signs.length, k + SIGNS_PER_CHUNK); i++) {
+        const s = signs[i], top = s.kind === 'top';
+        const { p, dir } = this.signFrame(s.d);
+        const left = new THREE.Vector3(dir.z, 0, -dir.x), right = left.clone().negate();
+        const base = p.clone().addScaledVector(left, side * (this.geo.halfAt(s.d) + (top ? 2.0 : 1.3)));
+        const w = top ? 1.6 : 0.6, h = top ? 1.0 : 0.75, y0 = top ? 1.3 : 1.15;
+        if (top) for (const o of [-0.65, 0.65]) post(base.clone().addScaledVector(right, o), y0 + h);
+        else post(base, y0 + h);
+        // the front faces riders coming up (normal against the direction of travel), the back is grey
+        const c0 = base.clone().addScaledVector(dir, -0.06).setY(base.y + y0);
+        const a = c0.clone().addScaledVector(right, -w / 2), b = c0.clone().addScaledVector(right, w / 2);
+        quad(a, b, b.clone().setY(b.y + h), a.clone().setY(a.y + h), dir.clone().negate(), uvOf(at[i], top ? 2 : 1));
+        const a2 = a.clone().addScaledVector(dir, 0.03), b2 = b.clone().addScaledVector(dir, 0.03);
+        quad(b2, a2, a2.clone().setY(a2.y + h), b2.clone().setY(b2.y + h), dir, grey);
+      }
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geom.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      geom.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geom.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.castShadow = this.q.shadows > 0;
+      mesh.userData.climbSigns = signs.slice(k, k + SIGNS_PER_CHUNK);
+      this.scene.add(mesh); this.signChunks.push(mesh);
+    }
+    // the top: a chequered line and "KOM" painted across the road (one shared texture)
+    const tops = signs.filter(s => s.kind === 'top');
+    if (tops.length) {
+      const pc = document.createElement('canvas'); pc.width = 256; pc.height = 512;
+      drawPaint(pc.getContext('2d'), pc.width, pc.height);
+      const ptex = new THREE.CanvasTexture(pc); ptex.colorSpace = THREE.SRGBColorSpace; ptex.anisotropy = Math.min(8, this.maxAniso);
+      const pmat = new THREE.MeshLambertMaterial({ map: ptex, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+      for (const s of tops) {
+        const pos = [], uv = [], idx = [], LEN = 7, ROWS = 6;
+        for (let r = 0; r <= ROWS; r++) {               // canvas top (the line) at the summit, the word before it
+          const d = s.d - LEN + LEN * r / ROWS, { p, dir } = this.signFrame(d), half = this.geo.halfAt(d) - 0.2;
+          const left = new THREE.Vector3(dir.z, 0, -dir.x);
+          for (const sg of [1, -1]) { const q = p.clone().addScaledVector(left, sg * half); pos.push(q.x, q.y + 0.13, q.z); }
+          uv.push(0, r / ROWS, 1, r / ROWS);
+          if (r < ROWS) { const i = r * 2; idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); }
+        }
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geom.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        geom.setIndex(idx); geom.computeVertexNormals(); geom.computeBoundingSphere();
+        const mesh = new THREE.Mesh(geom, pmat);
+        mesh.receiveShadow = true; mesh.renderOrder = 1;
+        mesh.userData.climbSigns = [s];
+        this.scene.add(mesh); this.signChunks.push(mesh);
+      }
+    }
+    this.signClock = Infinity;                          // visibility on the next frame
+  }
+
+  // Where a sign at ride distance d stands and the direction of travel there (at an out and
+  // back's top the road ahead folds back: then the direction it was ridden in).
+  signFrame(d) {
+    const p = this.geo.at(d), a = this.geo.at(d + 2), b = this.geo.at(d - 2);
+    let dx = a.x - b.x, dz = a.z - b.z;
+    if (Math.hypot(dx, dz) < 1.5) { const c = this.geo.at(d - 4); dx = p.x - c.x; dz = p.z - c.z; }
+    const L = Math.hypot(dx, dz) || 1;
+    return { p, dir: new THREE.Vector3(dx / L, 0, dz / L) };
+  }
+
+  dropClimbSigns() {
+    for (const m of this.signChunks || []) this.dropObject(m);
+    this.signChunks = [];
+  }
+
+  // Hide the signs far from the camera (a few times a second).
+  updateClimbSigns(dt) {
+    if (!this.signChunks || !this.signChunks.length) return;
+    this.signClock = (this.signClock || 0) + dt;
+    if (this.signClock < 0.3) return;
+    this.signClock = 0;
+    const range = this.q.signRange || 900, cam = this.camera.position;
+    for (const m of this.signChunks) {
+      const bs = m.geometry.boundingSphere;
+      m.visible = !!bs && cam.distanceTo(bs.center) - bs.radius < range;
+    }
   }
 
   // Steel W-beam guardrails on posts, where OpenStreetMap maps them or a mountainside drops away.
@@ -1558,6 +1695,7 @@ export class World {
     this.speed = s.state === 'riding' ? s.speed_kmh / 3.6 : 0;
     this.cadence = s.state === 'riding' ? s.cadence : 0;
     this.wkg = s.state === 'riding' ? s.wkg || 0 : 0;
+    this.braking = s.state === 'riding' && !!s.braking;
     this.preview = false;
     if (this.ghostOn && s.ghost) {
       const now = performance.now() / 1000, d = s.ghost.distance;
@@ -1569,7 +1707,7 @@ export class World {
     }
   }
 
-  setPreview(on) { this.preview = on; if (on) { this.dist = 0; this.targetDist = 0; this.speed = 0; } }
+  setPreview(on) { this.preview = on; if (on) { this.dist = 0; this.targetDist = 0; this.speed = 0; this.braking = false; } }
   cycleCamera() { this.cameraMode = (this.cameraMode + 1) % 4; }
 
   frame() {
@@ -1585,12 +1723,12 @@ export class World {
         this.targetDist += this.speed * dt;
       }
       this.updateTiles();
-      const { dir, grade } = this.placeRider(this.rider, this.dist, this.lane, 'lastDir', dt);
+      const { dir, grade } = this.placeRider(this.rider, this.dist, this.lane, 'lastDir', dt, this, this.speed);
       this.animateRider(dt, grade);
       if (this.ghostOn && this.ghost) {
         this.ghostDist += this.ghostSpeed * dt + (this.ghostTarget - this.ghostDist) * Math.min(1, dt * 1.5);
         this.ghostTarget += this.ghostSpeed * dt;
-        const g = this.placeRider(this.ghost, this.ghostDist, this.lane - Math.sign(this.lane) * 0.9, 'ghostDir', dt).grade;
+        const g = this.placeRider(this.ghost, this.ghostDist, this.lane - Math.sign(this.lane) * 0.9, 'ghostDir', dt, this, this.ghostSpeed).grade;
         // the ghost freewheels where we would (fast and downhill)
         const coast = this.ghostSpeed > 12 && g < -0.03;
         this.driveRider(this.ghost, this.ghostLod, dt, this.ghostSpeed, this.ghostSpeed > 0.5 && !coast ? 88 : 0, g, 3);
@@ -1599,7 +1737,7 @@ export class World {
         o.dist += o.speed * dt + (o.target - o.dist) * Math.min(1, dt * 1.5);
         o.target += o.speed * dt;
         // the other riders keep toward the middle of the road from us, in their own line
-        const g = this.placeRider(o.obj, o.dist, this.lane - Math.sign(this.lane) * o.lane, o.dirKey, dt).grade;
+        const g = this.placeRider(o.obj, o.dist, this.lane - Math.sign(this.lane) * o.lane, o.dirKey, dt, this, o.speed).grade;
         this.driveRider(o.obj, o.lod, dt, o.speed, o.cadence, g, o.wkg);
       }
       for (const x of this.extras) x.frame(dt);
@@ -1610,8 +1748,9 @@ export class World {
       if (sid !== this.lastSubj && this.camPos && this.camPos.distanceTo(rp) > 150) this.camPos = null;
       this.lastSubj = sid;
       this.viewDist = subj ? subj.dist : null;
-      this.updateCamera(dt, rp, subj ? subj.dir : dir, subj ? subj.dist : this.dist);
+      this.updateCamera(dt, rp, subj ? subj.dir : dir, subj ? subj.dist : this.dist, subj ? subj.lean : (this.lastDir ? this.lastDir.lean : 0));
       this.updateTreeLod();
+      this.updateClimbSigns(dt);
       this.sunLight.target.position.copy(rp);
       this.sunLight.position.copy(rp).addScaledVector(this.sun, 600);
     }
@@ -1647,7 +1786,7 @@ export class World {
       const obj = o.model || (o.inst ? dm : null);
       o.placed = !!obj;
       if (!obj) continue;                      // beyond RACE_MAX: not drawn
-      const pl = this.placeRider(obj, o.dist, o.lane, 'dir', dt, o);
+      const pl = this.placeRider(obj, o.dist, o.lane, 'dir', dt, o, o.speed);
       o.pos.copy(obj.position); o.dirV = pl.dir;
       if (o.model) this.driveRider(o.model, o.lod, dt, o.speed, o.cadence, pl.grade, o.wkg);
       else if (n < RACE_MAX) { dm.updateMatrix(); im.setMatrixAt(n, dm.matrix); im.setColorAt(n, o.col); n++; }
@@ -1661,7 +1800,7 @@ export class World {
     im.instanceMatrix.needsUpdate = true;
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
     const f = this.follow && this.racers.get(this.follow);
-    return f && f.placed ? { id: f.id, pos: f.pos, dir: f.dirV, dist: f.dist } : null;
+    return f && f.placed ? { id: f.id, pos: f.pos, dir: f.dirV, dist: f.dist, lean: f.dir ? f.dir.lean : 0 } : null;
   }
 
   // Put a cyclist on the road at `dist`, `lane` metres left of the centre line, facing along
@@ -1669,7 +1808,8 @@ export class World {
   // The heading eases toward the road's direction, so the U-turn at the top of an out-and-back
   // is ridden as a sweep across the road (and the chase camera swings round) instead of a flip.
   // `holder` keeps the eased heading (under dirKey): the world, or a competitor's record.
-  placeRider(obj, dist, lane, dirKey, dt = 0, holder = this) {
+  // speed (m/s): the rider leans into bends by atan(v²/(g R)) = atan(v ω / g), ω the turn rate.
+  placeRider(obj, dist, lane, dirKey, dt = 0, holder = this, speed = 0) {
     const p = this.geo.at(dist), ahead = this.geo.at(dist + 6), back = this.geo.at(dist - 6);
     const raw = new THREE.Vector3().subVectors(ahead, back); raw.y = 0;
     const prev = holder[dirKey];
@@ -1687,20 +1827,30 @@ export class World {
       }
     }
     const dir = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-    holder[dirKey] = { yaw };
+    let lean = prev && prev.lean ? prev.lean : 0;
+    if (prev && dt > 0) {
+      const w = Math.atan2(Math.sin(yaw - prev.yaw), Math.cos(yaw - prev.yaw)) / dt;   // rad/s, left +
+      const want = Math.max(-MAX_LEAN, Math.min(MAX_LEAN, Math.atan(speed * w / 9.81)));
+      lean += (want - lean) * Math.min(1, dt * 5);
+    }
+    holder[dirKey] = { yaw, lean };
     obj.position.copy(p).add(new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(lane));
     obj.position.y += 0.12;
     obj.rotation.set(0, yaw, 0);
     obj.rotateX(Math.atan2(ahead.y - back.y, 12));
+    obj.rotateZ(lean);
     return { p, dir, grade: isFinite(ahead.y - back.y) ? (ahead.y - back.y) / 12 : 0 };
   }
 
   animateRider(dt, grade = 0) {
-    this.rider.userData.update(this.speed, this.cadence, dt, grade, this.wkg);
+    const U = this.rider.userData;
+    if (U.setBraking) U.setBraking(!!this.braking);       // hands to the drops, on the brakes
+    U.update(this.speed, this.cadence, dt, grade, this.wkg);
   }
 
   // rp, dir, dist: where the camera's subject is (my rider, or the followed competitor)
-  updateCamera(dt, rp, dir, dist = this.dist) {
+  // lean: the subject's lean into a bend (rad); the chase view banks a little with it
+  updateCamera(dt, rp, dir, dist = this.dist, lean = 0) {
     const up = new THREE.Vector3(0, 1, 0);
     let want, look;
     const side = new THREE.Vector3(dir.z, 0, -dir.x);
@@ -1736,5 +1886,8 @@ export class World {
     this.camPos.lerp(want, k); this.camLook.lerp(look, k);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+    const bank = !this.preview && this.cameraMode === 0 ? lean * CAMERA_BANK : 0;
+    this.camBank = (this.camBank || 0) + (bank - (this.camBank || 0)) * (1 - Math.exp(-dt * 3));
+    if (Math.abs(this.camBank) > 1e-4) this.camera.rotateZ(this.camBank);
   }
 }

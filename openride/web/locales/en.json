@@ -111,7 +111,8 @@
       "auto_pause_s": "Auto-pause after stopped for (s)",
       "dropout_warn_s": "Warn when a sensor sends nothing for (s)",
       "climb_milestones": "Climb milestones on categorised climbs (every 10% or 25% and the top)",
-      "climb_milestones_every": "Climb milestone every"
+      "climb_milestones_every": "Climb milestone every",
+      "corner_braking": "Brake for corners on descents: slow down before tight bends (never in races)"
     },
     "option": {
       "virtual_shifting": {
@@ -2133,5 +2134,12 @@
         "other": "{n} feet"
       }
     }
+  },
+  "climb_signs": {
+    "km": "{n} {unit} · {grade} %",
+    "to_top": "to the top",
+    "summit": "Summit",
+    "climb_n": "Climb {n}",
+    "road_paint": "KOM"
   }
 }

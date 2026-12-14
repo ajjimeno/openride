@@ -261,6 +261,9 @@ Per `tick(dt)` (see the docstring for the full order):
    crr=0.004).step(v, power, route.at(distance mod lap).grade, dt, ele)`; move.
 4. Real riders: position = last reported distance + speed x (t - heard_t), capped at
    STALE_S; at STALE_S → DNF.
+   Braking for bends (cornering.py, the solo-ride "corner_braking" setting) is off in races,
+   in the racer's openride too: bots and the power check model free speed, so every racer
+   rides the same physics whatever their setting or openride version.
 5. Timing lines, the 50 m time track, finishing (time interpolated within the tick), closing.
 
 Bots per category: `make_field` (roster bots first, then generated). Generated bot ids

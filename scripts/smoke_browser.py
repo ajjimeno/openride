@@ -9,6 +9,8 @@ It starts `openride serve --sim` with a throw-away data folder, uploads every
 sample GPX and workout through the HTTP API, then in Chrome:
   * loads the page and checks the menu, routes and workouts render
   * selects every route (3D world + preview) and checks the route geometry loads
+  * climb signs: a route with a categorised climb has a sign every km and a summit sign,
+    batched (with --shots: a sign, and the rider braking and leaning through the sharpest bend)
   * starts a ride with a workout, checks the HUD updates and the rider moves
   * ends the ride and opens the saved activity
   * makes a workout in the workout editor, saves it, reopens it and rides it
@@ -333,6 +335,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await asyncio.sleep(3)
         if shots:
             await b.shot(shots / "smoke-menu.png")
+        await climb_signs_step(b, shots)
         # the Ride bar shows only on the tabs where a ride is set up
         bar = "return !document.querySelector('#menu > footer').classList.contains('hidden');"
         for tab, want in (("devices", False), ("activities", False), ("routes", True)):
@@ -484,6 +487,61 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         elif "Traceback" in (out or ""):
             print(out)
             raise AssertionError("server raised an exception (see log above)")
+
+
+async def climb_signs_step(b: Browser, shots: Path | None) -> None:
+    """Climb signs on a route with a categorised climb: a sign every km with the grade, the
+    summit sign, batched into a few meshes. With --shots, a sign and the rider leaning and
+    braking through the sharpest bend (the 3D canvas only)."""
+    was = await b.js("return window.openride.app.routeId;")
+    picked = None
+    for rid in await b.js("return window.openride.app.routes.slice().sort((a, b) => /hamilton/i.test(b.name) - /hamilton/i.test(a.name)).map(r => r.id);"):
+        await b.js(f"document.querySelector('#route-list .card[data-id=\"{rid}\"]').click();")
+        await b.until(f"window.openride.world.routeId === '{rid}' && window.openride.app.route && window.openride.app.route.id === '{rid}'", 30, f"route {rid}")
+        info = await b.js("""const w = window.openride.world, r = window.openride.app.route;
+          return { name: r.name, cat: (r.climbs || []).filter(c => c.category !== 'Uncategorised').length,
+                   chunks: (w.signChunks || []).length, signs: (w.signSpec || []).map(s => [s.kind, s.label]) };""")
+        if info["cat"]:
+            picked = (rid, info)
+            break
+        assert info["chunks"] == 0, f"signs on a route without a categorised climb: {info}"
+    assert picked, "no sample route with a categorised climb"
+    rid, info = picked
+    km = [s for s in info["signs"] if s[0] == "km"]
+    tops = [s for s in info["signs"] if s[0] == "top"]
+    assert km and len(tops) == info["cat"], f"climb signs: {info}"
+    assert all(" km · " in s[1] and s[1].endswith(" %") for s in km), km[:3]
+    assert info["chunks"] <= len(info["signs"]) // 2 + 1 + len(tops), f"not batched: {info['chunks']} meshes"
+    print(f"  climb signs on {info['name']}: {len(km)} km signs, {len(tops)} summit(s) "
+          f"({km[0][1]} … {tops[0][1]}) in {info['chunks']} meshes")
+    if shots:
+        grab = """const w = window.openride.world; w.renderer.render(w.scene, w.camera);
+          return w.renderer.domElement.toDataURL('image/png').split(',')[1];"""
+        # out of the menu's preview: the rider stands 22 m before the third km sign
+        await b.js("""const w = window.openride.world, s = w.signSpec.filter(x => x.kind === 'km')[2] || w.signSpec[0];
+          w.setPreview(false); w.cameraMode = 0; w.camPos = null; w.speed = 0; w.braking = false;
+          w.dist = s.d - 22; w.targetDist = w.dist;""")
+        await asyncio.sleep(6)       # terrain around the new place
+        (shots / "climb-sign.png").write_bytes(base64.b64decode(await b.js(grab)))
+        # the sharpest bend: ride into it at 33 km/h, braking (hands on the drops), leaning
+        apex = await b.js("""const w = window.openride.world, g = w.geo; let best = 0, at = 0;
+          for (let d = 40; d < g.length - 40; d += 5) {
+            const a = g.at(d - 20), p = g.at(d), c = g.at(d + 20);
+            const h1 = Math.atan2(p.x - a.x, p.z - a.z), h2 = Math.atan2(c.x - p.x, c.z - p.z);
+            const turn = Math.abs(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)));
+            if (turn > best) { best = turn; at = d; }
+          }
+          w.dist = at - 30; w.targetDist = w.dist; w.lastDir = null; w.camPos = null; w.speed = 0;
+          return at;""")
+        await asyncio.sleep(5)
+        await b.js("const w = window.openride.world; w.speed = 9.2; w.braking = true; w.cadence = 0;")
+        await b.until(f"window.openride.world.dist >= {apex} - 6", 60, "rider into the bend")
+        (shots / "hairpin.png").write_bytes(base64.b64decode(await b.js(grab)))
+        lean = await b.js("return window.openride.world.lastDir.lean;")
+        print(f"  screenshots: a climb sign, and the sharpest bend at {apex:.0f} m (lean {abs(lean) * 57.3:.0f}°)")
+        await b.js("const w = window.openride.world; w.speed = 0; w.braking = false; w.setPreview(true);")
+    await b.js(f"document.querySelector('#route-list .card[data-id=\"{was}\"]').click();")
+    await b.until(f"window.openride.world.routeId === '{was}'", 30, "back to the route")
 
 
 async def workout_editor_step(b: Browser, shots: Path | None) -> None:
