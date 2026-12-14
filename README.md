@@ -353,6 +353,20 @@ camera (*Back to me* or `Esc` to return). The elevation profile and the map show
 when the results are final. *Watch* opens a race without riding (`←`/`→` change rider);
 *Results* shows the overall, category, points, mountains and timing-point classifications.
 
+**Watching a race.** Anyone can watch, with nothing to do: no sign-up, no account and no
+trainer or sensors. Open *Events*, pick the race and press *Watch*.
+- Every competitor is drawn on the road, with the live leaderboard by category and the
+  elevation profile and map showing the whole field.
+- `←` / `→` switch the rider the camera follows; click a name on the leaderboard to follow
+  that rider.
+- The screen stays awake while you watch.
+- After the finish, *Results* shows the overall, category, points, mountains and
+  timing-point classifications.
+
+To watch a race on a shared race server, point openride at the same server first (Events →
+*Race server…*). A race server takes up to 2,000 spectators per race, and riders who
+signed up always get in.
+
 **Racing bots on your own computer.** Nothing to set up: with no race server configured,
 openride runs one inside the app. Create an event a few minutes ahead with some bots per
 category, sign up, and ride. Everything stays on this computer (`~/.openride/race/`).
