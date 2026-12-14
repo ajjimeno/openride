@@ -768,19 +768,42 @@ async function syncProfile(action, preview, fields) {
     }
     const result = await r.json();
     if (!result.rows.length) { panel.textContent = t('settings.sync.same'); return; }
+    // Each row says which way it can go (an empty or unsupported value can't overwrite the other
+    // side); the two buttons count the ticked rows they would copy and are off when that is none.
+    const dirOf = (row) => row.push && row.pull ? 'both' : row.push ? 'up' : row.pull ? 'down' : 'none';
     const cell = (value, allowed) => `<td class="${allowed ? '' : 'hint'}">${esc(value || '—')}</td>`;
     panel.innerHTML = `<p class="hint">${t('settings.sync.hint')}</p>
-      <table><thead><tr><th>${t('settings.sync.field')}</th><th>${t('settings.sync.local')}</th><th>${t('settings.sync.online')}</th></tr></thead>
-      <tbody>${result.rows.map(row => `<tr><td><label class="check"><input type="checkbox" value="${esc(row.key)}">
-        ${t(`settings.sync.${row.key}`)}</label></td>${cell(row.local, row.push)}${cell(row.online, row.pull)}</tr>`).join('')}</tbody></table>
-      <button type="button" data-mode="pull">${t('settings.sync.pull')}</button>
-      <button type="button" data-mode="push">${t('settings.sync.push')}</button>`;
-    for (const button of panel.querySelectorAll('button')) button.onclick = () => {
-      const mode = button.dataset.mode;
-      const selected = Array.from(panel.querySelectorAll('input:checked'), input => input.value);
-      if (!selected.length || result.rows.some(row => selected.includes(row.key) && !row[mode])) {
-        toast(t('settings.sync.choose')); return;
+      <table><thead><tr><th>${t('settings.sync.field')}</th><th>${t('settings.sync.local')}</th><th class="sync-dir" aria-hidden="true"></th><th>${t('settings.sync.online')}</th></tr></thead>
+      <tbody>${result.rows.map(row => {
+        const dir = dirOf(row);
+        return `<tr><td><label class="check"><input type="checkbox" value="${esc(row.key)}"${dir === 'none' ? ' disabled' : ''}>
+        ${t(`settings.sync.${row.key}`)}</label></td>${cell(row.local, row.push)}
+        <td class="sync-dir" title="${esc(t(`settings.sync.dir.${dir}`))}">${{ both: '⇄', up: '→', down: '←', none: '' }[dir]}</td>${cell(row.online, row.pull)}</tr>`;
+      }).join('')}</tbody></table>
+      <div class="sync-actions"><button type="button" data-mode="pull" disabled></button>
+      <button type="button" data-mode="push" disabled></button></div>
+      <p class="hint sync-note"></p>`;
+    const buttons = [...panel.querySelectorAll('.sync-actions button')];
+    const picked = (mode) => Array.from(panel.querySelectorAll('input:checked'), input => input.value)
+      .filter(key => result.rows.find(row => row.key === key)?.[mode]);
+    const refresh = () => {
+      const ticked = panel.querySelectorAll('input:checked').length;
+      for (const button of buttons) {
+        const n = picked(button.dataset.mode).length;
+        button.textContent = t(`settings.sync.${button.dataset.mode}_n`, { count: n });
+        button.disabled = n === 0;
       }
+      // say which ticked rows a button would leave alone, instead of refusing the whole choice
+      const skipped = (mode) => ticked - picked(mode).length;
+      const notes = buttons.filter(b => !b.disabled && skipped(b.dataset.mode))
+        .map(b => t(`settings.sync.skip_${b.dataset.mode}`, { count: skipped(b.dataset.mode) }));
+      panel.querySelector('.sync-note').textContent = ticked ? notes.join(' ') : t('settings.sync.tick');
+    };
+    panel.querySelector('tbody').addEventListener('change', refresh);
+    refresh();
+    for (const button of buttons) button.onclick = () => {
+      const mode = button.dataset.mode, selected = picked(mode);
+      if (!selected.length) return;
       if (confirm(t(mode === 'pull' ? 'settings.sync.confirm' : 'settings.sync.upload'))) {
         syncProfile(mode, result.preview, selected);
       }

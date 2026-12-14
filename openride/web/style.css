@@ -420,3 +420,6 @@ i.dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; marg
 #sync-values label.check { display: flex; align-items: center; }
 #sync-values input[type=checkbox] { width: auto; }
 #profile-sync button { margin: 8px 8px 8px 0; }
+#sync-values .sync-dir { width: 2.2em; text-align: center; font-size: 1.15em; color: var(--accent); }
+#sync-values input[type=checkbox]:disabled + * , #sync-values label.check:has(input:disabled) { opacity: .55; }
+#sync-values .sync-actions button:disabled { opacity: .45; cursor: default; }

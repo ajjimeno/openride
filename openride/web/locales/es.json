@@ -15,15 +15,12 @@
       "local": "Este equipo",
       "online": "En línea",
       "field": "Dato del ciclista",
-      "pull": "Usar valores en línea",
-      "push": "Usar valores locales",
-      "hint": "Selecciona los valores guardados que quieras reemplazar. No se pueden copiar valores vacíos o incompatibles.",
+      "hint": "Este equipo y tu perfil en línea no coinciden en estos datos. Un valor vacío o no admitido no puede reemplazar al otro lado.",
       "confirm": "¿Reemplazar los valores seleccionados en este equipo? Guarda antes los cambios pendientes.",
       "upload": "¿Reemplazar los valores seleccionados en tu perfil en línea?",
       "same": "Los perfiles guardados coinciden.",
       "conflict": "El perfil ha cambiado. Vuelve a comparar.",
       "failed": "No se pudo sincronizar. Comprueba la conexión e inténtalo de nuevo.",
-      "choose": "Selecciona valores disponibles en esa dirección.",
       "display_name": "Nombre visible",
       "weight_kg": "Peso (kg)",
       "ftp_w": "Potencia umbral (W)",
@@ -33,7 +30,30 @@
       "avatar": "Icono de ciclista",
       "country": "País",
       "region": "Región",
-      "jersey_color": "Color del maillot"
+      "jersey_color": "Color del maillot",
+      "pull_n": {
+        "one": "← Copiar {count} valor a este equipo",
+        "other": "← Copiar {count} valores a este equipo"
+      },
+      "push_n": {
+        "one": "Subir {count} valor a mi perfil →",
+        "other": "Subir {count} valores a mi perfil →"
+      },
+      "skip_pull": {
+        "one": "{count} valor marcado solo se puede subir: al copiar aquí se queda como está.",
+        "other": "{count} valores marcados solo se pueden subir: al copiar aquí se quedan como están."
+      },
+      "skip_push": {
+        "one": "{count} valor marcado solo se puede copiar aquí: al subir se queda como está.",
+        "other": "{count} valores marcados solo se pueden copiar aquí: al subir se quedan como están."
+      },
+      "tick": "Marca los datos que quieras copiar. La flecha indica en qué dirección puede ir cada uno.",
+      "dir": {
+        "both": "Puede ir en las dos direcciones",
+        "up": "Solo se puede subir a tu perfil",
+        "down": "Solo se puede copiar a este equipo",
+        "none": "Vacío o no admitido en un lado: no se puede copiar"
+      }
     },
     "language": {
       "label": "Idioma",
