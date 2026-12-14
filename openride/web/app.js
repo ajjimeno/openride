@@ -15,6 +15,7 @@ import { t, has, fmt, errorText, LANGUAGES, languagePref, setLanguage, onLanguag
 import { initRideAssist } from './ride-assist.js';
 import { ScreenWakeLock } from './wake-lock.js';
 import { ClimbMilestones, categorised, marks, badge } from './climb-milestones.js';
+import { signPlan, baseName } from './climb-signs.js';
 import { ZONE_COLORS, zoneOf, zoneColor, configureZones, powerZone, powerZoneColor, zonesBlock, zoneStrip, zonesEditorHtml, bindZonesEditor, readZonesEditor } from './zones.js';
 
 const $ = (s) => document.querySelector(s);
@@ -112,7 +113,14 @@ function onMessage(m) {
       }
       break;
     case 'race': if (app.spectating) race.onView(m); break;   // watching a race: no session
-    case 'session': if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000); break;
+    case 'session':
+      if (m.pacer_errors && m.pacer_errors.length) toast(m.pacer_errors.join(' · '), 6000);
+      // the climbs of the road as ridden (an out and back's way down can have its own)
+      if (Array.isArray(m.climbs) && app.rideRoute && !m.race && String(app.rideRoute.id).startsWith(m.route_id)) {
+        app.rideRoute = { ...app.rideRoute, climbs: m.climbs }; drawHudProfile();
+        showClimbSigns(app.rideRoute);
+      }
+      break;
     case 'group': app.group = m; renderGroup(); break;
     case 'live': renderLive(m); if (app.riding) noSession(); break;
     case 'devices': app.devices = m.devices; app.ant = m.ant; renderDevices(); break;
@@ -235,6 +243,7 @@ async function selectRoute(id) {
   app.route = r;
   updateSelection();   // now with the route's climbs
   world.setRoute(r);
+  showClimbSigns(r);
   world.setPreview(true);
   // buildings, guardrails, bridges, road widths: cached after the first download (which can take a while)
   fetch(`/api/routes/${id}/scenery`).then(x => x.ok ? x.json() : null).then(sc => {
@@ -246,26 +255,92 @@ async function selectRoute(id) {
   }).catch(() => {});
 }
 
+// Climb signs in the 3D world (climb-signs.js): every km to the top and the summit of each
+// categorised climb of the road as ridden (an out and back's way back has its own climbs).
+function showClimbSigns(r) {
+  if (!r || world.routeId !== String(r.id).split(':')[0]) return;
+  world.setClimbSigns(signPlan(r.climbs || [], r.points || [], { name: baseName(r.name), category: climbCat }));
+}
+
 // Out and back: the route, then the same road reversed (same as route.out_and_back on the server).
 function outAndBack(r) {
   const pts = r.points, L = pts[pts.length - 1][3];
   const back = pts.slice(0, -1).reverse().map(p => [p[0], p[1], p[2], Math.round((2 * L - p[3]) * 10) / 10]);
   return { ...r, id: r.id + ':oab', points: pts.concat(back), distance_m: 2 * L, turnaround_m: L, out_and_back: true };
 }
-const outBackBox = $('#out-and-back');
-outBackBox.checked = localStorage.getItem('openride.outAndBack') === '1';
-outBackBox.onchange = () => { localStorage.setItem('openride.outAndBack', outBackBox.checked ? '1' : '0'); updateSelection(); };
+// Repeat: how many times a solo ride goes over its route (the server's route.ride_plan).
+// A point-to-point route: once, out and back (up, then back down to the start) once or N
+// times, or until I stop; "end at the top" leaves out the last way down (hill repeats).
+// A loop route: N laps or until I stop. The two choices are remembered apart; a loop rides
+// one lap unless told otherwise (a workout on a loop keeps going until you stop, as the
+// workout sets the length).
+const repeatSel = $('#repeat'), endTopBox = $('#end-at-top');
+const REPEAT_N = [2, 3, 4, 5];
+const repeatPrefs = (() => {
+  let p = {};
+  try { p = JSON.parse(localStorage.getItem('openride.repeat') || '{}') || {}; } catch { p = {}; }
+  if (!p.p2p && localStorage.getItem('openride.outAndBack') === '1') p.p2p = 'oab1';   // the old tickbox
+  localStorage.removeItem('openride.outAndBack');
+  return p;
+})();
+const saveRepeatPrefs = () => localStorage.setItem('openride.repeat', JSON.stringify(repeatPrefs));
+// what the selected route would be ridden as: {value, out_and_back, repeat (0: until I stop), end_at_top}
+function repeatChoice(r = app.routes.find(x => x.id === app.routeId)) {
+  const loop = !!(r && r.loop);
+  const opts = loop ? ['lap1', ...REPEAT_N.map(n => 'lap' + n), 'lap0'] : ['once', 'oab1', ...REPEAT_N.map(n => 'oab' + n), 'oab0'];
+  const saved = loop ? repeatPrefs.loop : repeatPrefs.p2p;
+  const value = opts.includes(saved) ? saved : loop ? (app.workoutId ? 'lap0' : 'lap1') : 'once';
+  const n = value === 'once' ? 1 : Number(value.slice(3));
+  return { value, opts, loop, out_and_back: !loop && value !== 'once', repeat: n,
+           end_at_top: !loop && n > 1 && !!repeatPrefs.top };
+}
+function renderRepeat(r) {
+  const c = repeatChoice(r);
+  const label = (v) => v === 'once' ? t('ride.repeat.once') : v === 'oab1' ? t('ride.repeat.out_and_back')
+    : v.endsWith('0') && v.length === 4 ? t('ride.repeat.until_stop')
+    : v.startsWith('oab') ? t('ride.repeat.out_and_back_n', { n: v.slice(3) }) : t('ride.repeat.laps', { count: Number(v.slice(3)) });
+  const html = c.opts.map(v => `<option value="${v}">${esc(label(v))}</option>`).join('');
+  if (repeatSel.innerHTML !== html) repeatSel.innerHTML = html;
+  repeatSel.value = c.value;
+  repeatSel.closest('label').classList.toggle('off', !r);
+  endTopBox.checked = !!repeatPrefs.top;
+  $('#end-at-top-box').classList.toggle('hidden', !r || c.loop || !(c.repeat > 1));
+  return c;
+}
+app.repeatChoice = repeatChoice;    // pacer.js: the ghosts offered match the ride
+repeatSel.onchange = () => {
+  const r = app.routes.find(x => x.id === app.routeId);
+  repeatPrefs[r && r.loop ? 'loop' : 'p2p'] = repeatSel.value;
+  saveRepeatPrefs(); updateSelection();
+};
+endTopBox.onchange = () => { repeatPrefs.top = endTopBox.checked; saveRepeatPrefs(); updateSelection(); };
+// The route as ridden (what the HUD's profile, map and 3D view follow): a repeated out and
+// back is one out and back ridden lap after lap, like a loop.
+function rideRouteFor(route, c) {
+  if (!c.out_and_back) return route;
+  const oab = outAndBack(route);
+  return c.repeat === 1 ? oab : { ...oab, loop: true, end_at_top: c.end_at_top };
+}
+// the whole ride's length (null: until I stop)
+function rideLength(r, c) {
+  const L = r.distance_m;
+  if (c.repeat === 0) return null;
+  if (r.loop) return L * c.repeat;
+  if (!c.out_and_back) return L;
+  return 2 * L * c.repeat - (c.end_at_top ? L : 0);
+}
 
 // Ghost: race an earlier ride on the same route (and direction). The choice "best" or "none"
 // is remembered; a specific ride is picked for this ride only.
 const ghostSel = $('#ghost');
 ghostSel.onchange = () => localStorage.setItem('openride.ghost', ghostSel.value ? 'best' : 'none');
 let ghostReq = 0;
-async function refreshGhosts(routeId, back) {
+const ghostQuery = app.ghostQuery = (routeId, c) => `route_id=${encodeURIComponent(routeId)}&out_and_back=${c.out_and_back ? 1 : 0}&repeat=${c.repeat}&end_at_top=${c.end_at_top ? 1 : 0}`;
+async function refreshGhosts(routeId, c) {
   const n = ++ghostReq;
   let list = [];
   if (routeId) {
-    try { list = await (await fetch(`/api/ghosts?route_id=${encodeURIComponent(routeId)}&out_and_back=${back ? 1 : 0}`)).json(); }
+    try { list = await (await fetch(`/api/ghosts?${ghostQuery(routeId, c)}`)).json(); }
     catch { list = []; }
   }
   if (n !== ghostReq) return;   // a newer selection won
@@ -278,17 +353,25 @@ async function refreshGhosts(routeId, back) {
 
 function updateSelection() {
   const r = app.routes.find(x => x.id === app.routeId), w = app.workouts.find(x => x.id === app.workoutId);
-  const canReturn = !!r && !r.loop;
-  $('.oab').classList.toggle('off', !canReturn);
-  const back = canReturn && outBackBox.checked;
+  const c = renderRepeat(r);
   const climbs = app.route && r && app.route.id === r.id ? app.route.climbs || [] : [];
   const climbText = climbs.length === 1 ? ' · ' + t('ride.selection.one_climb', { category: esc(climbCat(climbs[0].category)), dist: fmt.distance(climbs[0].length_m), grade: fmt.dec(climbs[0].avg_grade, 1) })
     : climbs.length ? ' · ' + t('ride.selection.climbs', { count: climbs.length }) : '';
   $('#selection').innerHTML = r
-    ? `<b>${esc(r.name)}</b> · ${fmt.distance(r.distance_m * (back ? 2 : 1))}${back ? ' ' + t('ride.selection.up_and_back') : ''}${climbText} · ${w ? t('ride.selection.workout', { name: esc(w.name) }) : t('ride.selection.free_ride')}`
+    ? `<b>${esc(r.name)}</b> · ${repeatText(r, c)}${climbText} · ${w ? t('ride.selection.workout', { name: esc(w.name) }) : t('ride.selection.free_ride')}`
     : w ? t('ride.selection.pick_route_for', { name: esc(w.name) }) : t('ride.selection.pick_route');
   $('#btn-ride').disabled = !r;
-  refreshGhosts(r && r.id, back);
+  refreshGhosts(r && r.id, c);
+}
+
+// "62.4 km (up and back down 3 times)", "30 km · 3 laps", "10.2 km per lap, until you stop"
+function repeatText(r, c) {
+  const total = rideLength(r, c);
+  if (total == null) return `${fmt.distance(c.out_and_back ? 2 * r.distance_m : r.distance_m)} ${t('ride.selection.until_stop')}`;
+  if (r.loop) return fmt.distance(total) + (c.repeat > 1 ? ' · ' + t('ride.repeat.laps', { count: c.repeat }) : '');
+  if (!c.out_and_back) return fmt.distance(total);
+  return `${fmt.distance(total)} ${c.end_at_top ? t('ride.selection.repeats_top', { count: c.repeat })
+    : c.repeat === 1 ? t('ride.selection.up_and_back') : t('ride.selection.repeats', { count: c.repeat })}`;
 }
 
 async function uploadFiles(files) {
@@ -557,6 +640,7 @@ const FIELDS = [
   ['dropout_warn_s', 'number', 1],
   ['climb_milestones', 'select', ['off', 'visual', 'voice']],
   ['climb_milestones_every', 'select', ['10', '25']],
+  ['corner_braking', 'check'],
   ['training_enabled', 'check'],
   ['motivation_enabled', 'check'],
 ];
@@ -829,10 +913,16 @@ document.addEventListener('click', async (e) => {
   b.outerHTML = `<a class="upload" href="${esc(res.url)}" target="_blank" rel="noopener">${label} ↗</a>`;
 });
 
+// " · 3 laps" on a ride that repeated its route (summary.repeat, session.py)
+function lapsDone(s) {
+  const r = s && s.repeat;
+  return r && r.laps_done > 0 ? ' · ' + t('ride.repeat.laps', { count: r.laps_done }) : '';
+}
+
 function segmentTable(segs) {
   if (!segs || !segs.length) return '';
   return `<h3>${t('activity.climbs.title')}</h3><div class="ivwrap"><table class="iv"><tr><th>${t('activity.climbs.climb')}</th><th></th><th>${t('activity.climbs.length')}</th><th>${t('activities.col.time')}</th><th>${t('activity.climbs.best_before')}</th><th>${t('activities.col.avg_w')}</th><th>VAM</th><th>${t('activities.col.avg_hr')}</th></tr>
-    ${segs.map(x => `<tr><td>${esc(climbName(x.name))}</td><td><small class="hint">${esc(climbCat(x.category))}</small></td>
+    ${segs.map(x => `<tr><td>${esc(climbName(x.name))}${x.efforts > 1 ? ` <small class="hint" title="${esc(t('activity.climbs.efforts', { count: x.efforts }))}">×${x.efforts}</small>` : ''}</td><td><small class="hint">${esc(climbCat(x.category))}</small></td>
     <td>${fmt.distance(x.length_m)} @ ${fmt.dec(x.avg_grade, 1)}%</td>
     <td class="${x.pr ? 'pr' : ''}">${fmtDur(x.time_s)}${x.pr ? (x.pb_s != null ? ' 🏆 ' + t('activity.climbs.pr') : ' · ' + t('activity.climbs.first_time')) : ''}</td>
     <td>${x.pb_s != null ? `${fmtDur(x.pb_s)} <small class="hint">(${x.time_s <= x.pb_s ? '−' : '+'}${fmtDur(Math.abs(x.time_s - x.pb_s))})</small>` : '--'}</td>
@@ -971,7 +1061,7 @@ async function showActivity(id) {
   const s = a.summary;
   const m = $('#summary');
   m.classList.remove('hidden');
-  m.innerHTML = `<div class="box wide"><h2>${esc(s.route_name)}</h2>
+  m.innerHTML = `<div class="box wide"><h2>${esc(s.route_name)}${lapsDone(s)}</h2>
     <div class="hint">${fmt.dateTime(s.start * 1000)}${s.workout ? ' · ' + t('ride.selection.workout', { name: esc(s.workout) }) + (s.workout_scale && s.workout_scale !== 1 ? ' ' + t('activity.at_scale', { pct: Math.round(s.workout_scale * 100) }) : '') : ''} · FTP ${s.ftp ?? '--'} W</div>
     ${statsGrid(s)}
     ${rideAssist.summaryBlock(s)}
@@ -993,15 +1083,15 @@ async function startRide() {
   if (!app.routeId) return;
   if (!app.route || app.route.id !== app.routeId) await selectRoute(app.routeId);
   if (!app.route || app.route.id !== app.routeId) return;   // it could not be loaded (selectRoute said why)
-  const back = outBackBox.checked && !app.route.loop;
+  const c = app.rideChoice = repeatChoice(app.route);
   const ghostId = $('.ghost-pick').classList.contains('hidden') ? '' : ghostSel.value;
   const tr = app.devices.find(d => d.role === 'trainer');
   if (!tr || tr.state !== 'connected') toast(t('ride.no_trainer'), 8000);
-  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: back, ghost_id: ghostId || null,
-         pacers: pacers.forStart() });
+  send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: c.out_and_back,
+         repeat: c.repeat, end_at_top: c.end_at_top, ghost_id: ghostId || null, pacers: pacers.forStart() });
   world.setGhost(!!ghostId);
   $('#m-ghost-box').classList.toggle('hidden', !ghostId);
-  enterHud(back ? outAndBack(app.route) : app.route, { workout: app.workouts.find(w => w.id === app.workoutId)
+  enterHud(rideRouteFor(app.route, c), { workout: app.workouts.find(w => w.id === app.workoutId)
     || (app.extraWorkout && app.extraWorkout.id === app.workoutId ? app.extraWorkout : null) });
 }
 
@@ -1016,7 +1106,7 @@ function syncWakeLock() {
 // no session, no trainer controls). racing: a competition (race.js drives the race panels).
 function enterHud(rideRoute, { workout = null, spectator = false, racing = false } = {}) {
   app.rideRoute = rideRoute;
-  world.setTurnaround(rideRoute.out_and_back ? rideRoute.turnaround_m : null);
+  world.setTurnaround(rideRoute.out_and_back ? rideRoute.turnaround_m : null, !!rideRoute.end_at_top);
   sound.start(); sound.lastGear = null;   // the Ride click is the gesture browsers want before audio
   $('#btn-sound').classList.toggle('off', !sound.enabled);
   app.riding = !spectator; app.spectating = spectator; app.racing = racing;
@@ -1047,7 +1137,8 @@ function leaveHud() {
   syncWakeLock();
   sound.update(0, 0, false);
   loadActivities();
-  app.rideRoute = null; world.setTurnaround(null); world.setGhost(false); world.setGroup([]); world.setRace(null);
+  app.rideRoute = null; app.rideChoice = null; world.setTurnaround(null); world.setGhost(false); world.setGroup([]); world.setRace(null);
+  showClimbSigns(app.route);    // the ride's way back had its own: back to the route's
   pacers.leave();
   $('#group-panel').classList.add('hidden');
   world.setPreview(true);
@@ -1146,6 +1237,13 @@ function updateErgHint(e) {
   el.textContent = e.why === 'ramp' ? `${text} ${fmt.int(e.target_w)} W` : `${text} · ${fmt.int(e.cmd_w)} / ${fmt.int(e.target_w)} W`;
 }
 
+// metres to the finish; lap after lap until the rider stops (ride_length null): to the end of this lap
+function toGo(s) {
+  if (s.ride_length != null) return Math.max(0, s.ride_length - s.distance);
+  if (s.ride_length === null && s.route_length > 0) return s.route_length - (s.distance % s.route_length);
+  return Math.max(0, s.route_length - s.distance);
+}
+
 let lastProfileDraw = 0;
 function updateHud(s) {
   $('#m-power').textContent = s.power;
@@ -1155,7 +1253,8 @@ function updateHud(s) {
   $('#m-cad').textContent = s.cadence;
   $('#m-speed').textContent = fmt.value('speed', s.speed_kmh, 1);
   $('#m-dist').textContent = fmt.value('distance', s.distance, 2);
-  $('#m-remain').textContent = t('hud.to_go', { dist: fmt.distance(Math.max(0, s.route_length - s.distance)) });
+  $('#m-remain').textContent = t('hud.to_go', { dist: fmt.distance(toGo(s)) })
+    + (s.lap && s.lap.of !== 1 ? ' · ' + (s.lap.of ? t('hud.lap', { n: s.lap.n, of: s.lap.of }) : t('hud.lap_open', { n: s.lap.n })) : '');
   $('#m-time').textContent = fmtTime(s.clock ?? s.elapsed);   // stops while auto-paused
   $('#m-avg').textContent = t('hud.avg', { watts: s.avg_power, climbed: fmt.elevation(s.climbed) });
   const ge = $('#m-grade'); ge.textContent = fmt.num(s.grade, 1);
@@ -1171,7 +1270,7 @@ function updateHud(s) {
   climbMilestonesTick(s);
   updateClimbPanel(s.climb);
   updateGroupPanel(s);
-  sound.update(s.speed_kmh / 3.6, s.cadence, s.state === 'riding');
+  sound.update(s.speed_kmh / 3.6, s.cadence, s.state === 'riding', !!s.braking);
   sound.shift(s.gear);
   if (s.ghost) {
     const g = s.ghost, el = $('#m-ghost');
@@ -1354,7 +1453,7 @@ function showSummary(m) {
   sound.update(0, 0, false);
   $('#hud').classList.add('hidden');
   $('#summary').classList.remove('hidden');
-  $('#summary').innerHTML = `<div class="box wide"><h2>${s.race ? t('summary.race_complete') : t('summary.ride_complete')}</h2><div>${esc(s.route_name)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
+  $('#summary').innerHTML = `<div class="box wide"><h2>${s.race ? t('summary.race_complete') : t('summary.ride_complete')}</h2><div>${esc(s.route_name)}${lapsDone(s)}${s.workout ? ` · ${esc(s.workout)}` : ''}</div>
     ${race.summaryBlock(s)}
     ${pacers.summaryBlock(s)}
     ${training.summaryBlock(s, m.activity_id)}
@@ -1443,7 +1542,7 @@ $('#g-riders').addEventListener('click', async (e) => {
   const meta = await res.json().catch(() => ({}));
   if (!res.ok) { toast(errorText(meta, t('group.route_failed'))); return; }
   await loadRoutes();
-  outBackBox.checked = r.out_and_back;
+  repeatPrefs.p2p = r.out_and_back ? 'oab1' : 'once'; saveRepeatPrefs();   // their road, their way
   await selectRoute(meta.id || r.route_id);   // ours, or a group copy of their road
   toast(t('group.route_selected', { route: r.route_name, name: r.name }), 5000);
 });
@@ -1499,6 +1598,7 @@ window.openride = { world, app, sound, wakeLock, rideAssist, milestones, showCli
 // The HUD catches up on its next update.
 onLanguageChange(() => {
   renderRoutes(); renderWorkouts(); renderDevices(); updateSelection(); renderGroup();
+  showClimbSigns(app.rideRoute || app.route);    // the signs' words and units
   if (app.lastScan && !$('#btn-scan').disabled) renderScan(app.lastScan);
   loadSettings(); loadActivities();
 });

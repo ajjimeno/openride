@@ -11,13 +11,14 @@ from typing import TYPE_CHECKING, Callable, Optional
 from xml.sax.saxutils import escape
 
 from . import config, osm, segments, zones
+from .cornering import CornerLimit
 from .ride_assist import AutoPause, SensorWatch
 from .ble.devices import DeviceManager
 from .config import Settings
 from .erg import ErgEase
 from .ble.protocol import SIM_GRADE_MAX, SIM_GRADE_MIN
 from .physics import G, BikeModel
-from .route import Route
+from .route import RidePlan, Route
 from .workout import Workout
 
 if TYPE_CHECKING:
@@ -74,6 +75,11 @@ class RideSession:
         self.state = "ready"   # ready | riding | paused | finished
         self.distance = 0.0
         self.speed = 0.0
+        # braking for bends (cornering.py): the route's speed envelope, made on the first tick
+        # that needs it; `braking` while it holds the speed down (the HUD, the rider's hands)
+        self._corners: Optional[CornerLimit] = None
+        self._corners_of: Optional[Route] = None
+        self.braking = False
         # group ride drafting: fraction of air drag saved behind other riders (eased toward the target)
         self.base_cda = self.bike.cda
         self.base_crr = self.bike.crr
@@ -99,6 +105,8 @@ class RideSession:
         self.race_event_id: Optional[str] = None
         self.finish_at: Optional[float] = None
         self.race: Optional[dict] = None
+        # a solo ride's "Repeat" choice (route.ride_plan): laps, where it ends; None: ridden once
+        self.plan: Optional[RidePlan] = None
         # pacers (pacer.py): computer riders holding a target beside you, None when off
         self.pacers: Optional["PacerGroup"] = None
         # ride assist (ride_assist.py): sensor dropouts and auto-pause. group_ride is set by
@@ -118,6 +126,28 @@ class RideSession:
         self._trainer_key: Optional[tuple[int, int]] = None   # (which trainer, its connection)
         self.erg_ease = ErgEase()   # eases ERG when cadence drops (see erg.py)
         self.clock: Callable[[], float] = time.monotonic   # trainer timing (tests step it)
+
+    def corner_braking(self) -> bool:
+        """Brake for bends on this ride: the rider's setting, never in races (the race server's
+        bots and power check ride free speed: the same physics for every racer)."""
+        return bool(getattr(self.settings, "corner_braking", True)) and not self.race_event_id
+
+    @property
+    def corners(self) -> CornerLimit:
+        if self._corners is None or self._corners_of is not self.route:
+            self._corners, self._corners_of = CornerLimit(self.route), self.route
+        return self._corners
+
+    def corner_cap(self, v_before: float, v_physics: float, d: float, dt: float) -> float:
+        """v_physics, braked for the bends ahead when corner_braking() (pacers ride it too)."""
+        return self.corners.cap(v_before, v_physics, d, dt) if self.corner_braking() else v_physics
+
+    def set_plan(self, plan: RidePlan) -> None:
+        """Ride the route as the rider's "Repeat" choice says (set before the ride starts,
+        with the session made on ``Route(plan.data)``): the ride ends at its finish."""
+        self.plan = plan
+        self.finish_at = plan.finish_at
+        self.segment_tracker.end_m = plan.finish_at
 
     # ------------------------------------------------------------ control --
     async def start(self) -> None:
@@ -405,7 +435,10 @@ class RideSession:
             tr.observe_ride(pos.grade, self.gear_ratio, self.speed)
         r = self.devices.readings()
         power = r["power"]
-        self.speed = self.bike.step(self.speed, power, pos.grade, dt, pos.ele)
+        v = self.bike.step(self.speed, power, pos.grade, dt, pos.ele)
+        braked = self.corner_cap(self.speed, v, self.distance, dt)
+        self.braking = braked < v - 0.05
+        self.speed = braked
         self.distance += self.speed * dt
         self.elapsed += dt
         self.sensors.update(self.elapsed)
@@ -420,7 +453,8 @@ class RideSession:
             self.workout_t += dt
         if self.pacers is not None:
             self.pacers.tick(dt, self.distance, self.speed, self.elapsed, self.crr_factor,
-                             self.workout_target()[0] if self.workout is not None else None)
+                             self.workout_target()[0] if self.workout is not None else None,
+                             speed_cap=self.corner_cap if self.corner_braking() else None)
         gap = self.sensors.missing()
         if not paused and (self.speed > 0.3 or power > 0):
             self.moving += dt
@@ -550,9 +584,11 @@ class RideSession:
             "gear_effort": None if (ge := self.gear_effort(pos.grade)) is None else round(ge, 2),
             "virtual_shifting": self.settings.virtual_shifting,
             "distance": round(self.distance, 1), "route_length": self.route.length,
+            "ride_length": self.ride_length(), "lap": self.lap_info(),
             "lat": pos.lat, "lon": pos.lon, "ele": round(pos.ele, 1), "grade": round(pos.grade, 1),
             "heading": round(pos.heading, 1), "trainer_grade": round(self.trainer_grade(pos.grade), 1),
             "speed_kmh": round(self.speed * 3.6, 1), "power": round(r["power"]),
+            "braking": self.braking and self.state == "riding",
             "cadence": round(r["cadence"]), "hr": round(r["hr"] or 0),
             "elapsed": round(self.elapsed, 1), "moving": round(self.moving, 1), "clock": round(self.ride_clock, 1),
             "avg_power": self.avg_power(),
@@ -584,6 +620,7 @@ class RideSession:
         return {
             "id": self.activity_id, "route_id": self.route.id, "route_name": self.route.name,
             "out_and_back": bool(self.route.data.get("out_and_back")),
+            **(self.plan.summary(self.distance) if self.plan else {}),
             "segments": self.segment_results(),
             "start": self.started_at, "distance_m": snap["distance"], "elapsed_s": snap["elapsed"],
             "moving_s": snap["moving"], "avg_power": snap["avg_power"], "max_power": round(self.max_power),
@@ -608,9 +645,24 @@ class RideSession:
                if self.pacers and self.pacers.pacers else {}),
         }
 
+    def ride_length(self) -> Optional[float]:
+        """Where this ride ends (None: lap after lap until the rider stops)."""
+        return self.finish_at or (None if self.route.loop else self.route.length)
+
     def _at_finish(self) -> bool:
-        end = self.finish_at or (None if self.route.loop else self.route.length)
+        end = self.ride_length()
         return end is not None and self.distance >= end - 0.5
+
+    def lap_info(self) -> Optional[dict]:
+        """{"n": the lap being ridden, "of": planned laps (None: until I stop)} on a solo ride
+        that repeats its route; None otherwise (races show their own laps)."""
+        p = self.plan
+        if p is None or not p.lap_m or self.race_event_id:
+            return None
+        n = int(self.distance // p.lap_m) + 1
+        if p.laps:
+            n = min(n, p.laps)
+        return {"n": n, "of": p.laps or None}
 
     def intervals(self) -> list[dict]:
         """Per-segment results for a workout ride (target vs actual)."""

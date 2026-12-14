@@ -351,6 +351,71 @@ def out_and_back(data: dict) -> dict:
     return out
 
 
+MAX_REPEAT = 20     # most laps / out-and-backs a solo ride can be set to
+
+
+@dataclass
+class RidePlan:
+    """How a solo ride repeats its route (the ride setup's "Repeat" choice).
+
+    ``data`` is the road ridden lap after lap; ``finish_at`` where the ride ends (None: at
+    the end of ``data`` when it is not a loop, never when it is: "until I stop"); ``laps``
+    the planned laps (0: until I stop); ``lap_m`` one lap (None: the ride does not repeat)."""
+    data: dict
+    finish_at: Optional[float]
+    laps: int
+    lap_m: Optional[float]
+    end_at_top: bool = False
+
+    def summary(self, distance: float) -> dict:
+        """The ``repeat`` block of the ride summary: planned and ridden laps."""
+        if not self.lap_m:
+            return {}
+        done = int(distance // self.lap_m + 1e-6)
+        if self.end_at_top and self.finish_at and distance >= self.finish_at - 0.5:
+            done = self.laps           # the last lap ends at the top, as planned
+        if self.laps:
+            done = min(done, self.laps)
+        return {"repeat": {"laps": self.laps, "laps_done": done, "lap_m": round(self.lap_m, 1),
+                           "end_at_top": self.end_at_top}}
+
+
+def ride_plan(data: dict, out_and_back_: bool = False, repeat: int = 1, end_at_top: bool = False) -> RidePlan:
+    """A solo ride over ``data``, repeated.
+
+    * A loop route: ``repeat`` laps (0: lap after lap until the rider stops).
+    * A point-to-point route ridden once (``repeat`` 1, not out and back): to its end.
+    * Out and back (or any ``repeat`` other than 1, which implies it): ``repeat`` times up
+      and back down, finishing at the start (0: until the rider stops). ``end_at_top`` drops
+      the last way down, so hill repeats end at the top.
+
+    A repeated out-and-back is ridden as a loop of one out-and-back (lap after lap, the
+    same as a loop route: climbs, ghosts and pacers already handle laps) with a finish line.
+    """
+    try:
+        n = int(repeat)
+    except (TypeError, ValueError):
+        n = 1
+    n = max(0, min(MAX_REPEAT, n))
+    pts = data["points"]
+    if len(pts) < 2:
+        return RidePlan(data, None, 1, None)
+    length = pts[-1][3]
+    if data.get("loop"):
+        return RidePlan(data, n * length if n else None, n, length if n != 1 else None)
+    if n == 1 and not out_and_back_:
+        return RidePlan(data, None, 1, None)
+    oab = out_and_back(data)
+    if n == 1:
+        return RidePlan(oab, None, 1, None)          # the plain out and back, as before
+    lap = 2 * length
+    top = bool(end_at_top) and n > 1
+    rep = dict(oab, loop=True)
+    if n:
+        rep["name"] = f"{data['name']} (out and back ×{n})"
+    return RidePlan(rep, (n * lap - (length if top else 0.0)) if n else None, n, lap, top)
+
+
 class Route:
     """Fast distance-based lookup over a stored route."""
 

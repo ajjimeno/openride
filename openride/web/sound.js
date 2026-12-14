@@ -1,6 +1,6 @@
 // Ride sounds, synthesised with Web Audio (no sound files): wind that grows with speed, tyre
-// hum on the road, the freewheel buzzing (or ticking, slowly) when you coast, and a click when
-// you change gear. Browsers only allow audio after a click or key press: call start() from one.
+// hum on the road, the freewheel buzzing (or ticking, slowly) when you coast, a soft hiss of
+// brake pads when the rider brakes for a bend, and a click when you change gear. Browsers only allow audio after a click or key press: call start() from one.
 
 const WHEEL_M = 2.1;          // tyre circumference
 const ENGAGEMENTS = 36;       // freewheel clicks per wheel turn (a common 36-point hub)
@@ -62,6 +62,10 @@ export class RideSound {
       this.hubFilter = ctx.createBiquadFilter(); this.hubFilter.type = 'highpass'; this.hubFilter.frequency.value = 1800;
       this.hubGain = ctx.createGain(); this.hubGain.gain.value = 0;
       this.hub.connect(this.hubFilter).connect(this.hubGain).connect(this.master);
+      // brakes: pads on the rims, a quiet band of hiss that rises with speed
+      this.brakeFilter = ctx.createBiquadFilter(); this.brakeFilter.type = 'bandpass'; this.brakeFilter.Q.value = 2.5;
+      this.brakeGain = ctx.createGain(); this.brakeGain.gain.value = 0;
+      loop(noiseBuffer(ctx, 2, 'pink')).connect(this.brakeFilter).connect(this.brakeGain).connect(this.master);
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
@@ -74,8 +78,8 @@ export class RideSound {
     return this.enabled;
   }
 
-  // Each frame: speed in m/s, cadence in rpm, whether the ride is rolling.
-  update(speed, cadence, riding) {
+  // Each frame: speed in m/s, cadence in rpm, whether the ride is rolling, braking for a bend.
+  update(speed, cadence, riding, braking = false) {
     if (!this.ctx || !this.enabled || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime, v = riding ? Math.max(0, speed) : 0, ease = 0.25;
     const kmh = v * 3.6;
@@ -89,6 +93,9 @@ export class RideSound {
     const coasting = riding && v > 0.8 && cadence < 5;
     this.hub.playbackRate.setTargetAtTime(Math.max(0.05, clicks / 40), t, 0.1);
     this.hubGain.gain.setTargetAtTime(coasting ? Math.min(0.35, 0.12 + clicks / 2500) : 0, t, 0.08);
+    const brake = riding && braking && v > 3;
+    this.brakeFilter.frequency.setTargetAtTime(1800 + kmh * 25, t, 0.1);
+    this.brakeGain.gain.setTargetAtTime(brake ? Math.min(0.14, 0.04 + kmh / 900) : 0, t, brake ? 0.08 : 0.15);
   }
 
   // A crisp derailleur click (two quick ticks: the lever, then the chain landing).

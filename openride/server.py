@@ -38,7 +38,7 @@ from .race.events import EVENT_ID, STATUSES
 from .race.hub import RaceHub
 from .race.profiles import PROFILE_ID, RiderProfile, load_store, profile_from_settings
 from .controls import UI_ACTIONS, ButtonMapper
-from .route import (ROUTE_HASH, Route, RouteError, RouteStore, build_route, out_and_back, route_fingerprint,
+from .route import (ROUTE_HASH, Route, RouteError, RouteStore, build_route, out_and_back, ride_plan, route_fingerprint,
                     remove_copies, same_road, save_copy)
 from . import upload as uploads
 from .segments import find_climbs
@@ -999,7 +999,7 @@ class App:
         def activity(ref):
             if ref == "best":
                 oab = bool(s.route.data.get("out_and_back"))
-                c = ghosts.candidates(acts, s.route.id, oab, s.route.length)
+                c = ghosts.candidates(acts, s.route.id, oab, s.ride_length() or s.route.length)
                 ref = c[0]["id"] if c else ""
             return ghosts.load(acts, ref) if re.fullmatch(r"[0-9]{8}-[0-9]{6}", ref) else None
 
@@ -1066,7 +1066,10 @@ class App:
             data = self.routes.get(rid)
         except KeyError:
             raise web.HTTPNotFound()
-        length = out_and_back(data)["distance_m"] if back and not data.get("loop") else data["distance_m"]
+        # the ride being set up (Repeat): rides that got as far as it goes count as finished
+        plan = ride_plan(data, back, request.query.get("repeat", 1), request.query.get("end_at_top") in ("1", "true"))
+        back = bool(plan.data.get("out_and_back"))
+        length = plan.finish_at or plan.lap_m or plan.data["points"][-1][3]
         return web.json_response(ghosts.candidates(config.activities_dir(), rid, back, length))
 
     async def get_activity(self, request):
@@ -1159,7 +1162,9 @@ class App:
             elif self.race_ctl is not None and self.race_ctl.joined:
                 await self.race_ctl.leave()    # stop watching
             data = self.routes.get(c["route_id"])
-            route = Route(out_and_back(data) if c.get("out_and_back") else data)
+            # the ride setup's Repeat choice: once, out and back (x N), N laps or until I stop
+            plan = ride_plan(data, bool(c.get("out_and_back")), c.get("repeat", 1), bool(c.get("end_at_top")))
+            route = Route(plan.data)
             workout = Workout(self.get_workout(c["workout_id"])) if c.get("workout_id") else None
             ghost = None
             gid = str(c.get("ghost_id") or "")
@@ -1169,9 +1174,12 @@ class App:
             self.session = RideSession(route, self.settings, self.devices, config.activities_dir(),
                                        mode="sim" if workout else c.get("mode", "sim"), workout=workout,
                                        ghost=ghost)
+            self.session.set_plan(plan)          # before the pacers: they finish where the ride does
             errors = self.add_pacers(self.session, specs)
             return {"type": "session", "route_id": route.id, "out_and_back": bool(route.data.get("out_and_back")),
-                    "ghost": ghost.label if ghost else None, "pacer_errors": errors}
+                    "ghost": ghost.label if ghost else None, "pacer_errors": errors,
+                    "laps": plan.laps, "lap_m": plan.lap_m, "finish_at": plan.finish_at,
+                    "end_at_top": plan.end_at_top, "climbs": self.session.climbs}
         if op == "resume" and s:
             start = self.race_ctl.my_start_local() if s.race_event_id and self.race_ctl else None
             if not (s.race_event_id and s.state == "ready" and (start is None or time.time() < start)):

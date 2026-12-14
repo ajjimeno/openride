@@ -111,7 +111,8 @@
       "auto_pause_s": "Pausa automática tras estar parado (s)",
       "dropout_warn_s": "Avisar si un sensor no envía nada durante (s)",
       "climb_milestones": "Hitos en las subidas categorizadas (cada 10 % o 25 % y la cima)",
-      "climb_milestones_every": "Un hito cada"
+      "climb_milestones_every": "Un hito cada",
+      "corner_braking": "Frenar en las curvas al bajar: reducir antes de las curvas cerradas (nunca en carreras)"
     },
     "option": {
       "virtual_shifting": {
@@ -1603,10 +1604,14 @@
       "workout": "entrenamiento <b>{name}</b>",
       "free_ride": "rodada libre",
       "pick_route": "Elige una ruta",
-      "pick_route_for": "Elige una ruta para el entrenamiento <b>{name}</b>"
+      "pick_route_for": "Elige una ruta para el entrenamiento <b>{name}</b>",
+      "repeats": {
+        "one": "(subida y bajada)",
+        "other": "(subida y bajada {count} veces)"
+      },
+      "repeats_top": "(subida {count} veces, terminando arriba)",
+      "until_stop": "por vuelta, hasta que pares"
     },
-    "back_down": "Bajar de vuelta",
-    "back_down_title": "Al llegar arriba, da la vuelta y baja por la misma carretera",
     "pacers": "Liebres",
     "pacers_title": "Ciclistas del ordenador que mantienen un objetivo para que los sigas (desactivadas salvo que añadas alguna)",
     "ghost": {
@@ -1618,7 +1623,21 @@
     "ride": "Rodar",
     "no_trainer": "No hay rodillo conectado: la potencia y la velocidad se quedan en 0. Conecta uno (o el simulador) en la pestaña Dispositivos.",
     "gone": "Esta salida ya no está en marcha en openride (¿se reinició?). Volviendo al menú.",
-    "end_failed_confirm": "openride no ha terminado esta salida (puede que no se haya guardado). ¿Volver al menú de todos modos?"
+    "end_failed_confirm": "openride no ha terminado esta salida (puede que no se haya guardado). ¿Volver al menú de todos modos?",
+    "repeat": {
+      "label": "Repetir",
+      "title": "Cuántas veces recorrer la ruta: una vez, subir y bajar, o vuelta tras vuelta",
+      "once": "Una vez",
+      "out_and_back": "Ida y vuelta",
+      "out_and_back_n": "Ida y vuelta ×{n}",
+      "laps": {
+        "one": "{count} vuelta",
+        "other": "{count} vueltas"
+      },
+      "until_stop": "Hasta que pare",
+      "end_at_top": "Terminar arriba",
+      "end_at_top_title": "Series en subida: sin la última bajada, la salida termina arriba"
+    }
   },
   "workouts": {
     "new": "Nuevo entrenamiento",
@@ -1766,7 +1785,11 @@
       "pr": "RP",
       "first_time": "primera vez",
       "cat": "{n}ª cat.",
-      "uncategorised": "Sin categoría"
+      "uncategorised": "Sin categoría",
+      "efforts": {
+        "one": "recorrida una vez",
+        "other": "recorrida {count} veces, se muestra la mejor"
+      }
     },
     "stats": {
       "distance": "Distancia",
@@ -1864,7 +1887,9 @@
       "low": "Cadencia baja: ERG suavizado",
       "stopped": "Pedalea",
       "ramp": "ERG volviendo a"
-    }
+    },
+    "lap": "Vuelta {n}/{of}",
+    "lap_open": "Vuelta {n}"
   },
   "controls": {
     "start": "Empezar",
@@ -2109,5 +2134,12 @@
         "other": "{n} pies"
       }
     }
+  },
+  "climb_signs": {
+    "km": "{n} {unit} · {grade} %",
+    "to_top": "a la cima",
+    "summit": "Cima",
+    "climb_n": "Subida {n}",
+    "road_paint": "GPM"
   }
 }

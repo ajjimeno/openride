@@ -180,6 +180,10 @@ class Settings:
     # "voice" (also spoken, while Sound is on and never in races)
     climb_milestones: str = "visual"
     climb_milestones_every: int = 10
+    # Brake for bends (cornering.py): on descents the simulated rider slows before a bend to a
+    # speed it can corner at (about 0.45 g sideways), instead of flying through hairpins at
+    # whatever speed gravity gives. Off: free speed, as before. Never in races.
+    corner_braking: bool = True
 
     # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
     elevation_source: str = "auto"
