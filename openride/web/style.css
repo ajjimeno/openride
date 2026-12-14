@@ -237,9 +237,10 @@ table.acts .del-row { padding: 1px 7px; margin-left: 6px; font-size: .8rem; opac
 table.acts tr:hover .del-row { opacity: 1; }
 table.acts .del-row:hover { background: #c0392b; color: #fff; }
 
-/* "ride back down" toggle beside the Ride button */
+/* Repeat (once, out and back, laps) and "end at the top" beside the Ride button */
+footer .repeat-pick { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--dim); white-space: nowrap; }
 footer .oab { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--dim); white-space: nowrap; cursor: pointer; }
-footer .oab.off { opacity: .4; pointer-events: none; }
+footer .oab.off, footer .repeat-pick.off { opacity: .4; pointer-events: none; }
 footer .ghost-pick { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--dim); white-space: nowrap; }
 footer .ghost-pick select { max-width: 230px; }
 .metric.ghost span.ahead { color: #5ad17a; }

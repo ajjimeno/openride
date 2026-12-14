@@ -254,8 +254,14 @@ class RouteGeo {
       this.half[i] = s / c;
     }
   }
+  // out and back: past `turn` the same road, reversed; repeated, every 2 × turn starts again
+  fold(dist) {
+    const p = 2 * this.turn;
+    if (dist > p) dist %= p;
+    return dist > this.turn ? p - dist : dist;
+  }
   halfAt(dist) {
-    if (this.turn != null && dist > this.turn) dist = 2 * this.turn - dist;
+    if (this.turn != null) dist = this.fold(dist);
     return this.half[Math.min(this.n - 1, this.index(Math.max(0, dist)))];
   }
   index(dist) {
@@ -265,7 +271,7 @@ class RouteGeo {
   }
   at(dist, out = new THREE.Vector3()) {
     if (this.loop) dist = ((dist % this.length) + this.length) % this.length;
-    else if (this.turn != null && dist > this.turn) dist = 2 * this.turn - dist;   // out and back: same road, reversed
+    else if (this.turn != null) dist = this.fold(dist);   // out and back: same road, reversed
     dist = Math.max(0, Math.min(this.length, dist));
     const i = Math.min(this.n - 2, this.index(dist));
     const seg = this.d[i + 1] - this.d[i], f = seg > 0 ? (dist - this.d[i]) / seg : 0;
@@ -978,10 +984,11 @@ export class World {
   }
 
   // Out and back: past `turn` metres the rider comes back down the same road.
-  setTurnaround(turn) {
+  // finishAtTop: hill repeats that end at the top (the FINISH arch stays there)
+  setTurnaround(turn, finishAtTop = false) {
     if (this.geo) this.geo.turn = turn ?? null;
     // the ride now ends back at the start: no FINISH arch at the top
-    if (this.finishArch) this.finishArch.visible = turn == null;
+    if (this.finishArch) this.finishArch.visible = turn == null || finishAtTop;
     this.lastDir = null; this.ghostDir = null;
   }
 
@@ -1708,8 +1715,9 @@ export class World {
       want = rp.clone().addScaledVector(dir, -0.2).addScaledVector(up, 1.75);
       // look 40 m up the road; just before an out-and-back's top that point would fold back
       // down the hill, so look level along the heading instead
-      const t = this.geo.turn;
-      look = t != null && dist < t && dist + 40 > t
+      // (repeated: the U-turn back at the start too)
+      const t = this.geo.turn, dm = t != null && t > 0 ? dist % (2 * t) : 0;
+      look = t != null && ((dm < t && dm + 40 > t) || (dist >= t && dm + 40 > 2 * t))
         ? rp.clone().addScaledVector(dir, 40).addScaledVector(up, 1.6)
         : this.geo.at(dist + 40).addScaledVector(up, 1.2);
     } else if (this.cameraMode === 2) {          // side

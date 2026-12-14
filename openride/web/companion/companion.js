@@ -209,6 +209,13 @@ function where(r, d) {      // index into the route's points at distance d (wrap
   return [lo, hi, f];
 }
 
+// metres to the finish; lap after lap until the rider stops (no ride_length): to the end of this lap
+function toGo(s) {
+  if (s.ride_length != null) return Math.max(0, s.ride_length - s.distance);
+  if (s.ride_length === null && s.route_length > 0) return s.route_length - (s.distance % s.route_length);
+  return Math.max(0, s.route_length - s.distance);
+}
+
 function drawProfile(s, dots) {
   const [g, W, H] = canvas2d($('#profile'));
   const r = st.route; if (!r || !s) { $('#pr-label').textContent = ''; return; }
@@ -231,7 +238,7 @@ function drawProfile(s, dots) {
   g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(X, 0, W - X, H);
   g.fillStyle = '#fff'; g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fill();
   $('#pr-label').textContent = t('companion.screen.profile_label', { lo: fmt.value('height', lo), hi: fmt.elevation(hi),
-    dist: fmt.distance(Math.max(0, s.route_length - s.distance)) });
+    dist: fmt.distance(toGo(s)) });
 }
 
 function drawMap(s, dots) {

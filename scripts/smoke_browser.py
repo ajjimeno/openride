@@ -339,6 +339,22 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
             await b.js(f"document.querySelector('[data-tab={tab}]').click();")
             assert await b.js(bar) is want, f"Ride bar on the {tab} tab: expected {want}"
         print("  Ride bar only on the ride setup tabs")
+        # Repeat: the choices fit the route (laps on a loop, out and back on a point-to-point
+        # one), "End at the top" only with two or more, and the selection shows the total
+        rep = await b.js("""
+          const sel = document.querySelector('#repeat'), r = window.openride.app.route, was = sel.value;
+          const opts = [...sel.options].map(o => o.value);
+          const pick = r.loop ? 'lap3' : 'oab2';
+          sel.value = pick; sel.dispatchEvent(new Event('change'));
+          const top = !document.querySelector('#end-at-top-box').classList.contains('hidden');
+          const text = document.querySelector('#selection').textContent;
+          sel.value = was; sel.dispatchEvent(new Event('change'));
+          return {loop: !!r.loop, opts, top, text, back: sel.value === was};""")
+        want = ["lap1", "lap2", "lap3", "lap4", "lap5", "lap0"] if rep["loop"] else ["once", "oab1", "oab2", "oab3", "oab4", "oab5", "oab0"]
+        assert rep["opts"] == want and rep["back"], f"Repeat choices: {rep}"
+        assert rep["top"] is (not rep["loop"]), f"End at the top shown: {rep}"
+        assert ("3 laps" if rep["loop"] else "2 times") in rep["text"], f"selection: {rep['text']}"
+        print(f"  Repeat: {rep['text'][:80]}")
         # ride with a workout
         await b.js("""
           document.querySelector('[data-tab=workouts]').click();

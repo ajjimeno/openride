@@ -76,8 +76,8 @@ class Ghost:
         return cls(track, label=_label(s), activity_id=s.get("id", ""))
 
 
-def _label(s: dict) -> str:
-    sec = round(s.get("elapsed_s", 0))
+def _label(s: dict, elapsed: Optional[float] = None) -> str:
+    sec = round(s.get("elapsed_s", 0) if elapsed is None else elapsed)
     h, m, x = sec // 3600, sec // 60 % 60, sec % 60
     t = f"{h}:{m:02d}:{x:02d}" if h else f"{m}:{x:02d}"
     aid = s.get("id", "")
@@ -91,17 +91,28 @@ def is_out_and_back(summary: dict) -> bool:
 
 def candidates(activities_dir: Path, route_id: str, out_and_back: bool, route_length: float) -> list[dict]:
     """Earlier rides on this route (same direction/variant). Rides that reached the end come
-    first, fastest first; then unfinished ones, furthest first."""
+    first, fastest first; then unfinished ones, furthest first. A ride that went further (more
+    laps or repeats than this one) is timed, and labelled, at this ride's end."""
     out = []
     for p in activities_dir.glob("*.json"):
         try:
-            s = json.loads(p.read_text(encoding="utf-8"))["summary"]
-        except (ValueError, KeyError, OSError):
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            s = doc["summary"]
+        except (ValueError, KeyError, OSError, TypeError):
             continue
         if s.get("route_id") != route_id or is_out_and_back(s) != out_and_back:
             continue
-        done = s.get("distance_m", 0) >= route_length - max(50.0, route_length * 0.005)
-        out.append({"id": s["id"], "label": _label(s), "elapsed_s": s.get("elapsed_s", 0),
+        slack = max(50.0, route_length * 0.005)
+        done = s.get("distance_m", 0) >= route_length - slack
+        elapsed = s.get("elapsed_s", 0)
+        if done and s.get("distance_m", 0) > route_length + slack:
+            try:
+                t = Ghost.from_activity(doc).time_at(route_length)
+            except (KeyError, TypeError, ValueError):
+                t = None
+            if t is not None:
+                elapsed = t
+        out.append({"id": s["id"], "label": _label(s, elapsed), "elapsed_s": round(elapsed, 1),
                     "distance_m": s.get("distance_m", 0), "finished": done})
     out.sort(key=lambda c: (not c["finished"], c["elapsed_s"] if c["finished"] else -c["distance_m"]))
     return out
