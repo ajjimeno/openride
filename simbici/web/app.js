@@ -927,9 +927,20 @@ async function onlineUploads(action, values = {}) {
     panel.innerHTML = `<label class="check"><input type="checkbox" id="online-auto" ${state.auto ? 'checked' : ''}> ${t('online.auto')}</label>
       ${access.gps_allowed ? `<label class="check"><input type="checkbox" id="online-gps" ${state.gps ? 'checked' : ''}> ${t('online.gps')}</label>` : ''}
       <p class="hint">${t('online.note')}</p>
+      ${state.progress_allowed && state.motivation ? `<label class="check"><input type="checkbox" id="online-progress" ${state.progress ? 'checked' : ''}> ${t('online.progress')}</label>
+        ${state.progress ? `<p class="hint" role="status">${t(`online.${state.progress_status}`)}
+          <button id="progress-now" type="button">${t('online.now')}</button></p>` : ''}`
+        : `<p class="hint">${t('online.progressGrant')}</p>`}
       ${pending.map(([id,status]) => `<div>${esc(id)} · ${t(`online.${status}`)}
         <button type="button" data-cancel-job="${esc(id)}">${t('online.cancel')}</button></div>`).join('')}`;
-    panel.querySelectorAll('input').forEach(input => input.onchange = () => {
+    const sync = $('#online-progress');
+    if (sync) sync.onchange = () => {
+      if (sync.checked && !confirm(t('online.shareProgress'))) { sync.checked = false; return; }
+      onlineUploads('progress', {enabled:sync.checked});
+    };
+    const now = $('#progress-now');
+    if (now) now.onclick = () => onlineUploads('progress', {enabled:true});
+    panel.querySelectorAll('input:not(#online-progress)').forEach(input => input.onchange = () => {
       const auto = $('#online-auto').checked, gps = !!$('#online-gps')?.checked;
       if (input.checked && !confirm(t(input.id === 'online-auto' ? 'online.confirmAuto' : 'online.confirmGps'))) {
         input.checked = false; return;
@@ -950,7 +961,7 @@ async function onlineUploads(action, values = {}) {
         }
       };
     });
-    if (pending.some(([,s]) => ['queued','sending','retry'].includes(s))) uploadTimer = setTimeout(() => onlineUploads(), 4000);
+    if ((state.progress && state.progress_status === 'queued') || pending.some(([,s]) => ['queued','sending','retry'].includes(s))) uploadTimer = setTimeout(() => onlineUploads(), 4000);
   } catch {
     panel.textContent = t('online.error');
     $$('[data-online-ride]').forEach(el => { el.textContent = t('online.error'); });

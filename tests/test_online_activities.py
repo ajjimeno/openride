@@ -30,10 +30,10 @@ def ride(e, seconds=3):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-async def code(e, gps=False, allow=True, c=None):
+async def code(e, gps=False, allow=True, c=None, progress=False):
     c = c or e.c
     data = {"csrf": await e.csrf(connect_url(), c), "redirect_uri": CB, "state": STATE,
-            "decision": "allow", "gps": "yes" if gps else "", "activities": "yes" if allow else ""}
+            "decision": "allow", "progress": "yes" if progress else "", "gps": "yes" if gps else "", "activities": "yes" if allow else ""}
     r = await c.post("/connect/simbici", data=data, allow_redirects=False)
     return parse_qs(urlsplit(r.headers["Location"]).query)["code"][0]
 

@@ -1,5 +1,24 @@
 {
   "accounts": {
+    "progress": {
+      "title": "Achievements & training",
+      "permission": "Allow long-term progress sync with activity access. Includes historical ride summaries, route names, weight, power, FTP changes, goals and awards. Kept beyond 30 days.",
+      "empty": "Connect with activity and progress access, then enable progress sync in Rider settings.",
+      "recent": "Recent awards",
+      "locked": "Locked",
+      "unlocked": "Unlocked",
+      "training": "Training history",
+      "weekly": "Last 12 weeks",
+      "months": "Monthly totals",
+      "curve": "All-time power curve",
+      "ftp": "FTP history",
+      "records": "Route records",
+      "finish": "Fastest elapsed time and highest average power for each completed course and distance.",
+      "week": "This week",
+      "month": "This month",
+      "awards": "Achievements",
+      "streak": "Weekly goal streak · current / best"
+    },
     "history": {
       "title": "Activities · last 30 days",
       "count": "Rides",

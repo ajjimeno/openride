@@ -55,22 +55,22 @@ class TrainingApi:
         if (r := self._off()):
             return r
         d = await self._body(request)
-        hist = training.FtpHistory()
-        if "dismiss" in d:
-            hist.dismiss(int(d["dismiss"]))
-            return web.json_response({"ok": True})
-        try:
-            new = int(round(float(d["ftp"])))
-        except (KeyError, TypeError, ValueError):
-            return web.json_response({"error": "ftp expected"}, status=400)
-        if not 50 <= new <= 700:
-            return web.json_response({"error": "FTP must be 50-700 W"}, status=400)
-        s = self.core.settings
-        old = s.ftp_w
-        s.ftp_w = new
-        s.save()
-        ch = hist.accept(old, new, str(d.get("method") or "manual")[:20], d.get("rides") or [], _today())
         async with self.lock:
+            hist = training.FtpHistory()
+            if "dismiss" in d:
+                hist.dismiss(int(d["dismiss"]))
+                return web.json_response({"ok": True})
+            try:
+                new = int(round(float(d["ftp"])))
+            except (KeyError, TypeError, ValueError):
+                return web.json_response({"error": "ftp expected"}, status=400)
+            if not 50 <= new <= 700:
+                return web.json_response({"error": "FTP must be 50-700 W"}, status=400)
+            s = self.core.settings
+            old = s.ftp_w
+            s.ftp_w = new
+            s.save()
+            ch = hist.accept(old, new, str(d.get("method") or "manual")[:20], d.get("rides") or [], _today())
             p = plans.load()
             if p and p["status"] in ("active", "paused") and old != new:
                 plans.ftp_changed(p, old, new, _today())

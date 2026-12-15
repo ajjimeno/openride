@@ -142,6 +142,8 @@ async def exchange(accounts_url: str, code: str, redirect_uri: str) -> dict:
         acc["sync_token"] = d["sync_token"]
     activity = d.get("activity_token")
     if isinstance(activity, str) and TOKEN.fullmatch(activity) and activity not in (tok, acc.get("sync_token")):
+        if d.get("progress_allowed") is True:
+            acc["progress_allowed"] = True
         acc.update(activity_token=activity, gps_allowed=d.get("gps_allowed") is True)
     save(acc)
     return acc

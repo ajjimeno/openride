@@ -1,5 +1,24 @@
 {
   "accounts": {
+    "progress": {
+      "title": "Logros y entrenamiento",
+      "permission": "Permitir sincronizar el progreso con acceso a actividades. Incluye resúmenes históricos, rutas, peso, potencia, FTP, objetivos y logros. Se conservan más de 30 días.",
+      "empty": "Conecta con permiso de actividades y progreso y activa la sincronización en Ciclista.",
+      "recent": "Logros recientes",
+      "locked": "Bloqueado",
+      "unlocked": "Desbloqueado",
+      "training": "Historial de entrenamiento",
+      "weekly": "Últimas 12 semanas",
+      "months": "Totales mensuales",
+      "curve": "Curva de potencia histórica",
+      "ftp": "Historial de FTP",
+      "records": "Récords por ruta",
+      "finish": "Mejor tiempo total y potencia media más alta por ruta completada y distancia.",
+      "week": "Esta semana",
+      "month": "Este mes",
+      "awards": "Logros",
+      "streak": "Racha semanal · actual / mejor"
+    },
     "history": {
       "title": "Recorridos · últimos 30 días",
       "count": "Recorridos",

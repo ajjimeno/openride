@@ -80,7 +80,8 @@ from aiohttp import web
 
 from .. import config as core_config, names
 from ..i18n import language_middleware, tr
-from . import activities, history, pages, profile, passwords, providers as provider_mod, totp
+from .. import progress_sync
+from . import activities, history, progress, pages, profile, passwords, providers as provider_mod, totp
 from .providers import ProviderError
 from .db import APP_TOKEN_TTL_S, SESSION_TTL_S, Store
 from .mail import MailError, SmtpMailer
@@ -973,6 +974,7 @@ class Accounts:
         apps = await asyncio.to_thread(self.store.app_tokens, user["id"])
         rows = await asyncio.to_thread(self.store.ride_history, user["id"])
         overview = history.overview(rows, user["units"] == "imperial")
+        overview += progress.overview(await asyncio.to_thread(self.store.progress, user["id"]))
         return self._page(request, pages.account(self._csrf(request)[0], user, note, apps, overview))
 
     async def rider_profile(self, request):
@@ -1500,7 +1502,8 @@ class Accounts:
             label = f"simbici ({pages.browser(request.headers.get('User-Agent', ''))})"
         code = await asyncio.to_thread(self.store.create_app_code, user["id"], redirect, label,
                                        not server and form.get("profile_sync") == "yes",
-                                       not server and form.get("activities") == "yes", form.get("gps") == "yes")
+                                       not server and form.get("activities") == "yes", form.get("gps") == "yes",
+                                       form.get("progress") == "yes")
         await self._event(request, user["id"], "server_signin" if server else "app_connected", label)
         log.info("app connected: user %s", user["id"])
         raise web.HTTPSeeOther(redirect + "?" + urlencode({"code": code, "state": state}))
@@ -1535,12 +1538,14 @@ class Accounts:
         sync_token = secrets.token_urlsafe(32) if row["sync_allowed"] else None
         activity_token = secrets.token_urlsafe(32) if row["activities_allowed"] else None
         token = await asyncio.to_thread(self.store.create_app_token, user["id"], "simbici", row["label"],
-                                        sync_token, activity_token, row["gps_allowed"])
+                                        sync_token, activity_token, row["gps_allowed"], row["progress_allowed"])
         data = {"token": token, "id": app_id(user), "name": user["display_name"],
                 "expires_at": int(self.store.now()) + APP_TOKEN_TTL_S}
         if sync_token:
             data["sync_token"] = sync_token
         if activity_token:
+            if row["progress_allowed"]:
+                data["progress_allowed"] = True
             data.update(activity_token=activity_token, gps_allowed=bool(row["gps_allowed"]))
         return web.json_response(data)
 
@@ -1558,6 +1563,37 @@ class Accounts:
             await asyncio.to_thread(self.limiter.hit, "api-fail:" + ip)
             return None, self._json_error(401, "sign in again: this app token is not valid")
         return user, None
+
+    async def progress_page(self, request):
+        user = self._member(request)
+        data = await asyncio.to_thread(self.store.progress, user["id"])
+        return self._page(request, await asyncio.to_thread(
+            progress.page, data, self.store.now(), user["units"] == "imperial"))
+
+    async def api_progress(self, request):
+        user, bad = await self._bearer_user(request, touch=True, activity=True)
+        if bad:
+            return bad
+        if user["must_change_password"] or not user["progress_allowed"]:
+            return self._json_error(403, "progress access required")
+        if request.content_type != "application/json" or request.headers.get("Content-Encoding", "identity") != "identity":
+            return self._json_error(415, "send uncompressed JSON")
+        if not await self._allow(f"progress:{user['id']}", 60, 3600):
+            return self._json_error(429, "too many updates")
+        raw = bytearray()
+        async for chunk in request.content.iter_chunked(65536):
+            raw.extend(chunk)
+            if len(raw) > progress_sync.LIMIT:
+                return self._json_error(413, "archive too large")
+        try:
+            result = await asyncio.to_thread(self.store.sync_progress, user["id"], user["app_id"], raw)
+        except OverflowError:
+            return self._json_error(413, "archive too large")
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            return self._json_error(400, "invalid progress")
+        if result is None:
+            return self._json_error(403, "access revoked")
+        return web.Response(text=result, content_type="application/json")
 
     async def api_activities(self, request):
         user, bad = await self._bearer_user(request, touch=True, activity=True)
@@ -2224,6 +2260,8 @@ class Accounts:
         r.add_post("/account/apps/revoke", self.apps_revoke)
         r.add_post("/api/connect/token", self.api_token)
         r.add_get("/api/me", self.api_me)
+        r.add_post("/api/progress", self.api_progress)
+        r.add_get("/account/achievements", self.progress_page)
         r.add_get("/api/activities", self.api_activities)
         r.add_post("/api/activities", self.api_activities)
         r.add_get("/api/activities/{aid}", self.api_activities)
