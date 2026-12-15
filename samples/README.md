@@ -67,6 +67,20 @@ not use:
 - the CR-10 and the CR-151 cycle path (Castellón – Borriol) beside the CV-151, which is closed
   to bikes, back to the Ronda Oest
 
+## Col de la Faucille (Pays de Gex, Ain, France)
+
+| File | Climb | Distance | Climbing | Start → top |
+| --- | --- | --- | --- | --- |
+| `col-de-la-faucille-gex.gpx` | Gex → Col de la Faucille (Rue de Paris, Route de la Faucille, D1005) | 11.0 km | 690 m | 631 → 1,322 m |
+| `col-de-la-faucille-mijoux.gpx` | Mijoux (Pont Charlemagne, on the Valserine) → Col de la Faucille (Rue Dame Pernette, D936, then the D1005) | 8.3 km | 332 m | 989 → 1,316 m |
+
+The Jura climb above Lake Geneva, used by the Tour de France. From Gex it is one steady Cat 1
+(6.3%, steepest stretch about 11%), with the hairpins above the town; the file stays on the
+D1005 all the way, not the older lanes that cut the bends. From Mijoux, on the Valserine side,
+the D936 climbs to the D1005 above the col: a Cat 2 (6.9 km, 332 m, 4.8%, about 9% at the
+steepest) to 1,321 m, then about 1.5 km almost flat along the D1005 to the col. Published
+height of the col: 1,323 m.
+
 ## California Alps: Monitor, Ebbetts and Carson passes (Markleeville, CA)
 
 The five passes, one file per climb:

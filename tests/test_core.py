@@ -143,6 +143,7 @@ def test_filters():
     ("tunitas-creek.gpx", 9.2), ("montebello.gpx", 8.4), ("mt-umunhum.gpx", 18.7),
     ("mt-baw-baw.gpx", 6.6), ("mt-buller.gpx", 15.9), ("lake-mountain.gpx", 20.7),
     ("castellon-vilafames-loop.gpx", 49.4), ("berkeley-hills-loop.gpx", 23.1),
+    ("col-de-la-faucille-gex.gpx", 11.0), ("col-de-la-faucille-mijoux.gpx", 8.3),
 ])
 def test_sample_climbs_parse(fname, km):
     r = build_route((SAMPLES / fname).read_bytes())   # offline: no DEM, flat but valid
