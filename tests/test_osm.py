@@ -1,4 +1,5 @@
 """OpenStreetMap scenery: matched to the route by distance and side, without the network."""
+import pytest
 import json
 
 from openride import osm
@@ -96,3 +97,30 @@ def test_fetch_caches_and_backs_off(tmp_path, monkeypatch):
     r2 = {**r, "id": "def456"}
     assert osm.fetch(r2, tmp_path) is None and osm.fetch(r2, tmp_path) is None
     assert len(calls) == 2                       # the failure is not retried right away
+
+
+def test_overpass_skips_refusals_and_cut_short_answers(monkeypatch):
+    """A server answering 200 with {"error": ...} (a refused client) or with a timeout remark
+    must not count as an answer: try the next mirror instead of caching an empty scenery."""
+    answers = {
+        "https://a/": b'{"error": "Your queries are permanently banned from this server."}',
+        "https://b/": b'{"elements": [{"type": "way"}], "remark": "runtime error: Query timed out"}',
+        "https://c/": b'{"elements": [{"type": "way", "id": 1}]}',
+    }
+    tried = []
+
+    class Resp:
+        def __init__(self, body): self.body = body
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return self.body
+
+    def fake_urlopen(req, timeout=None):
+        tried.append(req.full_url)
+        return Resp(answers[req.full_url])
+    monkeypatch.setattr(osm.urllib.request, "urlopen", fake_urlopen)
+    assert osm.overpass("q", list(answers)) == {"elements": [{"type": "way", "id": 1}]}
+    assert tried == list(answers)
+    with pytest.raises(RuntimeError, match="banned"):
+        osm.overpass("q", ["https://a/"])
+    assert osm.checked({"elements": [], "remark": "note: fine"}) == {"elements": [], "remark": "note: fine"}

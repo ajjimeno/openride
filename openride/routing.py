@@ -35,7 +35,7 @@ log = logging.getLogger("openride.routing")
 
 DEFAULT_URL = "https://brouter.de/brouter"
 DEFAULT_PROFILE = "fastbike"
-USER_AGENT = "openride/0.1 (open-source indoor cycling; route builder)"
+USER_AGENT = "openride/0.1 (source-available indoor cycling; route builder)"
 MIN_INTERVAL_S = 1.0        # at most one request a second to the public service
 BUSY_RETRY_S = 3.0          # a busy BRouter server is asked once more after this
 TIMEOUT_S = 30

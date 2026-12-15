@@ -34,7 +34,7 @@ log = logging.getLogger("openride.overture")
 STAC = "https://stac.overturemaps.org/catalog.json"
 # used when the release catalogue can't be read
 FALLBACK_URL = "https://tiles.overturemaps.org/2026-11-18.0/buildings.pmtiles"
-USER_AGENT = "openride/0.1 (open-source indoor cycling; building heights)"
+USER_AGENT = "openride/0.1 (source-available indoor cycling; building heights)"
 VERSION = 1                 # of the cached file
 ZOOM = 14                   # the archive's most detailed tiles (~2.4 km at the equator)
 MAX_TILES = 80              # a very long route: the rest go without
