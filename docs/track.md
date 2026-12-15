@@ -131,7 +131,7 @@ lost and eliminations. The summary shows the full result; the race is saved with
 activities as a track ride, and the Track tab lists your races, wins, podiums and best place
 per race. Ending the ride early is a DNF (the bots race it out for the others' places).
 
-**Name labels.** On the track and in road races a rider's name label keeps a readable size on
-screen (it no longer grows to fill the screen when a rider is right in front of the camera),
-fades out within a few metres of the camera, and where labels would overlap only the nearest
-one (or the rider you follow) is shown.
+**Name labels.** On the track and in road races a rider's name label sits just over the
+rider's head and keeps a readable size on screen (it no longer grows to fill the screen when a
+rider is right in front of the camera). It fades out within a few metres of the camera, and
+where labels would overlap only the nearest one (or the rider you follow) is shown.
