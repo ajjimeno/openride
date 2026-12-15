@@ -6,7 +6,8 @@ It starts `simbici serve --sim` on a throw-away data folder (never ~/.simbici), 
 fixed rider, look and settings, uploads the sample routes, and drives the app in headless
 Chrome at 1600×900 on the *high* graphics preset. Before each shot it waits until the
 terrain, imagery and OpenStreetMap scenery have finished loading and no "Loading…" box shows,
-and it hides the simulator's controls. Shots are JPEG (quality 80).
+and it hides the simulator's controls. Shots are JPEG (quality 80; the two heroes at the
+top of the README, hero-road and hero-track, 85).
 
 The routes need terrain and imagery tiles and OpenStreetMap scenery from the network; the map
 attributions stay on screen as the app shows them. Tiles and scenery are kept between runs
@@ -38,7 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_browser import ROOT, Browser, _on_signal, _reap, _spawn, find_chrome, free_port, upload, wait_http  # noqa: E402
 
-SHOTS = ("routes", "look", "activity", "climb", "town", "track", "derny", "race")
+SHOTS = ("routes", "look", "activity", "climb", "town", "track", "derny", "race", "hero-road", "hero-track")
 QUALITY = 80
 RIDER = {"rider_weight_kg": 70, "ftp_w": 260, "max_hr": 188, "language": "en", "units": "metric",
          "scenery_from_osm": True, "auto_pause": False, "hud_text_size": "normal"}
@@ -78,6 +79,14 @@ SIGN_IN_VIEW = """(() => { const w = window.simbici.world;
   return v.z < 1 && v.x > -0.55 && v.x < 0.55 && v.y > -0.3 && v.y < 0.5; })()"""
 # the rider in a banked bend
 IN_BEND = "window.simbici.track.view.T.at(window.simbici.app.last.track.s).bank > 25"
+# road race: no other rider between the camera and mine (nearer the camera and in front of
+# mine in the picture)
+ME_IN_VIEW = """(() => { const w = window.simbici.world, cam = w.camera, c = cam.position;
+  const at = (p) => { const v = p.clone(); v.y += 1.0; return v.project(cam); };
+  const me = at(w.rider.position), d = c.distanceTo(w.rider.position);
+  return ![...(w.racers || new Map()).values()].some(o => { if (!o.model || !o.model.visible) return false;
+    const q = at(o.model.position);
+    return o.model.position.distanceTo(c) < d + 0.3 && q.z < 1 && Math.abs(q.x - me.x) < 0.3; }); })()"""
 # what the app does when a route is picked: get its scenery (the server downloads it once)
 REFETCH_SCENERY = """const w = window.simbici.world, id = w.routeId;
   const r = await fetch(`/api/routes/${id}/scenery`); const sc = r.ok ? await r.json() : null;
@@ -148,11 +157,11 @@ class Shooter:
             await asyncio.sleep(0.5)
         raise AssertionError(f"{what}: still loading after {timeout:.0f} s ({last})")
 
-    async def shot(self, name: str) -> Path:
+    async def shot(self, name: str, quality: int = QUALITY) -> Path:
         # nothing of the simulator's controls, no toasts
         await self.b.js("""document.querySelector('#sim-box').style.display = 'none';
           document.querySelectorAll('.toast').forEach(e => e.remove());""")
-        r = await self.b.cmd("Page.captureScreenshot", timeout=120, format="jpeg", quality=QUALITY)
+        r = await self.b.cmd("Page.captureScreenshot", timeout=120, format="jpeg", quality=quality)
         p = self.out / f"{name}.jpg"
         p.write_bytes(base64.b64decode(r["data"]))
         print(f"  {p.relative_to(ROOT) if p.is_relative_to(ROOT) else p}: {p.stat().st_size // 1024} KB")
@@ -167,12 +176,16 @@ class Shooter:
                            60, f"route {name}")
         return rid
 
-    async def shift(self, delta: int) -> None:
-        """Change the virtual gear the way the server receives it (the simulated rider follows)."""
+    async def send(self, msg: dict) -> None:
+        """Send the server a command the way the app does, on a WebSocket of its own."""
         await self.b.js(f"""const w = new WebSocket(`ws://${{location.host}}/ws`);
           await new Promise(r => w.onopen = r);
-          w.send(JSON.stringify({{ cmd: 'shift', delta: {delta} }}));
+          w.send(JSON.stringify({json.dumps(msg)}));
           await new Promise(r => setTimeout(r, 300)); w.close();""")
+
+    async def shift(self, delta: int) -> None:
+        """Change the virtual gear the way the server receives it (the simulated rider follows)."""
+        await self.send({"cmd": "shift", "delta": delta})
 
     async def ride(self, workout: str | None = None, camera: int = 0, gear_delta: int = 0) -> None:
         await self.b.js(f"window.simbici.app.workoutId = {json.dumps(workout)}; document.querySelector('#ghost').value = '';"
@@ -183,6 +196,56 @@ class Shooter:
         if gear_delta:
             await self.shift(gear_delta)
         await self.b.js(f"window.simbici.world.cameraMode = {camera}; window.simbici.world.camPos = null;")
+
+    def upload_cut(self, spec: dict, d0: float, name: str) -> tuple[str, float]:
+        """Upload the route from ``d0`` metres on (``spec``: its points, length and name).
+        Returns the new route's id and where along the original it starts."""
+        pts = spec["points"]
+        step = spec["length"] / max(1, len(pts) - 1)
+        i = int(d0 / step)
+        gpx = self.work / f"{name}.gpx"
+        trk = "".join(f'<trkpt lat="{p[0]}" lon="{p[1]}"><ele>{p[2]}</ele></trkpt>' for p in pts[i:])
+        gpx.write_text(f'<?xml version="1.0"?><gpx version="1.1" creator="simbici"><trk><name>{spec["name"]}</name>'
+                       f"<trkseg>{trk}</trkseg></trk></gpx>", encoding="utf-8")
+        return upload(self.base, "routes", gpx)["id"], i * step
+
+    async def road_camera(self, back: float, height: float, side: float, ahead: float, look_up: float = 1.0) -> None:
+        """A lower, closer chase camera than the app's: ``back`` metres behind the rider,
+        ``side`` metres to the right and ``height`` up, looking at the road ``ahead`` metres on
+        (``look_up`` above it). Undone by road_camera_off."""
+        await self.b.js(f"""const w = window.simbici.world;
+          w.updateCamera = function (dt, rp, dir, dist = this.dist) {{
+            const right = rp.clone().set(-dir.z, 0, dir.x);
+            const p = rp.clone().addScaledVector(dir, -{back}).addScaledVector(right, {side}); p.y += {height};
+            const a = this.geo.at(dist + {ahead}); a.y += {look_up};
+            if (this.camera.view && this.camera.view.enabled) this.camera.clearViewOffset();
+            this.camera.position.copy(p); this.camera.lookAt(a);
+          }};""")
+
+    async def road_camera_off(self) -> None:
+        await self.b.js("delete window.simbici.world.updateCamera; window.simbici.world.camPos = null;")
+
+    async def join_race(self, rid: str, body: dict) -> None:
+        """Create a race on the in-app race server, sign up, and wait in its waiting room."""
+        ev = await self.b.js(f"""const r = await fetch('/api/race/events', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({json.dumps({**body, "route_id": rid})}) }});
+          return [r.status, await r.json()];""")
+        assert ev[0] == 201, ev
+        eid = ev[1]["event"]["id"]
+        card = f"#race-events .ev-card[data-id=\"{eid}\"]"
+        await self.b.js("window.__needScenery = true; document.querySelector('[data-tab=events]').click();")
+        await self.b.until(f"document.querySelector('{card} button[data-act=signup]')", 30, "event card")
+        await self.b.js(f"document.querySelector('{card} button[data-act=signup]').click();")
+        await self.b.until("document.querySelector('#su-ok') && !document.querySelector('#summary').classList.contains('hidden')", 30, "sign-up")
+        await self.b.js("document.querySelector('#su-ok').click();")
+        await self.b.until(f"document.querySelector('{card} button[data-act=ride]')", 30, "Ride button")
+        await self.b.js(f"document.querySelector('{card} button[data-act=ride]').click();")
+        await self.b.until("window.simbici.app.racing && window.simbici.app.last && window.simbici.app.last.state === 'ready'", 60, "waiting room")
+
+    async def end_race(self) -> None:
+        await self.b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+        await self.b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 60, "race summary")
+        await self.b.js("document.querySelector('#sum-close').click();")
 
     async def end_ride(self) -> None:
         await self.b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
@@ -208,14 +271,7 @@ class Shooter:
         km = [k for k in spec["km"] if k[1].startswith(CLIMB_SIGN + " ")]
         assert km, f"no km sign '{CLIMB_SIGN}' on {CLIMB_ROUTE}: {[k[1] for k in spec['km']]}"
         d0 = km[-1][0] - 250      # the last climb: the one to the summit
-        pts = spec["points"]
-        step = spec["length"] / max(1, len(pts) - 1)
-        cut = pts[int(d0 / step):]
-        gpx = self.work / "climb.gpx"
-        trk = "".join(f'<trkpt lat="{p[0]}" lon="{p[1]}"><ele>{p[2]}</ele></trkpt>' for p in cut)
-        gpx.write_text(f'<?xml version="1.0"?><gpx version="1.1" creator="simbici"><trk><name>{spec["name"]}</name>'
-                       f"<trkseg>{trk}</trkseg></trk></gpx>", encoding="utf-8")
-        rid = upload(self.base, "routes", gpx)["id"]
+        rid, _ = self.upload_cut(spec, d0, "climb")
         await asyncio.to_thread(fetch_scenery, self.base, self.work / "home" / "cache", rid)
         await self.b.js("location.reload();")
         await self.b.until("window.simbici && window.simbici.app.routes.length", 60, "app reload")
@@ -307,34 +363,96 @@ class Shooter:
     async def race(self) -> None:
         """A road race against bots on the in-app race server: the field and the leaderboard."""
         rid = await self.b.js(f"return window.simbici.app.routes.find(r => r.name.startsWith({json.dumps(RACE_ROUTE)})).id;")
-        ev = await self.b.js(f"""const r = await fetch('/api/race/events', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{ name: 'Sunday club race', route_id: '{rid}', start_in_s: 40, bots_per_category: 7, format: 'road' }}) }});
-          return [r.status, await r.json()];""")
-        assert ev[0] == 201, ev
-        eid = ev[1]["event"]["id"]
-        card = f"#race-events .ev-card[data-id=\"{eid}\"]"
-        await self.b.js("window.__needScenery = true; document.querySelector('[data-tab=events]').click();")
-        await self.b.until(f"document.querySelector('{card} button[data-act=signup]')", 30, "event card")
-        await self.b.js(f"document.querySelector('{card} button[data-act=signup]').click();")
-        await self.b.until("document.querySelector('#su-ok') && !document.querySelector('#summary').classList.contains('hidden')", 30, "sign-up")
-        await self.b.js("document.querySelector('#su-ok').click();")
-        await self.b.until(f"document.querySelector('{card} button[data-act=ride]')", 30, "Ride button")
-        await self.b.js(f"document.querySelector('{card} button[data-act=ride]').click();")
-        await self.b.until("window.simbici.app.racing && window.simbici.app.last && window.simbici.app.last.state === 'ready'", 60, "waiting room")
+        await self.join_race(rid, {"name": "Sunday club race", "start_in_s": 40, "bots_per_category": 7, "format": "road"})
         await self.b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.race && window.simbici.app.last.race.phase === 'racing'", 120, "the gun")
         await self.b.js("window.simbici.world.cameraMode = 0; window.simbici.world.camPos = null;")
         await self.b.until(f"window.simbici.app.last.distance > {RACE_AT}", 240, "racing")
         await self.settled("race", quiet_s=2)
         await self.shot("race")
-        await self.b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
-        await self.b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 60, "race summary")
-        await self.b.js("document.querySelector('#sum-close').click();")
+        await self.end_race()
+
+    async def hero_road(self) -> None:
+        """The README's first picture: a road race up a mountain, from inside the bunch.
+        The race is on a copy of the sample cut HERO_ROAD_FROM metres up the climb, with the
+        sample's OpenStreetMap scenery moved onto the copy (no download for the copy)."""
+        full = max((r for r in api(self.base, "GET", "/api/routes") if r["name"].startswith(HERO_ROAD_ROUTE)),
+                   key=lambda r: r["distance_m"])      # the sample, not a cut copy of it
+        length, full = full["distance_m"], full["id"]
+        cache = self.work / "home" / "cache"
+        await asyncio.to_thread(fetch_scenery, self.base, cache, full)
+        route = api(self.base, "GET", f"/api/routes/{full}")
+        rid, d0 = self.upload_cut({"points": route["points"], "length": length, "name": route["name"]}, HERO_ROAD_FROM, "hero-road")
+        assert cut_scenery(cache, full, rid, d0), "no scenery for the hero road"
+        await self.b.js("location.reload();")
+        await self.b.until("window.simbici && window.simbici.app.routes.length", 60, "app reload")
+        await self.join_race(rid, HERO_ROAD_RACE)
+        await self.settled("hero-road start", quiet_s=2)
+        await self.b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.race && window.simbici.app.last.race.phase === 'racing'", 240, "the gun")
+        await self.shift(-9)        # a climbing gear: the simulated rider stays with the bunch
+        await self.road_frame()
+        await self.road_camera_off()
+        await self.end_race()
+        api(self.base, "DELETE", f"/api/routes/{rid}")
+
+    async def road_frame(self) -> None:
+        await self.road_camera(**HERO_ROAD_CAMERA)
+        await self.b.until(f"window.simbici.app.last.distance > {HERO_ROAD_AT}", 300, "up the road")
+        await self.settled("hero-road", quiet_s=2)
+        try:
+            await self.b.until(f"{ME_IN_VIEW} && !{PENDING}", 30, "a clear view of the rider")
+        except AssertionError:
+            print("  (a bot stayed between the camera and the rider: shot anyway)")
+        await self.shot("hero-road", HERO_QUALITY)
+
+    async def hero_track(self) -> None:
+        """The README's second picture: a points race on the velodrome, the bunch on the banking."""
+        # the same bots every time: the race's seed, which the Track tab leaves to the server
+        await self.b.js(f"""if (!window.__seeded) {{ window.__seeded = true; const send = WebSocket.prototype.send;
+          WebSocket.prototype.send = function (m) {{
+            try {{ const o = JSON.parse(m); if (o.cmd === 'start_track' && o.options) {{ o.options.seed = {HERO_TRACK_SEED}; m = JSON.stringify(o); }} }} catch (e) {{}}
+            return send.call(this, m); }}; }}""")
+        await self.track_ride(HERO_TRACK_EVENT, f"const sel = document.querySelector('#tk-r-strength'); sel.value = '{HERO_TRACK_STRENGTH}'; sel.onchange();")
+        await self.send({"cmd": "effort", "delta": HERO_TRACK_EFFORT})    # the simulated rider holds the bunch's wheels
+        await self.track_frame()
+        await self.end_ride()
+        await self.send({"cmd": "effort", "delta": -HERO_TRACK_EFFORT})
+
+    async def track_frame(self) -> None:
+        await self.b.until(f"window.simbici.app.last.distance > {HERO_TRACK_AT}", 600, "into the race")
+        await self.close_camera(**HERO_TRACK_CAMERA)
+        await self.b.until(IN_BEND, 120, "the rider in a bend")
+        await self.shot("hero-track", HERO_QUALITY)
 
 
 CLIMB_ROUTE, CLIMB_SIGN = "Mt Hamilton", "2 km"
 TOWN_ROUTE, TOWN_AT = "Vilafamés loop", 250
 RACE_ROUTE, RACE_AT = "Vilafamés loop", 250
 ACTIVITY_ROUTE, ACTIVITY_WORKOUT = "Mt Hamilton", "builtin-sweet-spot-3x10"
+# the README's heroes
+HERO_ROAD_ROUTE, HERO_ROAD_FROM, HERO_ROAD_AT = "Mt Hotham", 26900, 40    # above the tree line, 2.4 km from the top
+HERO_ROAD_RACE = {"name": "Hotham hill climb", "start_in_s": 60, "bots_per_category": 6, "format": "road"}
+HERO_ROAD_CAMERA = {"back": 6.0, "height": 1.3, "side": -2.0, "ahead": 30}   # low, on the bunch's left flank
+HERO_TRACK_EVENT, HERO_TRACK_SEED, HERO_TRACK_AT = "points", 7, 800
+HERO_TRACK_STRENGTH, HERO_TRACK_EFFORT = 90, 0.3   # the bots' FTP (% of the rider's); the sim rider's effort up
+HERO_TRACK_CAMERA = {"ahead": -4.5, "lateral": 2.0, "height": 1.3, "look": 8.0}
+HERO_QUALITY = 85
+
+
+def cut_scenery(cache: Path, full: str, cut: str, d0: float) -> bool:
+    """The OpenStreetMap scenery (and Overture heights) of route ``full`` for ``cut``, a copy
+    of it from ``d0`` metres on: the same buildings, and the road's widths, bridges,
+    surfaces and guardrails moved ``d0`` metres back. False when ``full`` has none cached."""
+    from simbici import osm, overture
+    src = osm.cache_path(cache, full)
+    if not src.exists():
+        return False
+    data = json.loads(src.read_text(encoding="utf-8"))
+    for k in ("width", "bridges", "surface", "rails"):
+        data[k] = [[max(0.0, round(r[0] - d0, 1)), round(r[1] - d0, 1), *r[2:]] for r in data.get(k, []) if r[1] >= d0]
+    osm.cache_path(cache, cut).write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    if overture.cache_path(cache, full).exists():
+        shutil.copyfile(overture.cache_path(cache, full), overture.cache_path(cache, cut))
+    return True
 
 
 def make_activity(home: Path, route_id: str, workout_id: str) -> str:
@@ -427,7 +545,7 @@ async def run(chrome: str, work: Path, out: Path, only: list[str], gl: str, cach
         for name in SHOTS:
             if name in only:
                 print(name)
-                await getattr(s, name)()
+                await getattr(s, name.replace("-", "_"))()
         if b.errors:
             print("JS errors (shots taken anyway):\n  " + "\n  ".join(b.errors))
     finally:
