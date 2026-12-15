@@ -139,4 +139,9 @@ from each Overpass server in turn, so a busy server doesn't stop a run.
 .venv/bin/python scripts/readme_shots.py --only track    # one or a few: see --help
 ```
 
+The two pictures at the top of the README are `hero-road` (a road race up the last 2.4 km of
+Mt Hotham, on a copy of the sample cut there, which reuses the sample's cached scenery) and
+`hero-track` (a points race on the velodrome): `--only hero-road,hero-track`. The bots differ
+from run to run in the road race, so look at the picture and run it again if it isn't right.
+
 Look at every picture before committing it: nothing half-loaded, no overlays left open.

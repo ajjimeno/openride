@@ -10,7 +10,10 @@ intervals.icu, TrainingPeaks or Garmin Connect.
 It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, recording), and the
 3D app runs in your browser on top of it. It works on **Windows, macOS and Linux**.
 
-![Climbing Mt Hotham: the ride screen with the climb panel, and a km sign by the road](docs/readme/climb.jpg)
+<p>
+  <img src="docs/readme/hero-road.jpg" alt="A road race against bots high on Mt Hotham: riding in the bunch up the mountain road, with the riders' names, the live leaderboard and the climb panel" width="49%">
+  <img src="docs/readme/hero-track.jpg" alt="A points race on the velodrome: the bunch strung out on the steep banking, with the rider in the track kit and the riders' names" width="49%">
+</p>
 
 ## Contents
 
@@ -354,6 +357,8 @@ connect in [docs/troubleshooting.md](docs/troubleshooting.md#phone-companion).
 
 Repeats, climb signs and braking in full are in
 [docs/riding.md](docs/riding.md#repeats-climbs-and-descents).
+
+![Climbing Mt Hamilton: the ride screen with the climb panel, and a km sign by the road](docs/readme/climb.jpg)
 
 ![The route list, grouped by country with the region on each route](docs/readme/routes.jpg)
 
