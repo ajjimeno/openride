@@ -1858,7 +1858,7 @@ def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[
                   require_route_hash=require_route_hash)
     from .admin import RaceAdmin
     admin = RaceAdmin(hub, key=admin_key if auth != "accounts" else "", admins=admins or [], public_url=public_url)
-    print(f"openride race server on {host}:{port}, data in {data_dir}  (put it behind HTTPS: see the README)")
+    print(f"openride race server on {host}:{port}, data in {data_dir}  (put it behind HTTPS: see docs/race-server.md)")
     print(f"  riders identify with {'openride accounts at ' + accounts_url if auth == 'accounts' else 'rider keys'}")
     if require_route_hash:
         print("  riders' openrides must send the route fingerprint (--require-route-hash)")

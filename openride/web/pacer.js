@@ -182,9 +182,10 @@ export function initPacers({ world, send, toast, app }) {
     let rides = [];
     const r = app.rideRoute || app.route;
     const rid = r ? String(r.id).replace(/:oab$/, '') : app.routeId;
-    const back = r ? !!r.out_and_back || (!app.riding && $('#out-and-back').checked && !r.loop) : false;
+    // the ride's Repeat choice (app.js): during a ride the one it started with
+    const c = (app.riding && app.rideChoice) || app.repeatChoice();
     if (rid) {
-      try { rides = await (await fetch(`/api/ghosts?route_id=${encodeURIComponent(rid)}&out_and_back=${back ? 1 : 0}`)).json(); } catch { rides = []; }
+      try { rides = await (await fetch(`/api/ghosts?${app.ghostQuery(rid, c)}`)).json(); } catch { rides = []; }
     }
     return { profiles, rides: Array.isArray(rides) ? rides : [] };
   }

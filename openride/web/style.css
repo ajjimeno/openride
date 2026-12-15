@@ -237,9 +237,10 @@ table.acts .del-row { padding: 1px 7px; margin-left: 6px; font-size: .8rem; opac
 table.acts tr:hover .del-row { opacity: 1; }
 table.acts .del-row:hover { background: #c0392b; color: #fff; }
 
-/* "ride back down" toggle beside the Ride button */
+/* Repeat (once, out and back, laps) and "end at the top" beside the Ride button */
+footer .repeat-pick { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--dim); white-space: nowrap; }
 footer .oab { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--dim); white-space: nowrap; cursor: pointer; }
-footer .oab.off { opacity: .4; pointer-events: none; }
+footer .oab.off, footer .repeat-pick.off { opacity: .4; pointer-events: none; }
 footer .ghost-pick { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--dim); white-space: nowrap; }
 footer .ghost-pick select { max-width: 230px; }
 .metric.ghost span.ahead { color: #5ad17a; }
@@ -423,3 +424,12 @@ i.dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; marg
 #sync-values .sync-dir { width: 2.2em; text-align: center; font-size: 1.15em; color: var(--accent); }
 #sync-values input[type=checkbox]:disabled + * , #sync-values label.check:has(input:disabled) { opacity: .55; }
 #sync-values .sync-actions button:disabled { opacity: .45; cursor: default; }
+.look-editor .look-mode { grid-column: 1 / -1; margin: 0; }
+.look-editor .look-grid[hidden] { display: none; }
+.look-editor .look-grid .full { grid-column: 1 / -1; margin: 4px 0 0; }
+.look-editor .look-tk-pv { max-width: 220px; }
+/* the preview beside the form (Road or Track), the unlock note under both */
+.look-editor > .look-grid { grid-column: 1; grid-row: 3; }
+.look-editor > .look-preview { grid-column: 2; grid-row: 3; position: sticky; top: 8px; }
+.look-editor > .look-locks { grid-column: 1 / -1; grid-row: 4; margin: 0; }
+@media (max-width: 700px) { .look-editor > .look-locks { grid-row: auto; } .look-editor > .look-grid { grid-row: auto; } }

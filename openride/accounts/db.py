@@ -929,8 +929,8 @@ class Store:
         return n
 
     # ---------------------------------------------------------------- apps --
-    # openride on the rider's computer acts for them with an app token (docs: README, "Online
-    # accounts"). Logging out everywhere leaves apps connected; a new password disconnects them.
+    # openride on the rider's computer acts for them with an app token (docs/accounts.md,
+    # "Connecting openride"). Logging out everywhere leaves apps connected; a new password disconnects them.
     def _revoke_apps(self, user_id: int, now: int) -> None:
         """Inside the caller's transaction: end every app token and pending code of the user."""
         self.db.execute("UPDATE app_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", (now, user_id))

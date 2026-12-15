@@ -25,8 +25,8 @@ OVERPASS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
 ]
-USER_AGENT = "openride/0.1 (open-source indoor cycling; route scenery)"
-VERSION = 1                 # bump when the cached format changes
+USER_AGENT = "openride/0.1 (source-available indoor cycling; route scenery)"
+VERSION = 2                 # bump when the cached format changes
 BUILDING_RADIUS = 250       # m either side of the route
 MAX_BUILDINGS = 12000
 RETRY_FAILED_S = 600        # after a failed download, try again this much later
@@ -107,9 +107,24 @@ def query_text(points: list) -> str:
     poly = ",".join(f"{lat:.6f},{lon:.6f}" for lat, lon in _corridor(points))
     return (f"[out:json][timeout:120];("
             f"way[building](around:{BUILDING_RADIUS},{poly});"
+            f"way[\"building:part\"](around:{BUILDING_RADIUS},{poly});"
             f"way[barrier=guard_rail](around:30,{poly});"
             f"way[highway](around:20,{poly});"
             f");out tags geom;")
+
+
+def checked(answer) -> dict:
+    """An Overpass answer, or an error if it isn't a complete one. A server can answer 200 with
+    ``{"error": ...}`` (e.g. a client it refuses) or with a ``remark`` saying the query ran out
+    of time or memory, and then the elements are missing or cut short: caching that would leave
+    the route without buildings or guardrails."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("elements"), list):
+        err = answer.get("error") if isinstance(answer, dict) else None
+        raise RuntimeError(f"not an Overpass answer: {str(err or answer)[:160]}")
+    remark = str(answer.get("remark") or "")
+    if "error" in remark.lower():
+        raise RuntimeError(f"incomplete Overpass answer: {remark[:160]}")
+    return answer
 
 
 def overpass(q: str, urls: list[str] = OVERPASS) -> dict:
@@ -120,51 +135,297 @@ def overpass(q: str, urls: list[str] = OVERPASS) -> dict:
             req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=150) as r:
                 body = r.read()
-            return json.loads(body)
-        except Exception as e:     # busy, down, or an HTML error page: try the next mirror
+            return checked(json.loads(body))
+        except Exception as e:     # busy, down, refused, an error page or a cut-short answer: next mirror
             log.info("overpass %s failed: %s", url, e)
             err = e
     raise err
 
 
 # ------------------------------------------------------------- buildings --
+# Heights and roofs follow OpenStreetMap's Simple 3D Buildings tags where they are mapped
+# (height, min_height, building:levels, building:min_level, roof:shape, roof:height,
+# roof:levels, roof:orientation, roof:direction, colours and materials); otherwise typical
+# values for the kind of building. The 3D view (web/buildings.js) builds the roofs and facades.
 _SMALL = {"garage", "garages", "shed", "hut", "cabin", "roof", "carport", "kiosk", "toilets", "shelter"}
-_HOUSE = {"house", "detached", "semidetached_house", "terrace", "residential", "bungalow", "farm", "yes"}
-_DEFAULT_H = {"apartments": 12.0, "church": 14.0, "cathedral": 20.0, "chapel": 7.0, "commercial": 8.0,
+_DEFAULT_H = {"apartments": 12.0, "church": 12.0, "cathedral": 18.0, "chapel": 6.0, "commercial": 8.0,
               "retail": 7.0, "industrial": 8.0, "warehouse": 8.0, "school": 9.0, "hotel": 12.0, "hospital": 14.0,
-              "barn": 7.0, "farm_auxiliary": 5.0, "bungalow": 4.5, "office": 12.0, "civic": 9.0,
-              "public": 9.0, "train_station": 8.0, "stable": 5.0, "greenhouse": 3.5, "service": 3.5}
-_COLOUR = re.compile(r"^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|[a-z]{3,20})$")
+              "barn": 6.0, "farm_auxiliary": 4.5, "bungalow": 4.0, "office": 12.0, "civic": 9.0,
+              "public": 9.0, "train_station": 8.0, "stable": 4.5, "greenhouse": 3.0, "service": 3.5,
+              "bell_tower": 20.0, "tower": 15.0, "campanile": 20.0, "university": 12.0, "college": 10.0,
+              "dormitory": 12.0, "supermarket": 6.0, "sports_hall": 9.0, "parking": 7.0}
+# metres per storey
+_LEVEL_H = {"commercial": 3.5, "retail": 4.0, "office": 3.5, "hotel": 3.2, "school": 3.6, "hospital": 3.8,
+            "industrial": 5.0, "warehouse": 5.0, "supermarket": 5.0, "church": 5.0, "cathedral": 6.0,
+            "chapel": 4.5, "civic": 3.6, "public": 3.6, "university": 3.6, "train_station": 4.5}
+TOWER_KINDS = {"bell_tower", "tower", "campanile"}
+CHURCHES = {"church", "cathedral", "chapel"}
+
+ROOF_SHAPES = {"flat", "gabled", "hipped", "half-hipped", "pyramidal", "skillion", "dome", "onion",
+               "gambrel", "round", "mansard"}
+_ROOF_ALIAS = {"pitched": "gabled", "saltbox": "gabled", "gabled_height_moved": "gabled",
+               "side_hipped": "half-hipped", "side_half-hipped": "half-hipped", "half_hipped": "half-hipped",
+               "crosspitched": "hipped", "cross_pitched": "hipped", "hip": "hipped", "pyramid": "pyramidal",
+               "cone": "pyramidal", "conical": "pyramidal", "spherical": "dome", "lean_to": "skillion",
+               "shed": "skillion", "monopitch": "skillion", "single_pitch": "skillion", "barrel": "round",
+               "arched": "round", "cylindrical": "round", "zinc": None, "many": None, "spire": "pyramidal"}
+_WALL_MAT = {"brick": "brick", "bricks": "brick", "stone": "stone", "sandstone": "stone", "limestone": "stone",
+             "granite": "stone", "marble": "stone", "rock": "stone", "wood": "wood", "timber": "wood",
+             "timber_framing": "wood", "log": "wood", "plaster": "plaster", "render": "plaster",
+             "stucco": "plaster", "plastered": "plaster", "mud": "plaster", "adobe": "plaster", "glass": "glass",
+             "mirror": "glass", "concrete": "concrete", "reinforced_concrete": "concrete",
+             "cement_block": "concrete", "concrete_block": "concrete", "metal": "metal", "steel": "metal",
+             "metal_plates": "metal", "aluminium": "metal", "aluminum": "metal", "tin": "metal",
+             "panel": "concrete", "vinyl": "wood", "plastic": "plaster"}
+_ROOF_MAT = {"roof_tiles": "tiles", "tiles": "tiles", "tile": "tiles", "clay": "tiles", "clay_tiles": "tiles",
+             "concrete_tiles": "tiles", "slate": "slate", "stone": "slate", "metal": "metal", "tin": "metal",
+             "steel": "metal", "zinc": "metal", "metal_sheet": "metal", "aluminium": "metal",
+             "copper": "copper", "concrete": "flat", "asphalt": "flat", "tar_paper": "flat", "bitumen": "flat",
+             "gravel": "flat", "eternit": "flat", "membrane": "flat", "plastic": "flat", "grass": "flat",
+             "roof_shingles": "shingle", "shingle": "shingle", "shingles": "shingle", "asphalt_shingle": "shingle",
+             "wood": "shingle", "thatch": "thatch", "glass": "glass", "solar_panels": "glass"}
+_NAMED = {"white": "#f2f2ee", "black": "#262626", "grey": "#8c8c8c", "gray": "#8c8c8c", "lightgrey": "#c8c8c8",
+          "lightgray": "#c8c8c8", "darkgrey": "#5a5a5a", "darkgray": "#5a5a5a", "dimgray": "#696969",
+          "dimgrey": "#696969", "silver": "#c0c0c0", "gainsboro": "#dcdcdc", "whitesmoke": "#f5f5f5",
+          "red": "#b03a2e", "darkred": "#7a1f1a", "maroon": "#6e2a22", "firebrick": "#9e2f25",
+          "indianred": "#b8544a", "brown": "#7b4a32", "saddlebrown": "#7a4520", "sienna": "#8f4f2d",
+          "chocolate": "#a65a28", "peru": "#b57d47", "tan": "#cdb08a", "burlywood": "#d6b98a",
+          "sandybrown": "#e0a268", "terracotta": "#b5603e", "beige": "#e6dcc3", "wheat": "#ead9b3",
+          "cream": "#f1e8cf", "ivory": "#f4f1e4", "linen": "#f3ece2", "yellow": "#e6cf62",
+          "lightyellow": "#f3ecc0", "khaki": "#d6c88a", "gold": "#d4ae3c", "orange": "#d9883a",
+          "salmon": "#e0907a", "coral": "#e07a5f", "pink": "#e8b4b8", "lightpink": "#efc4c6",
+          "rosybrown": "#b58f8c", "green": "#4f7a4a", "darkgreen": "#2f4f2c", "olive": "#77783e",
+          "lightgreen": "#a9c99a", "blue": "#4a6a9a", "lightblue": "#a9c3d6", "navy": "#26365c",
+          "steelblue": "#4f7aa0", "teal": "#2f7a78", "cyan": "#7cc6c6", "purple": "#6e4a7a",
+          "violet": "#a08ab8", "slategray": "#6b7886", "slategrey": "#6b7886",
+          "darkslategray": "#34474a", "darkslategrey": "#34474a"}
+_HEX = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
 
 def _num(v) -> Optional[float]:
-    m = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)", str(v or ""))
+    m = re.match(r"^\s*(-?[0-9]+(?:\.[0-9]+)?)", str(v or "").replace(",", "."))
     return float(m.group(1)) if m else None
 
 
-def building_height(tags: dict) -> tuple[float, str]:
-    """(wall height in m, roof: 'flat' | 'pitched')."""
-    kind = tags.get("building", "yes")
-    h = _num(tags.get("height"))
+def _metres(v) -> Optional[float]:
+    """A length tag in metres: "12", "12 m", "12.5m", "40'", "40 ft"."""
+    s = str(v or "").strip().lower()
+    n = _num(s)
+    if n is None:
+        return None
+    if s.endswith("'") or "ft" in s or "feet" in s:
+        n *= 0.3048
+    return n
+
+
+def level_height(kind: str) -> float:
+    return _LEVEL_H.get(kind, 3.0)
+
+
+def roof_shape(tags: dict) -> Optional[str]:
+    s = str(tags.get("roof:shape", "")).strip().lower().replace(" ", "_")
+    if s in ROOF_SHAPES:
+        return s
+    return _ROOF_ALIAS.get(s)
+
+
+def colour(v) -> Optional[str]:
+    """A tagged colour as #rrggbb: hex (with or without #) or a common colour name."""
+    c = str(v or "").strip().lower().replace(" ", "").replace("_", "")
+    if c in _NAMED:
+        return _NAMED[c]
+    m = _HEX.match(c)
+    if not m:
+        return None
+    h = m.group(1)
+    if len(h) == 3:
+        h = "".join(ch * 2 for ch in h)
+    return "#" + h
+
+
+def wall_material(v) -> Optional[str]:
+    return _WALL_MAT.get(str(v or "").strip().lower().split(";")[0])
+
+
+def roof_material(v) -> Optional[str]:
+    return _ROOF_MAT.get(str(v or "").strip().lower().split(";")[0])
+
+
+def building_dims(tags: dict, kind: Optional[str] = None) -> dict:
+    """Heights of a building or building part from its tags, in metres above the ground:
+    h (top of the walls), rh (roof height, when known), mh (bottom: parts that start above the
+    ground), lv (storeys to the top of the walls, when known) and hq (the height is mapped, not
+    guessed)."""
+    kind = kind or tags.get("building") or tags.get("building:part") or "yes"
+    lh = level_height(kind)
+    shape = roof_shape(tags)
+    H = _metres(tags.get("height"))
+    if H is not None and not (0.5 <= H <= 900):
+        H = None
     lv = _num(tags.get("building:levels"))
-    roof = tags.get("roof:shape", "")
-    if h is None:
-        if lv is not None:
-            h = lv * 3.0 + 0.6
-        elif kind in _SMALL:
-            h = 2.8
+    lv = lv if lv is not None and 0 <= lv <= 200 else None
+    rl = _num(tags.get("roof:levels"))
+    rh = _metres(tags.get("roof:height"))
+    if rh is None and rl is not None and 0 < rl <= 20:
+        rh = rl * lh
+    if rh is not None and not (0 <= rh <= 200):
+        rh = None
+    if shape == "flat":
+        rh = 0.0
+    mh = _metres(tags.get("min_height"))
+    if mh is None:
+        ml = _num(tags.get("building:min_level"))
+        mh = ml * lh if ml is not None and 0 < ml <= 200 else 0.0
+    mh = max(0.0, mh)
+    hq = H is not None or lv is not None
+    if H is not None:
+        if rh is None and shape not in (None, "flat"):
+            rh = min(H * 0.3, 6.0) if shape not in ("dome", "onion") else min(H * 0.45, 25.0)
+        h = H - (rh or 0.0)
+    elif lv is not None:
+        h = lv * lh + (0.6 if lv > 0 and mh == 0 else 0.0)
+    elif kind in _SMALL:
+        h = 2.8
+    else:
+        h = _DEFAULT_H.get(kind, 5.5)
+    h = round(min(600.0, max(h, 2.0)), 1)
+    out = {"h": h, "mh": round(max(0.0, min(mh, h - 1.0)), 1), "hq": hq}
+    if rh is not None:
+        out["rh"] = round(min(rh, 200.0), 1)
+    if lv is not None:
+        out["lv"] = int(round(lv))
+    return out
+
+
+def building_height(tags: dict) -> tuple[float, str]:
+    """(wall height in m, 'flat' | 'pitched'): kept for callers of the old format."""
+    d = building_dims(tags)
+    s = roof_shape(tags)
+    return d["h"], "flat" if s in (None, "flat") else "pitched"
+
+
+def building_record(tags: dict, ring: list, part: bool = False) -> dict:
+    """The compact form sent to the 3D view."""
+    kind = (tags.get("building:part") if part else tags.get("building")) or "yes"
+    d = building_dims(tags, kind)
+    b = {"p": ring, "h": d["h"], "k": kind}
+    if d["mh"] > 0:
+        b["mh"] = d["mh"]
+    for key in ("rh", "lv"):
+        if key in d:
+            b[key] = d[key]
+    if d["hq"]:
+        b["hq"] = 1
+    s = roof_shape(tags)
+    if s:
+        b["r"] = s
+    o = str(tags.get("roof:orientation", "")).lower()
+    if o in ("along", "across"):
+        b["ro"] = o
+    rd = _num(tags.get("roof:direction"))
+    if rd is not None:
+        b["rd"] = round(rd % 360)
+    for key, out in (("building:colour", "wc"), ("roof:colour", "rc")):
+        c = colour(tags.get(key))
+        if c:
+            b[out] = c
+    wm = wall_material(tags.get("building:material") or tags.get("building:facade:material"))
+    if wm:
+        b["wm"] = wm
+    rm = roof_material(tags.get("roof:material"))
+    if rm:
+        b["rm"] = rm
+    if part:
+        b["pt"] = 1
+    if kind in CHURCHES:
+        tt = " ".join(str(tags.get(k, "")) for k in ("tower:type", "tower:shape", "steeple", "spire")).lower()
+        if "spire" in tt or "steeple" in tt:
+            b["tw"] = "spire"
+        elif tt.strip() and tt.strip() not in ("no", "none"):
+            b["tw"] = "bell"
+    return b
+
+
+def _point_in(x: float, y: float, poly: list) -> bool:
+    inside = False
+    n = len(poly)
+    for i in range(n):
+        (ax, ay), (bx, by) = poly[i], poly[(i + 1) % n]
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+    return inside
+
+
+def _centre(xy: list) -> tuple[float, float]:
+    return sum(p[0] for p in xy) / len(xy), sum(p[1] for p in xy) / len(xy)
+
+
+class _PolyGrid:
+    """Which polygon contains a point, with a coarse grid over the polygons' boxes."""
+    CELL = 60.0
+
+    def __init__(self, polys: list):
+        self.polys = polys
+        self.grid: dict[tuple[int, int], list[int]] = {}
+        for k, xy in enumerate(polys):
+            xs, ys = [p[0] for p in xy], [p[1] for p in xy]
+            for cx in range(int(min(xs) // self.CELL), int(max(xs) // self.CELL) + 1):
+                for cy in range(int(min(ys) // self.CELL), int(max(ys) // self.CELL) + 1):
+                    self.grid.setdefault((cx, cy), []).append(k)
+
+    def find(self, x: float, y: float) -> Optional[int]:
+        for k in self.grid.get((int(x // self.CELL), int(y // self.CELL)), ()):
+            if _point_in(x, y, self.polys[k]):
+                return k
+        return None
+
+
+def apply_heights(scenery: dict, ov: Optional[dict]) -> int:
+    """Fill the heights OpenStreetMap doesn't have from Overture's (overture.py), in place:
+    matched by OpenStreetMap way id, else by the footprint's centre. Returns how many."""
+    if not ov or not scenery.get("buildings"):
+        return 0
+    blds = scenery["buildings"]
+    todo = [b for b in blds if not b.get("hq")]
+    if not todo:
+        return 0
+    lat0, lon0 = blds[0]["p"][0]
+    f = Frame(lat0, lon0)
+    polys = ov.get("polys") or []
+    grid = _PolyGrid([[f.xy(a, o) for a, o in ring] for _, _, ring in polys]) if polys else None
+    ids = ov.get("osm") or {}
+    n = 0
+    for b in todo:
+        got = ids.get(str(b.get("id"))) if b.get("id") is not None else None
+        if got is None and grid is not None:
+            k = grid.find(*_centre([f.xy(a, o) for a, o in b["p"]]))
+            if k is not None:
+                got = polys[k][:2]
+        if not got or (got[0] is None and got[1] is None):
+            continue
+        h, fl = got
+        tags = {"building": b.get("k", "yes")}
+        if h is not None:
+            tags["height"] = h
         else:
-            h = _DEFAULT_H.get(kind, 5.5)
-    elif roof not in ("", "flat"):
-        h *= 0.78        # a tagged height includes the roof: walls are lower
-    pitched = roof in ("gabled", "hipped", "pyramidal", "half-hipped", "gambrel", "mansard") or \
-        (roof == "" and kind in _HOUSE | {"church", "chapel", "barn", "farm_auxiliary", "stable"} and h < 10)
-    return round(min(150.0, max(2.5, h)), 1), "pitched" if pitched else "flat"
-
-
-def _colour(tags: dict, key: str) -> Optional[str]:
-    c = str(tags.get(key, "")).strip().lower()
-    return c if _COLOUR.match(c) else None
+            tags["building:levels"] = fl
+        if b.get("r"):
+            tags["roof:shape"] = b["r"]
+        if b.get("rh") is not None:
+            tags["roof:height"] = b["rh"]
+        if b.get("mh"):
+            tags["min_height"] = b["mh"]
+        d = building_dims(tags, b.get("k"))
+        if d["h"] <= d["mh"] + 1.0:
+            continue
+        b["h"] = d["h"]
+        if fl and "lv" not in b:
+            b["lv"] = int(fl)
+        if "rh" in d and "rh" not in b and b.get("r"):
+            b["rh"] = d["rh"]
+        b["ho"] = 1                   # height from Overture
+        n += 1
+    return n
 
 
 # ----------------------------------------------------------------- roads --
@@ -266,11 +527,14 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
                 last = arr[i]
     bridges = [[a, b] for a, b, _ in _ranges(bridge, d, min_len=8)]
 
-    # --- buildings: footprints in route-relative metres, ground height from the terrain
-    blds = []
+    # --- buildings: footprints in route-relative metres, ground height from the terrain.
+    # Where a building is drawn in parts (Simple 3D Buildings: building:part ways inside the
+    # outline), the parts are drawn instead of the outline.
+    blds, outlines = [], []
     for w in ways:
         t = w.get("tags", {})
-        if "building" not in t or t.get("building") in ("no", "construction", "ruins"):
+        part = "building" not in t and t.get("building:part") not in (None, "no")
+        if not part and ("building" not in t or t.get("building") in ("no", "construction", "ruins", "demolished")):
             continue
         g = w["geometry"]
         if len(g) < 4:
@@ -285,13 +549,29 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
                 near = r
         if near is None:
             continue
-        h, roof = building_height(t)
-        b = {"p": ring, "h": h, "r": roof, "k": t.get("building", "yes"), "_n": abs(near[1])}
-        for key, out in (("building:colour", "wc"), ("roof:colour", "rc")):
-            c = _colour(t, key)
-            if c:
-                b[out] = c
+        b = building_record(t, ring, part)
+        if w.get("id") is not None:
+            b["id"] = w["id"]
+        b["_n"], b["_xy"] = abs(near[1]), xy
         blds.append(b)
+        if not part:
+            outlines.append(b)
+    parts = [b for b in blds if b.get("pt")]
+    if parts and outlines:
+        grid = _PolyGrid([o["_xy"] for o in outlines])
+        for p in parts:
+            k = grid.find(*_centre(p["_xy"]))
+            if k is not None:
+                p["_parent"] = outlines[k]
+                outlines[k]["_drop"] = True
+    # a church with its tower mapped beside it gets no tower of its own
+    towers = [_centre(b["_xy"]) for b in blds if b["k"] in TOWER_KINDS]
+    if towers:
+        for b in blds:
+            if b["k"] in CHURCHES and "tw" not in b:
+                cx, cy = _centre(b["_xy"])
+                if any(math.hypot(cx - x, cy - y) < 40 for x, y in towers):
+                    b["tw"] = "no"
     blds.sort(key=lambda b: b["_n"])
     blds = blds[:MAX_BUILDINGS]
     if dem is not None and blds:
@@ -307,8 +587,14 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
                 m = len(range(0, len(b["p"]), max(1, len(b["p"]) // 4)))
                 b["g"] = round(min(hs[j:j + m]), 1)
                 j += m
+            for b in blds:          # a building's parts stand on the same ground
+                par = b.get("_parent")
+                if par is not None and "g" in par:
+                    b["g"] = par["g"]
+    blds = [b for b in blds if not b.get("_drop")]
     for b in blds:
-        del b["_n"]
+        for k in ("_n", "_xy", "_parent", "_drop"):
+            b.pop(k, None)
 
     # --- guardrails: mapped ones, plus the drop side of steep mountainsides
     rails = []
@@ -421,6 +707,28 @@ def fetch(route: dict, cache_dir: Path, dem: Optional[Callable] = None,
     p.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     log.info("scenery for %s: %d buildings, %d rails, %d bridges", route.get("name", rid),
              len(data["buildings"]), len(data["rails"]), len(data["bridges"]))
+    return data
+
+
+def with_heights(route: dict, data: Optional[dict], cache_dir: Path) -> Optional[dict]:
+    """The scenery with the building heights OpenStreetMap lacks filled from Overture Maps
+    (overture.py; cached per route). Offline, or when Overture can't be read, the scenery as it is."""
+    if not data or not any(not b.get("hq") for b in data.get("buildings", ())):
+        return data
+    from . import overture
+    pts = route["points"]
+    frame = Frame(pts[0][0], pts[0][1])
+    idx = RouteIndex(pts, frame)
+
+    def keep(lat, lon):
+        return idx.nearest(*frame.xy(lat, lon), BUILDING_RADIUS + 50) is not None
+    try:
+        ov = overture.heights(route["id"], _corridor(pts), BUILDING_RADIUS + 50, keep, cache_dir)
+        n = apply_heights(data, ov)
+        if n:
+            data["overture"] = n
+    except Exception as e:          # never lose the scenery over the heights
+        log.warning("Overture heights not applied: %s", e)
     return data
 
 

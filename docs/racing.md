@@ -9,8 +9,9 @@ can **watch**: every competitor is drawn on the road.
 This file is the contract between the parts, and now describes what was built. Code to it
 exactly; when something here is ambiguous, pick the simplest reading, write it in your
 module docstring, and add it to [Decisions made while building](#decisions-made-while-building).
-How to use it (create an event, race bots, host a race server) is in the README,
-*Competitions*.
+How to use it (create an event, race bots, watch) is in the README,
+[Competitions](../README.md#competitions), and in [competitions.md](competitions.md); hosting a
+race server is in [race-server.md](race-server.md).
 
 ## Architecture
 
@@ -261,6 +262,9 @@ Per `tick(dt)` (see the docstring for the full order):
    crr=0.004).step(v, power, route.at(distance mod lap).grade, dt, ele)`; move.
 4. Real riders: position = last reported distance + speed x (t - heard_t), capped at
    STALE_S; at STALE_S → DNF.
+   Braking for bends (cornering.py, the solo-ride "corner_braking" setting) is off in races,
+   in the racer's openride too: bots and the power check model free speed, so every racer
+   rides the same physics whatever their setting or openride version.
 5. Timing lines, the 50 m time track, finishing (time interpolated within the tick), closing.
 
 Bots per category: `make_field` (roster bots first, then generated). Generated bot ids
@@ -677,7 +681,7 @@ once the race is finished. Before the field exists, `riders` is the entrants wit
   columns; me highlighted. Click a row → `race_follow` → the camera follows that rider
   ("back to me" button while riding).
 - **Spectator mode**: Watch opens the route with no session; the camera follows
-  `follow`; the HUD shows the followed rider's speed / power / W/kg from their row.
+  `follow`; the ride screen (the figures and panels over the 3D view) shows the followed rider's speed / power / W/kg from their row.
 - **Mini elevation profile**: the route profile with a dot per racing rider (category
   colour, `distance mod lap`), me larger, timing points marked.
 - **Results page**: tabs Overall / categories / Points / KOM / timing points, from
@@ -758,7 +762,7 @@ Readings of points the contract left open (each is also in its module's docstrin
   closes with 4401 like a bad token).
 
 **UI**
-- The spectator HUD shows the followed rider's power, W/kg, speed, distance and time, and
+- The spectator's ride screen shows the followed rider's power, W/kg, speed, distance and time, and
   hides HR, cadence, grade and the trainer controls.
 - Competitors are placed at their race `distance` (equivalent to `subject + gap_m`). Level of
   detail ranks riders by distance from the chase camera (riders behind it count 3x). Waiting
@@ -775,4 +779,4 @@ They reuse the race pieces: `physics.BikeModel` (on your own mass, CdA and Crr, 
 speed is comparable with yours), `group.draft_saving` (drafting behind a pacer, when on),
 `bots.BotBrain` with a time-trial `BotContext` (a "profile" pacer), and the race rendering
 (rider.js `makeRider` with LOD, name tags). Pacers are not part of races: a race ride has
-none, and nothing is sent to a race server. The README's *Pacers* section has the details.
+none, and nothing is sent to a race server. [riding.md](riding.md#pacers) has the details.

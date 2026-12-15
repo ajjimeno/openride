@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/static/motivation.css">
 <link rel="stylesheet" href="/static/ride-assist.css">
 <link rel="stylesheet" href="/static/climb-milestones.css">
+<link rel="stylesheet" href="/static/track.css">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <script type="importmap">{ "imports": { "three": "/static/vendor/three.module.min.js" } }</script>
 </head>
@@ -100,6 +101,7 @@
       <button data-tab="progress" class="hidden" data-i18n="menu.progress">Progress</button>
       <button data-tab="group"><span data-i18n="menu.group">Group ride</span> <i id="group-count"></i></button>
       <button data-tab="events"><span data-i18n="menu.events">Events</span> <i id="race-count"></i></button>
+      <button data-tab="track" data-i18n="menu.track">Track</button>
     </nav>
   </header>
 
@@ -199,9 +201,14 @@
     <div id="race-events"><p class="hint" data-i18n="events.loading">Loading the event calendar…</p></div>
   </section>
 
+  <section id="tab-track" class="tab hidden">
+    <div id="track-body"><p class="hint" data-i18n="track.loading">Loading the velodrome…</p></div>
+  </section>
+
   <footer>
     <div id="selection" data-i18n="ride.selection.none">No route selected</div>
-    <label class="oab" title="After the top, turn around and ride the same road back down" data-i18n-title="ride.back_down_title"><input type="checkbox" id="out-and-back"> <span data-i18n="ride.back_down">Ride back down</span></label>
+    <label class="repeat-pick" title="How many times to ride the route: once, up and back down, or lap after lap" data-i18n-title="ride.repeat.title"><span data-i18n="ride.repeat.label">Repeat</span> <select id="repeat"></select></label>
+    <label class="oab hidden" id="end-at-top-box" title="Hill repeats: leave out the last way down, so the ride ends at the top" data-i18n-title="ride.repeat.end_at_top_title"><input type="checkbox" id="end-at-top"> <span data-i18n="ride.repeat.end_at_top">End at the top</span></label>
     <button id="btn-pacers" title="Computer riders holding a target for you to follow (off unless you add one)" data-i18n-title="ride.pacers_title"><span data-i18n="ride.pacers">Pacers</span> <i id="pacer-count"></i></button>
     <label class="ghost-pick hidden" title="Race an earlier ride on this route: it rides beside you as a ghost" data-i18n-title="ride.ghost.title"><span data-i18n="ride.ghost.label">Ghost</span> <select id="ghost"></select></label>
     <button id="btn-ride" class="primary big" disabled data-i18n="ride.ride">Ride</button>

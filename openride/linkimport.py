@@ -34,7 +34,7 @@ from .routing import track_gpx
 MAX_BYTES = 10 * 1024 * 1024
 TIMEOUT_S = 30
 MAX_REDIRECTS = 5
-USER_AGENT = "openride/0.1 (open-source indoor cycling; route import)"
+USER_AGENT = "openride/0.1 (source-available indoor cycling; route import)"
 STRAVA_API = "https://www.strava.com/api/v3"
 
 

@@ -119,6 +119,7 @@
       "auto_upload_strava": "Subir todas las salidas a Strava",
       "auto_upload_intervals": "Subir todas las salidas a intervals.icu",
       "scenery_from_osm": "Edificios, quitamiedos, puentes y anchos de carretera (OpenStreetMap)",
+      "building_heights_overture": "Completar las alturas de edificios que faltan con Overture Maps",
       "accounts_url": "Dirección de cuentas de openride (vacía: sin cuenta en línea)",
       "training_enabled": "Entrenamiento y progreso: pestaña Progreso, estimaciones de FTP y planes de entrenamiento",
       "motivation_enabled": "Objetivos y logros: objetivos semanales / mensuales, logros y los aspectos que desbloquean",
@@ -131,7 +132,8 @@
       "auto_pause_s": "Pausa automática tras estar parado (s)",
       "dropout_warn_s": "Avisar si un sensor no envía nada durante (s)",
       "climb_milestones": "Hitos en las subidas categorizadas (cada 10 % o 25 % y la cima)",
-      "climb_milestones_every": "Un hito cada"
+      "climb_milestones_every": "Un hito cada",
+      "corner_braking": "Frenar en las curvas al bajar: reducir antes de las curvas cerradas (nunca en carreras)"
     },
     "option": {
       "virtual_shifting": {
@@ -927,6 +929,26 @@
         "streak": "racha",
         "power": "potencia",
         "globe": "mundo"
+      },
+      "track_suit": {
+        "short": "manga corta",
+        "long": "manga larga"
+      },
+      "track_overshoes": {
+        "none": "ninguno",
+        "matched": "a juego",
+        "white": "blanco",
+        "black": "negro"
+      },
+      "track_helmet": {
+        "aero": "aero (cola larga)",
+        "road": "de carretera"
+      },
+      "track_wheels": {
+        "disc": "lenticular + tres radios",
+        "disc_deep": "lenticular + perfil alto",
+        "deep": "par de perfil alto",
+        "spoked": "par de radios"
       }
     },
     "badges": {
@@ -939,6 +961,22 @@
       "streak": "12 semanas seguidas rodando",
       "power": "4 W/kg durante 20 minutos",
       "globe": "La vuelta al mundo: {dist}"
+    },
+    "mode": {
+      "road": "Carretera",
+      "track": "Pista"
+    },
+    "track": {
+      "suit": "Mono",
+      "helmet_color": "Color del casco",
+      "visor": "Visera en el casco aero",
+      "overshoes": "Cubrezapatillas",
+      "timed": "Pruebas cronometradas",
+      "timed_events": "persecución, kilómetro, hora, 200 m lanzados, 500 m",
+      "bunch": "En grupo",
+      "bunch_events": "tras moto, rodar libre",
+      "preview": "Vista previa",
+      "hint": "El mono usa los colores y el diseño de tu maillot; la bici de pista, el color, el acabado y la cinta de tu cuadro. El manillar va con la prueba: acoples aero para las persecuciones, el kilómetro y la hora; manillar de velocidad para los 200 m lanzados, los 500 m, el tras moto y el rodar libre."
     }
   },
   "race": {
@@ -1575,7 +1613,8 @@
     "activities": "Actividades",
     "progress": "Progreso",
     "group": "Grupo",
-    "events": "Eventos"
+    "events": "Eventos",
+    "track": "Pista"
   },
   "misc": {
     "loading_terrain": "Cargando terreno…",
@@ -1598,6 +1637,7 @@
     },
     "delete_confirm": "¿Borrar la ruta «{name}»?",
     "osm_attribution": "Edificios y carreteras © colaboradores de OpenStreetMap",
+    "overture_attribution": "Alturas de edificios © Overture Maps Foundation",
     "import": {
       "button": "Importar GPX / TCX",
       "hint": "…o suelta los archivos en cualquier sitio. Si el archivo no trae altitud, se toma de los datos del terreno.",
@@ -1623,10 +1663,14 @@
       "workout": "entrenamiento <b>{name}</b>",
       "free_ride": "rodada libre",
       "pick_route": "Elige una ruta",
-      "pick_route_for": "Elige una ruta para el entrenamiento <b>{name}</b>"
+      "pick_route_for": "Elige una ruta para el entrenamiento <b>{name}</b>",
+      "repeats": {
+        "one": "(subida y bajada)",
+        "other": "(subida y bajada {count} veces)"
+      },
+      "repeats_top": "(subida {count} veces, terminando arriba)",
+      "until_stop": "por vuelta, hasta que pares"
     },
-    "back_down": "Bajar de vuelta",
-    "back_down_title": "Al llegar arriba, da la vuelta y baja por la misma carretera",
     "pacers": "Liebres",
     "pacers_title": "Ciclistas del ordenador que mantienen un objetivo para que los sigas (desactivadas salvo que añadas alguna)",
     "ghost": {
@@ -1638,7 +1682,21 @@
     "ride": "Rodar",
     "no_trainer": "No hay rodillo conectado: la potencia y la velocidad se quedan en 0. Conecta uno (o el simulador) en la pestaña Dispositivos.",
     "gone": "Esta salida ya no está en marcha en openride (¿se reinició?). Volviendo al menú.",
-    "end_failed_confirm": "openride no ha terminado esta salida (puede que no se haya guardado). ¿Volver al menú de todos modos?"
+    "end_failed_confirm": "openride no ha terminado esta salida (puede que no se haya guardado). ¿Volver al menú de todos modos?",
+    "repeat": {
+      "label": "Repetir",
+      "title": "Cuántas veces recorrer la ruta: una vez, subir y bajar, o vuelta tras vuelta",
+      "once": "Una vez",
+      "out_and_back": "Ida y vuelta",
+      "out_and_back_n": "Ida y vuelta ×{n}",
+      "laps": {
+        "one": "{count} vuelta",
+        "other": "{count} vueltas"
+      },
+      "until_stop": "Hasta que pare",
+      "end_at_top": "Terminar arriba",
+      "end_at_top_title": "Series en subida: sin la última bajada, la salida termina arriba"
+    }
   },
   "workouts": {
     "new": "Nuevo entrenamiento",
@@ -1786,7 +1844,11 @@
       "pr": "RP",
       "first_time": "primera vez",
       "cat": "{n}ª cat.",
-      "uncategorised": "Sin categoría"
+      "uncategorised": "Sin categoría",
+      "efforts": {
+        "one": "recorrida una vez",
+        "other": "recorrida {count} veces, se muestra la mejor"
+      }
     },
     "stats": {
       "distance": "Distancia",
@@ -1884,7 +1946,9 @@
       "low": "Cadencia baja: ERG suavizado",
       "stopped": "Pedalea",
       "ramp": "ERG volviendo a"
-    }
+    },
+    "lap": "Vuelta {n}/{of}",
+    "lap_open": "Vuelta {n}"
   },
   "controls": {
     "start": "Empezar",
@@ -2055,7 +2119,7 @@
     "max_hr": "FC máx. (bpm)",
     "lthr": "FC umbral (bpm)",
     "default_hr": "5 zonas por defecto",
-    "hint": "Cada número es el tope de su zona; la última zona no tiene tope. Los colores de las zonas son los mismos en el HUD, los entrenamientos y las gráficas de las salidas.",
+    "hint": "Cada número es el tope de su zona; la última zona no tiene tope. Los colores de las zonas son los mismos en la pantalla de la salida, los entrenamientos y las gráficas de las salidas.",
     "err_range": "{label}: cada límite debe estar entre {lo} y {hi} %",
     "err_order": "{label}: cada límite debe ser mayor que el anterior"
   },
@@ -2129,5 +2193,192 @@
         "other": "{n} pies"
       }
     }
+  },
+  "climb_signs": {
+    "km": "{n} {unit} · {grade} %",
+    "to_top": "a la cima",
+    "summit": "Cima",
+    "climb_n": "Subida {n}",
+    "road_paint": "GPM"
+  },
+  "track": {
+    "loading": "Cargando el velódromo…",
+    "load_failed": "No se pudo cargar el velódromo. ¿Sigue abierto openride?",
+    "ride": "Rodar en pista",
+    "keys": "En la pista: ← → bajar / subir por el peralte, C cámara, A ataque (ejercicio tras moto)",
+    "vs_pb": "Contra mi mejor marca (diferencia en directo y fantasma)",
+    "unit": {
+      "m": "{m} m"
+    },
+    "event": {
+      "f200": "200 m lanzados",
+      "500": "500 m",
+      "kilo": "Kilómetro",
+      "ip3000": "Persecución 3 km",
+      "ip4000": "Persecución 4 km",
+      "hour": "Hora",
+      "derny": "Tras moto (derny)",
+      "free": "Rodar libre / entrenamiento"
+    },
+    "desc": {
+      "f200": "Lanza unas vueltas, baja del peralte y a tope: el crono corre en los últimos 200 m, de la línea de 200 m a la meta.",
+      "500": "Salida parada en la línea de meta, dos vueltas contra el reloj.",
+      "kilo": "Salida parada en la línea de meta, cuatro vueltas a tope: el kilómetro contrarreloj.",
+      "ip3000": "Salida parada en la línea de persecución, 12 vueltas. Regúlate: la primera vuelta es la más lenta, luego mantén el tiempo por vuelta.",
+      "ip4000": "Salida parada en la línea de persecución, 16 vueltas. Regúlate: la primera vuelta es la más lenta, luego mantén el tiempo por vuelta.",
+      "hour": "Salida parada y lo más lejos posible hasta que se acabe el tiempo.",
+      "derny": "Rueda detrás de una moto (derny) a una velocidad fija: a su rueda ahorras hasta un 60 % de la resistencia del aire. Acelera cada pocas vueltas y de vez en cuando se aparta para una vuelta de esprint.",
+      "free": "Vueltas sin crono, el tiempo que quieras, con un entrenamiento de tu biblioteca si lo quieres (con ERG o a sensaciones, como en carretera). Zona 2 sobre la madera."
+    },
+    "gear": {
+      "label": "Desarrollo",
+      "chainring": "Plato",
+      "sprocket": "Piñón",
+      "info": "{dev} m por pedalada · {inches} pulgadas",
+      "at": "{rpm} rpm: {speed}",
+      "dev": "{dev} m"
+    },
+    "opt": {
+      "windup": "Lanzamiento",
+      "laps_n": "{n} vueltas",
+      "duration": "Duración",
+      "minutes_n": "{n} min",
+      "until_stop": "Hasta que pare"
+    },
+    "derny": {
+      "start": "Empezar a",
+      "step": "Luego",
+      "every": "más rápido cada",
+      "laps": "vueltas",
+      "max": "Hasta",
+      "sprint": "Un esprint cada",
+      "length": "Sesión",
+      "or": "o",
+      "minutes": "minutos (0: hasta que pare)",
+      "gain": "Ganar una vuelta",
+      "gain_off": "No",
+      "gain_half": "Media vuelta",
+      "gain_full": "Una vuelta entera",
+      "hint": "El esprint: en una vuelta de esprint la moto sube por el peralte, la adelantas y esprintas la vuelta solo; luego vuelve, se pone delante y te lleva otra vez. Ganar una vuelta: pulsa Ataque (A) a rueda de la moto; la moto sigue al ritmo como cabeza del pelotón y la marca naranja muestra dónde está el pelotón. Sácale media vuelta, o una vuelta entera hasta volver a la rueda de la moto. No se dibujan corredores del pelotón.",
+      "gap": "Distancia",
+      "ahead": "por delante",
+      "shelter": "Abrigo",
+      "pace": "Ritmo",
+      "next_step": {
+        "one": "más rápido en la próxima vuelta",
+        "other": "más rápido en {n} vueltas"
+      },
+      "next_sprint": {
+        "one": "esprint en la próxima vuelta",
+        "other": "esprint en {n} vueltas"
+      },
+      "sprint_lap": "vuelta de esprint",
+      "gained": "{m} m de {of} m al pelotón",
+      "mode": {
+        "pickup": "La moto te recoge",
+        "pace": "Tras la moto",
+        "pull_up": "La moto se aparta: ¡vamos!",
+        "sprint": "¡Esprint!",
+        "rejoin": "La moto vuelve a recogerte",
+        "attack": "Ganar una vuelta: escápate del pelotón"
+      },
+      "pace_by": "Ritmo por",
+      "by_speed": "Una velocidad fija",
+      "by_power": "Una potencia (zona 2 o % FTP)",
+      "by_workout": "Un entrenamiento",
+      "power": "Potencia",
+      "zone2": "Zona 2 ({w} W)",
+      "pct_ftp": "% del FTP",
+      "cruise": "Control de crucero: el piloto ajusta la velocidad, poco a poco, para mantener tu potencia",
+      "power_hint": "La moto va a la velocidad a la que ir a su rueda cuesta esta potencia. Con el control de crucero corrige según tu potencia real, como mucho 0,5 km/h por vuelta. Sin ERG: tu potencia sale de seguir la rueda.",
+      "workout_hint": "Cada bloque del entrenamiento fija la velocidad de la moto: a su rueda vas a la potencia del bloque. Te avisa unos segundos antes de cada cambio. Sin ERG: tu potencia sale de seguir la rueda, y el panel del entrenamiento muestra objetivo y real.",
+      "pick_workout": "Elige un entrenamiento para la moto",
+      "power_now": "Objetivo {w} W",
+      "you_avg": "tú {w} W",
+      "next_in": "siguiente en {s} s: {w} W"
+    },
+    "bike": {
+      "title": "Bicicleta de pista",
+      "cda": "CdA (m²)",
+      "crr": "Resistencia a la rodadura (Crr)",
+      "inertia": "Inercia que se nota (0 a 1)",
+      "bike_kg": "Peso de la bici (kg)",
+      "hint": "Posición de pista y bici de pista sobre tablas de madera, con el aire quieto de un velódromo cubierto. Inercia: cuánto de tu masa y la de la bici añade el rodillo mientras aceleras (una salida parada); 0 lo deja todo al volante de inercia del rodillo.",
+      "not_saved": "No se guardó la bici de pista"
+    },
+    "pb": {
+      "title": "Tus mejores marcas",
+      "none": "Aún no hay marcas: corre una prueba para tener una.",
+      "event": "Prueba",
+      "best": "Mejor",
+      "speed": "Velocidad",
+      "date": "Fecha",
+      "yours": "tu mejor marca {best}",
+      "new": "¡Nueva mejor marca!",
+      "first": "Primera vez: tu mejor marca"
+    },
+    "hud": {
+      "lap": "Vuelta",
+      "to_go": "Faltan",
+      "lap_time": "Esta vuelta",
+      "last_lap": "Última vuelta",
+      "vs_pb": "vs mejor",
+      "cadence": "Cadencia",
+      "laps_n": {
+        "one": "{n} vuelta",
+        "other": "{n} vueltas"
+      },
+      "black_line": "En la línea negra",
+      "lane": "{m} m más arriba",
+      "down_title": "Bajar por la pista (←)",
+      "up_title": "Subir por la pista (→)",
+      "attack": "Ataque",
+      "erg": "ERG"
+    },
+    "phase": {
+      "countdown": "En la puerta de salida",
+      "windup": "Lanzamiento: {laps} vueltas a la línea de 200 m",
+      "timed": "Contra el reloj",
+      "hour": "Quedan {left}",
+      "done": "Terminado"
+    },
+    "cue": {
+      "go": "¡Ya!",
+      "finish": "¡Meta!",
+      "sprint": "¡Esprint!",
+      "sprint_done": "Otra vez tras la moto",
+      "gained": "¡Vuelta ganada!",
+      "gain_failed": "Te ha cogido el pelotón",
+      "derny_up": "La moto acelera",
+      "derny_up_step": "La moto acelera: {label}",
+      "derny_down": "La moto afloja",
+      "derny_down_step": "La moto afloja: {label}"
+    },
+    "result": {
+      "avg_speed": "Velocidad media",
+      "max_power": "Potencia máxima",
+      "avg_power": "Potencia media",
+      "max_speed": "Velocidad máxima",
+      "best_before": "Mejor marca anterior",
+      "at": "En",
+      "time": "Tiempo",
+      "split": "Parcial",
+      "vs_pb": "vs mejor",
+      "unfinished": "Sin terminar: sin tiempo.",
+      "laps": "Vueltas",
+      "sprints": "Vueltas de esprint",
+      "gains": "Ganar una vuelta",
+      "target": "Objetivo",
+      "gained": "Ganada",
+      "missed": "Fallada",
+      "lap_times": "Tiempos por vuelta"
+    },
+    "free": {
+      "no_workout": "Sin entrenamiento",
+      "workout": "Entrenamiento",
+      "erg": "ERG (el rodillo mantiene la potencia del entrenamiento)",
+      "hint": "En ERG el rodillo mantiene la potencia hagan lo que hagan tus piernas, así que el piñón fijo no puede atar tu cadencia a la velocidad: la cadencia que ves es la real y la velocidad sale de tu potencia. Sin ERG haces el entrenamiento a sensaciones con el piñón fijo."
+    },
+    "kit_hint": "Tu bici y equipación de pista (mono, casco, ruedas) van con la prueba: cámbialas en la pestaña Ciclista → Tu aspecto → Pista."
   }
 }

@@ -137,7 +137,12 @@ def test_filters():
     ("falls-creek.gpx", 30.3), ("mt-hotham.gpx", 29.3), ("mt-buffalo.gpx", 28.1),
     ("monitor-pass-west.gpx", 13.1), ("monitor-pass-east.gpx", 15.2),
     ("ebbetts-pass-east.gpx", 21.1), ("ebbetts-pass-west.gpx", 8.1),
-    ("carson-pass.gpx", 23.9),
+    ("carson-pass.gpx", 23.9), ("desierto-de-las-palmas-loop.gpx", 32.0),
+    ("mt-diablo-south.gpx", 18.2), ("mt-diablo-north.gpx", 19.8), ("mt-hamilton.gpx", 29.8),
+    ("mt-tamalpais.gpx", 15.6), ("old-la-honda.gpx", 5.3), ("kings-mountain.gpx", 7.0),
+    ("tunitas-creek.gpx", 9.2), ("montebello.gpx", 8.4), ("mt-umunhum.gpx", 18.7),
+    ("mt-baw-baw.gpx", 6.6), ("mt-buller.gpx", 15.9), ("lake-mountain.gpx", 20.7),
+    ("castellon-vilafames-loop.gpx", 49.4),
 ])
 def test_sample_climbs_parse(fname, km):
     r = build_route((SAMPLES / fname).read_bytes())   # offline: no DEM, flat but valid

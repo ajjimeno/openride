@@ -108,30 +108,32 @@ def _track(samples: list[dict]) -> tuple[list[float], list[float]]:
 
 
 def _best_crossing(t: list[float], d: list[float], c: dict, lap_m: Optional[float]):
-    """(t0, t1) of the fastest time up climb `c`: on a loop route (lap_m) every lap's
-    crossing counts, otherwise the first one."""
-    best = None
+    """(t0, t1, efforts) of the fastest time up climb `c`: on a loop route (lap_m) every
+    lap's crossing counts (efforts: how many laps rode it), otherwise the first one."""
+    best, n = None, 0
     laps = int(d[-1] // lap_m) + 1 if lap_m and lap_m > 0 and d else 1
     for k in range(laps):
         off = k * lap_m if lap_m else 0.0
         t0, t1 = _time_at(t, d, c["start_m"] + off), _time_at(t, d, c["end_m"] + off)
         if t0 is None or t1 is None or t1 <= t0:
             continue
+        n += 1
         if best is None or t1 - t0 < best[1] - best[0]:
             best = (t0, t1)
-    return best
+    return None if best is None else (*best, n)
 
 
 def time_segments(samples: list[dict], climbs: list[dict], lap_m: Optional[float] = None) -> list[dict]:
     """Times for each climb this ride completed, with average power / HR on it. On a loop
-    route (lap_m = its length) each climb is timed on every lap and the best lap is kept."""
+    route (lap_m = its length) each climb is timed on every lap and the best lap is kept
+    (``efforts``: how many times it was ridden, when more than once)."""
     t, d = _track(samples)
     out = []
     for c in climbs:
         crossing = _best_crossing(t, d, c, lap_m)
         if crossing is None:
             continue
-        t0, t1 = crossing
+        t0, t1, efforts = crossing
         on = [x for x in samples if t0 <= x.get("el", -1) <= t1]
         pw = [x["power"] for x in on if "power" in x]
         hr = [x["hr"] for x in on if x.get("hr")]
@@ -140,7 +142,8 @@ def time_segments(samples: list[dict], climbs: list[dict], lap_m: Optional[float
                     "time_s": round(t1 - t0, 1),
                     "avg_power": round(sum(pw) / len(pw)) if pw else 0,
                     "avg_hr": round(sum(hr) / len(hr)) if hr else 0,
-                    "vam": round(c["gain_m"] / (t1 - t0) * 3600) if t1 > t0 else 0})
+                    "vam": round(c["gain_m"] / (t1 - t0) * 3600) if t1 > t0 else 0,
+                    **({"efforts": efforts} if efforts > 1 else {})})
     return out
 
 
@@ -175,6 +178,7 @@ class SegmentTracker:
                  lap_m: Optional[float] = None):
         self.climbs = climbs
         self.lap_m = lap_m if lap_m and lap_m > 0 else None    # loop routes: climbs come round again
+        self.end_m: Optional[float] = None   # where the ride ends: no "next climb" past it
         self.bests = bests
         self._load_track = load_track     # activity id -> (t, d) track, or None
         self._tracks: dict[str, Optional[tuple]] = {}
@@ -200,6 +204,8 @@ class SegmentTracker:
                 ahead = nxt["start_m"] + self.lap_m - distance
             if nxt is None:
                 return None
+            if self.end_m is not None and lap * (self.lap_m or 0) + distance + ahead > self.end_m:
+                return None                              # the ride ends before it
             return {"phase": "next", "id": nxt["id"], "name": nxt["name"], "category": nxt["category"],
                     "length_m": nxt["length_m"], "avg_grade": nxt["avg_grade"],
                     "in_m": round(ahead), "index": self.climbs.index(nxt) + 1,

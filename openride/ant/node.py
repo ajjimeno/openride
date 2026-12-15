@@ -83,7 +83,7 @@ def _usb_error_message(e: Exception) -> str:
     code = getattr(e, "errno", None)
     text = str(e)
     if code in (errno.EACCES, errno.EPERM) or "Access denied" in text or "insufficient permissions" in text:
-        return ("permission denied opening the ANT+ stick (Linux: add the udev rule from the README, "
+        return ("permission denied opening the ANT+ stick (Linux: add the udev rule from docs/troubleshooting.md, "
                 "then unplug and replug it)")
     if code == errno.EBUSY or "Resource busy" in text:
         return "the ANT+ stick is in use by another program (Garmin Express, Zwift, TrainerRoad...): close it"
@@ -123,7 +123,7 @@ class OpenAntNode(AntNode):
             raise AntNoStick("no ANT+ USB stick found") from None
         except usb.core.NoBackendError:
             raise AntUnavailable("ANT+ needs libusb: macOS `brew install libusb`, Linux `sudo apt install "
-                                 "libusb-1.0-0`, Windows: install the WinUSB driver with Zadig (see README)") from None
+                                 "libusb-1.0-0`, Windows: install the WinUSB driver with Zadig (see docs/troubleshooting.md)") from None
         except (usb.core.USBError, ValueError, OSError) as e:
             raise AntError(_usb_error_message(e)) from None
         self._ant = ant

@@ -14,14 +14,21 @@
 // The other riders on the road get their detail from world.js (lod.js: by camera distance, per
 // graphics quality) through setDetail / setShadow; every level draws the same look.
 //
+// On the velodrome the rider rides a track bike in track kit: setTrack(equipment) with
+// track-kit.js trackEquipment(look, event, gear) (null: back to the road bike). The track bike
+// has a fixed gear (one chainring, one sprocket, the chain straight), no brakes, a steep short
+// rear triangle with horizontal track ends, sprint drops or pursuit extensions, and track
+// wheels; the rider wears a skinsuit, a track helmet and maybe overshoes.
+//
 // obj.userData: update(speed m/s, cadence rpm, dt s, grade, w/kg), setKit(primary, secondary),
-// setLook(look), getLook(), posture(), force(posture|null), gesture('lookback'|'glance'),
+// setLook(look), getLook(), setTrack(equipment|null), trackKit(), posture(), force(posture|null), gesture('lookback'|'glance'), setBraking(on),
 // setDetail(detail), setShadow(on), lod(camera|distance), dispose(), detail.
 import * as THREE from 'three';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, SKIN_TONES, normalizeLook, kitLook } from './look.js';
 import { bodyGeometry, hairGeometry, BONE_NAMES, BIND, B as BONE, REST, LUMBAR } from './rider-body.js';
 import { drawJerseyExtra, drawHelmetDesign, applyFinish, flatColors } from './look-extras.js';   // unlockables
+import { kitKey, sprocketRadius } from './track-kit.js';
 
 const V3 = THREE.Vector3;
 export const DETAILS = ['high', 'medium', 'low'];
@@ -197,6 +204,23 @@ function dims(look) {
       tuck: { hip: sc(0, 1.015, 0.23), sh: sc(0, 1.17, -0.33), hand: ck(0.205, 0.8, -0.585), head: 0.85, bow: -0.008 },
     },
   };
+  D.rear = REAR_AXLE;
+  const tk = look.kit;
+  if (tk) {
+    // The track bike: a steeper seat tube, a shorter rear triangle and a lower front; the
+    // bars are sprint drops (no hoods: the tops or the drops) or pursuit extensions.
+    D.ride = tk.ride; D.bars = tk.bars;
+    D.rear = new V3(0, WHEEL_R, 0.385);
+    D.seatTop = sc(0, 0.81, 0.137);
+    D.stemEnd = ck(0, 0.85, -0.535);
+    const P = D.postures;
+    P.drops = { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.2, -0.35), hand: ck(0.205, 0.765, -0.59), head: 0.72, bow: -0.008 };
+    P.tops = { hip: sc(0, 1.01, 0.19), sh: sc(0, 1.31, -0.25), hand: ck(0.12, 0.872, -0.505), head: 0.32, bow: 0.012 };
+    P.stand = { hip: sc(0, 1.06, -0.05), sh: sc(0, 1.33, -0.4), head: 0.55, bow: 0.006,
+      hand: tk.bars === 'pursuit' ? ck(0.19, 0.866, -0.655) : ck(0.205, 0.765, -0.59) };      // the base bar's wings, or the drops
+    // on the extensions: forearms on the pads, hands together in front, the back flat
+    P.aero = { hip: sc(0, 1.02, 0.15), sh: sc(0, 1.19, -0.36), hand: ck(0.05, 0.945, -0.765), head: 0.95, bow: -0.012 };
+  }
   // the same back length in every position (the shoulders move along the line from the hips)
   for (const p of Object.values(D.postures)) p.sh.sub(p.hip).setLength(0.545 * s).add(p.hip);
   return D;
@@ -204,7 +228,7 @@ function dims(look) {
 
 // ------------------------------------------------------------------ motion --
 // Where every joint is, from speed, cadence, grade and w/kg. Shared by every detail level.
-const POSTURE_NAMES = ['hoods', 'tops', 'drops', 'stand', 'tuck'];
+const POSTURE_NAMES = ['hoods', 'tops', 'drops', 'stand', 'tuck', 'aero'];
 function joint() { return new V3(); }
 
 // lean a point about the line where the tyres touch the road
@@ -215,10 +239,12 @@ class Motion {
     this.D = D;
     this.crank = 0.3; this.wheelA = 0; this.sway = 0; this.breath = Math.random() * 6; this.t = Math.random() * 100;
     this.posture = 'hoods'; this.held = 0; this.standW = 0; this.tuckW = 0; this.forced = null;
+    this.braking = false;     // braking for a bend (the ride's speed is being held down)
     this.climbClock = Math.random() * 30;     // riders on the same climb don't all stand at once
     this.yaw = 0; this.yawTarget = 0; this.twist = 0; this.gHold = 0; this.gTimer = 4 + Math.random() * 8;
     this.cur = { hip: new V3(), sh: new V3(), hand: new V3(), head: 0.35, bow: 0 };
     this.reset();
+    if (D.ride) this.setDims(D);
     const leg = () => ({ hip: joint(), knee: joint(), ankle: joint(), pedal: joint(), pitch: 0, load: 0 });
     const arm = () => ({ sh: joint(), el: joint(), wrist: joint(), tip: joint() });
     this.pose = { legs: [leg(), leg()], arms: [arm(), arm()], hip: joint(), lumbar: joint(), top: joint(), shoulder: joint(), neck: joint(), head: joint(),
@@ -228,7 +254,12 @@ class Motion {
     const P = this.D.postures.hoods;
     this.cur.hip.copy(P.hip); this.cur.sh.copy(P.sh); this.cur.hand.copy(P.hand); this.cur.head = P.head; this.cur.bow = P.bow;
   }
-  setDims(D) { this.D = D; const p = this.D.postures[this.posture]; this.cur.hip.copy(p.hip); this.cur.sh.copy(p.sh); this.cur.hand.copy(p.hand); }
+  setDims(D) {
+    this.D = D;
+    // no hoods on a track bike, and no aero bars on the road
+    if (!D.postures[this.posture] || (D.ride && (this.posture === 'hoods' || this.posture === 'tuck')))
+      this.posture = D.ride === 'aero' ? 'aero' : D.ride === 'sprint' ? 'drops' : D.ride ? 'tops' : 'hoods';
+    const p = this.D.postures[this.posture]; this.cur.hip.copy(p.hip); this.cur.sh.copy(p.sh); this.cur.hand.copy(p.hand); }
   force(p) { this.forced = POSTURE_NAMES.includes(p) ? p : null; }
   gesture(g) {
     if (g === 'lookback') { this.yawTarget = Math.random() < 0.5 ? 1.25 : -1.25; this.gHold = 1.6; }
@@ -237,7 +268,8 @@ class Motion {
 
   // Seated on the hoods is the default; riders stand on steep pitches (in turns, as on a long
   // climb) and to sprint, sit up with hands on the tops on steady climbs, go to the drops when
-  // riding hard and fast, and tuck with level pedals on fast descents.
+  // riding hard and fast, and tuck with level pedals on fast descents. Braking for a bend, the
+  // hands go to the drops, on the levers, at once.
   choose(speed, cadence, grade, wkg, dt) {
     this.held += dt;
     const pedalling = cadence > 15;
@@ -250,9 +282,22 @@ class Motion {
       want = this.climbClock % cycle < up ? 'stand' : (wkg < 4.5 ? 'tops' : 'hoods');
     } else if (speed > 11 && wkg > 3) want = 'drops';
     else want = 'hoods';
-    if (this.forced) want = this.forced;
+    const braking = this.braking && speed > 3;
+    if (braking) want = 'drops';
+    // On the track bike: no hoods and no freewheel. On the extensions in the pursuits, the kilo
+    // and the hour (out of the saddle for a standing start), in the drops to sprint, and behind
+    // the derny in the drops when it's fast, on the tops when it isn't.
+    const ride = this.D.ride;
+    if (ride) {
+      const sprint = wkg > 8.5 && cadence > 60;
+      if (ride === 'aero') want = wkg > 7 && speed < 8 && cadence > 20 ? 'stand' : 'aero';
+      else if (sprint) want = 'stand';
+      else if (ride === 'sprint') want = 'drops';
+      else want = speed > 11 && wkg > 3 ? 'drops' : 'tops';
+    }
+    if (this.forced && this.D.postures[this.forced]) want = this.forced;
     // hold a position at least a couple of seconds, so it doesn't flicker between two
-    if (want !== this.posture && (this.held > 2 || this.forced || want === 'tuck' || this.posture === 'tuck')) { this.posture = want; this.held = 0; }
+    if (want !== this.posture && (this.held > 2 || this.forced || braking || want === 'tuck' || this.posture === 'tuck')) { this.posture = want; this.held = 0; }
   }
 
   // Head turns: a glance to the side now and then; freewheeling, sometimes a look back.
@@ -412,10 +457,13 @@ const SOCK_TOP = { low: 0.86, mid: 0.68, high: 0.5 };
 const SHORTS_BLACK = '#141519';
 const GLOVE = '#1f2125';
 
+// A skinsuit (track kit): the jersey's design from the collar down over the hips, no hem,
+// no pockets and no shorts line.
+const suitOf = (L) => (L.kit ? L.kit.suit : null);
 function drawJersey(g, L, W, H) {
-  const [c1, c2, c3] = L.jersey.colors, pat = L.jersey.pattern;
-  const Y = (t) => (1 - t) * H, HEM = 0.2;
-  const shorts = L.shorts === 'matched' ? c1 : SHORTS_BLACK;
+  const [c1, c2, c3] = L.jersey.colors, pat = L.jersey.pattern, suit = suitOf(L);
+  const Y = (t) => (1 - t) * H, HEM = suit ? 0 : 0.2;
+  const shorts = suit || L.shorts === 'matched' ? c1 : SHORTS_BLACK;
   g.fillStyle = c1; g.fillRect(0, 0, W, Y(HEM));
   const poly = (pts, dx = 0) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x + dx, y) : g.moveTo(x + dx, y))); g.closePath(); g.fill(); };
   if (pat === 'panels') {
@@ -448,12 +496,14 @@ function drawJersey(g, L, W, H) {
     g.fillStyle = c3; g.fillRect(0, Y(0.62), W, 0.02 * H);
   } else drawJerseyExtra(g, pat, [c1, c2, c3], W, Y(HEM), H);
   g.fillStyle = c2; g.fillRect(0, 0, W, 0.035 * H);                             // collar
-  g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(W / 2 - 1, Y(0.98), 2, Y(0.42) - Y(0.98));   // zip
-  g.fillStyle = 'rgba(0,0,0,0.16)';                                              // back pockets
-  g.fillRect(0, Y(0.36), 0.1 * W, Y(HEM) - Y(0.36)); g.fillRect(0.9 * W, Y(0.36), 0.1 * W, Y(HEM) - Y(0.36));
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  for (const u of [0.9, 0.967, 0.033]) g.fillRect(u * W - 1, Y(0.36), 2, Y(HEM) - Y(0.36));
-  g.fillRect(0, Y(0.36), 0.1 * W, 2); g.fillRect(0.9 * W, Y(0.36), 0.1 * W, 2);
+  g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(W / 2 - 1, Y(0.98), 2, Y(suit ? 0.62 : 0.42) - Y(0.98));   // zip
+  if (!suit) {
+    g.fillStyle = 'rgba(0,0,0,0.16)';                                            // back pockets
+    g.fillRect(0, Y(0.36), 0.1 * W, Y(HEM) - Y(0.36)); g.fillRect(0.9 * W, Y(0.36), 0.1 * W, Y(HEM) - Y(0.36));
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    for (const u of [0.9, 0.967, 0.033]) g.fillRect(u * W - 1, Y(0.36), 2, Y(HEM) - Y(0.36));
+    g.fillRect(0, Y(0.36), 0.1 * W, 2); g.fillRect(0.9 * W, Y(0.36), 0.1 * W, 2);
+  }
   // number and name on the back (the back centre is at both edges: draw both halves)
   const ink = near(c3, c1) ? (lum(c1) > 0.55 ? '#111111' : '#ffffff') : c3;
   if (L.jersey.number > 0) {
@@ -468,6 +518,7 @@ function drawJersey(g, L, W, H) {
     g.fillStyle = ink;
     for (const x of [0, W]) g.fillText(L.jersey.name, x, Y(0.81));
   }
+  if (suit) return;                                                              // one piece: no hem
   // hem and shorts
   g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(0, Y(HEM) - 2, W, 2);
   g.fillStyle = shorts; g.fillRect(0, Y(HEM), W, H - Y(HEM));
@@ -477,15 +528,16 @@ function drawJersey(g, L, W, H) {
 // Draws the colour atlas, or (sheen = true) the matching sheen mask: fabric white, skin black.
 function drawAtlas(c, L, sheen = false) {
   const g = c.getContext('2d');
-  const [c1, c2] = L.jersey.colors, skin = SKIN_TONES[L.skin];
-  const shorts = L.shorts === 'matched' ? c1 : SHORTS_BLACK, grip = L.shorts === 'black' ? '#2a2c33' : c2;
+  const [c1, c2] = L.jersey.colors, skin = SKIN_TONES[L.skin], suit = suitOf(L);
+  const shorts = suit || L.shorts === 'matched' ? c1 : SHORTS_BLACK, grip = suit ? c1 : L.shorts === 'black' ? '#2a2c33' : c2;
   if (sheen) { g.fillStyle = '#ffffff'; g.fillRect(0, 0, JW, AH); } else drawJersey(g, L, JW, AH);
-  const sock = SOCK_TOP[L.socks.height];
+  const sock = SOCK_TOP[L.socks.height], sleeve = L.jersey.pattern === 'gradient' ? c2 : c1;
+  const over = L.kit && L.kit.overshoeColor;          // overshoes come up over the ankle
   const cols = {
     thigh: [[0, 0.8, shorts, 1], [0.8, 0.87, grip, 1], [0.87, 1.01, skin, 0]],
-    shin: [[0, sock, skin, 0], [sock, 1.01, L.socks.color, 1]],
-    upper: [[0, 0.655, L.jersey.pattern === 'gradient' ? c2 : c1, 1], [0.655, 0.703, c2, 1], [0.703, 1.01, skin, 0]],
-    fore: [[0, 0.9, skin, 0], [0.9, 1.01, GLOVE, 1]],
+    shin: [[0, sock, skin, 0], [sock, over ? 0.9 : 1.01, L.socks.color, 1], ...(over ? [[0.9, 1.01, over, 1]] : [])],
+    upper: suit === 'long' ? [[0, 1.01, sleeve, 1]] : [[0, 0.655, sleeve, 1], [0.655, 0.703, c2, 1], [0.703, 1.01, skin, 0]],
+    fore: suit === 'long' ? [[0, 0.83, sleeve, 1], [0.83, 0.86, c2, 1], [0.86, 0.9, skin, 0], [0.9, 1.01, GLOVE, 1]] : [[0, 0.9, skin, 0], [0.9, 1.01, GLOVE, 1]],
     hand: [[0, 1.01, GLOVE, 1]],
     skin: [[0, 1.01, skin, 0]],
     shorts: [[0, 1.01, shorts, 1]],
@@ -587,6 +639,12 @@ function drawHelmet(c, L) {
 // shoe: u around (0 = top, 0.5 = sole), v heel to toe
 function drawShoe(c, L) {
   const g = c.getContext('2d'), w = c.width, h = c.height;
+  const over = L.kit && L.kit.overshoeColor;
+  if (over) {                     // a smooth overshoe over the whole shoe, the cleat and sole showing
+    g.fillStyle = over; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#16171a'; g.fillRect(w * 0.42, 0, w * 0.16, h);
+    return;
+  }
   g.fillStyle = L.shoes; g.fillRect(0, 0, w, h);
   g.fillStyle = '#16171a'; g.fillRect(w * 0.34, 0, w * 0.32, h);
   g.fillStyle = lum(L.shoes) > 0.5 ? '#2a2c31' : '#d8d8d8';
@@ -629,12 +687,20 @@ function bodyGeos(detail) {
 // helmet shells: lathe profiles swept round the long axis (front -z to back +z), open below
 function helmetGeo(shape, detail) {
   return cached(`helmet:${shape}:${detail}`, () => {
-    const prof = shape === 'aero'
+    const prof = shape === 'tt'          // the track's time-trial helmet: a long tail down the back
+      ? [[0.006, -0.126], [0.062, -0.117], [0.1, -0.088], [0.12, -0.045], [0.126, 0.0], [0.121, 0.05], [0.11, 0.1], [0.094, 0.15],
+        [0.076, 0.2], [0.057, 0.25], [0.038, 0.295], [0.019, 0.335], [0.004, 0.355]]
+      : shape === 'aero'
       ? [[0.006, -0.124], [0.06, -0.118], [0.098, -0.09], [0.118, -0.045], [0.124, 0.005], [0.118, 0.055], [0.104, 0.105], [0.084, 0.155], [0.058, 0.2], [0.032, 0.24], [0.004, 0.258]]
       : [[0.006, -0.126], [0.065, -0.115], [0.1, -0.082], [0.12, -0.04], [0.126, 0.0], [0.123, 0.04], [0.113, 0.08], [0.092, 0.112], [0.062, 0.132], [0.03, 0.142], [0.004, 0.144]];
-    const span = shape === 'aero' ? 3.9 : 3.6;
+    const span = shape === 'tt' ? 4.1 : shape === 'aero' ? 3.9 : 3.6;
     const g = lathe(prof, detail === 'high' ? 32 : 18, Math.PI - span / 2, span);
     g.rotateX(Math.PI / 2);   // lathe axis -> z (front at -z), its phi = pi at the crown
+    if (shape === 'tt') {     // the tail follows the line of the back, down from the crown
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) { const z = p.getZ(i); if (z > 0.04) p.setY(i, p.getY(i) - (z - 0.04) ** 1.4 * 0.55); }
+      g.computeVertexNormals();
+    }
     // lathe u runs round the axis; v along the profile, front to back
     return g;
   });
@@ -644,6 +710,15 @@ function glassesGeo() {
   return cached('glasses', () => {
     const g = new THREE.CylinderGeometry(0.103, 0.1, 0.034, 20, 1, true, Math.PI - 1.15, 2.3);
     g.scale(0.97, 1, 1.02);
+    return g;
+  });
+}
+
+// the visor of the track's aero helmet: a wide lens wrapped round the front, under its brim
+function visorGeo() {
+  return cached('visor', () => {
+    const g = new THREE.CylinderGeometry(0.128, 0.118, 0.078, 24, 1, true, Math.PI - 1.35, 2.7);
+    g.scale(1, 1, 1.04); g.translate(0, -0.012, 0.004);
     return g;
   });
 }
@@ -661,25 +736,37 @@ function ponytailGeo() {
 
 // ----- the bike
 // Built once per (size, wheels, detail) and shared; each part list is merged per material.
-function wheelParts(kind, rear, hi) {
+// kind: shallow | deep | disc | ultradeep (road), trispoke | box (track: no brake rotor)
+function wheelParts(kind, rear, hi, track = false) {
   const P = [];
   const seg = hi ? 64 : 36;
   // tyre: a round section, open where it sits in the rim
   const tp = [];
   for (let i = 0; i <= 14; i++) { const a = -2.3 + i / 14 * 4.6; tp.push([WHEEL_R - 0.0135 + Math.cos(a) * 0.0135, Math.sin(a) * 0.0128]); }
   P.push(['tyre', lathe(tp, seg)]);
-  const depth = kind === 'shallow' ? 0.028 : kind === 'ultradeep' ? 0.085 : 0.058, w = kind === 'shallow' ? 0.0115 : 0.0135, rb = WHEEL_R - 0.024;
-  P.push([kind === 'shallow' ? 'alloy' : 'carbon', lathe([[rb, -w * 0.75], [rb - 0.004, -w], [rb - depth * 0.45, -w * 0.97], [rb - depth * 0.85, -w * 0.7], [rb - depth, -w * 0.2],
+  const thin = kind === 'shallow' || kind === 'box';
+  const depth = kind === 'box' ? 0.02 : kind === 'shallow' ? 0.028 : kind === 'ultradeep' ? 0.085 : 0.058, w = thin ? 0.0115 : 0.0135, rb = WHEEL_R - 0.024;
+  P.push([kind === 'box' ? 'metal' : thin ? 'alloy' : 'carbon', lathe([[rb, -w * 0.75], [rb - 0.004, -w], [rb - depth * 0.45, -w * 0.97], [rb - depth * 0.85, -w * 0.7], [rb - depth, -w * 0.2],
     [rb - depth, w * 0.2], [rb - depth * 0.85, w * 0.7], [rb - depth * 0.45, w * 0.97], [rb - 0.004, w], [rb, w * 0.75], [rb + 0.002, 0], [rb, -w * 0.75]], seg)]);
   // hub
   P.push(['spoke', lathe([[0.006, -0.054], [0.012, -0.052], [0.013, -0.036], [0.03, -0.034], [0.03, -0.028], [0.016, -0.024], [0.015, 0.024], [0.03, 0.028], [0.03, 0.034], [0.013, 0.036], [0.012, 0.052], [0.006, 0.054]], 16)]);
-  // disc brake rotor on the left
-  P.push(['spoke', lathe([[0.05, -0.0425], [0.08, -0.0425], [0.08, -0.0405], [0.05, -0.0405], [0.05, -0.0425]], hi ? 40 : 24)]);
+  // disc brake rotor on the left (a track bike has no brakes)
+  if (!track) P.push(['spoke', lathe([[0.05, -0.0425], [0.08, -0.0425], [0.08, -0.0405], [0.05, -0.0405], [0.05, -0.0425]], hi ? 40 : 24)]);
   const disc = kind === 'disc' && rear;
-  if (disc) {
+  if (kind === 'trispoke') {
+    // three carbon blades, an aerofoil in section, wide at the hub and the rim
+    const blade = unitCyl(0.5, 0.5, hi ? 12 : 6), parts = [];
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * Math.PI * 2 + 0.3, dir = new V3(0, Math.cos(a), Math.sin(a));
+      parts.push(placed(blade, dir.clone().multiplyScalar(0.02), dir.clone().multiplyScalar(rb - depth * 0.5), 0.026, 0.05));
+      parts.push(placed(blade, dir.clone().multiplyScalar(rb - depth * 0.9), dir.clone().multiplyScalar(rb - depth * 0.4), 0.022, 0.085));
+    }
+    parts.push(at(new THREE.CylinderGeometry(0.05, 0.05, 0.05, hi ? 24 : 12), new V3(), [0, 0, Math.PI / 2]));   // the hub fairing
+    P.push(['carbon', merge(parts), true]);
+  } else if (disc) {
     P.push(['carbon', lathe([[rb - depth + 0.002, -w * 0.25], [0.16, -0.018], [0.04, -0.03], [0.02, -0.03], [0.02, 0.03], [0.04, 0.03], [0.16, 0.018], [rb - depth + 0.002, w * 0.25]], seg)]);
   } else {
-    const n = rear ? 24 : (kind === 'deep' || kind === 'disc' ? 18 : 20), spoke = unitCyl(0.0012, 0.0012, 3, true);
+    const n = kind === 'box' ? 32 : rear ? 24 : (kind === 'deep' || kind === 'disc' ? 18 : 20), spoke = unitCyl(0.0012, 0.0012, 3, true);
     const parts = [];
     for (let i = 0; i < n; i++) {
       const a = i / n * Math.PI * 2, side = i % 2 ? 0.03 : -0.03;
@@ -687,7 +774,7 @@ function wheelParts(kind, rear, hi) {
       const rim = new V3(0, Math.cos(a) * (rb - depth - 0.002), Math.sin(a) * (rb - depth - 0.002));
       parts.push(placed(spoke, hub, rim));
     }
-    P.push(['spoke', merge(parts), true]);   // already round the x axis
+    P.push([kind === 'box' ? 'metal' : 'spoke', merge(parts), true]);   // already round the x axis
   }
   // lathe axis is Y: turn it to the wheel axle (X)
   for (const p of P) if (!p[2]) p[1].rotateZ(-Math.PI / 2);
@@ -821,6 +908,139 @@ function bikeGeos(D, kind, detail) {
   });
 }
 
+// ----- the track bike
+// The chain's loop round a chainring (radius R at the BB) and a sprocket (r at the rear axle),
+// in the side plane at x: the two straight runs are the circles' outer tangents.
+function chainLoop(x, R, r, rear) {
+  const dz = rear.z - BB.z, dy = rear.y - BB.y, d = Math.hypot(dz, dy), al = Math.atan2(dy, dz);
+  const th = Math.acos(clamp((R - r) / d, -1, 1));
+  const pt = (c, rr, a) => new V3(x, c.y + Math.sin(a) * rr, c.z + Math.cos(a) * rr);
+  const pts = [];
+  const arc = (c, rr, a0, a1, n) => { for (let i = 0; i <= n; i++) pts.push(pt(c, rr, a0 + (a1 - a0) * i / n)); };
+  const line = (a, b, n) => { for (let i = 1; i < n; i++) pts.push(new V3().lerpVectors(a, b, i / n)); };
+  arc(BB, R, al + th, al - th + Math.PI * 2, 24);                 // round the front of the ring, top to bottom
+  line(pt(BB, R, al - th), pt(rear, r, al - th), 8);              // the bottom run
+  arc(rear, r, al - th, al + th, 10);                             // round the back of the sprocket
+  line(pt(rear, r, al + th), pt(BB, R, al + th), 8);              // the top run
+  return pts;
+}
+
+// Built once per (size, equipment, detail) and shared, like the road bike.
+function trackBikeGeos(D, kit, detail) {
+  return cached(`trackbike:${D.key}:${kit.bars}:${kit.group}:${kit.front}:${kit.rear}:${kit.chainring}:${kit.sprocket}:${detail}`, () => {
+    const r = detail === 'high' ? 14 : 8, hi = detail === 'high';
+    const S = [], F = [];
+    const cyl = (a, b, ra, rb = ra, oval = 1) => placed(unitCyl(rb, ra, r), a, b, 1 / oval, oval);
+    const ball = (p, rad) => at(new THREE.SphereGeometry(rad, r, Math.round(r * 0.7)), p);
+    const { seatTop, headTop, headBot, saddle, front } = D, RA = D.rear;
+    const aero = kit.group === 'timed';           // the pursuit frame: deeper aerofoil tubes
+    const o = aero ? 1.7 : 1.3;
+    S.push(['frame', cyl(BB, seatTop, 0.02, 0.017, o)]);
+    S.push(['frame', cyl(seatTop, headTop.clone().add(new V3(0, -0.02, 0.01)), 0.017, 0.019, o * 0.9)]);
+    S.push(['frame', cyl(BB, headBot.clone().add(new V3(0, 0.02, 0.01)), 0.027, 0.022, o)]);
+    S.push(['frame', cyl(headBot.clone().add(new V3(0, -0.012, -0.003)), headTop, 0.028, 0.022, aero ? 1.4 : 1)]);
+    S.push(['frame', at(new THREE.CylinderGeometry(0.024, 0.024, 0.075, r), BB, [0, 0, Math.PI / 2])]);
+    S.push(['frame', ball(seatTop, 0.021), ball(headTop.clone().add(new V3(0, -0.02, 0.01)), 0.022), ball(headBot.clone().add(new V3(0, 0.02, 0)), 0.026)]);
+    for (const sd of [-1, 1]) {
+      const ra = RA.clone().setX(sd * 0.06);
+      S.push(['frame', cyl(BB.clone().setX(sd * 0.028), ra, 0.014, 0.009, 1.4)]);                         // short chain stays
+      S.push(['frame', cyl(seatTop.clone().add(new V3(sd * 0.012, -0.03, 0.005)), ra, 0.012, 0.008, 1.2)]);   // seat stays
+      // the track end: a horizontal slot opening backwards, the axle nut in it
+      S.push(['frame', at(new THREE.BoxGeometry(0.007, 0.026, 0.075), ra.clone().add(new V3(sd * 0.002, 0, 0.022)))]);
+      S.push(['darkMetal', at(new THREE.BoxGeometry(0.009, 0.007, 0.05), ra.clone().add(new V3(sd * 0.003, 0, 0.03)))]);
+      S.push(['metal', at(new THREE.CylinderGeometry(0.009, 0.009, 0.012, 6), ra.clone().setX(sd * 0.069), [0, 0, Math.PI / 2])]);
+    }
+    const sp = saddle.clone().add(new V3(0, -0.025, -0.005));
+    S.push(['carbon', cyl(seatTop.clone().add(new V3(0, -0.02, 0.004)), sp, 0.014, 0.0135, 1.6)]);
+    const sad = loft([[-0.142, 0.006, 0.005], [-0.13, 0.016, 0.01, -0.002], [-0.09, 0.019, 0.013, -0.004], [-0.03, 0.03, 0.015, -0.006], [0.03, 0.054, 0.016, -0.008],
+      [0.09, 0.066, 0.017, -0.008], [0.12, 0.064, 0.015, -0.007], [0.132, 0.046, 0.011, -0.005], [0.136, 0.006, 0.004, -0.004]], hi ? 16 : 8);
+    sad.rotateX(Math.PI / 2);
+    S.push(['rubber', at(sad, saddle.clone().add(new V3(0, 0.002, 0.012)))]);
+    S.push(['metal', ...[-1, 1].map(sd => cyl(sp.clone().add(new V3(sd * 0.02, 0.012, -0.06)), sp.clone().add(new V3(sd * 0.022, 0.012, 0.07)), 0.0028))]);
+    // the fixed gear: one sprocket and its lockring on the rear hub, the chain straight
+    const R = sprocketRadius(kit.chainring), cr = sprocketRadius(kit.sprocket);
+    const cog = lathe([[0.012, CHAIN_X - 0.004], [cr - 0.004, CHAIN_X - 0.0015], [cr + 0.003, CHAIN_X - 0.001], [cr + 0.003, CHAIN_X + 0.001],
+      [cr - 0.004, CHAIN_X + 0.0015], [0.016, CHAIN_X + 0.003], [0.016, CHAIN_X + 0.008], [0.012, CHAIN_X + 0.008]], 24);
+    cog.rotateZ(-Math.PI / 2); cog.translate(RA.x, RA.y, RA.z);
+    S.push(['metal', cog]);
+    // ----- steering: fork, stem and bars (relative to the head tube top)
+    const rel = (v) => v.clone().sub(headTop);
+    const hb = rel(headBot), fa = rel(front);
+    for (const sd of [-1, 1]) {
+      const c0 = hb.clone().add(new V3(sd * 0.028, -0.01, 0)), c2 = fa.clone().setX(sd * 0.05), c1 = new V3().lerpVectors(c0, c2, 0.5).add(new V3(0, 0, -0.01));
+      F.push(['frame', sweep([c0, c1, c2], (t) => [aero ? 0.022 - 0.01 * t : 0.016 - 0.007 * t, 0.012 - 0.004 * t], r > 8 ? 10 : 6, 10)]);
+    }
+    F.push(['frame', at(new THREE.SphereGeometry(0.034, r, 8), hb.clone().add(new V3(0, -0.012, 0)), null, [1, 0.5, 0.8])]);
+    F.push(['carbon', at(new THREE.CylinderGeometry(0.019, 0.02, 0.02, r), new V3(0, 0.01, 0.004), [-0.27, 0, 0])]);
+    const stemA = new V3(0, 0.012, 0.006), stemB = rel(D.stemEnd);
+    F.push(['carbon', cyl(stemA, stemB, 0.018, 0.017, 1.2), ball(stemB, 0.021)]);
+    const bx = D.barX, by = stemB.y, bz = stemB.z, tube = r > 8 ? 10 : 6;
+    if (kit.bars === 'pursuit') {
+      // the base bar: flat wings forward and a touch down at the ends
+      F.push(['carbon', sweep([new V3(-0.2, by - 0.022, bz - 0.13), new V3(-0.195, by - 0.004, bz - 0.055), new V3(-0.15, by, bz - 0.005), new V3(0, by, bz + 0.004),
+        new V3(0.15, by, bz - 0.005), new V3(0.195, by - 0.004, bz - 0.055), new V3(0.2, by - 0.022, bz - 0.13)], (t) => [0.014, 0.022], tube, 28)]);
+      for (const sd of [-1, 1]) F.push(['tape', cyl(new V3(sd * 0.2, by - 0.022, bz - 0.13), new V3(sd * 0.198, by - 0.01, bz - 0.075), 0.0145)]);
+      // the pads under the elbows and the extensions to the hands: where the rider's arms are
+      // in the aero position (the same IK)
+      const m = new Motion(D);
+      m.force('aero'); m.step(0, 0, 0); m.step(0, 0, 0);
+      for (let i = 0; i < 2; i++) {
+        const A = m.pose.arms[i], sd = i ? 1 : -1;
+        const fwd = new V3().subVectors(A.wrist, A.el).normalize();
+        const pad = A.el.clone().addScaledVector(fwd, 0.05).add(new V3(0, -0.05, 0)).sub(headTop);
+        const hand = A.wrist.clone().addScaledVector(fwd, 0.035).add(new V3(0, -0.028, 0)).sub(headTop);
+        hand.x = sd * Math.max(0.035, Math.abs(hand.x)); pad.x = sd * Math.max(0.06, Math.abs(pad.x));
+        // the cup: a shallow trough
+        F.push(['rubber', at(new THREE.CylinderGeometry(0.036, 0.036, 0.11, tube, 1, true, Math.PI / 2, Math.PI), pad.clone().add(new V3(0, 0.022, 0)), [Math.PI / 2, 0, 0])]);
+        F.push(['darkMetal', at(new THREE.BoxGeometry(0.07, 0.006, 0.1), pad)]);
+        // a riser down to the base bar
+        const foot = new V3(pad.x * 0.9, by + 0.01, clamp(pad.z, bz - 0.05, bz + 0.04));
+        if (pad.y > foot.y + 0.01) F.push(['darkMetal', cyl(foot, pad, 0.009)]);
+        // the extension: from under the pad forward and up to a bend at the hands
+        const e0 = pad.clone().add(new V3(0, -0.006, 0.03)), e2 = hand.clone(), e1 = new V3().lerpVectors(e0, e2, 0.6).add(new V3(0, -0.012, 0));
+        F.push(['carbon', sweep([e0, e1, e2, e2.clone().add(new V3(0, 0.035, -0.015))], 0.011, tube, 16)]);
+        F.push(['tape', sweep([new V3().lerpVectors(e1, e2, 0.3), e2, e2.clone().add(new V3(0, 0.035, -0.015))], 0.0125, tube, 10)]);
+      }
+    } else {
+      // sprint drops: deep, round, no levers, taped all the way
+      F.push(['carbon', cyl(new V3(-0.04, by, bz), new V3(0.04, by, bz), 0.017)]);
+      F.push(['tape', sweep([new V3(-bx, by, bz + 0.002), new V3(-bx * 0.5, by, bz - 0.004), new V3(0, by, bz - 0.005), new V3(bx * 0.5, by, bz - 0.004), new V3(bx, by, bz + 0.002)], 0.0125, tube, 12)]);
+      for (const sd of [-1, 1]) {
+        const x = sd * bx;
+        F.push(['tape', sweep([new V3(x, by, bz + 0.002), new V3(x * 1.02, by - 0.002, bz - 0.065), new V3(x * 1.04, by - 0.05, bz - 0.125),
+          new V3(x * 1.06, by - 0.115, bz - 0.1), new V3(x * 1.06, by - 0.135, bz + 0.01)], 0.0124, tube, 28)]);
+      }
+    }
+    // ----- the crank set: one chainring
+    const C = [];
+    const ring = lathe([[R - 0.014, CHAIN_X - 0.0018], [R, CHAIN_X - 0.0013], [R + 0.003, CHAIN_X], [R, CHAIN_X + 0.0013], [R - 0.014, CHAIN_X + 0.0018], [R - 0.014, CHAIN_X - 0.0018]], hi ? 64 : 40);
+    ring.rotateZ(-Math.PI / 2);
+    C.push(['metal', ring]);
+    for (let i = 0; i < 5; i++) {
+      const a = i / 5 * Math.PI * 2 + 0.4;
+      C.push(['darkMetal', placed(unitBox(), new V3(CHAIN_X + 0.003, 0, 0), new V3(CHAIN_X + 0.003, Math.cos(a) * (R - 0.01), Math.sin(a) * (R - 0.01)), 0.006, 0.014)]);
+    }
+    C.push(['darkMetal', at(new THREE.CylinderGeometry(0.032, 0.032, 0.008, 16), new V3(CHAIN_X + 0.004, 0, 0), [0, 0, Math.PI / 2])]);
+    const arm = loft([[-0.12, 0.006, 0.012], [0, 0.009, 0.018], [0.5, 0.008, 0.014], [1, 0.007, 0.012], [1.1, 0.004, 0.006]], 8);
+    arm.scale(1, CRANK, 1);
+    C.push(['alloy', arm.clone().translate(0.075, 0, 0), arm.clone().rotateX(Math.PI).translate(-0.075, 0, 0)]);
+    const pedal = merge([at(new THREE.BoxGeometry(0.07, 0.016, 0.085), new V3(0, -0.003, 0)), at(new THREE.CylinderGeometry(0.007, 0.007, 0.05, 8), new V3(0, -0.004, 0), [0, 0, Math.PI / 2]),
+      at(new THREE.BoxGeometry(0.045, 0.006, 0.06), new V3(0, 0.007, -0.008))]);
+    const curve = new THREE.CatmullRomCurve3(chainLoop(CHAIN_X - 0.001, R, cr, RA), true, 'centripetal');
+    const chainLen = curve.getLength();
+    const chain = new THREE.TubeGeometry(curve, hi ? 200 : 120, 0.0034, 4, true);
+    const mergeBy = (list) => {
+      const by2 = new Map();
+      for (const [k, ...gs] of list) for (const g of gs) if (g && g.isBufferGeometry) { if (!by2.has(k)) by2.set(k, []); by2.get(k).push(g); }
+      return [...by2].map(([k, gs]) => [k, merge(gs)]);
+    };
+    return {
+      frame: mergeBy(S), steer: mergeBy(F), crankset: mergeBy(C), pedal, chain, chainLen, ringR: R,
+      front: mergeBy(wheelParts(kit.front, false, hi, true)), rear: mergeBy(wheelParts(kit.rear, true, hi, true)),
+    };
+  });
+}
+
 // ------------------------------------------------------------ materials --
 function materials(detail, L) {
   const hi = detail === 'high', env = envMap();
@@ -857,7 +1077,7 @@ function materials(detail, L) {
     drawHelmet(helmetTex.image, L); helmetTex.needsUpdate = true;
     drawShoe(shoeTex.image, L); shoeTex.needsUpdate = true;
     M.frame.color.set(L.bike.frame); M.tape.color.set(L.bike.tape); applyFinish(M.frame, L);
-    const lens = LENS[L.glasses] || LENS.dark;
+    const lens = LENS[L.glasses] || LENS.dark;           // (no glasses: a visor is tinted dark)
     M.lens.color.setHex(lens.color); M.lens.metalness = lens.metalness; M.lens.roughness = lens.roughness;
     M.lens.transparent = !!lens.transparent || !!M.lens.userData.faded; M.lens.opacity = (lens.opacity ?? 1) * (M.lens.userData.faded || 1);
   };
@@ -925,7 +1145,7 @@ function anchors(D) {
 function buildFull(detail, L, D) {
   const group = new THREE.Group();
   const mats = materials(detail, L), M = mats.M;
-  const B = bikeGeos(D, L.bike.wheels, detail), G = bodyGeos(detail);
+  const B = L.kit ? trackBikeGeos(D, L.kit, detail) : bikeGeos(D, L.bike.wheels, detail), G = bodyGeos(detail);
   const meshes = (list, parent) => { for (const [k, g] of list) if (g) parent.add(new THREE.Mesh(g, M[k])); };
   // bike
   const bike = new THREE.Group(); group.add(bike);
@@ -933,7 +1153,7 @@ function buildFull(detail, L, D) {
   const steer = new THREE.Group(); steer.position.copy(D.headTop); bike.add(steer);
   meshes(B.steer, steer);
   const wheel = (list, pos, parent) => { const w = new THREE.Group(); w.position.copy(pos); meshes(list, w); parent.add(w); return w; };
-  const rear = wheel(B.rear, REAR_AXLE, bike), front = wheel(B.front, D.front.clone().sub(D.headTop), steer);
+  const rear = wheel(B.rear, D.rear, bike), front = wheel(B.front, D.front.clone().sub(D.headTop), steer);
   const crankset = new THREE.Group(); crankset.position.copy(BB); meshes(B.crankset, crankset); bike.add(crankset);
   const pedals = [0, 1].map(() => { const m = new THREE.Mesh(B.pedal, M.rubber); bike.add(m); return m; });
   let chain = null;
@@ -951,9 +1171,11 @@ function buildFull(detail, L, D) {
   const helmet = new THREE.Mesh(helmetGeo(L.helmet.shape, detail), M.helmet);
   helmet.position.set(0, 0.03, 0.005);
   const glasses = new THREE.Mesh(glassesGeo(), M.lens);
-  glasses.position.set(0, -0.004, 0); glasses.visible = L.glasses !== 'none'; glasses.castShadow = false;
+  const visor = L.kit && L.kit.visor ? new THREE.Mesh(visorGeo(), M.lens) : null;
+  glasses.position.set(0, -0.004, 0); glasses.visible = L.glasses !== 'none' && !visor; glasses.castShadow = false;
   const hair = new THREE.Mesh(G.hair, M.hair);
   headB.add(helmet, glasses, hair);
+  if (visor) { visor.position.set(0, 0.03, 0.005); visor.castShadow = false; headB.add(visor); }
   let pony = null;
   if (L.ponytail) { pony = new THREE.Mesh(ponytailGeo(), M.hair); headB.add(pony); }
   // shadows: the body, helmet, frame and wheels; small parts would only cost a depth pass (the
@@ -970,7 +1192,7 @@ function buildFull(detail, L, D) {
     steer.quaternion.setFromAxisAngle(D.steerAxis, O.steer);
     rear.rotation.x = front.rotation.x = O.wheelA;
     crankset.rotation.x = -O.crank;
-    if (mats.chainTex) mats.chainTex.offset.x = -(O.crank * RING_R / B.chainLen) * mats.chainTex.repeat.x % 1;
+    if (mats.chainTex) mats.chainTex.offset.x = -(O.crank * (B.ringR || RING_R) / B.chainLen) * mats.chainTex.repeat.x % 1;
     poseBones(O, D, bn, rel);
     if (pony) pony.rotation.x = O.pony - (O.headRot.x - 0.35) * 0.8;      // it hangs the same way when the head tips
     for (let i = 0; i < 2; i++) {
@@ -981,7 +1203,7 @@ function buildFull(detail, L, D) {
   }
   return {
     group, apply, body, bike,
-    setLook: (L2) => { mats.recolor(L2); glasses.visible = L2.glasses !== 'none'; },
+    setLook: (L2) => { mats.recolor(L2); glasses.visible = L2.glasses !== 'none' && !visor; },
     dispose: () => mats.dispose(),
   };
 }
@@ -995,8 +1217,9 @@ const paintCell = (g, name) => { const [u, v] = cell(name); return paint(g, u, v
 const LOW_MATS = new Map();
 function lowMaterial(L) {
   const flat = flatColors(L);
-  const cols = { jersey: flat.jersey, jersey2: L.jersey.colors[1], shorts: L.shorts === 'matched' ? L.jersey.colors[0] : SHORTS_BLACK,
-    skin: SKIN_TONES[L.skin], helmet: flat.helmet, frame: flat.frame, dark: '#16171a', grey: '#8d9299', sock: L.socks.color, shoe: L.shoes, tape: L.bike.tape };
+  const suit = suitOf(L), over = L.kit && L.kit.overshoeColor;
+  const cols = { jersey: flat.jersey, jersey2: L.jersey.colors[1], shorts: suit ? flat.jersey : L.shorts === 'matched' ? L.jersey.colors[0] : SHORTS_BLACK,
+    skin: SKIN_TONES[L.skin], helmet: flat.helmet, frame: flat.frame, dark: '#16171a', grey: '#8d9299', sock: L.socks.color, shoe: over || L.shoes, tape: L.bike.tape };
   const key = PAL.map(k => cols[k]).join('');
   let m = LOW_MATS.get(key);
   if (!m) {
@@ -1010,6 +1233,28 @@ function lowMaterial(L) {
     if (LOW_MATS.size > 64) LOW_MATS.delete(LOW_MATS.keys().next().value);   // the evicted one stays alive while used
   }
   return m;
+}
+// the track bike far away: its frame, wheels (a disc solid), drops or extensions
+function lowTrackGeos(D, kit) {
+  return cached(`lowtrack:${D.key}:${kit.bars}:${kit.front}:${kit.rear}`, () => {
+    const r = 6, { seatTop, headTop, headBot, saddle, front } = D, RA = D.rear, se = D.stemEnd;
+    const cyl = (a, b, ra, name) => paintCell(placed(unitCyl(ra, ra, r, true), a, b), name);
+    const wheel = (p, kind) => [paintCell(at(new THREE.TorusGeometry(WHEEL_R - 0.018, 0.02, 4, 20), p, [0, Math.PI / 2, 0]), 'dark'),
+      kind === 'disc' ? paintCell(at(new THREE.CylinderGeometry(WHEEL_R - 0.03, WHEEL_R - 0.03, 0.02, 20), p, [0, 0, Math.PI / 2]), 'dark') : null,
+      ...(kind === 'trispoke' ? [0, 1, 2].map(i => { const a = i / 3 * Math.PI * 2 + 0.3; return cyl(p, p.clone().add(new V3(0, Math.cos(a), Math.sin(a)).multiplyScalar(WHEEL_R - 0.05)), 0.018, 'dark'); }) : [])];
+    const bars = kit.bars === 'pursuit'
+      ? [cyl(new V3(-0.2, se.y, se.z - 0.12), new V3(0.2, se.y, se.z - 0.12), 0.014, 'dark'),
+        ...[-1, 1].map(sd => { const h = D.postures.aero.hand; return cyl(new V3(sd * 0.07, se.y + 0.03, se.z + 0.06), new V3(sd * Math.max(0.035, h.x), h.y - 0.03, h.z - 0.03), 0.012, 'dark'); })]
+      : [cyl(new V3(-D.barX, se.y, se.z), new V3(D.barX, se.y, se.z), 0.014, 'tape'),
+        ...[-1, 1].map(sd => cyl(new V3(sd * D.barX, se.y, se.z), new V3(sd * D.barX, se.y - 0.13, se.z - 0.11), 0.013, 'tape'))];
+    return merge([
+      cyl(BB, seatTop, 0.022, 'frame'), cyl(seatTop, headTop, 0.02, 'frame'), cyl(BB, headBot, 0.027, 'frame'), cyl(headBot, headTop, 0.024, 'frame'),
+      cyl(headBot, front, 0.016, 'frame'), cyl(BB, RA, 0.014, 'frame'), cyl(seatTop, RA, 0.012, 'frame'),
+      ...wheel(RA, kit.rear), ...wheel(front, kit.front),
+      paintCell(at(new THREE.BoxGeometry(0.1, 0.025, 0.26), saddle), 'dark'),
+      cyl(headTop, se, 0.017, 'dark'), ...bars,
+    ]);
+  });
 }
 function lowGeos(D, kind) {
   return cached(`low:${D.key}:${kind}`, () => {
@@ -1027,21 +1272,22 @@ function lowGeos(D, kind) {
   });
 }
 // the low-detail body: the same skinned body with fewer rings, one palette colour per region
-function lowBody(sock) {
+function lowBody(sock, sleeves = '') {
+  const long = sleeves === 'long';         // a skinsuit (track kit): its sleeves; the shoe (overshoe) colour over the ankle
   const name = (region, v) => ({
-    jersey: v < 0.2 ? 'shorts' : 'jersey', thigh: v < 0.84 ? 'shorts' : 'skin', shin: v < SOCK_TOP[sock] ? 'skin' : 'sock',
-    upper: v < 0.68 ? 'jersey' : 'skin', fore: v < 0.9 ? 'skin' : 'dark', hand: 'dark',
+    jersey: v < 0.2 ? 'shorts' : 'jersey', thigh: v < 0.84 ? 'shorts' : 'skin', shin: v < SOCK_TOP[sock] ? 'skin' : sleeves && v > 0.9 ? 'shoe' : 'sock',
+    upper: long || v < 0.68 ? 'jersey' : 'skin', fore: long && v < 0.86 ? 'jersey' : v < 0.9 ? 'skin' : 'dark', hand: 'dark',
   }[region] || region);
-  return cached('lowbody:' + sock, () => bodyGeometry('low', { uv: (region, v) => cell(name(region, v)), key: name }));
+  return cached(`lowbody:${sock}:${sleeves}`, () => bodyGeometry('low', { uv: (region, v) => cell(name(region, v)), key: name }));
 }
 function buildLow(L, D) {
   const group = new THREE.Group();
   let mat = lowMaterial(L);
-  const bike = new THREE.Mesh(lowGeos(D, L.bike.wheels), mat); group.add(bike);
+  const bike = new THREE.Mesh(L.kit ? lowTrackGeos(D, L.kit) : lowGeos(D, L.bike.wheels), mat); group.add(bike);
   const body = new THREE.Group(); group.add(body);
   const bones = BONE_NAMES.map((n) => { const b = new THREE.Bone(); b.name = n; body.add(b); return b; });
   const bn = Object.fromEntries(BONE_NAMES.map((n, i) => [n, bones[i]]));
-  const skin = new THREE.SkinnedMesh(lowBody(L.socks.height), mat);
+  const skin = new THREE.SkinnedMesh(lowBody(L.socks.height, suitOf(L) || ''), mat);
   skin.bind(new THREE.Skeleton(bones, BIND.map(o => new THREE.Matrix4().makeTranslation(-o.x, -o.y, -o.z))), new THREE.Matrix4());
   skin.boundingSphere = new THREE.Sphere(new V3(0, 0.85, -0.1), 1.25);
   body.add(skin);
@@ -1055,15 +1301,15 @@ function buildLow(L, D) {
   }
   return {
     group, apply, body,
-    setLook: (L2) => { mat = lowMaterial(L2); bike.material = mat; skin.material = mat; if (L2.socks.height !== L.socks.height) { skin.geometry = lowBody(L2.socks.height); } L = L2; },
+    setLook: (L2) => { mat = lowMaterial(L2); bike.material = mat; skin.material = mat; if (L2.socks.height !== L.socks.height) { skin.geometry = lowBody(L2.socks.height, suitOf(L2) || ''); } L = L2; },
     dispose: () => {},
   };
 }
 
 // --------------------------------------------------------- glTF rider body --
 // If ~/.openride/models/rider.glb (or .gltf) exists, the local server lists it at /api/models and
-// serves it under /models/. It must be a rigged humanoid with Mixamo-style bone names (see the
-// README); it is scaled to the look's leg length and posed by the same IK as the built-in body.
+// serves it under /models/. It must be a rigged humanoid with Mixamo-style bone names (see
+// docs/riding.md); it is scaled to the look's leg length and posed by the same IK as the built-in body.
 let MODEL = null;
 export function riderModel() {
   if (MODEL) return MODEL;
@@ -1179,10 +1425,18 @@ function attachModel(variant, scene, D) {
 }
 
 // ------------------------------------------------------------------ rider --
-const STRUCT = (L) => JSON.stringify([L.body, L.bike.wheels, L.helmet.shape, L.ponytail]);
+const STRUCT = (L) => JSON.stringify([L.body, L.bike.wheels, L.helmet.shape, L.ponytail, kitKey(L.kit)]);
+
+// The look the 3D rider wears: on the track, with its equipment (kit) and the track helmet.
+function withKit(look, kit) {
+  if (!kit) return look;
+  return { ...look, helmet: { ...look.helmet, shape: kit.helmet === 'aero' ? 'tt' : 'road', color: kit.helmetColor || look.helmet.color }, kit };
+}
 
 export function makeRider(opts = {}) {
-  let look = normalizeLook(opts.look || DEFAULT_LOOK);
+  let road = normalizeLook(opts.look || DEFAULT_LOOK);
+  let kit = opts.track || null;
+  let look = withKit(road, kit);
   let D = dims(look);
   const root = new THREE.Group();
   const motion = new Motion(D);
@@ -1242,18 +1496,23 @@ export function makeRider(opts = {}) {
     active.apply(motion.pose);
     if (modelApply && active === variants[detail] && detail !== 'low') modelApply(motion.pose);
   };
-  U.setLook = (l) => {
-    const next = normalizeLook(l);
+  const wear = (nextRoad, nextKit) => {
+    const next = withKit(nextRoad, nextKit);
     const structural = STRUCT(next) !== STRUCT(look);
-    look = next;
+    road = nextRoad; kit = nextKit; look = next;
     if (structural) { D = dims(look); motion.setDims(D); motion.step(0, 0, 0); rebuild(); }
     else for (const v of Object.values(variants)) { v.setLook(look); if (fade) fadeVariant(v); }
   };
-  U.getLook = () => JSON.parse(JSON.stringify(look));
+  U.setLook = (l) => wear(normalizeLook(l), kit);
+  // on the velodrome: track-kit.js trackEquipment(look, event, gear); null: the road bike
+  U.setTrack = (eq) => wear(road, eq && typeof eq === 'object' ? eq : null);
+  U.trackKit = () => (kit ? { ...kit } : null);
+  U.getLook = () => JSON.parse(JSON.stringify(road));
   U.setKit = (primary, secondary) => U.setLook(kitLook(primary, secondary, look));   // the old two jersey colours
   U.posture = () => motion.posture;
   U.pose = () => motion.pose;                       // joint positions (rider space), for tests and tools
   U.force = (p) => motion.force(p);                 // for screenshots and tests
+  U.setBraking = (on) => { motion.braking = !!on; };   // braking for a bend: hands on the drops
   U.gesture = (g) => motion.gesture(g);
   U.setDetail = (d) => { if (DETAILS.includes(d) && d !== detail) show(d); };
   // free the GPU side (materials, canvas textures) of a rider that is gone for good
@@ -1356,6 +1615,7 @@ export function mountRiderPreview(el, look) {
   requestAnimationFrame(loop);
   return {
     setLook: (l) => rider.userData.setLook(l),
+    setTrack: (eq) => rider.userData.setTrack(eq),
     dispose: () => { alive = false; renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); },
   };
 }

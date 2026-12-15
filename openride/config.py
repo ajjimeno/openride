@@ -180,6 +180,10 @@ class Settings:
     # "voice" (also spoken, while Sound is on and never in races)
     climb_milestones: str = "visual"
     climb_milestones_every: int = 10
+    # Brake for bends (cornering.py): on descents the simulated rider slows before a bend to a
+    # speed it can corner at (about 0.45 g sideways), instead of flying through hairpins at
+    # whatever speed gravity gives. Off: free speed, as before. Never in races.
+    corner_braking: bool = True
 
     # Route elevation: "auto" = GPX elevation if present else DEM, "gpx", "dem"
     elevation_source: str = "auto"
@@ -214,6 +218,7 @@ class Settings:
     network_pin: str = ""
     network_secret: str = ""
     scenery_from_osm: bool = True     # buildings, guardrails, bridges, road widths from OpenStreetMap
+    building_heights_overture: bool = True    # heights OpenStreetMap lacks, from Overture Maps (overture.py)
     # group rides: your name on the road, the code others need to join you, the last host you joined
     rider_name: str = ""
     rider_avatar: str = "bike"
@@ -271,6 +276,10 @@ class Settings:
     # to keep there. They never include API keys or tokens.
     auto_backup_dir: str = ""
     auto_backup_keep: int = 4
+
+    # Track mode (openride/track/): the track bike (CdA, Crr, inertia, weight) and the last
+    # gear and options per event; cleaned by openride/track/api.py when read
+    track: dict = field(default_factory=dict)
 
     # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
     # set (the app then fills it from the jersey colours it used to keep in the browser).

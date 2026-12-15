@@ -9,6 +9,8 @@ It starts `openride serve --sim` with a throw-away data folder, uploads every
 sample GPX and workout through the HTTP API, then in Chrome:
   * loads the page and checks the menu, routes and workouts render
   * selects every route (3D world + preview) and checks the route geometry loads
+  * climb signs: a route with a categorised climb has a sign every km and a summit sign,
+    batched (with --shots: a sign, and the rider braking and leaning through the sharpest bend)
   * starts a ride with a workout, checks the HUD updates and the rider moves
   * ends the ride and opens the saved activity
   * makes a workout in the workout editor, saves it, reopens it and rides it
@@ -29,6 +31,8 @@ sample GPX and workout through the HTTP API, then in Chrome:
     it from the waiting room through the gun, checks the leaderboard and the competitors in
     3D, sends a preset message, follows a bot, abandons, then watches the race as a
     spectator and leaves
+  * track mode: the velodrome behind the Track tab, the rider on the track bike (sprint drops
+    and a rear disc for a flying 200), then the derny pacing a workout with the rider behind it
   * route builder: draws a route with three points (straight lines: no routing service is
     contacted), undo / redo, saves it, rides it; then browses the famous-climb library
   * languages: switches to Español in the Rider tab (no reload), opens every tab, the workout
@@ -139,10 +143,15 @@ def upload(base: str, kind: str, path: Path) -> dict:
 
 
 class Browser:
-    def __init__(self, chrome: str, workdir: Path, size: str = "1600,900"):
+    """A headless Chrome driven over the DevTools protocol (also used by readme_shots.py).
+    ``gl``: "swiftshader" renders WebGL in software (the same everywhere, CI included); "gpu"
+    uses this computer's graphics card (much faster, for screenshots)."""
+
+    def __init__(self, chrome: str, workdir: Path, size: str = "1600,900", gl: str = "swiftshader"):
         self.port = free_port()
+        angle = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if gl == "swiftshader" else ["--enable-gpu"]
         self.proc = _spawn([chrome, "--headless=new", f"--remote-debugging-port={self.port}", "--no-sandbox",
-                                      "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
+                                      *angle, "--ignore-gpu-blocklist",
                                       # don't wait for a desktop keyring over D-Bus: with a session bus but no
                                       # keyring answering, Chrome's network service hangs and no page ever loads
                                       "--password-store=basic", "--use-mock-keychain",
@@ -333,12 +342,29 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await asyncio.sleep(3)
         if shots:
             await b.shot(shots / "smoke-menu.png")
+        await climb_signs_step(b, shots)
         # the Ride bar shows only on the tabs where a ride is set up
         bar = "return !document.querySelector('#menu > footer').classList.contains('hidden');"
         for tab, want in (("devices", False), ("activities", False), ("routes", True)):
             await b.js(f"document.querySelector('[data-tab={tab}]').click();")
             assert await b.js(bar) is want, f"Ride bar on the {tab} tab: expected {want}"
         print("  Ride bar only on the ride setup tabs")
+        # Repeat: the choices fit the route (laps on a loop, out and back on a point-to-point
+        # one), "End at the top" only with two or more, and the selection shows the total
+        rep = await b.js("""
+          const sel = document.querySelector('#repeat'), r = window.openride.app.route, was = sel.value;
+          const opts = [...sel.options].map(o => o.value);
+          const pick = r.loop ? 'lap3' : 'oab2';
+          sel.value = pick; sel.dispatchEvent(new Event('change'));
+          const top = !document.querySelector('#end-at-top-box').classList.contains('hidden');
+          const text = document.querySelector('#selection').textContent;
+          sel.value = was; sel.dispatchEvent(new Event('change'));
+          return {loop: !!r.loop, opts, top, text, back: sel.value === was};""")
+        want = ["lap1", "lap2", "lap3", "lap4", "lap5", "lap0"] if rep["loop"] else ["once", "oab1", "oab2", "oab3", "oab4", "oab5", "oab0"]
+        assert rep["opts"] == want and rep["back"], f"Repeat choices: {rep}"
+        assert rep["top"] is (not rep["loop"]), f"End at the top shown: {rep}"
+        assert ("3 laps" if rep["loop"] else "2 times") in rep["text"], f"selection: {rep['text']}"
+        print(f"  Repeat: {rep['text'][:80]}")
         # ride with a workout
         await b.js("""
           document.querySelector('[data-tab=workouts]').click();
@@ -418,6 +444,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await motivation_step(b, shots)
         await pacer_step(b, shots)
         await ride_assist_step(b, shots)
+        await track_step(b, shots)
         await race_step(b, ids, shots)
         await builder_step(b, shots)
         await companion_step(b, shots)
@@ -468,6 +495,61 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         elif "Traceback" in (out or ""):
             print(out)
             raise AssertionError("server raised an exception (see log above)")
+
+
+async def climb_signs_step(b: Browser, shots: Path | None) -> None:
+    """Climb signs on a route with a categorised climb: a sign every km with the grade, the
+    summit sign, batched into a few meshes. With --shots, a sign and the rider leaning and
+    braking through the sharpest bend (the 3D canvas only)."""
+    was = await b.js("return window.openride.app.routeId;")
+    picked = None
+    for rid in await b.js("return window.openride.app.routes.slice().sort((a, b) => /hamilton/i.test(b.name) - /hamilton/i.test(a.name)).map(r => r.id);"):
+        await b.js(f"document.querySelector('#route-list .card[data-id=\"{rid}\"]').click();")
+        await b.until(f"window.openride.world.routeId === '{rid}' && window.openride.app.route && window.openride.app.route.id === '{rid}'", 30, f"route {rid}")
+        info = await b.js("""const w = window.openride.world, r = window.openride.app.route;
+          return { name: r.name, cat: (r.climbs || []).filter(c => c.category !== 'Uncategorised').length,
+                   chunks: (w.signChunks || []).length, signs: (w.signSpec || []).map(s => [s.kind, s.label]) };""")
+        if info["cat"]:
+            picked = (rid, info)
+            break
+        assert info["chunks"] == 0, f"signs on a route without a categorised climb: {info}"
+    assert picked, "no sample route with a categorised climb"
+    rid, info = picked
+    km = [s for s in info["signs"] if s[0] == "km"]
+    tops = [s for s in info["signs"] if s[0] == "top"]
+    assert km and len(tops) == info["cat"], f"climb signs: {info}"
+    assert all(" km · " in s[1] and s[1].endswith(" %") for s in km), km[:3]
+    assert info["chunks"] <= len(info["signs"]) // 2 + 1 + len(tops), f"not batched: {info['chunks']} meshes"
+    print(f"  climb signs on {info['name']}: {len(km)} km signs, {len(tops)} summit(s) "
+          f"({km[0][1]} … {tops[0][1]}) in {info['chunks']} meshes")
+    if shots:
+        grab = """const w = window.openride.world; w.renderer.render(w.scene, w.camera);
+          return w.renderer.domElement.toDataURL('image/png').split(',')[1];"""
+        # out of the menu's preview: the rider stands 22 m before the third km sign
+        await b.js("""const w = window.openride.world, s = w.signSpec.filter(x => x.kind === 'km')[2] || w.signSpec[0];
+          w.setPreview(false); w.cameraMode = 0; w.camPos = null; w.speed = 0; w.braking = false;
+          w.dist = s.d - 22; w.targetDist = w.dist;""")
+        await asyncio.sleep(6)       # terrain around the new place
+        (shots / "climb-sign.png").write_bytes(base64.b64decode(await b.js(grab)))
+        # the sharpest bend: ride into it at 33 km/h, braking (hands on the drops), leaning
+        apex = await b.js("""const w = window.openride.world, g = w.geo; let best = 0, at = 0;
+          for (let d = 40; d < g.length - 40; d += 5) {
+            const a = g.at(d - 20), p = g.at(d), c = g.at(d + 20);
+            const h1 = Math.atan2(p.x - a.x, p.z - a.z), h2 = Math.atan2(c.x - p.x, c.z - p.z);
+            const turn = Math.abs(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)));
+            if (turn > best) { best = turn; at = d; }
+          }
+          w.dist = at - 30; w.targetDist = w.dist; w.lastDir = null; w.camPos = null; w.speed = 0;
+          return at;""")
+        await asyncio.sleep(5)
+        await b.js("const w = window.openride.world; w.speed = 9.2; w.braking = true; w.cadence = 0;")
+        await b.until(f"window.openride.world.dist >= {apex} - 6", 60, "rider into the bend")
+        (shots / "hairpin.png").write_bytes(base64.b64decode(await b.js(grab)))
+        lean = await b.js("return window.openride.world.lastDir.lean;")
+        print(f"  screenshots: a climb sign, and the sharpest bend at {apex:.0f} m (lean {abs(lean) * 57.3:.0f}°)")
+        await b.js("const w = window.openride.world; w.speed = 0; w.braking = false; w.setPreview(true);")
+    await b.js(f"document.querySelector('#route-list .card[data-id=\"{was}\"]').click();")
+    await b.until(f"window.openride.world.routeId === '{was}'", 30, "back to the route")
 
 
 async def workout_editor_step(b: Browser, shots: Path | None) -> None:
@@ -643,6 +725,72 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
     await b.until("!document.querySelector('#menu').classList.contains('hidden') && document.querySelector('#pacer-count').textContent === ''",
                   10, "back to the menu, pacers off")
     print("  pacer drawn, gap updating, +5% and the result in the summary")
+
+
+async def track_step(b: Browser, shots: Path | None) -> None:
+    """Track mode: the velodrome behind the Track tab, a few seconds of a flying 200 (the
+    rider on the banking, the lap panel, the result in the summary), then the derny following
+    a zone 2 workout (the derny in 3D, its panel, the workout panel without ERG)."""
+    grab = """const v = window.openride.track.view, w = window.openride.world; v.frame(0.016);
+      return w.renderer.domElement.toDataURL('image/png').split(',')[1];"""
+    await b.js("document.querySelector('[data-tab=track]').click();")
+    await b.until("document.querySelector('#track-body [data-ev=f200]') && window.openride.world.override", 30, "the Track tab and the velodrome")
+    await b.js("document.querySelector('#track-body [data-ev=f200]').click(); document.querySelector('#tk-go').click();")
+    await b.until("window.openride.app.last && window.openride.app.last.track && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "track ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 15"
+                  " && /^[0-9]+\\/[0-9]+$/.test(document.querySelector('#tk-lap').textContent)", 60, "riding the flying 200's wind-up")
+    tr = await b.js("return window.openride.app.last.track;")
+    assert tr["event"] == "f200" and tr["phase"] == "windup" and tr["laps"] == 4, tr      # 2.5 + 0.8 laps
+    assert await b.js("return getComputedStyle(document.querySelector('#gear')).display === 'none' && !document.querySelector('#track-panel').classList.contains('hidden');")
+    # on the velodrome: the track bike, sprint drops and a rear disc for the flying 200
+    kit = await b.js("return window.openride.track.view.rider.userData.trackKit();")
+    assert kit and kit["event"] == "f200" and kit["bars"] == "drops" and kit["rear"] == "disc" and kit["chainring"] == tr["gear"]["chainring"], kit
+    assert await b.js("return !window.openride.world.rider.userData.trackKit();"), "the road rider on a track bike"
+    if shots:
+        # the chase camera with the rider leaning on the banking of the next bend
+        await b.js("const w = window.openride.world; w.cameraMode = 0; window.openride.track.view.camPos = null;")
+        await b.until("(s => (s > 60 && s < 110) || (s > 185 && s < 235))(window.openride.app.last.track.s)", 90, "the rider in a bend")
+        await asyncio.sleep(1.5)
+        (shots / "track-banking.png").write_bytes(base64.b64decode(await b.js(grab)))
+        await b.shot(shots / "track-hud.png")
+    print("  track: flying 200 wind-up,", await b.js("return document.querySelector('#tk-phase').textContent;"))
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .tk-result')", 60, "track summary")
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && window.openride.world.override", 15, "back to the Track tab")
+    # the derny, following a zone 2 workout
+    await b.js("""document.querySelector('#track-body [data-ev=derny]').click();
+      const sel = document.querySelector('#tk-d-target'); sel.value = 'workout'; sel.onchange();""")
+    await b.until("document.querySelector('#tk-d-wk')", 10, "the derny's workout picker")
+    await b.js("""const wk = document.querySelector('#tk-d-wk'); wk.value = 'builtin-zone2-2h';
+      document.querySelector('#tk-go').click();""")
+    await b.until("window.openride.app.last && window.openride.app.last.track && window.openride.app.last.track.event === 'derny'", 30, "derny ride to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.track.derny.power"
+                  " && window.openride.app.last.track.derny.power.target_w > 0 && window.openride.track.view.dernyObj.visible"
+                  " && !document.querySelector('#tk-derny').classList.contains('hidden')"
+                  " && !document.querySelector('#workout-panel').classList.contains('hidden')"
+                  " && getComputedStyle(document.querySelector('#wk-ergb')).display === 'none'", 60, "the derny pacing a workout")
+    d = await b.js("return window.openride.app.last.track.derny;")
+    assert d["target"] == "workout" and window_ok(d), d
+    kit = await b.js("return window.openride.track.view.rider.userData.trackKit();")
+    assert kit["group"] == "bunch" and kit["bars"] == "drops" and await b.js("return window.openride.track.view.dernyObj.userData.derny === true;"), kit
+    if shots:     # the infield camera: the derny and you on its wheel, side on
+        await b.js("const w = window.openride.world; w.cameraMode = 2; window.openride.track.view.camPos = null;")
+        await asyncio.sleep(4)
+        (shots / "track-derny.png").write_bytes(base64.b64decode(await b.js(grab)))
+        await b.shot(shots / "track-derny-hud.png")
+    print(f"  derny: {d['mode']}, pace {d['target_kmh']} km/h for {d['power']['target_w']} W, gap {d['gap_m']} m")
+    await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .tk-result')", 60, "derny summary")
+    await b.js("document.querySelector('#sum-close').click(); document.querySelector('[data-tab=routes]').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.openride.world.override", 15, "back to the routes")
+
+
+def window_ok(d: dict) -> bool:
+    """The derny's state has its pace and power target."""
+    return d["target_kmh"] > 15 and d["power"]["target_w"] > 0
 
 
 async def sim_cmd(b: Browser, cmd: dict) -> None:
