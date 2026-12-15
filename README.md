@@ -7,13 +7,29 @@ and your **heart-rate** strap is recorded. Structured **workouts** (Zwift `.zwo`
 mode, and every ride is saved with its intervals and can be exported as **TCX** for Strava,
 intervals.icu, TrainingPeaks or Garmin Connect.
 
+You can also ride on a **250 m velodrome** with a fixed-gear track bike, with timed events, derny
+pacing and bunch races against bots. On the road you can **race** others online or bots on your
+own computer.
+
 It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, recording), and the
 3D app runs in your browser on top of it. It works on **Windows, macOS and Linux**.
 
-<p>
-  <img src="docs/readme/hero-road.jpg" alt="A road race against bots high on Mt Hotham: riding in the bunch up the mountain road, with the riders' names, the live leaderboard and the climb panel" width="49%">
-  <img src="docs/readme/hero-track.jpg" alt="A points race on the velodrome: the bunch strung out on the steep banking, with the rider in the track kit and the riders' names" width="49%">
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/hero-road.jpg" alt="A road race against bots high on Mt Hotham: riding in the bunch up the mountain road, with the riders' names, the live leaderboard and the climb panel"></td>
+    <td width="50%"><img src="docs/readme/hero-track.jpg" alt="A points race on the velodrome: the bunch strung out on the steep banking, with the rider in the track kit and the riders' names"></td>
+  </tr>
+  <tr>
+    <td><b>On the road:</b> a race up the last 2.4 km of Mt Hotham (Victoria, Australia), above the
+      tree line. Riders' names over their heads, the live leaderboard by category, the climb's
+      distance to the top and its profile along the bottom.
+      <a href="#competitions">Competitions</a> · <a href="#routes">Routes</a></td>
+    <td><b>On the track:</b> a points race on the 250 m velodrome, lap 4 of 40, the bunch strung
+      out on the 42° banking. You ride a fixed gear in your track kit; the panel shows the lap,
+      your place and the points before the next sprint.
+      <a href="#track-mode">Track mode</a></td>
+  </tr>
+</table>
 
 ## Contents
 
