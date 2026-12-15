@@ -641,12 +641,15 @@ export function nameTag(name, colour) {
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 128 + 6, 33, 220);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  tag.scale.set(LABEL.worldH * LABEL.aspect, LABEL.worldH, 1); tag.position.set(0, 2.55, 0); tag.renderOrder = 5;
+  // anchored at its bottom edge, just over the rider's head: wherever the camera is, the label
+  // sits on the head instead of drifting to the horizon (the camera is about as high as a label)
+  tag.center.set(0.5, 0);
+  tag.scale.set(LABEL.worldH * LABEL.aspect, LABEL.worldH, 1); tag.position.set(0, LABEL.headM, 0); tag.renderOrder = 5;
   return tag;
 }
 
 // Size, fade and hide name tags (labels.js): entries [{ id, tag (a nameTag sprite), pos (its
-// world position), prio (0: the rider followed) }]. A tag keeps the screen size clamped, fades
+// world position: the label's bottom edge), prio (0: the rider followed) }]. A tag keeps the screen size clamped, fades
 // out near the camera and is hidden where it would cover a more important one.
 const _lv = new THREE.Vector3(), _ld = new THREE.Vector3();
 export function placeLabels(camera, renderer, entries) {
@@ -1802,7 +1805,7 @@ export class World {
       o.pos.copy(obj.position); o.dirV = pl.dir;
       if (o.model) this.driveRider(o.model, o.lod, dt, o.speed, o.cadence, pl.grade, o.wkg);
       else if (n < RACE_MAX) { dm.updateMatrix(); im.setMatrixAt(n, dm.matrix); im.setColorAt(n, o.col); n++; }
-      if (o.tag) { o.tag.position.copy(o.pos); o.tag.position.y += 2.55; }
+      if (o.tag) { o.tag.position.copy(o.pos); o.tag.position.y += LABEL.headM; }
     }
     // name tags: clamped in size on screen, faded near the camera, never piled up (labels.js)
     const tags = [];

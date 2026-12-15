@@ -368,12 +368,47 @@ class Bunch:
                              climb_left_m=None, to_sprint_m=to_line, sprint_kind=kind, fmt="road", lap_m=self.L)
             self._moves(b, r, to_finish, rp, bunch, derny_leads, h)
             b.power = b.brain.power(ctx, h)
+            if derny_leads:
+                b.power = self._on_the_wheel(b, ctx, oa, ga)
             if getattr(b, "sit_up", False):          # just sprinted for a line: sit up a moment
                 b.sit_up, b.sit_until = False, el + SIT_UP_S
                 b.brain.ease_off()
             if el < b.sit_until and b.brain.mode not in ("attack", "sprint"):
                 b.power = min(b.power, 0.55 * b.ftp)
             self._lane(b, near, to_finish, derny_leads, oa, ga)
+
+    def _derny_chain(self) -> list:
+        """The line still on the derny: from its wheel back, each rider within a few metres of
+        the one in front."""
+        d = self.derny
+        chain, last = [], d
+        for o in sorted((x for x in self.riders() if x is not d and x.pos <= d.pos), key=lambda x: -x.pos):
+            if last.pos - last.length - o.pos > 6.0:
+                break
+            chain.append(o)
+            last = o
+        return chain
+
+    def _on_the_wheel(self, b: TrackBot, ctx: BotContext, wheel, gap) -> float:
+        """Behind the keirin's derny: hold the wheel in front, accelerating with it from the start.
+        Behind a rider who has lost the line, ride up to the back of the line instead. (The road
+        brain paces a race, not a motorbike.)"""
+        d = self.derny
+        chain = self._derny_chain()
+        if b not in chain:
+            # off the line: ride up to its back (the derny if nobody's on it), round anyone who
+            # lost it, unless still stuck on such a rider's wheel in their lane
+            stuck = wheel is not None and gap is not None and gap < 3.0 and abs(wheel.lane - b.lane) < 0.5
+            if not stuck:
+                wheel = chain[-1] if chain else d
+                gap = wheel.pos - wheel.length - b.pos
+        if wheel is None or gap is None or gap > 30.0:
+            wheel, gap = d, d.pos - d.length - b.pos
+        want = max(0.0, min(wheel.speed + 2.5, wheel.speed + 0.6 * (gap - 0.5)))
+        p = b.brain.power_for(want, ctx, accel_to=want)
+        br = b.brain
+        cap = b.ftp if br.w < 0.1 * br.w_max else 1.8 * b.ftp
+        return max(0.0, min(cap, p))
 
     def _line_for(self, b: TrackBot, r: float, rank: int) -> tuple[Optional[float], Optional[str]]:
         """The next line worth sprinting for (points race sprints; a tempo lap's point for the
@@ -400,7 +435,13 @@ class Bunch:
         fight not to be last over an elimination line."""
         spec, sc, el, br = self.spec, self.score, self.clock, b.brain
         w = br.w / br.w_max
-        if derny_leads:
+        if derny_leads:                       # lost the line behind the derny: close the gap
+            d = self.derny
+            ahead = [o for o in self.riders() if o is not b and b.pos < o.pos <= d.pos]
+            if (not ahead or min(o.pos for o in ahead) - b.pos > 8.0) and d.pos - b.pos > 10.0 \
+                    and el >= b.danger_until and w > 0.3 and br.mode == "ride":
+                br.attack_now(el, 15.0, 1.15)
+                b.danger_until = el + 15.0
             return
         # the final sprint: some go long
         if not b.launched and to_finish < b.launch_m and w > 0.3:
@@ -435,8 +476,17 @@ class Bunch:
         hold your line."""
         mode = b.brain.mode
         b.lane_rate = LANE_RATE
-        if derny_leads:                      # the keirin behind the derny: single file, no passing
-            b.lane_target = 0.0 if self._clear_below(b, near, 0.0) else b.lane
+        if derny_leads:                      # the keirin behind the derny: single file...
+            d = self.derny
+            dropped = (d.pos > 60.0 and wheel is not None and wheel is not d and gap is not None
+                       and gap < 6.0 and wheel not in self._derny_chain())    # the wheel ahead lost the line
+            if dropped:                      # ...but round a rider who has lost the wheel in front
+                b.lane_target = self._pass_lane(b, near)
+                b.lane_rate = LANE_RATE
+                return
+            # back down onto the line once past (nobody below from just behind to a few bikes ahead)
+            down = not self._occupied(near, -0.5, b.lane - 0.1, -4.0, 8.0)
+            b.lane_target = 0.0 if down else b.lane
             return
         if to_finish < 200:                  # the last 200 m: hold your line (no moving down;
             if b.lane <= SPRINT_LANE + 0.05:     # below the sprinter's line, stay there)
@@ -593,9 +643,12 @@ class Bunch:
     def _keirin_rules(self) -> None:
         """Nobody passes the derny before it pulls off: you are relegated if you do."""
         d = self.derny
-        if d is None or d.mode != "lead" or not self.me_in:
+        if d is None or d.mode != "lead":
             return
-        if self.me.pos > d.pos - d.length + 0.3:
+        for b in self.bots:                  # (the bots know the rule)
+            if not b.gone and b.pos > d.pos - d.length - KEEP_M:
+                b.pos, b.speed = d.pos - d.length - KEEP_M, min(b.speed, d.speed)
+        if self.me_in and self.me.pos > d.pos - d.length + 0.3:
             self.score.relegate("me")
 
     def take_cues(self) -> list[dict]:

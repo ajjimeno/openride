@@ -321,7 +321,7 @@ def test_keirin_behind_the_derny(tmp_path):
         if b.derny is not None and b.derny.mode == "lead":
             ahead = min((o for o in b.riders() if o is not b.me and o.pos > b.me.pos),
                         key=lambda o: o.pos, default=None)
-            gap = (ahead.pos - ahead.length - b.me.pos) if ahead else 10.0
+            gap = (ahead.pos - ahead.length - (b.me.pos + BIKE_M / 2)) if ahead else 10.0   # (front wheel)
             return max(0.0, min(600.0, 150.0 + 120.0 * (gap - 1.0) + 30 * (ahead.speed - s.speed if ahead else 0)))
         return 700.0
 
@@ -343,6 +343,26 @@ def test_keirin_behind_the_derny(tmp_path):
     assert all(r["status"] == "fin" for r in res["results"])
     # drawn places: single file behind the derny
     assert s.bunch.me_slot in range(1, 8)
+
+
+def test_keirin_riders_come_round_you_if_you_lose_the_derny(tmp_path):
+    """You at the front, soft-pedalling: the line behind you comes round you and chases the
+    derny (still never past it)."""
+    log = []
+
+    def each(s):
+        d = s.bunch.derny
+        if d.mode == "lead":
+            log.append((s.bunch.me.pos, d.pos, [b.pos for b in s.bunch.bots]))
+    s = race("keirin", tmp_path, power=60.0, bots=5, each=each, max_s=120, seed=3)
+    me0, _, bots0 = log[0]
+    assert all(p < me0 for p in bots0)                          # (you drawn first behind the derny)
+    me1, d1, bots1 = log[-1]
+    assert sum(p > me1 for p in bots1) >= 4                     # they came round you
+    gaps = [dp - max(ps) for _, dp, ps in log]
+    worst = max(range(len(gaps) // 2), key=lambda i: gaps[i])
+    assert min(gaps[worst:]) < gaps[worst] - 15.0               # and chase the derny down
+    assert all(p <= dp - 2.1 + 0.01 for _, dp, ps in log for p in ps)
 
 
 def test_passing_the_derny_gets_you_relegated(tmp_path):

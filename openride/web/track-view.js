@@ -15,6 +15,7 @@ import { makeTrack, trackS, yawOf, follow, ease } from './track-logic.js';
 import { trackEquipment, kitKey } from './track-kit.js';
 import { makeDerny } from './derny.js';
 import { nameTag, placeLabels } from './world.js';
+import { LABEL } from './labels.js';
 
 const BOT_GEAR = { chainring: 54, sprocket: 14 };
 const HALF_BIKE = 0.875;          // a bot's position is its front wheel: the model sits half a bike back
@@ -173,7 +174,9 @@ export class TrackView {
       const dist = cam.position.distanceTo(b.obj.position);
       b.obj.userData.setDetail(dist < 15 ? near : dist < 45 && near !== 'low' ? 'medium' : 'low');
       b.obj.userData.update(v, v > 0.5 ? v / 8.1 * 60 : 0, dt, 0, r.out ? 1.5 : 3.5);
-      b.tag.position.copy(b.obj.position); b.tag.position.y += 2.3;
+      // over the rider's head, which leans into the banking: along the rider's up, not straight up
+      b.obj.updateMatrixWorld();
+      b.tag.position.set(0, LABEL.headM - 0.15, 0).applyMatrix4(b.obj.matrixWorld);   // (lower on the drops)
       tags.push({ id: r.id, tag: b.tag, pos: b.tag.position, prio: 1 });
     }
     for (const [id, b] of this.bots) if (!seen.has(id)) { this.dropBot(b); this.bots.delete(id); }
