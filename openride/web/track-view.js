@@ -1,6 +1,8 @@
 // Track mode's 3D view: a 250 m indoor velodrome in an empty arena, your rider (leaning with
 // the banking) on the track bike in track kit for the event (track-kit.js trackEquipment), the
-// derny (derny.js), your best as a ghost, and the gain-a-lap marker.
+// derny (derny.js), your best as a ghost, the gain-a-lap marker, and in a bunch race the bots
+// (the same rider model in their kit colours, with name tags laid out as on the road:
+// world.js placeLabels) and the keirin's derny. Bots are only ever drawn in a race you start.
 //
 // It draws with the route world's renderer and camera (world.js setOverride): while a track
 // ride is on (or the Track tab is open) the world hands each frame to TrackView.frame(dt).
@@ -12,6 +14,11 @@ import { kitLook } from './look.js';
 import { makeTrack, trackS, yawOf, follow, ease } from './track-logic.js';
 import { trackEquipment, kitKey } from './track-kit.js';
 import { makeDerny } from './derny.js';
+import { nameTag, placeLabels } from './world.js';
+import { LABEL } from './labels.js';
+
+const BOT_GEAR = { chainring: 54, sprocket: 14 };
+const HALF_BIKE = 0.875;          // a bot's position is its front wheel: the model sits half a bike back
 
 const FLOOR = -0.45;              // the arena floor, below the inner edge of the track
 const APRON = 3.0;                // the safety zone inside the côte d'azur (m, plan)
@@ -132,6 +139,48 @@ export class TrackView {
     this.marker = makeMarker(this.T);
     this.marker.visible = false;
     this.scene.add(this.marker);
+    this.bots = new Map();          // bunch races: id -> { obj, tag, st, lean, lane }
+  }
+
+  // ------------------------------------------------------- race bots ---
+  dropBot(b) {
+    this.scene.remove(b.obj); b.obj.userData.dispose();
+    this.scene.remove(b.tag); b.tag.material.map.dispose(); b.tag.material.dispose();
+  }
+  clearBots() { for (const b of this.bots.values()) this.dropBot(b); this.bots.clear(); }
+
+  // The bots of a bunch race: made when they first show, moved like you between updates.
+  drawBots(race, startS, riding, dt) {
+    const seen = new Set(), cam = this.world.camera, tags = [];
+    const near = this.world.riderDetail || 'high';
+    for (const r of (race && race.riders) || []) {
+      seen.add(r.id);
+      let b = this.bots.get(r.id);
+      if (!b) {
+        const [k1, k2] = Array.isArray(r.kit) && r.kit.length === 2 ? r.kit : ['#888888', '#222222'];
+        const look = kitLook(k1, k2);
+        const obj = makeRider({ detail: 'low', look, track: trackEquipment(look, this.event || 'scratch', BOT_GEAR) });
+        obj.rotation.order = 'YXZ';
+        this.scene.add(obj);
+        const tag = nameTag(r.name || '', k1);
+        this.scene.add(tag);
+        b = { obj, tag, st: { pos: null }, lean: 0, lane: r.lane || 0 };
+        this.bots.set(r.id, b);
+      }
+      const v = riding ? (r.speed_kmh || 0) / 3.6 : 0;
+      const pos = follow(b.st, r.pos - HALF_BIKE, v, dt);
+      b.lane = ease(b.lane, r.lane || 0, 2, dt);
+      this.placeOn(b.obj, trackS(startS, pos, this.T.L), b.lane, v, 'lean', dt, 0.01, b);
+      const dist = cam.position.distanceTo(b.obj.position);
+      b.obj.userData.setDetail(dist < 15 ? near : dist < 45 && near !== 'low' ? 'medium' : 'low');
+      b.obj.userData.update(v, v > 0.5 ? v / 8.1 * 60 : 0, dt, 0, r.out ? 1.5 : 3.5);
+      // over the rider's head, which leans into the banking: along the rider's up, not straight up
+      b.obj.updateMatrixWorld();
+      b.tag.position.set(0, LABEL.headM - 0.15, 0).applyMatrix4(b.obj.matrixWorld);   // (lower on the drops)
+      tags.push({ id: r.id, tag: b.tag, pos: b.tag.position, prio: 1 });
+    }
+    for (const [id, b] of this.bots) if (!seen.has(id)) { this.dropBot(b); this.bots.delete(id); }
+    return tags;
   }
 
   // the look (road + track, look.js) and the event and gear ridden: the track bike and kit
@@ -286,7 +335,7 @@ export class TrackView {
   // ------------------------------------------------------------- state ---
   setPreview(on, startS = 0) {
     this.preview = !!on;
-    if (on) { this.state = null; this.startS = startS; this.me.pos = null; this.dernyObj.visible = false; this.marker.visible = false; if (this.ghostObj) this.ghostObj.visible = false; }
+    if (on) { this.state = null; this.startS = startS; this.me.pos = null; this.dernyObj.visible = false; this.marker.visible = false; if (this.ghostObj) this.ghostObj.visible = false; this.clearBots(); }
     this.camPos = null;
   }
 
@@ -302,14 +351,14 @@ export class TrackView {
       this.setEvent(s.track.event, g ? { chainring: g.chainring, sprocket: g.sprocket } : null);
   }
 
-  placeOn(obj, s, lane, speed, leanKey, dt, lift = 0.01) {
+  placeOn(obj, s, lane, speed, leanKey, dt, lift = 0.01, holder = this) {
     const T = this.T, y = 0.2 + lane, p = T.at(s), q = T.surface(s, y);
     const b = p.bank * Math.PI / 180;
     // a little off the boards along the surface's normal
     obj.position.set(q[0] - Math.sin(p.heading) * Math.sin(b) * lift, q[2] + Math.cos(b) * lift, -(q[1] + Math.cos(p.heading) * Math.sin(b) * lift));
     const want = T.lean(s, speed, lane) * Math.PI / 180;
-    this[leanKey] = dt ? ease(this[leanKey], want, 3, dt) : want;
-    obj.rotation.set(0, yawOf(p.heading), this[leanKey]);
+    holder[leanKey] = dt ? ease(holder[leanKey], want, 3, dt) : want;
+    obj.rotation.set(0, yawOf(p.heading), holder[leanKey]);
     return p;
   }
 
@@ -328,8 +377,9 @@ export class TrackView {
     } else s = this.startS;
     this.placeOn(this.rider, s, this.lane, v, 'lean', dt);
     this.rider.userData.update(v, riding ? st.cadence || 0 : 0, dt, 0, riding ? st.wkg || 0 : 0);
-    // the derny
-    const d = tr && tr.derny;
+    // the derny (pacing you, or the keirin's)
+    const race = tr && tr.race;
+    const d = tr && (tr.derny || (race && race.derny));
     this.dernyObj.visible = !!d;
     if (d) {
       const dv = (d.speed_kmh || 0) / 3.6 * (riding ? 1 : 0);
@@ -375,6 +425,9 @@ export class TrackView {
       this.key.position.set(rp.x + 6, rp.y + 30, rp.z + 4);
     }
     this.updateCamera(dt, rp, s);
+    // the bunch, after the camera: their name tags are laid out on this frame's screen
+    const tags = this.drawBots(race, tr ? tr.start_s : 0, riding, dt);
+    placeLabels(cam, r, tags);
     if (cam.view && cam.view.enabled && !this.preview) cam.clearViewOffset();
     const exposure = r.toneMappingExposure;
     r.toneMappingExposure = 0.95;

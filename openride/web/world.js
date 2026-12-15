@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Sky } from './vendor/Sky.js';
 import { makeRider, figureGeometry } from './rider.js';
 import { lodPlan, safeColor } from './race.js';
+import { layoutLabels, LABEL } from './labels.js';
 import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
@@ -630,7 +631,7 @@ function hashId(id) { let h = 7; for (const c of String(id)) h = (h * 31 + c.cha
 const GROUP_KITS = [['#2a9d8f', '#e9c46a'], ['#e63946', '#f1faee'], ['#457b9d', '#a8dadc'], ['#ffb703', '#023047'],
   ['#8338ec', '#ffbe0b'], ['#06d6a0', '#073b4c'], ['#f72585', '#4cc9f0'], ['#588157', '#dad7cd'], ['#264653', '#f4a261']];
 export function groupKit(id) { return GROUP_KITS[hashId(id) % GROUP_KITS.length]; }
-function nameTag(name, colour) {
+export function nameTag(name, colour) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const g = c.getContext('2d');
   g.font = 'bold 34px system-ui, sans-serif';
@@ -640,8 +641,35 @@ function nameTag(name, colour) {
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 128 + 6, 33, 220);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  tag.scale.set(2.8, 0.7, 1); tag.position.set(0, 2.55, 0); tag.renderOrder = 5;
+  // anchored at its bottom edge, just over the rider's head: wherever the camera is, the label
+  // sits on the head instead of drifting to the horizon (the camera is about as high as a label)
+  tag.center.set(0.5, 0);
+  tag.scale.set(LABEL.worldH * LABEL.aspect, LABEL.worldH, 1); tag.position.set(0, LABEL.headM, 0); tag.renderOrder = 5;
   return tag;
+}
+
+// Size, fade and hide name tags (labels.js): entries [{ id, tag (a nameTag sprite), pos (its
+// world position: the label's bottom edge), prio (0: the rider followed) }]. A tag keeps the screen size clamped, fades
+// out near the camera and is hidden where it would cover a more important one.
+const _lv = new THREE.Vector3(), _ld = new THREE.Vector3();
+export function placeLabels(camera, renderer, entries) {
+  const el = renderer && renderer.domElement;
+  if (!el || !entries.length) return;
+  const W = el.clientWidth || el.width, H = el.clientHeight || el.height;
+  camera.getWorldDirection(_ld);
+  const items = entries.map(e => {
+    const front = _ld.dot(_lv.copy(e.pos).sub(camera.position)) > 0;     // not behind the camera
+    _lv.copy(e.pos).project(camera);
+    return { id: e.id, x: (_lv.x + 1) / 2 * W, y: (1 - _lv.y) / 2 * H, dist: camera.position.distanceTo(e.pos), front, prio: e.prio || 0 };
+  });
+  const lay = layoutLabels(items, { width: W, height: H, fov: camera.fov });
+  for (const e of entries) {
+    const r = lay.get(e.id), t = e.tag;
+    t.visible = !!r && r.show;
+    if (!t.visible) continue;
+    t.scale.set(LABEL.worldH * LABEL.aspect * r.scale, LABEL.worldH * r.scale, 1);
+    t.material.opacity = r.opacity;
+  }
 }
 
 export class World {
@@ -1777,12 +1805,18 @@ export class World {
       o.pos.copy(obj.position); o.dirV = pl.dir;
       if (o.model) this.driveRider(o.model, o.lod, dt, o.speed, o.cadence, pl.grade, o.wkg);
       else if (n < RACE_MAX) { dm.updateMatrix(); im.setMatrixAt(n, dm.matrix); im.setColorAt(n, o.col); n++; }
-      if (o.tag) {
-        o.tag.position.copy(o.pos); o.tag.position.y += 2.55;
-        // a tag right at the camera would fill the screen
-        o.tag.visible = o.tag.position.distanceToSquared(this.camera.position) > 36;
-      }
+      if (o.tag) { o.tag.position.copy(o.pos); o.tag.position.y += LABEL.headM; }
     }
+    // name tags: clamped in size on screen, faded near the camera, never piled up (labels.js)
+    const tags = [];
+    for (const o of this.racers.values()) {
+      if (o.tag) { if (o.placed) tags.push({ id: o.id, tag: o.tag, pos: o.tag.position, prio: o.id === this.follow ? 0 : 1 }); else o.tag.visible = false; }
+    }
+    if (this.meTag) {
+      if (this.follow) tags.push({ id: '\u0000me', tag: this.meTag, pos: this.meTag.getWorldPosition(new THREE.Vector3()), prio: 1 });
+      else this.meTag.visible = false;
+    }
+    placeLabels(this.camera, this.renderer, tags);
     im.count = n;
     im.instanceMatrix.needsUpdate = true;
     if (im.instanceColor) im.instanceColor.needsUpdate = true;

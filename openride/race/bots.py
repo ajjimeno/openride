@@ -195,10 +195,10 @@ class BotBrain:
     # ---- physics helpers -------------------------------------------------------
     def power_for(self, v: float, ctx: BotContext, accel_to: Optional[float] = None) -> float:
         """Watts to ride at ``v`` m/s here (and to get there from ctx.speed in ~4 s)."""
-        m = self.model
+        m = self.model          # CDA / CRR on the road; a track bot's brain has a track bike's
         th = math.atan(ctx.grade / 100.0)
-        f = (self.mass * G * (math.sin(th) + math.cos(th) * CRR)
-             + 0.5 * m.air_density(ctx.altitude) * CDA * (1.0 - ctx.draft) * v * abs(v))
+        f = (self.mass * G * (math.sin(th) + math.cos(th) * m.crr)
+             + 0.5 * m.air_density(ctx.altitude) * m.cda * (1.0 - ctx.draft) * v * abs(v))
         if accel_to is not None:
             f += (self.mass + m.wheel_inertia_kg) * (accel_to - ctx.speed) / 4.0
         return max(0.0, f * max(v, 1.0) / m.efficiency)
@@ -208,6 +208,24 @@ class BotBrain:
         course = ctx.course or [(0.0, ctx.distance + ctx.to_finish_m)]
         return sum(metres / max(1.0, self.model.steady_speed(self._ftp, g, ctx.altitude))
                    for g, metres in course)
+
+    # ---- moves decided outside (track races, openride/track/bunch.py) -------------
+    def attack_now(self, elapsed: float, seconds: float, x_ftp: float) -> None:
+        """Go hard now: ``x_ftp`` x ftp for ``seconds`` (or until W' runs low), as an attack."""
+        self.mode, self.mode_end = "attack", elapsed + seconds
+        self._burst = self._ftp * x_ftp
+
+    def ease_off(self) -> None:
+        """End an attack or a chase: back to riding in the group."""
+        if self.mode in ("attack", "chase", "bridge"):
+            self.mode = "ride"
+
+    def suppress(self, until: float) -> None:
+        """Don't chase or bridge to a gap until ``until`` (the group lets a move go)."""
+        self._cool["chase"] = max(self._cool["chase"], until)
+        self._cool["bridge"] = max(self._cool["bridge"], until)
+        if self.mode in ("chase", "bridge"):
+            self.mode = "ride"
 
     # ---- the decision ----------------------------------------------------------
     def power(self, ctx: BotContext, dt: float) -> float:

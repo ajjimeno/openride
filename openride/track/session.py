@@ -26,6 +26,13 @@ brake the bike. The gear-derived cadence would be a number your legs are not doi
 Workouts: on a free ride, exactly as on the road (RideSession's workout, ERG or by feel). On
 the derny, the workout sets the derny's speed (power_pace.py) and ERG is off: your power comes
 from holding the wheel, which is the point of riding behind a derny.
+
+Bunch races (races.py, bunch.py): you start in the bunch on your drawn place; the bots ride
+after your tick and the officials score what happened. In a bunch the shelter changes every
+time you move in or out of a wheel, so what the trainer resists with follows the drag more
+slowly than the physics does (TRAINER_DRAFT_S): the resistance eases in and out instead of
+jerking. Once you are over the line, out (elimination) or stop, the bots race the rest out
+without you so the result has everyone's place.
 """
 from __future__ import annotations
 
@@ -41,7 +48,9 @@ from ..route import Route
 from ..session import TRAINER_CRR, RideSession
 from . import derny as dernies
 from . import events as track_events
+from .bunch import Bunch
 from .field import BIKE_M, Field, Rider
+from .races import RaceSpec
 from .gearing import Gear
 from . import power_pace
 from .records import better
@@ -58,6 +67,7 @@ PUSH_BW = 2.2             # standing on the pedals: about this many times body w
 CRANK_M = 0.170
 BRAKE_SLACK = 1.15        # legs this much slower than the wheel (and 1 m/s) before it brakes
 BRAKE_RATE = 1.2          # 1/s: how quickly the legs bring the bike down to their speed
+TRAINER_DRAFT_S = 2.5     # bunch races: the trainer's air drag follows the shelter this slowly
 
 
 def clean_settings(d) -> dict:
@@ -149,6 +159,16 @@ class TrackSession(RideSession):
         if self.workout is not None:
             # on the derny the wheel sets your power; on a free ride, ERG as you chose
             self.workout_erg = bool(erg) and self.derny is None
+        self.bunch: Optional[Bunch] = None
+        self.trainer_cda = self.base_cda      # the drag the trainer feels (eased in races)
+        if event.race:
+            spec = RaceSpec.clean(event.id, event.options)
+            self.bunch = Bunch(spec, self.velo, float(settings.ftp_w), self.timer.go_at or 0.0,
+                               me_name=(getattr(settings, "rider_name", "") or "You")[:24])
+            front, lane = self.bunch.me_start
+            self.pos = front - BIKE_M / 2       # your drawn place on the start line
+            self.lane = self.lane_target = lane
+            self.field = self.bunch.field
 
     # ------------------------------------------------- the derny by power ---
     def _power_pace(self) -> None:
@@ -236,10 +256,12 @@ class TrackSession(RideSession):
     def road_force(self, grade: float, v: float) -> float:
         """Force (N) at road speed v on the track: rolling on the boards, part of the force
         that accelerates rider and bike (``inertia``), and air drag with the shelter. The
-        grade is always 0: the banking is not a slope along the track."""
+        grade is always 0: the banking is not a slope along the track. In a bunch race the
+        shelter comes in eased (trainer_cda)."""
         b = self.bike
         inertia = self.track_cfg["inertia"] * b.mass_kg * self.accel
-        return b.mass_kg * G * b.crr + inertia + 0.5 * b.air_density(0) * b.cda * v * v
+        cda = self.trainer_cda if self.bunch is not None else b.cda
+        return b.mass_kg * G * b.crr + inertia + 0.5 * b.air_density(0) * cda * v * v
 
     def trainer_params(self, grade: float, v_t: Optional[float] = None) -> tuple[float, float, float]:
         """Always the equivalent grade (session.py), whatever the virtual_shifting setting:
@@ -292,6 +314,8 @@ class TrackSession(RideSession):
         rem = self.timer.remaining_m(self.pos)
         if self.derny is not None and self.derny.ends_at is not None:
             rem = max(0.0, self.derny.ends_at - self.pos)
+        if self.bunch is not None:       # over the line with your front wheel
+            rem = max(0.0, self.bunch.finish_front() - BIKE_M / 2 - self.pos)
         self.finish_at = self.distance + rem / ratio if rem is not None else None
         super().tick(dt)
         if self.state not in ("riding", "finished"):
@@ -322,10 +346,24 @@ class TrackSession(RideSession):
             self.field.tick(t1 - t0, self.me(), t1)
             for c in self.derny.take_cues():
                 self._cue({"kind": c})
+        if self.bunch is not None:
+            half = BIKE_M / 2
+            for c in self.bunch.step(t0, t1, p0 + half, end + half, self.lane, self.speed):
+                self._race_cue(c)
+            me = self.bunch.score.entries["me"]
+            if self.state == "riding" and (self.bunch.score.over or not me.active):
+                self.state = "finished"
+            self.trainer_cda += (self.bike.cda - self.trainer_cda) * min(1.0, (t1 - t0) / TRAINER_DRAFT_S)
         # by time: the hour, or a free ride or derny session in minutes
         mins = self.minutes
         if self.state == "riding" and (self.timer.finished or (mins and self.ride_clock >= mins * 60)):
             self.state = "finished"
+
+    def _race_cue(self, c: dict) -> None:
+        """The race's cues the HUD shows: yours, and everyone's eliminations and lap gains."""
+        if c["kind"] in ("points", "finished", "relegated", "chase", "let_go") and not c.get("me"):
+            return
+        self._cue(c)
 
     def _cue(self, ev: dict) -> None:
         self._cue_n += 1
@@ -370,6 +408,14 @@ class TrackSession(RideSession):
                 out["derny"]["power"] = self.pace.state(t)
         if self.minutes:
             out["time_left_s"] = round(max(0.0, self.minutes * 60 - self.ride_clock), 1)
+        if self.bunch is not None:
+            race = out["race"] = self.bunch.state()
+            if out["phase"] == "open":
+                out["phase"] = "done" if race["over"] or self.state == "finished" else "race"
+            out["lap"], out["laps"], out["laps_to_go"] = race["lap"], race["laps"], race["laps_to_go"]
+            out["to_go_m"] = round(max(0.0, self.bunch.finish_front() - BIKE_M / 2 - self.pos), 1)
+            if self.bunch.derny is not None and not self.bunch.derny.gone:
+                race["derny"]["gap_m"] = round(self.bunch.derny.pos - self.bunch.derny.length - (self.pos + BIKE_M / 2), 1)
         out["erg"] = self.erg_active()
         return out
 
@@ -400,6 +446,15 @@ class TrackSession(RideSession):
     def result(self) -> Optional[dict]:
         return self.timer.result()
 
+    def race_result(self) -> Optional[dict]:
+        """The bunch race's result: once the ride is over the bots race the rest out without
+        you first (before that, as it stands: a summary during the ride, for the HUD)."""
+        if self.bunch is None:
+            return None
+        if self.state == "finished" and not self.bunch.score.over and not self.bunch.closed:
+            self.bunch.finish()
+        return self.bunch.result()
+
     def summary(self) -> dict:
         s = super().summary()
         s["activity_type"] = "track"
@@ -412,6 +467,7 @@ class TrackSession(RideSession):
             "result": self.timer.result(),
             "pb_before": {k: self.pb.get(k) for k in ("time_s", "distance_m", "activity_id")} if self.pb else None,
             **({"derny": self.derny.summary()} if self.derny is not None else {}),
+            **({"race": self.race_result()} if self.bunch is not None else {}),
             **({"target_w": self.target_w} if getattr(self, "target_w", None) else {}),
         }
         res = s["track"]["result"]
