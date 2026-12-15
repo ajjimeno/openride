@@ -32,7 +32,7 @@ from .route import RouteError, build_route
 from .routing import BadPoint, Router, RoutingError, check_point, track_gpx
 from .tiles import BING_SOURCE, DemSampler
 
-log = logging.getLogger("openride.builder")
+log = logging.getLogger("simbici.builder")
 
 MAX_TRACK_POINTS = 200_000
 MAX_TRACK_KM = 1000

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>openride</title>
+<title>simbici</title>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/pacer.css">
 <link rel="stylesheet" href="/static/builder.css">
@@ -156,7 +156,7 @@
     <div id="g-host" class="group-box"></div>
     <div id="g-online" class="group-box">
       <h3 data-i18n="group.internet.title">Ride over the internet</h3>
-      <p class="hint" data-i18n-html="group.internet.hint">Start a ride on a relay (a server running <code>openride relay</code>) and send the others its address and the code you get.</p>
+      <p class="hint" data-i18n-html="group.internet.hint">Start a ride on a relay (a server running <code>simbici relay</code>) and send the others its address and the code you get.</p>
       <div class="row">
         <input id="g-relay" placeholder="Relay, e.g. relay.example.org" data-i18n-placeholder="group.internet.relay_placeholder">
         <button id="g-start-online" data-i18n="group.internet.start">Start online ride</button>
@@ -164,7 +164,7 @@
     </div>
     <div class="group-box">
       <h3 data-i18n="group.join.title">Join a group ride</h3>
-      <p class="hint" data-i18n="group.join.hint">Every rider runs openride on their own computer with their own trainer.
+      <p class="hint" data-i18n="group.join.hint">Every rider runs simbici on their own computer with their own trainer.
         Enter the address and code the host gave you: a computer on your network, or a relay for a ride over the internet.</p>
       <div class="row">
         <input id="g-addr" placeholder="Host or relay, e.g. 192.168.1.20:8765" data-i18n-placeholder="group.join.addr_placeholder">
@@ -191,10 +191,10 @@
       <label><span data-i18n="events.cfg.server">Race server</span> <input name="race_server_url" placeholder="empty: this computer (you and bots)" autocomplete="off" data-i18n-placeholder="events.cfg.server_placeholder"></label>
       <label><span data-i18n="events.cfg.key">Create key</span> <input name="race_create_key" type="password" autocomplete="off" placeholder="only if the server has one" data-i18n-placeholder="events.cfg.key_placeholder"></label>
       <label><span data-i18n="events.cfg.category">Preferred category</span> <input name="race_category" maxlength="8" placeholder="empty: from your W/kg" data-i18n-placeholder="events.cfg.category_placeholder"></label>
-      <p class="hint full" data-i18n-html="events.cfg.hint">A race server (<code>openride race-server</code>) hosts events for many riders: enter its address,
+      <p class="hint full" data-i18n-html="events.cfg.hint">A race server (<code>simbici race-server</code>) hosts events for many riders: enter its address,
         like <code>races.example.org</code>. Leave it empty to race bots on this computer, with no network.
         On a race server only its organisers add events to the calendar; anyone can create a private ride and share its invite code.
-        Servers that use openride accounts need you signed in (Settings).</p>
+        Servers that use simbici accounts need you signed in (Settings).</p>
       <div class="full row"><button class="primary" type="submit" data-i18n="common.save">Save</button></div>
     </form>
     <div id="race-create" class="group-box hidden"></div>

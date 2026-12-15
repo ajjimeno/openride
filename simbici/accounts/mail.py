@@ -36,7 +36,7 @@ class SmtpMailer:
     """Any SMTP server: a provider's relay, or a local test inbox such as Mailpit."""
     host: str = "127.0.0.1"
     port: int = 1025
-    sender: str = "openride <no-reply@openride.test>"
+    sender: str = "simbici <no-reply@simbici.test>"
     user: str = ""
     password: str = ""
     tls: str = "auto"           # auto | starttls | ssl | none

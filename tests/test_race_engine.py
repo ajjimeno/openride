@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from openride.race import protocol
-from openride.race.bots import make_field
-from openride.race.engine import FINISH_POINTS, KOM_POINTS, SPRINT_POINTS, RaceEngine
-from openride.race.events import Entrant, Event
-from openride.race.profiles import RiderProfile
-from openride.route import Route, build_route, out_and_back
+from simbici.race import protocol
+from simbici.race.bots import make_field
+from simbici.race.engine import FINISH_POINTS, KOM_POINTS, SPRINT_POINTS, RaceEngine
+from simbici.race.events import Entrant, Event
+from simbici.race.profiles import RiderProfile
+from simbici.route import Route, build_route, out_and_back
 
 NOW = 1_800_000_000.0
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
@@ -285,7 +285,7 @@ def test_withdraw_and_late_entry():
 
 
 def test_category_closes_after_its_first_finisher(monkeypatch):
-    from openride.race import engine as engine_mod
+    from simbici.race import engine as engine_mod
     monkeypatch.setattr(engine_mod, "CLOSE_AFTER_S", 30.0)
     eng = engine(road(3000), real=[(rider("slow", ftp=120), "D")], categories="default", bots_per_category=1)
     eng.tick(1.0)
@@ -362,7 +362,7 @@ def test_time_trial_closing_never_cuts_late_starters():
 
 
 def test_time_trial_close_still_cuts_a_rider_who_stops(monkeypatch):
-    from openride.race import engine as engine_mod
+    from simbici.race import engine as engine_mod
     monkeypatch.setattr(engine_mod, "CLOSE_AFTER_S", 30.0)
     eng = engine(road(2000), real=[(rider("slow"), "O")], format="tt", tt_interval_s=10,
                  categories=[{"id": "O", "name": "Open", "bots": 2}])
@@ -395,7 +395,7 @@ def test_honest_descent_speed_is_believed():
     eng = engine(road(4000, ele=lambda d: 500 - 0.08 * min(d, 2000)), real=[(rider(ftp=200), None)],
                  bots_per_category=0)
     me = eng._by_id["me"]
-    from openride.physics import BikeModel
+    from simbici.physics import BikeModel
     bike, v, d, top = BikeModel(mass_kg=83.0), 0.0, 0.0, 0.0
     eng.tick(0.25)
     for _ in range(1000):

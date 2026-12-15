@@ -33,8 +33,8 @@ function clickBuffer(ctx, rate) {
 
 export class RideSound {
   constructor() {
-    this.enabled = localStorage.getItem('openride.sound') !== 'off';
-    this.volume = Number(localStorage.getItem('openride.volume') || 0.6);
+    this.enabled = localStorage.getItem('simbici.sound') !== 'off';
+    this.volume = Number(localStorage.getItem('simbici.volume') || 0.6);
     this.ctx = null;
     this.lastGear = null;
   }
@@ -72,7 +72,7 @@ export class RideSound {
 
   toggle() {
     this.enabled = !this.enabled;
-    localStorage.setItem('openride.sound', this.enabled ? 'on' : 'off');
+    localStorage.setItem('simbici.sound', this.enabled ? 'on' : 'off');
     if (this.enabled) this.start();
     else if (this.ctx) this.ctx.suspend();
     return this.enabled;

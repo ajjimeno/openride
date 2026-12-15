@@ -1,6 +1,6 @@
 // The track look and what you ride on the velodrome: the pure part (no DOM, no Three.js),
 // shared by look.js (normalizeLook), rider.js and track-view.js, and tested under node
-// (tests/js/track-kit.test.mjs). Python validates the same object: openride/look.py.
+// (tests/js/track-kit.test.mjs). Python validates the same object: simbici/look.py.
 //
 // look.track (one track look; older looks without it get these defaults):
 //   suit: 'short' | 'long'               the skinsuit's sleeves (its colours: the jersey's)
@@ -28,7 +28,7 @@ export const GROUP_DEFAULTS = Object.freeze({ timed: { helmet: 'aero', wheels: '
 export const EVENT_KIT = Object.freeze({
   f200: ['timed', 'sprint'], 500: ['timed', 'sprint'], kilo: ['timed', 'aero'], ip3000: ['timed', 'aero'],
   ip4000: ['timed', 'aero'], hour: ['timed', 'aero'], derny: ['bunch', 'bunch'], free: ['bunch', 'bunch'],
-  // bunch races (openride/track/races.py): in the drops; the keirin a sprinter's
+  // bunch races (simbici/track/races.py): in the drops; the keirin a sprinter's
   scratch: ['bunch', 'sprint'], elimination: ['bunch', 'sprint'], tempo: ['bunch', 'sprint'],
   points: ['bunch', 'sprint'], keirin: ['bunch', 'sprint'],
 });

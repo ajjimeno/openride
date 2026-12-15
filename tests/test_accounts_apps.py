@@ -1,4 +1,4 @@
-"""Apps acting for a rider: openride on their computer connects through /connect/openride,
+"""Apps acting for a rider: simbici on their computer connects through /connect/simbici,
 trades a one-time code for an app token, and race servers check that token through
 /api/introspect. Same harness as test_accounts.py (in-memory mail, a fake clock)."""
 import re
@@ -6,8 +6,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 
-from openride.accounts import db
-from openride.accounts.app import INTROSPECT_HEADER, app_redirect
+from simbici.accounts import db
+from simbici.accounts.app import INTROSPECT_HEADER, app_redirect
 from test_accounts import GOOD, Env, run   # noqa: F401  (Env is used through run)
 
 CB = "http://127.0.0.1:8765/api/account/callback"
@@ -16,7 +16,7 @@ KEY = "race-servers-share-this-key-0123456789"
 
 
 def connect_url(redirect=CB, state=STATE):
-    return "/connect/openride?" + urlencode({"redirect_uri": redirect, "state": state})
+    return "/connect/simbici?" + urlencode({"redirect_uri": redirect, "state": state})
 
 
 async def approve(e, c=None, decision="allow", redirect=CB, state=STATE):
@@ -25,7 +25,7 @@ async def approve(e, c=None, decision="allow", redirect=CB, state=STATE):
     page = await c.get(connect_url(redirect, state))
     assert page.status == 200
     csrf = re.search(r'name="csrf" value="([^"]+)"', await page.text()).group(1)
-    r = await c.post("/connect/openride", data={"csrf": csrf, "redirect_uri": redirect, "state": state,
+    r = await c.post("/connect/simbici", data={"csrf": csrf, "redirect_uri": redirect, "state": state,
                                                 "decision": decision}, allow_redirects=False)
     assert r.status == 303, await r.text()
     loc = r.headers["Location"]
@@ -34,7 +34,7 @@ async def approve(e, c=None, decision="allow", redirect=CB, state=STATE):
 
 
 async def connected(e, c=None):
-    """A logged-in rider who connected openride: (token, exchange answer)."""
+    """A logged-in rider who connected simbici: (token, exchange answer)."""
     q = await approve(e, c)
     r = await e.c.post("/api/connect/token", json={"code": q["code"], "redirect_uri": CB})
     assert r.status == 200
@@ -71,7 +71,7 @@ def test_bad_links_get_a_400_page(tmp_path):
         await e.register()
         await e.login()
         for url in (connect_url("https://127.0.0.1:8765/api/account/callback"), connect_url(state="short"),
-                    connect_url(state="has spaces in it"), "/connect/openride"):
+                    connect_url(state="has spaces in it"), "/connect/simbici"):
             assert (await e.c.get(url)).status == 400, url
     run(test, tmp_path)
 
@@ -84,10 +84,10 @@ def test_connect_log_in_first_then_come_back(tmp_path):
         assert r.status == 303 and r.headers["Location"] == "/login"
         r = await e.login()
         back = urlsplit(r.headers["Location"])                     # back to the approval after logging in
-        assert back.path == "/connect/openride" and parse_qs(back.query) == {"redirect_uri": [CB], "state": [STATE]}
+        assert back.path == "/connect/simbici" and parse_qs(back.query) == {"redirect_uri": [CB], "state": [STATE]}
         page = await e.c.get(connect_url())
         text = await page.text()
-        assert "Allow openride on this computer" in text and "not your email" in text and "port 8765" in text
+        assert "Allow simbici on this computer" in text and "not your email" in text and "port 8765" in text
         assert "rider@example.com" not in text
         csp = page.headers["Content-Security-Policy"]
         assert "form-action 'self' http://127.0.0.1:* http://localhost:* http://[::1]:*" in csp
@@ -109,10 +109,10 @@ def test_connect_log_in_first_then_come_back(tmp_path):
 def test_a_forged_next_is_ignored(tmp_path):
     async def test(e):
         await e.register()
-        for bad in ("https://evil.example/", "//evil.example/connect/openride", "/account/security",
-                    "/connect/openride?" + urlencode({"redirect_uri": "http://evil.example:80/api/account/callback",
+        for bad in ("https://evil.example/", "//evil.example/connect/simbici", "/account/security",
+                    "/connect/simbici?" + urlencode({"redirect_uri": "http://evil.example:80/api/account/callback",
                                                       "state": STATE})):
-            e.c.session.cookie_jar.update_cookies({"openride_next": bad})
+            e.c.session.cookie_jar.update_cookies({"simbici_next": bad})
             assert (await e.login()).headers["Location"] == "/account", bad
             await e.post("/logout", form_at="/account")
     run(test, tmp_path)
@@ -122,11 +122,11 @@ def test_approving_needs_the_form_token_and_cancel_says_no(tmp_path):
     async def test(e):
         await e.register()
         await e.login()
-        r = await e.c.post("/connect/openride", data={"csrf": "x" * 30, "redirect_uri": CB, "state": STATE,
+        r = await e.c.post("/connect/simbici", data={"csrf": "x" * 30, "redirect_uri": CB, "state": STATE,
                                                       "decision": "allow"}, allow_redirects=False)
         assert r.status == 403 and e.count("app_codes") == 0
         other = await e.browser()                                  # not logged in: to the login page
-        r = await other.post("/connect/openride", data={"redirect_uri": CB, "state": STATE, "decision": "allow"},
+        r = await other.post("/connect/simbici", data={"redirect_uri": CB, "state": STATE, "decision": "allow"},
                              allow_redirects=False)
         assert r.status == 303 and r.headers["Location"] == "/login"
         q = await approve(e, decision="deny")
@@ -221,8 +221,8 @@ def test_introspection_needs_the_key_and_is_not_a_use(tmp_path):
 
 
 def test_introspection_key_comes_from_the_environment():
-    from openride.accounts.app import Config
-    assert Config.from_env({"OPENRIDE_ACCOUNTS_INTROSPECT_KEY": " k1 "}).introspect_key == "k1"
+    from simbici.accounts.app import Config
+    assert Config.from_env({"SIMBICI_ACCOUNTS_INTROSPECT_KEY": " k1 "}).introspect_key == "k1"
     assert KEY not in repr(Config(introspect_key=KEY))
 
 
@@ -301,7 +301,7 @@ def test_the_security_page_lists_apps_and_revokes_only_your_own(tmp_path):
         e.c.session.headers["User-Agent"] = "Mozilla/5.0 (Macintosh; Mac OS X 14_0) Chrome/130.0"
         token, _ = await connected(e)
         page = await (await e.c.get("/account/security")).text()
-        assert "<h2>Apps</h2>" in page and "openride (Chrome on macOS)" in page and "not used yet" in page
+        assert "<h2>Apps</h2>" in page and "simbici (Chrome on macOS)" in page and "not used yet" in page
         assert "does not\ndisconnect apps" in page and "Changing or resetting your password does" in page
         app = re.search(r'action="/account/apps/revoke".*?name="id" value="(\d+)"', page, re.S).group(1)
         b = await e.browser()
@@ -310,7 +310,7 @@ def test_the_security_page_lists_apps_and_revokes_only_your_own(tmp_path):
             r = await e.post("/account/apps/revoke", c=b, form_at="/account/security", id=bad)
             assert r.headers["Location"] == "/account/security"
         assert (await e.c.get("/api/me", headers=bearer(token))).status == 200
-        assert "openride (" not in await (await b.get("/account/security")).text()
+        assert "simbici (" not in await (await b.get("/account/security")).text()
         r = await e.post("/account/apps/revoke", form_at="/account/security", id=app)
         assert r.headers["Location"] == "/account/security?app_off"
         assert (await e.c.get("/api/me", headers=bearer(token))).status == 401

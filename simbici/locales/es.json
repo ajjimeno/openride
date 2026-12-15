@@ -85,7 +85,7 @@
       "signup": "Regístrate con {provider}",
       "login": "Entra con {provider}",
       "or": "o",
-      "terms": "Si continúas con una de estas opciones, se crea tu cuenta de openride si aún no la tienes, y aceptas las <a href=\"/terms\">condiciones</a> y la <a href=\"/privacy\">política de privacidad</a>."
+      "terms": "Si continúas con una de estas opciones, se crea tu cuenta de simbici si aún no la tienes, y aceptas las <a href=\"/terms\">condiciones</a> y la <a href=\"/privacy\">política de privacidad</a>."
     },
     "signup": {
       "title": "Crea tu cuenta",
@@ -106,7 +106,7 @@
     },
     "confirm": {
       "title": "Confirma tu correo",
-      "text": "Pulsa el botón para terminar de crear tu cuenta de openride.",
+      "text": "Pulsa el botón para terminar de crear tu cuenta de simbici.",
       "submit": "Confirmar mi correo"
     },
     "verified": {
@@ -129,7 +129,7 @@
     },
     "code": {
       "title": "Escribe tu código",
-      "lead": "Abre tu app de autenticación y escribe los seis dígitos que muestra para openride.",
+      "lead": "Abre tu app de autenticación y escribe los seis dígitos que muestra para simbici.",
       "hint": "¿Has perdido el móvil? Escribe en su lugar uno de tus códigos de recuperación.",
       "again": "Empezar de nuevo"
     },
@@ -214,7 +214,7 @@
     },
     "apps": {
       "title": "Apps",
-      "lead": "openride en tus ordenadores, con sesión iniciada para correr en tu nombre. Cerrar sesión en todos los dispositivos no\ndesconecta las apps. Cambiar o restablecer la contraseña, sí.",
+      "lead": "simbici en tus ordenadores, con sesión iniciada para correr en tu nombre. Cerrar sesión en todos los dispositivos no\ndesconecta las apps. Cambiar o restablecer la contraseña, sí.",
       "line": "Conectada el {connected}; {used}; hasta el {until}",
       "last_used": "usada por última vez el {when}",
       "not_used": "aún sin usar",
@@ -268,10 +268,10 @@
       "invite_accepted": "Cuenta configurada desde un enlace enviado por correo"
     },
     "connect_app": {
-      "title": "Conectar openride",
-      "ask": "¿Permitir que openride en este ordenador (puerto {port}) use tu cuenta, <b>{name}</b>?",
+      "title": "Conectar simbici",
+      "ask": "¿Permitir que simbici en este ordenador (puerto {port}) use tu cuenta, <b>{name}</b>?",
       "sees": "Verá tu nombre visible y el id de tu cuenta, no tu correo. Podrá inscribirse en carreras en tu nombre\nhasta que lo revoques en tu <a href=\"/account/security\">página de seguridad</a>, como mucho durante 180 días.",
-      "only": "Apruébalo solo si acabas de pulsar tú mismo Iniciar sesión en openride.",
+      "only": "Apruébalo solo si acabas de pulsar tú mismo Iniciar sesión en simbici.",
       "approve": "Aprobar"
     },
     "connect_server": {
@@ -302,15 +302,15 @@
     "provider_go": {
       "continue": "Continuar a {provider}",
       "again_title": "Confirma que eres tú",
-      "again_text": "{provider} te pedirá que vuelvas a iniciar sesión. Después, durante cinco minutos, podrás hacer un cambio en cómo se protege\ntu cuenta de openride.",
-      "text": "Se te pedirá que inicies sesión en {provider}. Después podrás entrar en openride con esa cuenta."
+      "again_text": "{provider} te pedirá que vuelvas a iniciar sesión. Después, durante cinco minutos, podrás hacer un cambio en cómo se protege\ntu cuenta de simbici.",
+      "text": "Se te pedirá que inicies sesión en {provider}. Después podrás entrar en simbici con esa cuenta."
     },
     "forgot": {
       "title": "Restablece tu contraseña",
       "lead": "Escribe el correo de tu cuenta y te enviaremos un enlace para elegir una contraseña nueva.",
       "submit": "Enviar el enlace",
       "back": "Volver a iniciar sesión",
-      "sent": "Si esa dirección tiene una cuenta de openride, le hemos enviado un enlace para elegir una contraseña nueva.\nEl enlace funciona durante 30 minutos.",
+      "sent": "Si esa dirección tiene una cuenta de simbici, le hemos enviado un enlace para elegir una contraseña nueva.\nEl enlace funciona durante 30 minutos.",
       "nothing": "¿No ha llegado nada? Mira en la carpeta de spam, o <a href=\"/forgot\">pídelo otra vez</a>."
     },
     "reset": {
@@ -320,7 +320,7 @@
       "done_text": "Tu contraseña se ha cambiado y se ha cerrado la sesión en todos los dispositivos."
     },
     "legal": {
-      "draft": "Borrador. Quien gestione este servicio de cuentas de openride tiene que escribir esta página\nantes de abrir el registro al público.",
+      "draft": "Borrador. Quien gestione este servicio de cuentas de simbici tiene que escribir esta página\nantes de abrir el registro al público.",
       "back": "Volver al registro",
       "terms": "Condiciones",
       "privacy": "Política de privacidad"
@@ -454,7 +454,7 @@
       "move_email_submit": "Enviar el enlace",
       "email_heading": "Dirección de correo",
       "role_heading": "Administrador",
-      "role_owner": "Propietario: figura en OPENRIDE_ACCOUNTS_ADMINS. Solo la configuración del servicio puede cambiarlo.",
+      "role_owner": "Propietario: figura en SIMBICI_ACCOUNTS_ADMINS. Solo la configuración del servicio puede cambiarlo.",
       "role_since": "Administrador desde el {when}",
       "role_given_by": "(otorgado por {who})",
       "role_needs_two_step": "Necesita la verificación en dos pasos para usar las páginas de administración.",
@@ -526,17 +526,17 @@
       "new_inbox_text": "Si la dirección está disponible, abre el enlace en este navegador antes de una hora.",
       "link_unavailable": "Enlace no disponible",
       "link_unavailable_text": "Usa el último enlace en el navegador en el que pediste el cambio.",
-      "log_in_to_confirm": "Inicia sesión primero en openride y confirma desde tu página de seguridad.",
-      "log_in_to_connect": "Inicia sesión primero en openride y conecta desde tu página de seguridad.",
-      "provider_other_account": "Esa no es la cuenta de {provider} conectada a tu cuenta de openride. No ha cambiado nada.",
+      "log_in_to_confirm": "Inicia sesión primero en simbici y confirma desde tu página de seguridad.",
+      "log_in_to_connect": "Inicia sesión primero en simbici y conecta desde tu página de seguridad.",
+      "provider_other_account": "Esa no es la cuenta de {provider} conectada a tu cuenta de simbici. No ha cambiado nada.",
       "provider_not_fresh": "{provider} no ha confirmado un inicio de sesión reciente. Inténtalo otra vez e inicia sesión cuando {provider} te lo pida.",
       "provider_only_way": "{provider} es tu única forma de iniciar sesión. Añade antes una contraseña, o te quedarías sin acceso.",
       "provider_failed": "No se ha podido iniciar sesión con {provider}",
       "provider_trip": "Ese inicio de sesión no empezó aquí, o tardó demasiado. Vuelve atrás e inténtalo de nuevo.",
       "provider_incomplete": "{provider} no ha completado el inicio de sesión. No ha cambiado nada.",
       "provider_no_email": "{provider} no ha compartido un correo que se pueda usar.",
-      "provider_taken": "Esa cuenta de {provider} ya está conectada a una cuenta de openride, o la tuya ya tiene conectada una cuenta de {provider}.",
-      "provider_exists": "Ya existe una cuenta de openride con ese correo. Inicia sesión con tu contraseña y conecta {provider} desde tu página de seguridad.",
+      "provider_taken": "Esa cuenta de {provider} ya está conectada a una cuenta de simbici, o la tuya ya tiene conectada una cuenta de {provider}.",
+      "provider_exists": "Ya existe una cuenta de simbici con ese correo. Inicia sesión con tu contraseña y conecta {provider} desde tu página de seguridad.",
       "and": " y ",
       "a_connected_account": "una cuenta conectada",
       "not_current_password": "Esa no es tu contraseña actual.",
@@ -545,7 +545,7 @@
       "server_needs_two_step": "Para iniciar sesión en las páginas de administración de un servidor de carreras, tu cuenta necesita la verificación en dos pasos: actívala desde tu página de seguridad e inténtalo de nuevo.",
       "server_needs_fresh": "Para iniciar sesión en las páginas de administración de un servidor de carreras hace falta haber iniciado sesión en los últimos 15 minutos.",
       "link_wrong": "Ese enlace no es correcto",
-      "start_again": "Empieza de nuevo desde Ajustes en openride (Iniciar sesión).",
+      "start_again": "Empieza de nuevo desde Ajustes en simbici (Iniciar sesión).",
       "not_admin": "No eres administrador",
       "not_admin_text": "Solo los administradores de este servicio pueden abrir estas páginas.",
       "admin_needs_two_step": "Los administradores necesitan la verificación en dos pasos: actívala primero desde tu página de seguridad.",
@@ -557,12 +557,12 @@
       "too_large": "Demasiados datos",
       "too_large_text": "Ese formulario era demasiado grande.",
       "too_many_mails": "Se han enviado demasiados correos. Espera una hora y vuelve a intentarlo.",
-      "admin_owner_only": "Esta cuenta es de uno de los propietarios del servicio (OPENRIDE_ACCOUNTS_ADMINS): solo otro propietario puede cambiarla.",
+      "admin_owner_only": "Esta cuenta es de uno de los propietarios del servicio (SIMBICI_ACCOUNTS_ADMINS): solo otro propietario puede cambiarla.",
       "admin_address_taken_by": "acct-{id} ya tiene esta dirección.",
       "admin_address_taken": "Otra cuenta tiene esta dirección.",
       "admin_grant_needs": "Solo una cuenta activa con la dirección confirmada puede ser administradora.",
       "owners_only": "Solo los propietarios del servicio",
-      "owners_only_mail": "Solo los administradores que figuran en OPENRIDE_ACCOUNTS_ADMINS pueden cambiar el servidor de correo: quien lo controla puede leer todos los enlaces de inicio de sesión que envía el servicio.",
+      "owners_only_mail": "Solo los administradores que figuran en SIMBICI_ACCOUNTS_ADMINS pueden cambiar el servidor de correo: quien lo controla puede leer todos los enlaces de inicio de sesión que envía el servicio.",
       "new_email_title": "Dirección de correo cambiada",
       "new_email_text": "Tu cuenta usa ahora esta dirección. Vuelve a iniciar sesión en tus dispositivos."
     },
@@ -575,7 +575,7 @@
       "bad_port": "Escribe un puerto del 1 al 65535 (normalmente 587, o 465 para ssl).",
       "bad_tls": "Elige auto, starttls, ssl o none.",
       "bad_user": "Ese usuario es demasiado largo.",
-      "bad_sender": "Escribe una dirección, p. ej. openride <no-reply@example.org>.",
+      "bad_sender": "Escribe una dirección, p. ej. simbici <no-reply@example.org>.",
       "bad_password": "Esa contraseña no se puede usar."
     },
     "mail_test": {
@@ -584,7 +584,7 @@
       "failed_type": "No enviado ({error})."
     },
     "startup": {
-      "local_mail": "es el buzón local de pruebas: los correos de confirmación no se están enviando de verdad. Configura el servidor de correo en /admin/mail o con OPENRIDE_SMTP_HOST"
+      "local_mail": "es el buzón local de pruebas: los correos de confirmación no se están enviando de verdad. Configura el servidor de correo en /admin/mail o con SIMBICI_SMTP_HOST"
     },
     "welcome": {
       "title": "Configura tu cuenta",
@@ -594,12 +594,12 @@
     "new_email": {
       "title": "Confirmar correo",
       "heading": "Confirma tu nueva dirección de correo",
-      "text": "¿Usar {email} para tu cuenta de openride? Se cerrará la sesión en todos los dispositivos conectados a ella.",
+      "text": "¿Usar {email} para tu cuenta de simbici? Se cerrará la sesión en todos los dispositivos conectados a ella.",
       "submit": "Confirmar la dirección nueva"
     },
     "mail_page": {
       "title": "Servidor de correo",
-      "lead": "Los correos de confirmación, de restablecimiento de contraseña y de seguridad salen por este servidor. La configuración guardada aquí se aplica al instante y tiene prioridad sobre la del entorno (OPENRIDE_SMTP_HOST, …), campo a campo. Un campo que nunca se ha guardado aquí sigue al entorno. El correo nunca sale de este equipo sin cifrar.",
+      "lead": "Los correos de confirmación, de restablecimiento de contraseña y de seguridad salen por este servidor. La configuración guardada aquí se aplica al instante y tiene prioridad sobre la del entorno (SIMBICI_SMTP_HOST, …), campo a campo. Un campo que nunca se ha guardado aquí sigue al entorno. El correo nunca sale de este equipo sin cifrar.",
       "now": "Ahora: {source}.",
       "source": {
         "saved": "guardado aquí",
@@ -615,7 +615,7 @@
       "password_unset": "Sin establecer.",
       "clear_password": "Borrar la contraseña",
       "sender": "Dirección del remitente",
-      "sender_hint": "p. ej. openride <no-reply@example.org>",
+      "sender_hint": "p. ej. simbici <no-reply@example.org>",
       "tls": {
         "auto": "Automático (según el puerto: ssl en 465, si no starttls; ninguno en este equipo)",
         "starttls": "STARTTLS",
@@ -623,7 +623,7 @@
         "none": "Ninguno (solo a un servidor en este equipo)"
       },
       "save": "Guardar",
-      "owners_only": "Solo los administradores que figuran en OPENRIDE_ACCOUNTS_ADMINS pueden cambiar esto.",
+      "owners_only": "Solo los administradores que figuran en SIMBICI_ACCOUNTS_ADMINS pueden cambiar esto.",
       "reset": "Olvidar la configuración guardada (usar la del entorno)",
       "fixed": "Este servicio se inició con su propio sistema de correo (una prueba o una simulación): la configuración guardada aquí se conserva, pero no se usa hasta que funcione con normalidad.",
       "test_heading": "Prueba",
@@ -633,87 +633,87 @@
   },
   "mail": {
     "verify": {
-      "subject": "Confirma tu cuenta de openride",
-      "body": "Hola, {name}:\n\nConfirma tu correo para terminar de crear tu cuenta de openride:\n\n{link}\n\nAbre este enlace, válido durante una hora, en el navegador en el que te registraste. Funciona una sola vez.\n\nSi no te has registrado en openride, ignora este correo: sin el enlace no se crea ninguna cuenta.\n"
+      "subject": "Confirma tu cuenta de simbici",
+      "body": "Hola, {name}:\n\nConfirma tu correo para terminar de crear tu cuenta de simbici:\n\n{link}\n\nAbre este enlace, válido durante una hora, en el navegador en el que te registraste. Funciona una sola vez.\n\nSi no te has registrado en simbici, ignora este correo: sin el enlace no se crea ninguna cuenta.\n"
     },
     "already": {
-      "subject": "Ya tienes una cuenta de openride",
-      "body": "Hola:\n\nAlguien, probablemente tú, ha intentado crear una cuenta de openride con este correo,\npero ya tiene una. No se ha cambiado nada.\n\nIniciar sesión:              {base}/login\n¿Olvidaste la contraseña?:   {base}/forgot\n\nSi no has sido tú, no tienes que hacer nada.\n"
+      "subject": "Ya tienes una cuenta de simbici",
+      "body": "Hola:\n\nAlguien, probablemente tú, ha intentado crear una cuenta de simbici con este correo,\npero ya tiene una. No se ha cambiado nada.\n\nIniciar sesión:              {base}/login\n¿Olvidaste la contraseña?:   {base}/forgot\n\nSi no has sido tú, no tienes que hacer nada.\n"
     },
     "reset": {
-      "subject": "Elige una contraseña nueva para openride",
-      "body": "Hola, {name}:\n\nUsa este enlace para elegir una contraseña nueva para tu cuenta de openride:\n\n{link}\n\nEl enlace funciona una vez, durante 30 minutos.\n\nSi no lo has pedido, ignora este correo: tu contraseña sigue igual.\n"
+      "subject": "Elige una contraseña nueva para simbici",
+      "body": "Hola, {name}:\n\nUsa este enlace para elegir una contraseña nueva para tu cuenta de simbici:\n\n{link}\n\nEl enlace funciona una vez, durante 30 minutos.\n\nSi no lo has pedido, ignora este correo: tu contraseña sigue igual.\n"
     },
     "password_changed": {
-      "subject": "Se ha cambiado tu contraseña de openride",
-      "body": "Hola, {name}:\n\nAcaba de cambiarse la contraseña de tu cuenta de openride, y se ha cerrado la sesión\nen los demás dispositivos.\n\nSi has sido tú, no tienes que hacer nada. Si no, recupera la cuenta\neligiendo ahora una contraseña nueva:\n\n{base}/forgot\n"
+      "subject": "Se ha cambiado tu contraseña de simbici",
+      "body": "Hola, {name}:\n\nAcaba de cambiarse la contraseña de tu cuenta de simbici, y se ha cerrado la sesión\nen los demás dispositivos.\n\nSi has sido tú, no tienes que hacer nada. Si no, recupera la cuenta\neligiendo ahora una contraseña nueva:\n\n{base}/forgot\n"
     },
     "new_login": {
-      "subject": "Nuevo inicio de sesión en tu cuenta de openride",
+      "subject": "Nuevo inicio de sesión en tu cuenta de simbici",
       "from": "desde {ip}",
-      "body": "Hola, {name}:\n\nAcaba de iniciarse sesión en tu cuenta de openride desde un navegador que no se había visto antes:\n\n  {what}\n  {at}{where}\n\nSi has sido tú, no tienes que hacer nada. Si no, cambia ahora tu contraseña y\ncierra la sesión en todos los dispositivos:\n\n{base}/account/security\n{base}/forgot\n"
+      "body": "Hola, {name}:\n\nAcaba de iniciarse sesión en tu cuenta de simbici desde un navegador que no se había visto antes:\n\n  {what}\n  {at}{where}\n\nSi has sido tú, no tienes que hacer nada. Si no, cambia ahora tu contraseña y\ncierra la sesión en todos los dispositivos:\n\n{base}/account/security\n{base}/forgot\n"
     },
     "two_step": {
       "subject_on": "Se ha activado la verificación en dos pasos",
       "subject_off": "Se ha desactivado la verificación en dos pasos",
-      "body_on": "Hola, {name}:\n\nAcaba de activarse la verificación en dos pasos en tu cuenta de openride.\n\nSi no has sido tú, cambia tu contraseña y revisa la página de seguridad de tu cuenta:\n\n{base}/account/security\n{base}/forgot\n",
-      "body_off": "Hola, {name}:\n\nAcaba de desactivarse la verificación en dos pasos en tu cuenta de openride.\n\nSi no has sido tú, cambia tu contraseña y revisa la página de seguridad de tu cuenta:\n\n{base}/account/security\n{base}/forgot\n"
+      "body_on": "Hola, {name}:\n\nAcaba de activarse la verificación en dos pasos en tu cuenta de simbici.\n\nSi no has sido tú, cambia tu contraseña y revisa la página de seguridad de tu cuenta:\n\n{base}/account/security\n{base}/forgot\n",
+      "body_off": "Hola, {name}:\n\nAcaba de desactivarse la verificación en dos pasos en tu cuenta de simbici.\n\nSi no has sido tú, cambia tu contraseña y revisa la página de seguridad de tu cuenta:\n\n{base}/account/security\n{base}/forgot\n"
     },
     "recovery_used": {
       "subject": "Se ha usado un código de recuperación para iniciar sesión",
-      "body": "Hola, {name}:\n\nAcaba de usarse uno de tus códigos de recuperación para iniciar sesión en tu cuenta de openride.\nTe quedan {count}. Puedes generar otros nuevos en tu página de seguridad:\n\n{base}/account/security\n\nSi no has sido tú, cambia ahora tu contraseña: {base}/forgot\n"
+      "body": "Hola, {name}:\n\nAcaba de usarse uno de tus códigos de recuperación para iniciar sesión en tu cuenta de simbici.\nTe quedan {count}. Puedes generar otros nuevos en tu página de seguridad:\n\n{base}/account/security\n\nSi no has sido tú, cambia ahora tu contraseña: {base}/forgot\n"
     },
     "provider": {
-      "subject_connected": "Se ha conectado {provider} a tu cuenta de openride",
-      "subject_disconnected": "Se ha desconectado {provider} de tu cuenta de openride",
-      "body_connected": "Hola, {name}:\n\nAcaba de conectarse el inicio de sesión con {provider} a tu cuenta de openride.\n\nSi no has sido tú, cambia tu contraseña y revisa tu página de seguridad:\n\n{base}/account/security\n{base}/forgot\n",
-      "body_disconnected": "Hola, {name}:\n\nAcaba de desconectarse el inicio de sesión con {provider} de tu cuenta de openride.\n\nSi no has sido tú, cambia tu contraseña y revisa tu página de seguridad:\n\n{base}/account/security\n{base}/forgot\n"
+      "subject_connected": "Se ha conectado {provider} a tu cuenta de simbici",
+      "subject_disconnected": "Se ha desconectado {provider} de tu cuenta de simbici",
+      "body_connected": "Hola, {name}:\n\nAcaba de conectarse el inicio de sesión con {provider} a tu cuenta de simbici.\n\nSi no has sido tú, cambia tu contraseña y revisa tu página de seguridad:\n\n{base}/account/security\n{base}/forgot\n",
+      "body_disconnected": "Hola, {name}:\n\nAcaba de desconectarse el inicio de sesión con {provider} de tu cuenta de simbici.\n\nSi no has sido tú, cambia tu contraseña y revisa tu página de seguridad:\n\n{base}/account/security\n{base}/forgot\n"
     },
     "breached": {
-      "subject": "Cambia tu contraseña de openride",
-      "body": "Hola, {name}:\n\nLa contraseña de tu cuenta de openride ha aparecido en una filtración de datos de otro sitio.\nopenride no ha sufrido ninguna filtración, pero cualquiera que tenga esa lista puede probar ahora la\ncontraseña aquí, así que la próxima vez que entres se te pedirá que elijas una nueva:\n\n{base}/account/password\n"
+      "subject": "Cambia tu contraseña de simbici",
+      "body": "Hola, {name}:\n\nLa contraseña de tu cuenta de simbici ha aparecido en una filtración de datos de otro sitio.\nsimbici no ha sufrido ninguna filtración, pero cualquiera que tenga esa lista puede probar ahora la\ncontraseña aquí, así que la próxima vez que entres se te pedirá que elijas una nueva:\n\n{base}/account/password\n"
     },
     "deleted": {
-      "subject": "Se ha borrado tu cuenta de openride",
+      "subject": "Se ha borrado tu cuenta de simbici",
       "body": "Tu cuenta en línea se ha borrado. Las salidas locales no cambian."
     },
     "email_change": {
-      "subject": "Confirma tu nuevo correo de openride",
+      "subject": "Confirma tu nuevo correo de simbici",
       "body": "Abre este enlace en el mismo navegador antes de una hora:\n\n{link}\n\nSi no has pedido el cambio, ignora este correo."
     },
     "email_changed": {
-      "subject": "Ha cambiado tu correo de openride",
+      "subject": "Ha cambiado tu correo de simbici",
       "body": "El correo de tu cuenta ha cambiado. Ponte en contacto con soporte si no lo esperabas."
     },
     "disabled": {
-      "subject": "Se ha desactivado tu cuenta de openride",
-      "body": "Un administrador ha desactivado tu cuenta de openride: no puedes iniciar sesión, y las apps conectadas en tu nombre se han desconectado.\n\nSi crees que es un error, responde a este correo o ponte en contacto con quien gestiona el servicio."
+      "subject": "Se ha desactivado tu cuenta de simbici",
+      "body": "Un administrador ha desactivado tu cuenta de simbici: no puedes iniciar sesión, y las apps conectadas en tu nombre se han desconectado.\n\nSi crees que es un error, responde a este correo o ponte en contacto con quien gestiona el servicio."
     },
     "invitation": {
-      "subject": "Tu cuenta de openride te espera",
-      "body": "Hola, {name}:\n\nUn administrador de openride ha creado una cuenta para esta dirección de correo. Elige tu\ncontraseña para terminar de configurarla:\n\n{link}\n\nEl enlace funciona una vez, durante una semana. Si no lo esperabas, ignora este correo:\nsin el enlace, nadie puede usar la cuenta.\n"
+      "subject": "Tu cuenta de simbici te espera",
+      "body": "Hola, {name}:\n\nUn administrador de simbici ha creado una cuenta para esta dirección de correo. Elige tu\ncontraseña para terminar de configurarla:\n\n{link}\n\nEl enlace funciona una vez, durante una semana. Si no lo esperabas, ignora este correo:\nsin el enlace, nadie puede usar la cuenta.\n"
     },
     "admin_email_change": {
-      "subject": "Confirma tu nuevo correo de openride",
-      "body": "Hola, {name}:\n\nUn administrador de openride ha pedido mover tu cuenta a esta dirección de correo.\nAbre este enlace para confirmarlo; la cuenta solo cambia entonces:\n\n{link}\n\nEl enlace funciona una vez, durante una semana. Si no lo esperabas, ignora este correo.\n"
+      "subject": "Confirma tu nuevo correo de simbici",
+      "body": "Hola, {name}:\n\nUn administrador de simbici ha pedido mover tu cuenta a esta dirección de correo.\nAbre este enlace para confirmarlo; la cuenta solo cambia entonces:\n\n{link}\n\nEl enlace funciona una vez, durante una semana. Si no lo esperabas, ignora este correo.\n"
     },
     "admin_email_changed": {
-      "subject": "Tu correo de openride ha cambiado",
+      "subject": "Tu correo de simbici ha cambiado",
       "body": "La dirección de correo de tu cuenta ha cambiado a petición de un administrador. Ponte en contacto con quien gestiona el servicio si no lo esperabas."
     },
     "admin_deleted": {
-      "subject": "Se ha eliminado tu cuenta de openride",
-      "body": "Un administrador ha eliminado tu cuenta de openride. Las salidas guardadas en tu ordenador no cambian.\n\nSi crees que es un error, responde a este correo o ponte en contacto con quien gestiona el servicio."
+      "subject": "Se ha eliminado tu cuenta de simbici",
+      "body": "Un administrador ha eliminado tu cuenta de simbici. Las salidas guardadas en tu ordenador no cambian.\n\nSi crees que es un error, responde a este correo o ponte en contacto con quien gestiona el servicio."
     },
     "admin_role": {
-      "subject_on": "Eres administrador de openride",
-      "body_on": "Hola, {name}:\n\nUn administrador ha hecho administradora tu cuenta de openride. Las páginas de administración\nnecesitan la verificación en dos pasos, que se activa desde tu página de seguridad:\n\n{base}/admin\n{base}/account/security\n\nSi no lo esperabas, ponte en contacto con quien gestiona el servicio.\n",
-      "subject_off": "Ya no eres administrador de openride",
-      "body_off": "Hola, {name}:\n\nUn administrador ha quitado a tu cuenta de openride el rol de administrador.\n"
+      "subject_on": "Eres administrador de simbici",
+      "body_on": "Hola, {name}:\n\nUn administrador ha hecho administradora tu cuenta de simbici. Las páginas de administración\nnecesitan la verificación en dos pasos, que se activa desde tu página de seguridad:\n\n{base}/admin\n{base}/account/security\n\nSi no lo esperabas, ponte en contacto con quien gestiona el servicio.\n",
+      "subject_off": "Ya no eres administrador de simbici",
+      "body_off": "Hola, {name}:\n\nUn administrador ha quitado a tu cuenta de simbici el rol de administrador.\n"
     },
     "test": {
-      "subject": "Correo de prueba de openride",
-      "body": "Este es un correo de prueba del servicio de cuentas de openride en {base}.\n\nLa configuración de su servidor de correo funciona: los correos de confirmación y de restablecimiento de contraseña pueden llegar a los ciclistas.\n"
+      "subject": "Correo de prueba de simbici",
+      "body": "Este es un correo de prueba del servicio de cuentas de simbici en {base}.\n\nLa configuración de su servidor de correo funciona: los correos de confirmación y de restablecimiento de contraseña pueden llegar a los ciclistas.\n"
     }
   }
 }

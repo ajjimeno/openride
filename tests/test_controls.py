@@ -5,14 +5,14 @@ import json
 
 import pytest
 
-import openride.server as server
-from openride.ble import protocol as P
-from openride.ble.devices import BleZwiftController, DeviceManager, Metrics
-from openride.config import Settings
-from openride.controls import DEFAULT_MAP, ButtonMapper
-from openride.route import Route, build_route
-from openride.session import RideSession
-from openride.workout import Workout, parse_zwo
+import simbici.server as server
+from simbici.ble import protocol as P
+from simbici.ble.devices import BleZwiftController, DeviceManager, Metrics
+from simbici.config import Settings
+from simbici.controls import DEFAULT_MAP, ButtonMapper
+from simbici.route import Route, build_route
+from simbici.session import RideSession
+from simbici.workout import Workout, parse_zwo
 
 from test_server import ROOT, client, env, upload  # noqa: F401  (pytest fixture)
 
@@ -223,7 +223,7 @@ async def _noop(*_a, **_k):
 # ------------------------------------------------------------- actions ---
 
 GPX = (ROOT / "samples" / "mt-buffalo.gpx").read_bytes()
-ZWO = (ROOT / "openride" / "workouts" / "sweet-spot-3x10.zwo").read_bytes()
+ZWO = (ROOT / "simbici" / "workouts" / "sweet-spot-3x10.zwo").read_bytes()
 
 
 def make_session(tmp_path, workout=False):
@@ -277,7 +277,7 @@ def test_remapping_and_disabling_buttons():
 # ------------------------------------------------- over the WebSocket ---
 
 def test_button_presses_reach_the_ride_and_the_ui(env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
 
     async def go():
         c = await client(sim=True)

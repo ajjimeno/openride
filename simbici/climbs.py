@@ -1,4 +1,4 @@
-"""The famous-climb library: a curated list bundled with openride (climbs.json).
+"""The famous-climb library: a curated list bundled with simbici (climbs.json).
 
 Each climb has a name, where it starts (``from``), country and region, the start and
 summit as [lat, lon] (``via`` points pick the right road where there are several), and

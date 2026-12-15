@@ -18,14 +18,14 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Optional
 
-log = logging.getLogger("openride.osm")
+log = logging.getLogger("simbici.osm")
 
 OVERPASS = [
     "https://overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
 ]
-USER_AGENT = "openride/0.1 (source-available indoor cycling; route scenery)"
+USER_AGENT = "simbici/0.1 (source-available indoor cycling; route scenery)"
 VERSION = 2                 # bump when the cached format changes
 BUILDING_RADIUS = 250       # m either side of the route
 MAX_BUILDINGS = 12000

@@ -1,7 +1,8 @@
-// openride phone companion: pairs with openride on the computer (same Wi-Fi), then shows the
+// simbici phone companion: pairs with simbici on the computer (same Wi-Fi), then shows the
 // ride and sends the rider's taps over one WebSocket (about one update a second).
 // Its language is the phone's (i18n.js, "Automatic"); the files come from /companion/. Its units
 // are the rider's setting (sent with every update; "auto" follows the phone's locale).
+import '../storage-rename.js';    // first: old settings keys copied before anything reads them
 import { t, fmt, errorText, onLanguageChange, setUnits, unitsPreference } from '../i18n.js';
 import { ClimbMilestones, badge } from '../climb-milestones.js';
 
@@ -31,7 +32,7 @@ function haptic() {
 // ---------------------------------------------------------------- pairing --
 // Paired before? (The token itself is an HttpOnly cookie the page can't read.) Without this
 // flag the page shows the pairing screen straight away instead of probing with a request.
-const PAIRED = 'openride.companion.paired';
+const PAIRED = 'simbici.companion.paired';
 function deviceName() {
   const ua = navigator.userAgent;
   const dev = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Phone';
@@ -136,7 +137,7 @@ const sensorName = (k) => (SENSORS.has(k) ? t(`assist.sensor.${k}`) : k);
 function render(s) {
   const riding = s.type === 'state';
   $('#idle').classList.toggle('hidden', riding);
-  $('#title').textContent = riding ? s.route_name : 'openride';
+  $('#title').textContent = riding ? s.route_name : 'simbici';
   $$('.controls button').forEach(b => { b.disabled = !riding || s.state === 'finished'; });
   if (!riding) {
     for (const id of ['#m-power', '#m-hr', '#m-cad', '#m-speed', '#m-grade', '#m-time', '#m-dist', '#m-gear']) $(id).textContent = '--';
@@ -361,11 +362,11 @@ window.addEventListener('resize', () => { if (st.tab === 'screen') drawScreen(st
 let lock = null;
 async function keepAwake() {
   if (!('wakeLock' in navigator)) {
-    if (!localStorage.getItem('openride.companion.awakeHint')) {
+    if (!localStorage.getItem('simbici.companion.awakeHint')) {
       const b = $('#banner');
       b.textContent = t('companion.awake_hint');
       b.classList.remove('hidden');
-      b.onclick = () => { b.classList.add('hidden'); localStorage.setItem('openride.companion.awakeHint', '1'); };
+      b.onclick = () => { b.classList.add('hidden'); localStorage.setItem('simbici.companion.awakeHint', '1'); };
     }
     return;
   }

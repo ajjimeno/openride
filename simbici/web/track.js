@@ -1,4 +1,4 @@
-// Track mode (openride/track/): the Track tab (events, gear, options, the track bike, your
+// Track mode (simbici/track/): the Track tab (events, gear, options, the track bike, your
 // bests), the ride on the velodrome (its HUD panel, cues and keys) and its results in the ride
 // summary. The 3D velodrome is track-view.js; the pure helpers are track-logic.js.
 //
@@ -380,7 +380,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
 
   // countdown beeps: short on 3, 2, 1, long on the gate (only with Sound on)
   function beep(long) {
-    const ctx = window.openride && window.openride.sound && window.openride.sound.ctx;
+    const ctx = window.simbici && window.simbici.sound && window.simbici.sound.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const o = ctx.createOscillator(), g = ctx.createGain(), now = ctx.currentTime;
     o.frequency.value = long ? 1320 : 880; o.type = 'sine';

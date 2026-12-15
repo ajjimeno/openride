@@ -7,7 +7,7 @@ publishes ``field()`` / ``rows()``; when ``done`` it stores ``results()``.
 
 Bots ride on the same physics as the rider (physics.BikeModel, route grade at their
 position) and draft each other and real riders (group.draft_saving) when the event allows.
-Real riders are moved by their own openride: the engine only checks their claims are
+Real riders are moved by their own simbici: the engine only checks their claims are
 plausible and extrapolates between updates (group.extrapolate style).
 
 Readings of the contract where it left room:
@@ -19,7 +19,7 @@ Readings of the contract where it left room:
   past that distance yet (a rider level with the leader), the two tracks are compared at
   their last common 50 m mark. Gaps are never negative.
 - A real rider finishes on a report at (or within 1 m of) the race distance, or a
-  "finished" report within 10 m of it (rounding in their openride). Their timing-line
+  "finished" report within 10 m of it (rounding in their simbici). Their timing-line
   crossings and 50 m track come from their reports; between reports the leaderboard shows
   them extrapolated (never past the line).
 - Closing is per category: in a road race a category closes CLOSE_AFTER_S after *its*
@@ -360,7 +360,7 @@ class RaceEngine:
         if finishing:     # when they crossed the line, between the last report and this one
             if d1 > max(r.rep_d, self.distance):
                 fin = e0 + (e1 - e0) * (self.distance - r.rep_d) / (d1 - r.rep_d)
-            else:         # their openride stops at the line: from the speed they were doing
+            else:         # their simbici stops at the line: from the speed they were doing
                 v = (r.rep_v + r.v) / 2 if r.rep_v > 0 and r.v > 0 else max(r.rep_v, r.v)
                 fin = e1 if v <= 0.5 else min(e1, max(e0, e0 + (self.distance - r.rep_d) / v))
             events.append((fin, -(d1 - self.distance), r.idx, "finish", r, None))

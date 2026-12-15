@@ -2,9 +2,9 @@
 import asyncio
 from pathlib import Path
 
-import openride.server as server
-from openride import places
-from openride.route import RouteStore
+import simbici.server as server
+from simbici import places
+from simbici.route import RouteStore
 
 from test_server import FakeDem, client, upload
 
@@ -66,7 +66,7 @@ def test_grouping_puts_unknown_routes_last():
 
 
 def test_uploaded_routes_carry_their_area(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     monkeypatch.setattr(server, "DemSampler", FakeDem)
 
     async def go():

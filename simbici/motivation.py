@@ -13,7 +13,7 @@
   name badges for the look (look.py), each unlocked by one achievement. Everything that existed
   before stays free; enforce_look() only refuses newly choosing an item that is still locked.
 
-State lives in ``~/.openride/motivation.json`` (goals, earned achievements, the streak). Only the
+State lives in ``~/.simbici/motivation.json`` (goals, earned achievements, the streak). Only the
 goals can't be rebuilt from the rides: without the file everything else is recomputed. Nothing
 here runs unless the feature is on (motivation_api answers 404 when it's off) and nothing runs
 at the end of a ride: the summary asks for the ride's achievements when it opens.
@@ -373,7 +373,7 @@ def evaluate(rides: list[dict], goals: dict, climbs: dict, today: date) -> dict:
 # ---------------------------------------------------------------- the state --
 
 class Motivation:
-    """~/.openride/motivation.json and what it is computed from."""
+    """~/.simbici/motivation.json and what it is computed from."""
 
     def __init__(self, path: Optional[Path] = None, index: Optional[TrainingIndex] = None,
                  routes_dir: Optional[Path] = None):

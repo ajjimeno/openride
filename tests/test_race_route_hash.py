@@ -7,13 +7,13 @@ import pytest
 from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import group as groups
-from openride.race import protocol as P
-from openride.race.client import LocalRaceClient, RaceController, RaceError, RemoteRaceClient, clean_results
-from openride.race.hub import ROUTE_MISMATCH, RaceHub
-from openride.race.profiles import JsonProfileStore, RiderProfile
-from openride.route import RouteStore, copy_ids, route_fingerprint
+import simbici.server as server
+from simbici import group as groups
+from simbici.race import protocol as P
+from simbici.race.client import LocalRaceClient, RaceController, RaceError, RemoteRaceClient, clean_results
+from simbici.race.hub import ROUTE_MISMATCH, RaceHub
+from simbici.race.profiles import JsonProfileStore, RiderProfile
+from simbici.route import RouteStore, copy_ids, route_fingerprint
 
 NOW = 1_800_000_000.0
 ME = RiderProfile(id="u-me", name="Ann", weight_kg=70, ftp_w=245)
@@ -34,7 +34,7 @@ class Clock:
 
 
 def setup(tmp_path, local=None):
-    """An in-process hub (as the server's own openride) and a controller whose local
+    """An in-process hub (as the server's own simbici) and a controller whose local
     routes are ``local``."""
     hub = RaceHub(tmp_path / "race", JsonProfileStore(tmp_path / "profiles.json"), clock=Clock())
     store = RouteStore(tmp_path / "routes")
@@ -169,7 +169,7 @@ def test_hello_with_another_road_is_refused(tmp_path):
             hub.subscribe(eid, got.append, rid, t["entry"], route_hash=other)
         assert e.value.status == 412 and e.value.message == ROUTE_MISMATCH
         hub.subscribe(eid, got.append, rid, t["entry"], route_hash=ev["route_hash"])    # the right road
-        hub.subscribe(eid, got.append, rid, t["entry"])                                 # an older openride
+        hub.subscribe(eid, got.append, rid, t["entry"])                                 # an older simbici
         hub.subscribe(eid, got.append, None, None, route_hash=other)                    # spectators: exempt
 
         c = TestClient(TestServer(hub.app()))
@@ -197,7 +197,7 @@ def test_hello_with_another_road_is_refused(tmp_path):
 
 
 def test_remote_join_refuses_a_feed_on_another_road(tmp_path):
-    """A rider whose openride rides another road is closed with WS_ROUTE_MISMATCH and the
+    """A rider whose simbici rides another road is closed with WS_ROUTE_MISMATCH and the
     view says why; re-joining downloads the race's road."""
     async def go():
         hub = RaceHub(tmp_path / "srv", JsonProfileStore(tmp_path / "p.json"), create_key="k3y")
@@ -330,7 +330,7 @@ def test_group_ride_route_copy(tmp_path, monkeypatch):
 
 def test_unused_stored_routes_are_swept(tmp_path):
     import os
-    from openride.race import hub as H
+    from simbici.race import hub as H
 
     async def go():
         hub, ctl, _ = setup(tmp_path)
@@ -372,8 +372,8 @@ def test_unused_stored_routes_are_swept(tmp_path):
 def test_remove_copies_keeps_own_routes_and_upcoming_races(tmp_path, monkeypatch):
     """Copies are marked in the route list; "Remove copies" deletes them, never the rider's
     own routes, nor the road of a joined race still to come, nor the route being ridden."""
-    from openride.race.client import RACE_COPY_KEEP_S, needed_route_hashes
-    from openride.route import copy_kind, remove_copies, save_copy
+    from simbici.race.client import RACE_COPY_KEEP_S, needed_route_hashes
+    from simbici.route import copy_kind, remove_copies, save_copy
     mine = road(climb=0.3, name="Mine")
 
     async def go():
@@ -405,7 +405,7 @@ def test_remove_copies_keeps_own_routes_and_upcoming_races(tmp_path, monkeypatch
         await ctl.close()
     asyncio.run(go())
 
-    # the endpoint: the same, with the race tokens in openride's home
+    # the endpoint: the same, with the race tokens in simbici's home
     monkeypatch.setattr(server.config, "home", lambda: tmp_path)
     core = server.App.__new__(server.App)
     core.routes = RouteStore(tmp_path / "routes")
@@ -426,7 +426,7 @@ def test_routes_tab_groups_copies_with_a_remove_button():
 
 
 def test_hello_without_a_route_hash_logs_the_version_or_is_refused(tmp_path, caplog):
-    """Older openrides send no route_hash: let in, with their version in the log line (so an
+    """Older simbicis send no route_hash: let in, with their version in the log line (so an
     operator sees when it is safe to require it); --require-route-hash refuses them."""
     async def go():
         hub, ctl, _ = setup(tmp_path)
@@ -438,19 +438,19 @@ def test_hello_without_a_route_hash_logs_the_version_or_is_refused(tmp_path, cap
         hello = {"type": "hello", "event_id": ev["id"], "role": "rider", "rider_id": rid, "token": t["entry"],
                  "proto": P.PROTO}
         try:
-            with caplog.at_level("INFO", logger="openride.race.hub"):
+            with caplog.at_level("INFO", logger="simbici.race.hub"):
                 for extra in ({"client": "0.0.9"}, {}):
                     ws = await c.ws_connect("/api/race/ws")
                     await ws.send_json({**hello, **extra})
                     assert (await ws.receive_json(timeout=5))["type"] == "welcome"
                     await ws.close()
-            assert "no route_hash in the hello, openride 0.0.9" in caplog.text
-            assert "openride unknown: sent no version" in caplog.text
+            assert "no route_hash in the hello, simbici 0.0.9" in caplog.text
+            assert "simbici unknown: sent no version" in caplog.text
             hub.require_route_hash = True
             ws = await c.ws_connect("/api/race/ws")
             await ws.send_json({**hello, "client": "0.0.9"})
             msgs = [json.loads(m.data) for m in [m async for m in ws] if m.type == WSMsgType.TEXT]
-            assert ws.close_code == P.WS_ROUTE_MISMATCH and "newer openride" in msgs[0]["message"]
+            assert ws.close_code == P.WS_ROUTE_MISMATCH and "newer simbici" in msgs[0]["message"]
             ws = await c.ws_connect("/api/race/ws")                  # with the hash: fine
             await ws.send_json({**hello, "route_hash": ev["route_hash"]})
             assert (await ws.receive_json(timeout=5))["type"] == "welcome"

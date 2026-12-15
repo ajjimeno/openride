@@ -1,5 +1,5 @@
 // Rider tab → Phone companion: turn it on, pair a phone with a QR code, list and remove phones.
-// The phone page itself is openride/web/companion/ (served by its own LAN listener).
+// The phone page itself is simbici/web/companion/ (served by its own LAN listener).
 import qrcode from './vendor/qrcode.js';
 import { t, fmt, errorText, onLanguageChange } from './i18n.js';
 

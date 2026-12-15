@@ -1,4 +1,4 @@
-"""The competitions UI (openride/web/race.js and its hooks in app.js / world.js).
+"""The competitions UI (simbici/web/race.js and its hooks in app.js / world.js).
 
 The browser code has no build step, so these tests check what can be checked without a
 browser: every web module parses (node --check), race.js's pure helpers behave (run in node),
@@ -15,10 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from openride.race import events, protocol
+from simbici.race import events, protocol
 
 ROOT = Path(__file__).parent.parent
-WEB = ROOT / "openride" / "web"
+WEB = ROOT / "simbici" / "web"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(not NODE, reason="node not installed")
 
@@ -28,6 +28,7 @@ def run_node(tmp_path, script: str):
     JSON output."""
     shutil.copy(WEB / "race.js", tmp_path / "race.mjs")
     shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")
+    shutil.copy(WEB / "storage-rename.js", tmp_path / "storage-rename.js")   # i18n.js imports it
     en = (WEB / "locales" / "en.json").read_text(encoding="utf-8")
     (tmp_path / "t.mjs").write_text(f"import {{ _install }} from './i18n.js';\n_install({{ en: {en} }}, 'en');\n"
                                     "const R = await import('./race.mjs');\n" + script, encoding="utf-8")
@@ -171,9 +172,9 @@ def test_race_elements_exist_in_the_page():
 
 
 def test_race_js_served(tmp_path, monkeypatch):
-    import openride.server as server
+    import simbici.server as server
     from aiohttp.test_utils import TestClient, TestServer
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
 
     async def go():
         c = TestClient(TestServer(server.make_app(sim=True)))

@@ -209,7 +209,7 @@ class BotBrain:
         return sum(metres / max(1.0, self.model.steady_speed(self._ftp, g, ctx.altitude))
                    for g, metres in course)
 
-    # ---- moves decided outside (track races, openride/track/bunch.py) -------------
+    # ---- moves decided outside (track races, simbici/track/bunch.py) -------------
     def attack_now(self, elapsed: float, seconds: float, x_ftp: float) -> None:
         """Go hard now: ``x_ftp`` x ftp for ``seconds`` (or until W' runs low), as an attack."""
         self.mode, self.mode_end = "attack", elapsed + seconds

@@ -16,7 +16,7 @@ race server is in [race-server.md](race-server.md).
 ## Architecture
 
 ```
- rider's openride (server.py)                      race server (hub.RaceHub)
+ rider's simbici (server.py)                      race server (hub.RaceHub)
  ┌──────────────────────────────┐   HTTP + ws     ┌──────────────────────────────┐
  │ browser ⇄ /api/race/*, /ws   │ ──────────────▶ │ EventStore  (events/*.json)  │
  │ RaceController (client.py)   │ ◀────────────── │ RouteBlobs (routes/sha256/)  │
@@ -28,12 +28,12 @@ race server is in [race-server.md](race-server.md).
 
 - **The race server is authoritative.** A `RaceHub` owns the clock, the calendar,
   sign-ups, the race state of every live event (one `RaceEngine` each), and the results.
-  Bots ride on the hub. Each real rider's own openride moves its rider (its trainer, its
+  Bots ride on the hub. Each real rider's own simbici moves its rider (its trainer, its
   physics) and sends its state to the hub 2x a second; the hub checks the claims are
   plausible, ranks everyone, and sends the whole field back to every rider and spectator.
-- **Central**: `openride race-server` (new CLI, like `openride relay`) runs a RaceHub behind
-  HTTPS on a public host. openride connects to it when `race_server_url` is set.
-- **Local**: with `race_server_url` empty, openride creates a RaceHub **in-process** and
+- **Central**: `simbici race-server` (new CLI, like `simbici relay`) runs a RaceHub behind
+  HTTPS on a public host. simbici connects to it when `race_server_url` is set.
+- **Local**: with `race_server_url` empty, simbici creates a RaceHub **in-process** and
   talks to it through `LocalRaceClient` (direct method calls, same message dicts, no
   network): one rider races bots on one computer.
 - **Profiles** (name, weight, FTP, category, kit) are read only through a `ProfileStore`
@@ -45,7 +45,7 @@ Reused: `physics.BikeModel` (bots), `route.Route` / `route.out_and_back` (the ro
 `group.host_url` (normalising the server address), `group.clean_route` (routes from the
 network), `segments.find_climbs` (auto KOMs).
 
-## Modules (`openride/race/`)
+## Modules (`simbici/race/`)
 
 | module | status | what |
 |---|---|---|
@@ -75,10 +75,10 @@ here; do not change it. Tests may use fakes for other builders' modules.
 
 | builder | owns | depends on (read only) |
 |---|---|---|
-| ENGINE | `openride/race/bots.py`, `openride/race/engine.py`, `tests/test_race_engine.py`, `tests/test_race_bots.py` | events, profiles, protocol, physics, route, group.draft_saving, segments |
-| HUB | `openride/race/hub.py`, `openride/cli.py` (only the new `race-server` subcommand), `tests/test_race_hub.py` | engine/bots (signatures; tests may fake the engine), events, profiles, protocol, route.RouteStore, group.clean_route |
-| CLIENT | `openride/race/client.py`, `openride/server.py`, `openride/session.py`, `openride/config.py`, `tests/test_race_client.py` | hub (signatures; LocalRaceClient wraps it), events, profiles, protocol, group |
-| UI | `openride/web/app.js`, `openride/web/world.js`, `openride/web/rider.js`, `openride/web/index.html`, `openride/web/style.css`, new `openride/web/race.js` | the browser API and RaceView below |
+| ENGINE | `simbici/race/bots.py`, `simbici/race/engine.py`, `tests/test_race_engine.py`, `tests/test_race_bots.py` | events, profiles, protocol, physics, route, group.draft_saving, segments |
+| HUB | `simbici/race/hub.py`, `simbici/cli.py` (only the new `race-server` subcommand), `tests/test_race_hub.py` | engine/bots (signatures; tests may fake the engine), events, profiles, protocol, route.RouteStore, group.clean_route |
+| CLIENT | `simbici/race/client.py`, `simbici/server.py`, `simbici/session.py`, `simbici/config.py`, `tests/test_race_client.py` | hub (signatures; LocalRaceClient wraps it), events, profiles, protocol, group |
+| UI | `simbici/web/app.js`, `simbici/web/world.js`, `simbici/web/rider.js`, `simbici/web/index.html`, `simbici/web/style.css`, new `simbici/web/race.js` | the browser API and RaceView below |
 
 Nobody edits `profiles.py`, `events.py`, `protocol.py`, this file, CI, or `run-windows.bat`.
 House rules: Python 3.9 compatible (`from __future__ import annotations`, no `match`, no
@@ -263,8 +263,8 @@ Per `tick(dt)` (see the docstring for the full order):
 4. Real riders: position = last reported distance + speed x (t - heard_t), capped at
    STALE_S; at STALE_S → DNF.
    Braking for bends (cornering.py, the solo-ride "corner_braking" setting) is off in races,
-   in the racer's openride too: bots and the power check model free speed, so every racer
-   rides the same physics whatever their setting or openride version.
+   in the racer's simbici too: bots and the power check model free speed, so every racer
+   rides the same physics whatever their setting or simbici version.
 5. Timing lines, the 50 m time track, finishing (time interpolated within the tick), closing.
 
 Bots per category: `make_field` (roster bots first, then generated). Generated bot ids
@@ -315,15 +315,15 @@ or live):
 - An event cancelled while live: broadcast `cancelled`, drop the engine, no results.
 
 Sign-up uses `profiles.clean_profile(body.profile)`; the profile's id is never trusted.
-Who the rider is comes from, in order: `trusted` (the in-process hub's own openride), the
+Who the rider is comes from, in order: `trusted` (the in-process hub's own simbici), the
 request's bearer credential (`Authorization: Bearer ...`, checked by the server's
 `Authenticator`, see *Access, limits and abuse*), a database profile whose store's
 `verify(profile_id, credential)` accepts the body's `credential`, an id an older server
 bound to a `credential` (`<data>/rider_claims.json`), else (rider-key servers) a new
 rider, whose `rider_id` and `rider_key` come back in the answer. If the hub's ProfileStore
-has the rider id the stored profile wins (the database is authoritative); with openride
+has the rider id the stored profile wins (the database is authoritative); with simbici
 accounts that id is `acct-<n>`, and the account's display name replaces the sent one.
-openride keeps its identity per server Real riders are what openride
+simbici keeps its identity per server Real riders are what simbici
 sends; bots come from the store (`is_bot`) or are generated. Data folder: `<data>/events`,
 `<data>/routes`. Rate limits: CREATES_PER_HOUR per address (a create that uploads a
 route counts even when it fails; the route is only written once the event is valid),
@@ -346,15 +346,15 @@ Errors are `{"error": "message"}` with the status. All bodies JSON.
 | `POST /api/riders` | | 201 `{"rider_id": "rk-...", "rider_key": "rk_..."}` (rider-key servers; 404 on accounts servers; 20 a day per address) |
 | `GET /api/invites/{code}` | | `{"event": EventSummary, "server_now"}` for a private ride's invite code; 404 (30 tries an hour per address, failures count as strikes) |
 | `GET /api/events?status=upcoming\|live\|finished\|cancelled&limit=N` | | `{"events": [EventSummary], "server_now"}`; 400 bad status |
-| `POST /api/events` | `{...create body, "visibility": "public" \| "private", "route": RouteData?}`, `X-Openride-Create-Key` or `Authorization: Bearer` | 201 `{"event": EventPublic, "admin_token"}` (+ `"invite_code"` for a private ride); 400, 401, 403, 409, 413, 429 |
+| `POST /api/events` | `{...create body, "visibility": "public" \| "private", "route": RouteData?}`, `X-Simbici-Create-Key` or `Authorization: Bearer` | 201 `{"event": EventPublic, "admin_token"}` (+ `"invite_code"` for a private ride); 400, 401, 403, 409, 413, 429 |
 | `GET /api/events/{id}` | | `{"event": EventPublic, "phase", "server_now"}`; 404 |
-| `PATCH /api/events/{id}` | update body, `X-Openride-Admin: <admin_token>` | `{"event"}`; 400, 403, 404, 409 |
-| `DELETE /api/events/{id}` | `X-Openride-Admin` | 204 (cancel; delete if already finished/cancelled); 403, 404 |
-| `POST /api/events/{id}/hide` | `{"hidden": bool, "reason"}`, `X-Openride-Create-Key` | `{"hidden"}` (the server owner hides an event from everyone); 403 |
-| `POST /api/events/{id}/bans` | `{"rider_id", "reason", "ban": true}`, `X-Openride-Admin` | `{"banned": [ids]}`: the organiser removes a rider (entry gone, or DNF) and bans them from the event (`"ban": false`: only removes; 404 if not entered); 403, 404 |
-| `DELETE /api/events/{id}/bans/{rider_id}` | `X-Openride-Admin` | `{"banned"}` |
+| `PATCH /api/events/{id}` | update body, `X-Simbici-Admin: <admin_token>` | `{"event"}`; 400, 403, 404, 409 |
+| `DELETE /api/events/{id}` | `X-Simbici-Admin` | 204 (cancel; delete if already finished/cancelled); 403, 404 |
+| `POST /api/events/{id}/hide` | `{"hidden": bool, "reason"}`, `X-Simbici-Create-Key` | `{"hidden"}` (the server owner hides an event from everyone); 403 |
+| `POST /api/events/{id}/bans` | `{"rider_id", "reason", "ban": true}`, `X-Simbici-Admin` | `{"banned": [ids]}`: the organiser removes a rider (entry gone, or DNF) and bans them from the event (`"ban": false`: only removes; 404 if not entered); 403, 404 |
+| `DELETE /api/events/{id}/bans/{rider_id}` | `X-Simbici-Admin` | `{"banned"}` |
 | `POST /api/events/{id}/entries` | `{"profile": RiderProfile dict, "category": "B" \| null, "invite": code (private rides), "credential": optional}`, `Authorization: Bearer` (rider key or accounts token) | 201 `{"entry": EntrantPublic, "entry_token", "rider_id", "allowed_categories", "start_offset_s": n \| null}` (+ `"rider_key"` when it made the rider); 400, 401, 403, 404, 409, 429 |
-| `DELETE /api/events/{id}/entries/{rider_id}` | `X-Openride-Entry: <entry_token>` | 204; 403, 404 |
+| `DELETE /api/events/{id}/entries/{rider_id}` | `X-Simbici-Entry: <entry_token>` | 204; 403, 404 |
 | `GET /api/events/{id}/live` | | `live()`: `{"phase", "t", "server_now", "field", "riders"}` |
 | `GET /api/events/{id}/results` | | Results; 404 until finished |
 | `GET /api/routes/{rid}?hash=sha256:...` | | route data (like the relay): with `hash` (the event's `route_hash`) exactly that road, whose id must be `rid`; without it the newest coming event's route with that id, else an old by-id route; 404 |
@@ -401,14 +401,14 @@ same dicts to `send`; `RaceFeed.send_state` calls `hub.rider_state(eid, rider_id
 
 ### Same road for everyone
 
-A rider's speed comes from their own openride's gradients, so every rider must ride the
+A rider's speed comes from their own simbici's gradients, so every rider must ride the
 very same road. A route id alone does not ensure it (a stale or edited local copy keeps its
 id), so roads are compared by **fingerprint**: `route.route_fingerprint(data)` =
 `"sha256:<hex>"` over exactly what riding uses: every point in order (lat/lon rounded to
 1e-6 degree, elevation and distance to 0.01 m, as integers), the loop flag, and
 `ROUTE_FORMAT` with the load-time grade parameters (`GRADE_WINDOW_M`, `MAX_GRADE`). Name,
 description, place, DEM heights (drawing only) and timestamps are left out. Bump
-`ROUTE_FORMAT` whenever openride would ride the same stored points differently.
+`ROUTE_FORMAT` whenever simbici would ride the same stored points differently.
 
 - **Hub.** Routes are stored by fingerprint (`<data>/routes/sha256/<hex>.json`,
   `route.RouteBlobs`, re-checked on every read), never by id: two creators' different routes
@@ -433,11 +433,11 @@ description, place, DEM heights (drawing only) and timestamps are left out. Bump
   that started less than 12 h ago or is still to come, and the route being ridden.
 - **Feed.** A rider's hello carries `route_hash`; another road closes 4412 and the race
   panel shows "Your copy of the route differs from the race's; re-join to download it".
-  Spectators are not checked. A hello without `route_hash` (openride before fingerprints)
-  is accepted and logged with the openride version the hello names (`client`, sent since
-  this change; "unknown" before), so an operator can tell when no old openride is left;
-  `openride race-server --require-route-hash` then refuses such hellos (4412, "needs a newer
-  openride").
+  Spectators are not checked. A hello without `route_hash` (simbici before fingerprints)
+  is accepted and logged with the simbici version the hello names (`client`, sent since
+  this change; "unknown" before), so an operator can tell when no old simbici is left;
+  `simbici race-server --require-route-hash` then refuses such hellos (4412, "needs a newer
+  simbici").
 - **Group rides** (`group.py`): each rider's state carries `route_hash`; riders are on the
   same road when fingerprints match (ids only when one has none). *Ride with* checks the
   host's route against the fingerprint and keeps a `"<name> (group copy)"` when ours
@@ -446,16 +446,16 @@ description, place, DEM heights (drawing only) and timestamps are left out. Bump
 ## Access, limits and abuse (`auth.py`, `policy.py`)
 
 **Identity.** A race server identifies riders with one `Authenticator` (`auth.py`),
-chosen with `openride race-server --auth rider-key|accounts`:
+chosen with `simbici race-server --auth rider-key|accounts`:
 
 - `rider-key` (default): a rider's first sign-up (or `POST /api/riders`) makes them a rider
   id `rk-<12 hex>` and a secret rider key `rk_...` (stored hashed, `<data>/rider_keys.json`);
-  openride keeps both per server in `race_tokens.json` and sends the key as
+  simbici keeps both per server in `race_tokens.json` and sends the key as
   `Authorization: Bearer`. Names are what riders type, within the text rules.
-- `accounts`: riders sign in to openride accounts (`--accounts-url URL`); openride sends its
+- `accounts`: riders sign in to simbici accounts (`--accounts-url URL`); simbici sends its
   accounts app token, and the race server asks the accounts service
-  (`POST /api/introspect`, header `X-Openride-Introspect-Key` from
-  `OPENRIDE_ACCOUNTS_INTROSPECT_KEY`) who it is. Answers are cached 30 s (valid) / 10 s
+  (`POST /api/introspect`, header `X-Simbici-Introspect-Key` from
+  `SIMBICI_ACCOUNTS_INTROSPECT_KEY`) who it is. Answers are cached 30 s (valid) / 10 s
   (invalid); the accounts service down = 503. A disabled account answers inactive, and
   the cache is skipped where it matters: a rider's websocket hello carries their token
   (`auth`) and is checked afresh (another account's or an inactive one closes 4401, and
@@ -464,12 +464,12 @@ chosen with `openride race-server --auth rider-key|accounts`:
   1013); refused hellos count as failed requests (strikes). At the gun every connected
   rider's token is checked again, an inactive account withdrawn (DNF) and dropped. The rider id is `acct-<n>` and the name the
   account's. A ProfileStore keyed by `acct-<n>` gives those riders their stored numbers.
-  openride only sends its token to a race server whose `accounts_url` matches its own
+  simbici only sends its token to a race server whose `accounts_url` matches its own
   `accounts_url` setting.
 
 **Who may create what.** The public calendar takes events from organisers only: the
 create key's holders, riders whose id is in the policy's `organisers` (or
-`--organiser ID`), and the in-process hub's own openride. Any identified rider may create
+`--organiser ID`), and the in-process hub's own simbici. Any identified rider may create
 a *private ride*: unlisted (not in `GET /api/events`, the counts or `info`), joined with
 its 8-character invite code, at most `private_max_riders` (20) real riders and
 `private_max_bots` (50) bots, at most `private_upcoming_per_rider` (3) upcoming per rider
@@ -503,10 +503,10 @@ allowed once a day (429 otherwise).
 (`<data>/noshows.json`).
 
 **Moderation.** The organiser of an event removes and bans riders from it (`POST
-/api/events/{id}/bans`; banned riders can't sign up, subscribe or send messages; openride's
+/api/events/{id}/bans`; banned riders can't sign up, subscribe or send messages; simbici's
 Events tab: *Riders* on the event's card). The server owner bans riders (by id) and
 addresses (or networks, `10.0.0.0/8`) from the whole server and hides events: on the admin
-pages (below), with `openride race-server ban|unban|hide|unhide TARGET [--reason ...]`, or
+pages (below), with `simbici race-server ban|unban|hide|unhide TARGET [--reason ...]`, or
 by editing `<data>/moderation.json` (re-read when it changes; `details` holds each ban's
 reason, author and optional `until`, a unix time after which it no longer counts;
 `organisers` adds to the policy's). Every action, and every plausibility flag, is appended
@@ -516,7 +516,7 @@ W/kg, top speed, biggest distance jump) until an admin decides.
 An address that keeps failing (401/403, or 4xx on writes: 10 strikes in 10 minutes) is
 slowed down, then refused (429) after 60.
 
-**Policy file.** `openride race-server --config policy.json` overrides any of the
+**Policy file.** `simbici race-server --config policy.json` overrides any of the
 defaults above (`policy.Policy` field names; unknown keys are an error).
 
 ### Admin pages (`admin.py`)
@@ -542,12 +542,12 @@ Log actions: `ban`, `unban`, `hide`, `unhide`, `event_ban`, `event_unban`, `even
 `admin <id>` (`admin-key` or `acct-<n>`), `organiser`, `command line` or `server owner`.
 
 **Who is an admin.** With rider keys: whoever has the admin key (`--admin-key` or
-`OPENRIDE_RACE_ADMIN_KEY`, at least 24 characters; compared in constant time as SHA-256
+`SIMBICI_RACE_ADMIN_KEY`, at least 24 characters; compared in constant time as SHA-256
 digests). With `--auth accounts`: the accounts given with `--admin acct-<n>`, signing in
 through the accounts service's connect flow, which was the simplest secure option: the race
-server sends the browser to `{accounts}/connect/openride?redirect_uri={--public-url}/admin/callback&state=S`
+server sends the browser to `{accounts}/connect/simbici?redirect_uri={--public-url}/admin/callback&state=S`
 (state also in a Lax, HttpOnly cookie on `/admin`), the accounts service shows the callback
-only if it is listed in its `OPENRIDE_ACCOUNTS_SERVER_CALLBACKS` and only to an account with
+only if it is listed in its `SIMBICI_ACCOUNTS_SERVER_CALLBACKS` and only to an account with
 two-step login and a login from the last 15 minutes, and the race server trades the
 one-time code (2 minutes, once, bound to that callback) at `POST /api/connect/token` for
 `{"id", "name", "server": true, "two_step": true}`; for a server callback no app token is
@@ -555,7 +555,7 @@ made (an answer with a token is revoked at once and refused). Introspection was 
 option, but it needs a token in hand, i.e. a long-lived app token for the admin. The key is
 ignored on accounts servers.
 
-Either way the browser gets a random session cookie (`openride_race_admin`, `__Host-` over
+Either way the browser gets a random session cookie (`simbici_race_admin`, `__Host-` over
 https, HttpOnly, SameSite=Strict, 30 minutes). The server keeps only its SHA-256, the
 admin and the form token in `<data>/admin_sessions.json` (mode 600), so a restart keeps
 admins signed in; on start-up expired sessions are dropped, all of them when the admin key
@@ -576,16 +576,16 @@ invite codes (`tests/test_race_access.py::test_privacy_public_endpoints` walks t
 New settings (config.Settings):
 
 ```python
-race_server_url: str = ""     # the central race server (`openride race-server`); "" = in-process
+race_server_url: str = ""     # the central race server (`simbici race-server`); "" = in-process
 race_create_key: str = ""     # the server's create key, if it has one
 profile_store: str = "json"   # profiles.load_store spec: json | json:PATH | python:module:factory
 profile_id: str = ""          # this rider's profile id; generated ("local-" + 12 hex) and saved on first use
 race_category: str = ""       # preferred category when signing up ("" = from W/kg)
-accounts_url: str = ""        # openride accounts service ("" = no online account)
+accounts_url: str = ""        # simbici accounts service ("" = no online account)
 ```
 
 Signing in (`account.py`): `GET /api/account/connect` sends the browser to
-`{accounts_url}/connect/openride?redirect_uri=http://127.0.0.1:{port}/api/account/callback&state=S`;
+`{accounts_url}/connect/simbici?redirect_uri=http://127.0.0.1:{port}/api/account/callback&state=S`;
 the callback trades the code (`POST /api/connect/token`) for an app token kept in
 `<home>/account.json` (mode 0600), never in settings.json or the browser.
 `DELETE /api/account` revokes it (`POST /api/token/revoke`) and deletes the file.
@@ -595,7 +595,7 @@ This rider's profile: `store.get(settings.profile_id)` or else
 `RaceHub(config.home() / "race", load_store(settings.profile_store))`, started with the app.
 Tokens: `<home>/race_tokens.json`.
 
-### Browser API (local openride)
+### Browser API (local simbici)
 
 | method & path | body | answer |
 |---|---|---|
@@ -753,7 +753,7 @@ Readings of points the contract left open (each is also in its module's docstrin
   passed, so a refused sign-up leaves no rider behind. A rider who used a server before
   rider keys keeps their id: the old per-server credential still proves it (`legacy`).
 - Without a create key or an organiser identity, a create defaults to a private ride; an
-  explicit public one is 403. The in-process hub's own openride publishes freely.
+  explicit public one is 403. The in-process hub's own simbici publishes freely.
 - Capacity is checked against each event's expected duration (distance at about 25 km/h,
   the longest category start offset, time-trial slots and 10 minutes), not just its start.
 - Plausibility caps power at the limit and marks the result; it does not remove the
@@ -767,11 +767,11 @@ Readings of points the contract left open (each is also in its module's docstrin
 - Competitors are placed at their race `distance` (equivalent to `subject + gap_m`). Level of
   detail ranks riders by distance from the chase camera (riders behind it count 3x). Waiting
   riders line up six abreast at the start. Name tags closer than 6 m to the camera are hidden.
-- `window.openride.mockRace({n, format, t, speedup})` watches a fake race (UI development).
+- `window.simbici.mockRace({n, format, t, speedup})` watches a fake race (UI development).
 
 ## Pacers (local, no race server)
 
-Pacers (`openride/pacer.py`, `web/pacer.js`) are the bots' little sibling for ordinary rides
+Pacers (`simbici/pacer.py`, `web/pacer.js`) are the bots' little sibling for ordinary rides
 (free ride, route, workout): up to 3 computer riders holding a target (watts, % FTP, W/kg,
 speed, a solved finish time, the workout, a ProfileStore rider, or a replay of one of your
 rides), simulated by the ride session at 4 Hz and sent in the `state` message as `pacers`.

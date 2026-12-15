@@ -1,7 +1,7 @@
 """Translations for what the servers show people: server-rendered pages (accounts service, race
-server) and emails. The browser UI translates itself (openride/web/i18n.js).
+server) and emails. The browser UI translates itself (simbici/web/i18n.js).
 
-Strings live in ``openride/locales/<lang>.json`` (``en.json`` is the source of truth), nested
+Strings live in ``simbici/locales/<lang>.json`` (``en.json`` is the source of truth), nested
 objects addressed with dotted keys, ``{named}`` placeholders, and plurals as objects with
 "one"/"other" picked by ``count``: the same format as the browser's locale files, checked by
 ``scripts/i18n_check.py``.
@@ -21,12 +21,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
+from . import names
+
 LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 LANGUAGES = {"en": "English", "es": "Español"}
 DEFAULT = "en"
-COOKIE = "openride_lang"
+COOKIE = "simbici_lang"
 _PLURAL_FORMS = {"zero", "one", "two", "few", "many", "other"}
-_current: ContextVar[str] = ContextVar("openride_lang", default=DEFAULT)
+_current: ContextVar[str] = ContextVar("simbici_lang", default=DEFAULT)
 
 
 def _dict(lang: str) -> dict:
@@ -96,11 +98,11 @@ def parse_accept_language(header: str) -> list[str]:
 
 
 def pick_language(request: Any = None, accept: str = "", query: str = "", cookie: str = "") -> str:
-    """The language for a page: ``?lang=`` first, then the ``openride_lang`` cookie, then the
+    """The language for a page: ``?lang=`` first, then the ``simbici_lang`` cookie, then the
     browser's Accept-Language; English when none of them is one we have."""
     if request is not None:
         query = request.query.get("lang", "")
-        cookie = request.cookies.get(COOKIE, "")
+        cookie = names.first(request.cookies, COOKIE, "")
         accept = request.headers.get("Accept-Language", "")
     for c in (query, cookie):
         c = (c or "").lower().split("-")[0]
@@ -140,7 +142,7 @@ def language_middleware():
         finally:
             _current.reset(token)
         q = request.query.get("lang", "").lower().split("-")[0]
-        if q in LANGUAGES and request.cookies.get(COOKIE) != q and isinstance(resp, web.StreamResponse) and not resp.prepared:
+        if q in LANGUAGES and names.first(request.cookies, COOKIE) != q and isinstance(resp, web.StreamResponse) and not resp.prepared:
             resp.set_cookie(COOKIE, q, max_age=365 * 86400, samesite="Lax", httponly=True)
         return resp
     return mw

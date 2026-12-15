@@ -23,7 +23,7 @@ from .session import DEFAULTS, RANGES, TrackSession, clean_settings
 from .velodrome import standard
 from ..workout import Workout, WorkoutError
 
-log = logging.getLogger("openride.track")
+log = logging.getLogger("simbici.track")
 
 
 def _gear(v, default: Gear) -> Gear:

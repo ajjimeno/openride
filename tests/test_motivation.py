@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import group, motivation
-from openride.look import DEFAULT_LOOK, clean_look
-from openride.motivation import (ACHIEVEMENTS, BY_ID, UNLOCKABLES, Motivation, clean_goals, enforce_look, evaluate,
+import simbici.server as server
+from simbici import group, motivation
+from simbici.look import DEFAULT_LOOK, clean_look
+from simbici.motivation import (ACHIEVEMENTS, BY_ID, UNLOCKABLES, Motivation, clean_goals, enforce_look, evaluate,
                                  monday, period_progress, streak_walk)
-from openride.training import CURVE_DURATIONS, TrainingIndex
+from simbici.training import CURVE_DURATIONS, TrainingIndex
 
 IX = {d: i for i, d in enumerate(CURVE_DURATIONS)}
 TODAY = date(2026, 12, 12)   # a Saturday
@@ -22,7 +22,7 @@ TODAY = date(2026, 12, 12)   # a Saturday
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     return tmp_path
 
 
@@ -331,7 +331,7 @@ def test_look_extras_are_optional_and_backward_compatible():
     plain = clean_look({})
     assert plain == DEFAULT_LOOK and "badge" not in plain and "design" not in plain["helmet"]
     fancy = clean_look({"badge": "everest", "helmet": {"design": "dots"}, "bike": {"finish": "pearl"}})
-    # what an older openride does with it: drop the keys it doesn't know (simulated) -> a valid plain look
+    # what an older simbici does with it: drop the keys it doesn't know (simulated) -> a valid plain look
     old_view = {k: v for k, v in fancy.items() if k in DEFAULT_LOOK}
     old_view["helmet"] = {k: v for k, v in fancy["helmet"].items() if k in DEFAULT_LOOK["helmet"]}
     old_view["bike"] = {k: v for k, v in fancy["bike"].items() if k in DEFAULT_LOOK["bike"]}
@@ -398,5 +398,5 @@ def test_off_switch(home):
 
 
 def test_on_by_default(home):
-    from openride.config import Settings
+    from simbici.config import Settings
     assert Settings().motivation_enabled is True

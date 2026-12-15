@@ -11,7 +11,7 @@ is in [accounts-server.md](accounts-server.md).
 - [Email confirmation](#email-confirmation)
 - [Two-step login](#two-step-login)
 - [Security page](#security-page)
-- [Connecting openride](#connecting-openride)
+- [Connecting simbici](#connecting-simbici)
 
 ## Rider profile
 
@@ -27,7 +27,7 @@ connected apps and the most recent profile sync among active connections.
 
 Sync is manual and optional. You can still ride offline.
 
-1. On the computer running openride, save the accounts address in the Rider settings and
+1. On the computer running simbici, save the accounts address in the Rider settings and
    choose *Sign in*. If already connected without sync permission, sign out and reconnect.
    Tick the optional profile access box on the approval page. Only approve a trusted computer.
 2. Save your local edits before choosing *Compare profiles*. The comparison reads your
@@ -56,8 +56,8 @@ default. Without it, the service strips sample coordinates on upload and downloa
 names may still reveal a place. Review or revoke the connection under *Security → Apps*.
 Granting permission alone uploads nothing. Sign out and reconnect to add permissions.
 
-**Upload a ride.** On the computer running openride, open a saved ride under *Activities*
-or use the end-of-ride summary. Choose *Upload to openride* and confirm. Under *Rider*,
+**Upload a ride.** On the computer running simbici, open a saved ride under *Activities*
+or use the end-of-ride summary. Choose *Upload to simbici* and confirm. Under *Rider*,
 enable automatic uploads for future rides if desired. GPS sharing also needs a local
 checkbox. Changing these switches takes effect immediately. Upload controls require
 HTTPS for remote services and allow HTTP on localhost for testing.
@@ -121,15 +121,15 @@ that happened to the account: logins, wrong passwords, password and two-step cha
 from a browser the account hasn't seen before is reported by email. The log keeps the network
 address and browser of each event for 180 days.
 
-## Connecting openride
+## Connecting simbici
 
-In openride, *Settings → Sign in* (with `accounts_url` set) opens
-`/connect/openride` in the browser. The rider logs in if needed and approves openride on this
-computer; the browser goes back to openride with a one-time code (valid two minutes, once),
+In simbici, *Settings → Sign in* (with `accounts_url` set) opens
+`/connect/simbici` in the browser. The rider logs in if needed and approves simbici on this
+computer; the browser goes back to simbici with a one-time code (valid two minutes, once),
 only ever to `http://127.0.0.1:PORT/api/account/callback` (or `localhost`, `[::1]`), and
-openride trades the code for an *app token* that it keeps in `~/.openride`, never in the page.
+simbici trades the code for an *app token* that it keeps in `~/.simbici`, never in the page.
 An app token lasts 180 days and is listed on the security page under *Apps*, with when it was
 last used and a *Revoke* button. Logging out on every device does not disconnect apps;
-changing or resetting the password does. Signing out in openride revokes its token.
+changing or resetting the password does. Signing out in simbici revokes its token.
 What apps and race servers can call is in
 [accounts-server.md](accounts-server.md#what-apps-and-race-servers-can-call).

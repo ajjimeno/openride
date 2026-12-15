@@ -1,4 +1,4 @@
-"""This openride talking to a race server: the central one, or one running in this process.
+"""This simbici talking to a race server: the central one, or one running in this process.
 
 Owned by the CLIENT builder (docs/racing.md, "Client"). The local server (server.py)
 holds one RaceController. It reaches the race server through a RaceClient: a
@@ -12,7 +12,7 @@ used for remote data: event dicts are only displayed and read for a few numbers)
 
 Choices where the contract left room (docs/racing.md):
 - A bare race server address on the local network ("192.168.1.20") means port 8768, the
-  race server's default (group.host_url alone would pick openride's 8765).
+  race server's default (group.host_url alone would pick simbici's 8765).
 - The rider's start offset is, in order: our entry in the latest "field" (it follows
   sign-ups and withdrawals that move time-trial slots), the welcome's ``start_offset_s``,
   the one sign-up answered (late entries), the category's offset in a road race. A time
@@ -21,7 +21,7 @@ Choices where the contract left room (docs/racing.md):
   riders): a **rider-key** server gives us a rider id and key the first time (from the
   sign-up's answer, or ``POST /api/riders`` before creating a private ride), kept per
   server in ``race_tokens.json`` and sent as ``Authorization: Bearer``. An **accounts**
-  server takes our openride accounts app token (Settings -> Sign in), only when its
+  server takes our simbici accounts app token (Settings -> Sign in), only when its
   accounts address is the one in our settings; our rider id is then the account id. A
   per-server credential from older versions is still sent, so ids bound to it keep working.
 - Preset messages (no free text): RaceFeed keeps the last few "say" messages; RaceView
@@ -54,7 +54,7 @@ from typing import Any, Callable, Optional
 import aiohttp
 
 from .. import group as groups
-from .. import __version__
+from .. import __version__, names
 from ..route import ROUTE_HASH, route_fingerprint, same_road, save_copy
 from .events import FORMATS, KOM_CATEGORIES, MAX_CATEGORIES, MAX_TIMING_POINTS, ROUTE_ID, STATUSES, TP_KINDS
 from .hub import RaceError, RaceHub   # noqa: F401  (RaceError is part of this module's API)
@@ -66,10 +66,10 @@ from .protocol import (ADMIN_HEADER, CREATE_HEADER, ENTRY_HEADER, EVENT_ID, MAX_
                        WS_BAD_HELLO, WS_BAD_TOKEN, WS_NO_EVENT, WS_REPLACED, WS_ROUTE_MISMATCH, clean_field, clean_field_entry, clean_tick,
                        clean_tick_row)
 
-log = logging.getLogger("openride.race")
+log = logging.getLogger("simbici.race")
 
 OnMessage = Callable[[dict], None]
-RACE_PORT = 8768             # `openride race-server`'s default port
+RACE_PORT = 8768             # `simbici race-server`'s default port
 RECONNECT_S = 3.0
 PING_EVERY_S = 10.0
 MAX_WS_MSG = 8 * 1024 * 1024  # a tick of 1,000 riders is ~200 KB
@@ -478,7 +478,7 @@ class RemoteFeed(RaceFeed):
                             self.error = self.error or {WS_ROUTE_MISMATCH: ROUTE_MISMATCH,
                                                         WS_BAD_TOKEN: "The race server did not accept our entry",
                                                         WS_NO_EVENT: "The race server has no such event",
-                                                        WS_REPLACED: "This rider joined the race from another openride"
+                                                        WS_REPLACED: "This rider joined the race from another simbici"
                                                         }.get(code, "The race server refused us")
                             return
             except asyncio.CancelledError:
@@ -744,7 +744,7 @@ class RemoteRaceClient(RaceClient):
                 "server_now": _n(d.get("server_now"), 0, 1e11, 3)}
 
     async def create_event(self, body: dict, route: Optional[dict] = None) -> dict:
-        headers = await self._auth({CREATE_HEADER: self.create_key} if self.create_key else None)
+        headers = await self._auth({names.wire(CREATE_HEADER): self.create_key} if self.create_key else None)
         d = await self._req("POST", "/api/events", {**body, "route": route} if route else body, headers, timeout=120)
         tok = str(d.get("admin_token") or "")[:128]
         out = {"event": self._event(d.get("event")), "admin_token": tok}
@@ -755,11 +755,11 @@ class RemoteRaceClient(RaceClient):
 
     async def update_event(self, eid: str, body: dict, admin_token: str, route: Optional[dict] = None) -> dict:
         d = await self._req("PATCH", f"/api/events/{self._eid(eid)}", {**body, "route": route} if route else body,
-                            {ADMIN_HEADER: admin_token}, timeout=120)
+                            {names.wire(ADMIN_HEADER): admin_token}, timeout=120)
         return {"event": self._event(d.get("event"))}
 
     async def cancel_event(self, eid: str, admin_token: str) -> None:
-        await self._req("DELETE", f"/api/events/{self._eid(eid)}", None, {ADMIN_HEADER: admin_token})
+        await self._req("DELETE", f"/api/events/{self._eid(eid)}", None, {names.wire(ADMIN_HEADER): admin_token})
 
     async def signup(self, eid: str, profile: RiderProfile, category: Optional[str] = None,
                      credential: Optional[str] = None, invite: Optional[str] = None) -> dict:
@@ -794,7 +794,7 @@ class RemoteRaceClient(RaceClient):
         if not PROFILE_ID.match(str(rider_id)):
             raise RaceError(404, "no such rider", "race_no_rider")
         d = await self._req("POST", f"/api/events/{self._eid(eid)}/bans",
-                            {"rider_id": rider_id, "reason": reason, "ban": bool(ban)}, {ADMIN_HEADER: admin_token})
+                            {"rider_id": rider_id, "reason": reason, "ban": bool(ban)}, {names.wire(ADMIN_HEADER): admin_token})
         return {"banned": [x for x in _list(d.get("banned"))[:1000] if isinstance(x, str) and PROFILE_ID.match(x)]}
 
     async def register(self) -> dict:
@@ -816,7 +816,7 @@ class RemoteRaceClient(RaceClient):
     async def withdraw(self, eid: str, rider_id: str, entry_token: str) -> None:
         if not PROFILE_ID.match(str(rider_id)):
             raise RaceError(404, "not entered", "race_not_signed_up")
-        await self._req("DELETE", f"/api/events/{self._eid(eid)}/entries/{rider_id}", None, {ENTRY_HEADER: entry_token})
+        await self._req("DELETE", f"/api/events/{self._eid(eid)}/entries/{rider_id}", None, {names.wire(ENTRY_HEADER): entry_token})
 
     async def live(self, eid: str) -> dict:
         d = await self._req("GET", f"/api/events/{self._eid(eid)}/live")
@@ -888,7 +888,7 @@ class RaceController:
 
     def __init__(self, client: RaceClient, tokens_path: Path, profile: Callable[[], RiderProfile],
                  routes: Any = None, account: Callable[[], Optional[dict]] = lambda: None):
-        """``account``: this openride's accounts sign-in ({"url", "token", "id", "name"}) or
+        """``account``: this simbici's accounts sign-in ({"url", "token", "id", "name"}) or
         None; its token goes only to race servers that use that same accounts service."""
         self.client = client
         self.tokens_path = Path(tokens_path)
@@ -985,7 +985,7 @@ class RaceController:
         if self.account():
             raise RaceError(401, f"This race server signs riders in with {where}: set that accounts address "
                                  "in Settings and sign in again", "race_other_accounts", where=where)
-        raise RaceError(401, f"This race server uses openride accounts ({where}): sign in under Settings first",
+        raise RaceError(401, f"This race server uses simbici accounts ({where}): sign in under Settings first",
                         "race_need_sign_in", where=where)
 
     async def ensure_identity(self) -> None:

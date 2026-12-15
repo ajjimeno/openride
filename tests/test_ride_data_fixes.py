@@ -6,14 +6,14 @@ import json
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import config
-from openride.config import Settings, SettingsError
+import simbici.server as server
+from simbici import config
+from simbici.config import Settings, SettingsError
 
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     return tmp_path
 
 
@@ -79,9 +79,9 @@ def test_put_settings_with_an_empty_number_is_a_400_and_changes_nothing(home):
 
 # ------------------------------------------------------- saving a ride ---
 
-from openride.ble.devices import DeviceManager  # noqa: E402
-from openride.route import Route, build_route  # noqa: E402
-from openride.session import RideSession  # noqa: E402
+from simbici.ble.devices import DeviceManager  # noqa: E402
+from simbici.route import Route, build_route  # noqa: E402
+from simbici.session import RideSession  # noqa: E402
 
 GPX = """<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Test hill</name><trkseg>
 <trkpt lat="-36.80" lon="147.00"><ele>100</ele></trkpt>
@@ -156,7 +156,7 @@ def test_activity_ids_never_overwrite_another_ride(tmp_path):
 
 # ------------------------------------------------------------ loop routes ---
 
-from openride import segments  # noqa: E402
+from simbici import segments  # noqa: E402
 
 
 def _loop_gpx():
@@ -209,8 +209,8 @@ def test_loop_routes_time_climbs_on_every_lap(tmp_path):
 
 import struct  # noqa: E402
 
-from openride.ble import devices as D  # noqa: E402
-from openride.ble.protocol import CrankCadence  # noqa: E402
+from simbici.ble import devices as D  # noqa: E402
+from simbici.ble.protocol import CrankCadence  # noqa: E402
 
 
 def _cadence_readings(rpm, hz, seconds=20):
@@ -256,9 +256,9 @@ def test_trainer_uses_cps_cadence_only_without_ftms_cadence():
 import threading  # noqa: E402
 from datetime import date, timedelta  # noqa: E402
 
-from openride import motivation, plans, training  # noqa: E402
-from openride.training import CURVE_DURATIONS  # noqa: E402
-from openride.workout import WorkoutStore  # noqa: E402
+from simbici import motivation, plans, training  # noqa: E402
+from simbici.training import CURVE_DURATIONS  # noqa: E402
+from simbici.workout import WorkoutStore  # noqa: E402
 
 TODAY = date(2026, 12, 12)
 
@@ -404,8 +404,8 @@ def test_concurrent_index_updates_dont_collide(tmp_path):
 
 # -------------------------------------------------------------- importers ---
 
-from openride.route import RouteError, parse_track, resample  # noqa: E402
-from openride.workout import WorkoutError, import_zwift_folder, parse_zwo  # noqa: E402
+from simbici.route import RouteError, parse_track, resample  # noqa: E402
+from simbici.workout import WorkoutError, import_zwift_folder, parse_zwo  # noqa: E402
 
 
 @pytest.mark.parametrize("attrs", ['Duration="inf" Power="0.7"', 'Duration="NaN" Power="0.7"',
@@ -424,7 +424,7 @@ def test_zwo_nan_power_reads_as_missing():
 
 
 def test_one_bad_zwo_doesnt_stop_the_folder_import(tmp_path, monkeypatch):
-    import openride.workout as wmod
+    import simbici.workout as wmod
     monkeypatch.setattr(wmod, "zwift_workout_dirs", lambda: [])
     folder = tmp_path / "zwift"
     folder.mkdir()

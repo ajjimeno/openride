@@ -3,14 +3,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from openride import account, server
+from simbici import account, server
 from test_accounts import run
 from test_accounts_apps import CB, STATE, bearer, connect_url, connected
 
 
 async def grant(e):
     csrf = await e.csrf(connect_url())
-    r = await e.c.post("/connect/openride", data={"csrf": csrf, "redirect_uri": CB, "state": STATE,
+    r = await e.c.post("/connect/simbici", data={"csrf": csrf, "redirect_uri": CB, "state": STATE,
                                                   "decision": "allow", "profile_sync": "yes"}, allow_redirects=False)
     return parse_qs(urlsplit(r.headers["Location"]).query)["code"][0]
 
@@ -51,7 +51,7 @@ def test_profile_requires_distinct_revocable_grant(tmp_path):
 
 
 def test_profile_round_trip(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "local"))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "local"))
 
     async def test(e):
         await e.register()
@@ -101,7 +101,7 @@ def test_profile_round_trip(tmp_path, monkeypatch):
 
 
 def test_names_fit_the_road_and_height_is_the_look_body():
-    from openride import profile_sync
+    from simbici import profile_sync
     long = "Alexandra Catalina de la Fuente"               # 31 characters: fine online, too long on the road
     online = profile_sync.remote_values({"display_name": long, "height_cm": 166})
     assert online["display_name"] == long[:24].strip() and len(online["display_name"]) <= profile_sync.ROAD_NAME

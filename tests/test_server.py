@@ -13,12 +13,13 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride.session import RideSession
+from simbici import names
+import simbici.server as server
+from simbici.session import RideSession
 
 ROOT = Path(__file__).parent.parent
 SAMPLES = sorted((ROOT / "samples").glob("*.gpx"))
-WORKOUTS = sorted((ROOT / "openride" / "workouts").glob("*.zwo"))
+WORKOUTS = sorted((ROOT / "simbici" / "workouts").glob("*.zwo"))
 
 
 class FakeDem:
@@ -33,7 +34,7 @@ class FakeDem:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     monkeypatch.setattr(server, "DemSampler", FakeDem)
     return tmp_path
 
@@ -160,7 +161,7 @@ def test_settings_roundtrip(env):
 # ----------------------------------------------------------- full ride ---
 
 def test_end_without_a_session_still_answers(env):
-    # e.g. openride restarted mid-ride: the page's End ride must get an answer to leave its HUD
+    # e.g. simbici restarted mid-ride: the page's End ride must get an answer to leave its HUD
     async def go():
         c = await client(sim=True)
         try:
@@ -177,7 +178,7 @@ def test_end_without_a_session_still_answers(env):
 
 
 def test_full_ride_over_websocket_with_workout(env, monkeypatch):
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)   # run the 4 Hz loop faster
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)   # run the 4 Hz loop faster
 
     async def go():
         c = await client(sim=True)
@@ -233,7 +234,7 @@ def test_full_ride_over_websocket_with_workout(env, monkeypatch):
 
 
 def test_out_and_back_ride_over_websocket(env, monkeypatch):
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
 
     async def go():
         c = await client(sim=True)
@@ -257,7 +258,7 @@ def test_out_and_back_ride_over_websocket(env, monkeypatch):
 
 
 def test_cli_deletes_activities(env, capsys):
-    from openride.cli import main
+    from simbici.cli import main
     d = env / "activities"
     d.mkdir(exist_ok=True)
     (d / "20261201-101010.json").write_text(json.dumps({"summary": {
@@ -271,7 +272,7 @@ def test_cli_deletes_activities(env, capsys):
 
 def test_race_a_ghost_over_websocket(env, monkeypatch):
     """Ride once, then race that ride: /api/ghosts offers it and state messages carry the gap."""
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
 
     async def ride(ws, route_id, ghost_id=None, ticks=40):
         await ws.send_json({"cmd": "start_route", "route_id": route_id, "ghost_id": ghost_id})
@@ -317,7 +318,7 @@ def test_race_a_ghost_over_websocket(env, monkeypatch):
 
 
 def test_routes_carry_climbs_and_rides_report_them(env, monkeypatch):
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
 
     async def go():
         c = await client(sim=True)
@@ -388,25 +389,25 @@ def test_network_mode_needs_the_pin(env, monkeypatch):
 
 # ----------------------------------------------------------- group ride ---
 
-def test_group_ride_between_two_openrides(env, monkeypatch, tmp_path):
+def test_group_ride_between_two_simbicis(env, monkeypatch, tmp_path):
     """A host (serve --lan) and a rider who joins it: the joiner copies the host's route,
     and on that route each sees the other on the road."""
-    from openride import group as groups
+    from simbici import group as groups
 
     # calls carrying the group code come from "another computer"; the test's own calls are local
-    monkeypatch.setattr(server, "_is_local", lambda r: r.headers.get(groups.CODE_HEADER) is None)
+    monkeypatch.setattr(server, "_is_local", lambda r: names.first(r.headers, groups.CODE_HEADER) is None)
     monkeypatch.setattr(server, "_failed", {})
     real_sleep = asyncio.sleep
     monkeypatch.setattr(server.asyncio, "sleep", lambda s: real_sleep(min(s, 0.05)) if s >= 1 else real_sleep(s))
 
     async def go():
-        monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "host"))
+        monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "host"))
         host = await client(sim=True)
-        monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "joiner"))
+        monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "joiner"))
         joiner = await client(sim=True)
         try:
             hc, jc = host.server.app[server.CORE], joiner.server.app[server.CORE]
-            monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "host"))
+            monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "host"))
             server.ensure_pin(hc.settings)
             hc.lan, hc.port = True, host.port
             hc.settings.rider_name = "Host"
@@ -414,7 +415,7 @@ def test_group_ride_between_two_openrides(env, monkeypatch, tmp_path):
             assert (await joiner.get(f"/api/routes/{rid}")).status == 404
 
             # a wrong code is refused, and the group code opens nothing but the group ride
-            monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "joiner"))
+            monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "joiner"))
             base = f"127.0.0.1:{host.port}"
             async with aiohttp.ClientSession(headers={groups.CODE_HEADER: hc.settings.group_code}) as http:
                 assert (await http.get(f"http://{base}/api/settings")).status == 403
@@ -481,7 +482,7 @@ def test_group_ride_between_two_openrides(env, monkeypatch, tmp_path):
 
 
 def test_group_rider_state_is_sanitised():
-    from openride.group import clean, host_url
+    from simbici.group import clean, host_url
     assert clean({"id": "../x"}) is None
     r = clean({"id": "abc", "name": "x" * 99, "distance": "nan", "speed_kmh": 1e9, "state": "hacked",
                "route_id": "<script>"})
@@ -496,7 +497,7 @@ def test_group_rider_state_is_sanitised():
 
 
 def test_shared_routes_are_validated():
-    from openride.group import clean_route, new_room_code, room_key
+    from simbici.group import clean_route, new_room_code, room_key
     good = {"id": "abc123", "name": "Climb", "distance_m": 10, "ascent_m": 1, "loop": False,
             "points": [[1, 2, 3, 0], [1.0001, 2, 4, 10]], "ele_dem": None, "climbs": [1], "evil": "x"}
     r = clean_route(good)
@@ -515,7 +516,7 @@ def test_group_ride_over_a_relay(env, monkeypatch, tmp_path):
     """One rider starts an online ride on a relay; another joins with the relay's address and
     the room code, copies the route through the relay, and they see each other on the road.
     A wrong code finds an empty room, never somebody else's ride."""
-    from openride import group as groups
+    from simbici import group as groups
     real_sleep = asyncio.sleep
     monkeypatch.setattr(server.asyncio, "sleep", lambda s: real_sleep(min(s, 0.05)) if s >= 1 else real_sleep(s))
 
@@ -531,13 +532,13 @@ def test_group_ride_over_a_relay(env, monkeypatch, tmp_path):
         rs = TestServer(relay.app())
         await rs.start_server()
         relay_addr = f"http://127.0.0.1:{rs.port}"
-        monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "a"))
+        monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "a"))
         a = await client(sim=True)
-        monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "b"))
+        monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "b"))
         b = await client(sim=True)
         try:
             ac, bc = a.server.app[server.CORE], b.server.app[server.CORE]
-            monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "a"))
+            monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "a"))
             rid = (await (await upload(a, "/api/routes", SAMPLES[0])).json())["id"]
             info = await (await a.post("/api/group/online", json={"relay": relay_addr, "name": "Ann"})).json()
             code = info["joined"]["online_code"]
@@ -547,7 +548,7 @@ def test_group_ride_over_a_relay(env, monkeypatch, tmp_path):
             await aws.send_json({"cmd": "start_route", "route_id": rid})
             await wait(lambda: ac.session is not None, "A never started")
 
-            monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "b"))
+            monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "b"))
             # a wrong code: an empty room of its own
             r = await b.post("/api/group/join", json={"host": relay_addr, "code": "ZZZZZ-ZZZZZ", "name": "Ben"})
             await wait(lambda: bc.link.status == "connected", "wrong room never connected")
@@ -588,7 +589,7 @@ def test_group_ride_over_a_relay(env, monkeypatch, tmp_path):
 
 def test_route_scenery_endpoint_and_gravel(env, monkeypatch):
     """Scenery is downloaded once, cached, and gravel on the route slows the ride down."""
-    from openride import osm
+    from simbici import osm
     calls = []
 
     def fake_overpass(q, urls=None):
@@ -607,7 +608,7 @@ def test_route_scenery_endpoint_and_gravel(env, monkeypatch):
             assert (await c.get("/api/routes/ffffff/scenery")).status == 404
 
             # mark the whole route as gravel in the cache: a new ride rolls slower
-            from openride import config
+            from simbici import config
             p = osm.cache_path(config.cache_dir(), rid)
             data = json.loads(p.read_text(encoding="utf-8"))
             data["surface"] = [[0, 1e6, "gravel"]]

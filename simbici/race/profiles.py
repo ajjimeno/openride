@@ -1,6 +1,6 @@
 """Rider profiles: who is racing (name, weight, FTP, category, kit), from one pluggable store.
 
-Every part of openride that needs to know about a rider (the race server signing riders up,
+Every part of simbici that needs to know about a rider (the race server signing riders up,
 bots taken from a club's roster, the local rider's own entry) reads it through a
 ``ProfileStore``. The store shipped here keeps profiles in a JSON file; a database-backed
 store is plugged in with ``load_store("python:package.module:factory")`` and nothing else
@@ -134,7 +134,7 @@ def clean_profile(d: Any) -> Optional[RiderProfile]:
 
 
 def profile_from_settings(settings: Any, profile_id: str) -> RiderProfile:
-    """The local rider as a profile, from openride's Settings (rider_name, rider_weight_kg,
+    """The local rider as a profile, from simbici's Settings (rider_name, rider_weight_kg,
     ftp_w, bike_weight_kg). Used when the store has no profile for ``profile_id``."""
     return RiderProfile.from_dict({
         "id": profile_id, "name": (getattr(settings, "rider_name", "") or "").strip() or "Rider",
@@ -282,7 +282,7 @@ def load_store(spec: str = "json", home: Optional[Path] = None) -> ProfileStore:
     - ``"python:package.module:factory"``: ``factory(home=<home>)`` from an importable module,
       returning any object with the ProfileStore methods (a database-backed store)
 
-    ``home`` defaults to openride's data folder (OPENRIDE_HOME, ~/.openride)."""
+    ``home`` defaults to simbici's data folder (SIMBICI_HOME, ~/.simbici)."""
     if home is None:
         from .. import config
         home = config.home()

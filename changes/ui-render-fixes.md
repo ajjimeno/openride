@@ -11,7 +11,7 @@ type: fixed
 - The Rider tab refuses empty or impossible numbers (such as a weight of 0) with a message, and shows the server's reason when a save is refused.
 - After riding today's plan workout, the next ride is the one the menu shows, not the plan workout again.
 - Keys pressed in a dialog or form field during a ride no longer shift gears, pause or skip.
-- End ride and the HUD no longer hang when openride was restarted mid-ride or could not end the ride.
+- End ride and the HUD no longer hang when simbici was restarted mid-ride or could not end the ride.
 - Editing an event whose route is not on this computer keeps the event's route.
 - Importing several files where one fails (for example one over 25 MB) shows that file's error and imports the rest.
 - Clicking a route deleted from another device says it no longer exists instead of leaving Ride unresponsive.

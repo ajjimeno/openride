@@ -6,7 +6,7 @@ closed, and when the stick is unplugged keeps retrying until it is back, then re
 channel. Each paired device searches for its own device number for ever, so a sensor that
 drops out (out of range, asleep) is picked up again as soon as it transmits.
 
-The device classes fill the same roles as the Bluetooth ones (openride.ble.devices):
+The device classes fill the same roles as the Bluetooth ones (simbici.ble.devices):
   trainer - FE-C smart trainer (power, cadence, speed; grade / ERG / user config control)
             or a power meter used read-only
   power   - Bicycle Power meter (power; cadence from page 16 or crank torque)
@@ -26,7 +26,7 @@ from . import profiles as A
 from .node import (EVENT_CHANNEL_CLOSED, EVENT_RX_FAIL_GO_TO_SEARCH, EVENT_RX_SEARCH_TIMEOUT,
                    AntError, AntNode, AntNoStick, AntUnavailable, openant_status)
 
-log = logging.getLogger("openride.ant")
+log = logging.getLogger("simbici.ant")
 
 SIGNAL_LOST_S = 5.0     # no message for this long: the device is out of range (still searched for)
 
@@ -195,7 +195,7 @@ class AntStick:
                     if self.node is None and not await self._open():
                         for u in self.users:
                             u.stick_error(self.message)
-                        # no library: retrying won't help until openride restarts
+                        # no library: retrying won't help until simbici restarts
                         await self._sleep(60.0 if self.state == "unavailable" else self.RETRY_S)
                         continue
                     for u in list(self.users):
@@ -547,7 +547,7 @@ class AntFecTrainer(AntDevice):
         return await self.stick.send(self.channel, payload)
 
     async def set_grade(self, grade: float, crr: float, cw: float) -> None:
-        # openride's cw is the force per v^2 (0.5 rho CdA); FE-C's coefficient is rho CdA
+        # simbici's cw is the force per v^2 (0.5 rho CdA); FE-C's coefficient is rho CdA
         wrc = round(min(1.86, max(0.0, 2.0 * cw)), 2)
         if wrc != self._wrc and await self._send(A.fec_wind_resistance(wrc)):
             self._wrc = wrc

@@ -25,14 +25,14 @@ from urllib.parse import urlencode
 
 import aiohttp
 
-from . import __version__, config
+from . import __version__, config, names
 from .i18n import CodedError
 
 STRAVA_AUTH = "https://www.strava.com/oauth/authorize"
 STRAVA_API = "https://www.strava.com"
 INTERVALS_API = "https://intervals.icu"
 # intervals.icu sits behind Cloudflare, which challenges bare script user agents
-USER_AGENT = f"Mozilla/5.0 (compatible; openride/{__version__})"
+USER_AGENT = f"Mozilla/5.0 (compatible; simbici/{__version__})"
 TIMEOUT = aiohttp.ClientTimeout(total=60)
 
 
@@ -195,7 +195,7 @@ async def upload_intervals(api_key: str, tcx: bytes, name: str, description: str
 # -------------------------------------------------------------- activities --
 def describe(summary: dict) -> tuple[str, str]:
     """Name and description for an uploaded ride."""
-    name = summary.get("route_name") or "openride ride"
+    name = summary.get("route_name") or "simbici ride"
     if summary.get("workout"):
         name = f"{summary['workout']} on {name}"
     lines = []
@@ -205,7 +205,7 @@ def describe(summary: dict) -> tuple[str, str]:
         t = f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
         pr = " 🏆 PR" if c.get("pr") and c.get("pb_s") is not None else ""
         lines.append(f"{c['name']} ({c['category']}, {c['length_m'] / 1000:.1f} km @ {c['avg_grade']}%): {t}, {c['avg_power']} W{pr}")
-    lines.append("Ridden indoors with openride")
+    lines.append("Ridden indoors with simbici")
     return name, "\n".join(lines)
 
 
@@ -221,7 +221,7 @@ async def upload_activity(settings: config.Settings, activity_id: str, service: 
         raise UploadError("unknown ride", "upload_unknown_ride")
     s = doc["summary"]
     name, desc = describe(s)
-    ext = f"openride-{activity_id}"
+    ext = f"{names.LEGACY_NAME}-{activity_id}"    # the services' duplicate check: same id as before the rename
     if service == "strava":
         res = await upload_strava(settings, tcx, name, desc, ext)
     elif service == "intervals":

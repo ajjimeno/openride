@@ -31,11 +31,11 @@ from typing import Callable
 from .geo import haversine
 from .i18n import CodedError
 
-log = logging.getLogger("openride.routing")
+log = logging.getLogger("simbici.routing")
 
 DEFAULT_URL = "https://brouter.de/brouter"
 DEFAULT_PROFILE = "fastbike"
-USER_AGENT = "openride/0.1 (source-available indoor cycling; route builder)"
+USER_AGENT = "simbici/0.1 (source-available indoor cycling; route builder)"
 MIN_INTERVAL_S = 1.0        # at most one request a second to the public service
 BUSY_RETRY_S = 3.0          # a busy BRouter server is asked once more after this
 TIMEOUT_S = 30
@@ -103,7 +103,7 @@ def parse_answer(body: dict, osrm: bool) -> list[LatLon]:
             coords = body["features"][0]["geometry"]["coordinates"]
         pts = [(float(c[1]), float(c[0])) for c in coords]
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
-        raise RoutingError("the routing service sent an answer openride doesn't understand", "routing_bad_answer") from None
+        raise RoutingError("the routing service sent an answer simbici doesn't understand", "routing_bad_answer") from None
     if len(pts) < 2:
         raise RoutingError("no route between those points", "routing_no_route")
     return pts
@@ -180,7 +180,7 @@ class Router:
         try:
             body = json.loads(data)
         except ValueError:
-            raise RoutingError("the routing service sent an answer openride doesn't understand", "routing_bad_answer") from None
+            raise RoutingError("the routing service sent an answer simbici doesn't understand", "routing_bad_answer") from None
         pts = parse_answer(body, osrm)
         # the road's ends are where the clicks snapped to: join them to the clicks exactly
         if haversine(*a, *pts[0]) > 0.5:
@@ -214,5 +214,5 @@ def track_gpx(points, name: str = "") -> str:
     from xml.sax.saxutils import escape
     pts = "".join(f'<trkpt lat="{float(p[0]):.7f}" lon="{float(p[1]):.7f}"/>' for p in points)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<gpx version="1.1" creator="openride" xmlns="http://www.topografix.com/GPX/1/1">'
+            '<gpx version="1.1" creator="simbici" xmlns="http://www.topografix.com/GPX/1/1">'
             f"<trk><name>{escape(name)}</name><trkseg>{pts}</trkseg></trk></gpx>")

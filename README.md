@@ -1,4 +1,4 @@
-# openride
+# simbici
 
 Source-available indoor cycling (free for non-commercial use) on **any real-world route**. Import a GPX file and ride it in 3D.
 The terrain comes from real elevation data, with satellite imagery on top. Your smart trainer
@@ -40,7 +40,7 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   [Goals & achievements](#goals--achievements)
 - [Your data](#your-data):
   [Strava and intervals.icu](#strava-and-intervalsicu) · [Backup & restore](#backup--restore) ·
-  [Where things are stored](#where-things-are-stored) · [Command line](#command-line)
+  [Where things are stored](#where-things-are-stored) · [Renamed from openride](#renamed-from-openride) · [Command line](#command-line)
 - [Map data and terms](#map-data-and-terms) · [License](#license)
 - More in [`docs/`](docs): [troubleshooting](docs/troubleshooting.md),
   [running a race server or relay](docs/race-server.md),
@@ -88,8 +88,8 @@ the launcher scripts create a private virtual environment and install the depend
 (`bleak`, `aiohttp`, `pillow`).
 
 ```bash
-git clone https://github.com/ajjimeno/openride.git
-cd openride
+git clone https://github.com/ajjimeno/simbici.git
+cd simbici
 ```
 
 If something doesn't connect, see [docs/troubleshooting.md](docs/troubleshooting.md).
@@ -99,18 +99,18 @@ If something doesn't connect, see [docs/troubleshooting.md](docs/troubleshooting
 1. Install Python from <https://www.python.org/downloads/windows/> and tick
    **"Add python.exe to PATH"** in the installer.
 2. Make sure Bluetooth is on (Settings → Bluetooth & devices). **Don't pair** the trainer or HR
-   strap in Windows settings: openride connects to them directly.
+   strap in Windows settings: simbici connects to them directly.
 3. Double-click **`run-windows.bat`**, or from PowerShell:
 
    ```powershell
    py -m venv .venv
    .venv\Scripts\pip install -e .
-   .venv\Scripts\openride
+   .venv\Scripts\simbici
    ```
 
 Your browser opens at <http://127.0.0.1:8765/>.
 
-> **WSL users:** WSL2 can't see the PC's Bluetooth adapter. Run openride with Windows Python as
+> **WSL users:** WSL2 can't see the PC's Bluetooth adapter. Run simbici with Windows Python as
 > above, not inside WSL. You can also attach the adapter to WSL with
 > [usbipd-win](https://github.com/dorssel/usbipd-win), but that's fiddly.
 
@@ -125,7 +125,7 @@ Your browser opens at <http://127.0.0.1:8765/>.
    ./run.sh
    ```
 
-   or manually: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/openride`
+   or manually: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/simbici`
 3. The first time it scans, macOS asks to let **Terminal** (or iTerm/VS Code) use Bluetooth.
    Allow it under System Settings → Privacy & Security → Bluetooth. On macOS, devices have UUIDs
    instead of MAC addresses; that's normal.
@@ -170,7 +170,7 @@ your virtual gear; the *easier / harder* buttons change its effort. How it rides
    California Alps passes around Markleeville (Monitor ×2, Ebbetts ×2, Carson) and nine San
    Francisco Bay Area climbs (Mt Diablo ×2, Mt Hamilton, Mt Tamalpais, Old La Honda, Kings
    Mountain, Tunitas Creek, Montebello, Mt Umunhum), one GPX per climb:
-   `openride route add samples/*.gpx`.
+   `simbici route add samples/*.gpx`.
 4. Optionally pick a **workout**, then press **Ride**. Start pedalling and the ride starts by itself.
 
 The **ride screen** is what is drawn over the 3D view while you ride: the top bar with your
@@ -209,7 +209,7 @@ nothing is lost if the computer crashes.
   interval change.
 - **Climb milestones** (on by default): ticks on the climb panel's bar and a badge every
   10 % with how far is left.
-- **Screen stays on** (on by default) from the start of a ride to its end, and openride asks
+- **Screen stays on** (on by default) from the start of a ride to its end, and simbici asks
   the computer not to sleep.
 - **Ride sounds**: wind that grows with speed, tyre hum, the freewheel buzzing when you coast,
   a soft brake hiss when braking for a bend, a click on every gear change. All synthesised in the browser; `M` or the Sound button mutes.
@@ -236,9 +236,9 @@ All of them are set in the **Rider** tab; the details are in
 - **Chrome and Edge** draw the 3D world fastest, and Chrome is the browser the automated tests use.
 - **Firefox** works, usually a little slower in 3D.
 - **Safari** needs version 16.4 or later (2023): older versions can't load the terrain.
-- **Tablets** on your network (`openride serve --lan`): Amazon Fire tablets get the light *tablet*
+- **Tablets** on your network (`simbici serve --lan`): Amazon Fire tablets get the light *tablet*
   graphics preset automatically; iPads and Android tablets work in their usual browser.
-- No Web Bluetooth is needed: openride's Python side talks to the trainer and sensors, so the
+- No Web Bluetooth is needed: simbici's Python side talks to the trainer and sensors, so the
   browser only draws the ride.
 
 These requirements are estimates for typical hardware. The renderer was tested with Chrome's
@@ -249,7 +249,7 @@ software (CPU) renderer, which is far slower than any real GPU. If the frame rat
 
 Bluetooth LE; ANT+ too with a USB stick, see [ANT+](#ant).
 
-- **Smart trainer with FTMS**, so openride can control resistance: Zwift Hub / Hub One, Wahoo KICKR
+- **Smart trainer with FTMS**, so simbici can control resistance: Zwift Hub / Hub One, Wahoo KICKR
   family (recent firmware), Tacx Neo / Flux / Flow Smart, Elite Suito / Direto / Justo, Saris H3,
   JetBlack, Van Rysel D500, Magene, ThinkRider, and most trainers sold since ~2020. Check that
   the spec sheet says "Bluetooth FTMS". A trainer with only ANT+ FE-C works through an
@@ -276,7 +276,7 @@ simply says so. To use ANT+ devices you need a **USB ANT+ stick** (Garmin USB-m 
 CYCPLUS, Anself, any stick with USB id `0fcf:1008` or `0fcf:1009`) and the `ant` extra:
 
 ```sh
-pip install "openride[ant]"          # or, in a checkout: .venv/bin/pip install -e ".[ant]"
+pip install "simbici[ant]"          # or, in a checkout: .venv/bin/pip install -e ".[ant]"
 ```
 
 FE-C smart trainers, power meters, heart-rate straps and speed / cadence sensors work, mixed
@@ -287,12 +287,12 @@ pairing by number and the power source are in [docs/hardware.md](docs/hardware.m
 
 ### Zwift hardware and virtual gears
 
-- **Zwift Hub (Classic / One)** speaks standard FTMS, so openride gets power and cadence and sets
+- **Zwift Hub (Classic / One)** speaks standard FTMS, so simbici gets power and cadence and sets
   the resistance. Update its firmware in the Zwift Companion app first.
-- **Zwift Cog / Zwift Hub One** with no derailleur: use openride's **virtual gears**
+- **Zwift Cog / Zwift Hub One** with no derailleur: use simbici's **virtual gears**
   (`+`/`−` keys, or the Zwift Ride / Play / Click shifters).
 
-openride has 24 virtual gears with Zwift's ratios (gear 1 = 0.75, like 34×45, up to gear 24 = 5.49),
+simbici has 24 virtual gears with Zwift's ratios (gear 1 = 0.75, like 34×45, up to gear 24 = 5.49),
 shifted with `+`/`−` (or `↑`/`↓`) or the Zwift Ride / Play / Click shifters. **Set your real
 gear**: leave the chain in one real gear and enter it under **Rider → Real gear for virtual
 shifting** (default 36×15); if it is wrong, every virtual gear feels off by the same factor.
@@ -303,19 +303,19 @@ Why it matters and how a gear feels on the trainer are in
 
 The buttons on the **Zwift Ride** hoods, a **Zwift Play** pair or a **Zwift Click** control
 the ride. Pair them in **Devices → Scan → Use as controller**. A Zwift Play has two pads, so
-pair both: openride has two controller slots. The shifters change the virtual gear, **A**
+pair both: simbici has two controller slots. The shifters change the virtual gear, **A**
 starts and pauses, **B** turns ERG on and off; the full button map, remapping buttons and
-`openride controller` for testing are in [docs/hardware.md](docs/hardware.md#handlebar-controllers).
+`simbici controller` for testing are in [docs/hardware.md](docs/hardware.md#handlebar-controllers).
 Zwift locks the **Zwift Ride V2** (firmware 1.3 and later) and the **Zwift Click v2** to its
-own app, and openride can't unlock them.
+own app, and simbici can't unlock them.
 
 ### A tablet as the screen (Amazon Fire, iPad, Android)
 
-Bluetooth stays on the computer (or a Raspberry Pi) that runs openride; the tablet just shows
+Bluetooth stays on the computer (or a Raspberry Pi) that runs simbici; the tablet just shows
 the ride. Start it with
 
 ```
-openride serve --lan
+simbici serve --lan
 ```
 
 It prints the address to open on the tablet and a 6-digit PIN. The tablet asks for the PIN once;
@@ -399,8 +399,8 @@ length and estimated TSS. Make your own in the **workout editor**, or import any
 ERG on/off `E`.
 
 - **Your Zwift custom workouts**: Workouts → *Import from my Zwift folder* (it looks in
-  `Documents/Zwift/Workouts`), or `openride workout import-zwift [FOLDER]`.
-- **Any workout file**: drag and drop it into the app, or `openride workout add file.zwo`.
+  `Documents/Zwift/Workouts`), or `simbici workout import-zwift [FOLDER]`.
+- **Any workout file**: drag and drop it into the app, or `simbici workout add file.zwo`.
 - **Workout editor**: Workouts → **New workout**, or **Edit** / **Duplicate** on a workout card.
   Blocks (warm-up, steady, ramp, intervals, free ride, max effort) with a duration and a target
   in % FTP; the chart, time and TSS update as you type. **Save** and it is ready to ride, or
@@ -410,7 +410,7 @@ ERG on/off `E`.
 
 In ERG the trainer holds the watts whatever your cadence, so it brakes harder as your legs slow
 down: at 40 rpm a 250 W target takes twice the torque it does at 80 rpm, the legs slow further and
-you grind to a halt (the "spiral of death"; some trainers also drop out of ERG then). openride
+you grind to a halt (the "spiral of death"; some trainers also drop out of ERG then). simbici
 watches the cadence and eases the target before that happens (Settings, the *ERG* fields next to
 the trainer ones), then ramps it back once you spin up.
 
@@ -445,7 +445,7 @@ Everything about the track, the bike, the trainer and each event is in
 **Race your ghost**: pick an earlier ride on the same route (your best time is preselected)
 and it rides beside you as a translucent cyclist. The ride screen shows the gap in seconds
 (+0:12 behind, −0:05 ahead) and how far ahead or behind the ghost is. From the terminal:
-`openride ride ROUTE --ghost best`.
+`simbici ride ROUTE --ghost best`.
 
 **Pacers** are optional and off by default: press **Pacers** beside *Ride* to add up to three, or **Pacer**
 (`P`) during a ride. Each one is a rider on the road beside you holding a target for you to
@@ -465,7 +465,7 @@ The **Road / Track** switch at the top of *Your look* shows your track look, whi
 separately: a one-piece skinsuit in your jersey's colours and design, track helmets and
 overshoes, with the helmet and wheels chosen per kind of event (timed or bunch).
 
-You can also ride your own rigged 3D model (`~/.openride/models/rider.glb`). Every option, and
+You can also ride your own rigged 3D model (`~/.simbici/models/rider.glb`). Every option, and
 what the model needs, are in [docs/riding.md](docs/riding.md#your-look).
 
 ![Your look: the editor with its turning preview](docs/readme/look.jpg)
@@ -479,13 +479,13 @@ position beside the 3D view, or full screen. Rider tab → *Street-level photos*
   <https://www.mapillary.com/dashboard/developers> and paste the **client token**.
 - **Google Street View**: needs a Google Cloud API key with the *Maps JavaScript API* enabled.
   It uses Google's official viewer, so it follows Google's terms. Google bills Street View loads
-  beyond the free monthly quota; openride only refreshes every ~30 m to keep usage low.
+  beyond the free monthly quota; simbici only refreshes every ~30 m to keep usage low.
 
 Coverage on remote mountain roads varies. The panel says when there's no imagery nearby.
 
 ### Languages
 
-openride speaks **English** and **Spanish** (Español). It follows your browser's language; pick
+simbici speaks **English** and **Spanish** (Español). It follows your browser's language; pick
 another one in **Rider → Language** (Automatic, English, Español), and the app switches at once,
 without reloading. Numbers and dates follow the language too (a decimal comma in Spanish). The
 phone companion follows the phone's language, and the accounts site and race server pages follow
@@ -501,10 +501,10 @@ Adding a language, or keeping translations complete when you change the app, is 
 
 ### Group rides on your network
 
-Ride the same road with friends in the same house or office. Each rider runs openride on their
+Ride the same road with friends in the same house or office. Each rider runs simbici on their
 own computer, with their own trainer.
 
-1. The host starts `openride serve --lan`. It prints an address and a 4-digit **group code**;
+1. The host starts `simbici serve --lan`. It prints an address and a 4-digit **group code**;
    the **Group ride** tab shows them too.
 2. Everyone else opens the **Group ride** tab, sets the name others will see, enters the host's
    address and code, and presses **Join**.
@@ -522,7 +522,7 @@ connection (that needs the PIN, which is for your own tablet).
 ### Group rides over the internet
 
 For friends in different places the riders meet on a **relay**: a small server that passes the
-positions (and the route being ridden) between them. openride doesn't run a public relay;
+positions (and the route being ridden) between them. simbici doesn't run a public relay;
 anyone can run one (see [docs/race-server.md](docs/race-server.md#running-a-relay)) and share its address.
 
 1. One rider opens the **Group ride** tab, enters the relay's address under *Ride over the
@@ -543,7 +543,7 @@ ride with the same physics as you, draft, attack on climbs and sprint for the li
 leaderboard per category, every competitor drawn on the road (about 100 riders stay
 smooth), follow any rider with the camera, or just watch. Results with points and mountains
 classifications. On your own computer with bots, or with other riders on a shared
-**race server** (`openride race-server`).
+**race server** (`simbici race-server`).
 
 The **Events** tab is a calendar of races: *Live*, *Upcoming* and *Finished*.
 
@@ -567,10 +567,10 @@ camera (*Back to me* or `Esc` to return). The elevation profile and the map show
 when the results are final.
 
 **Racing bots on your own computer.** Nothing to set up: with no race server configured,
-openride runs one inside the app. Create an event a few minutes ahead with some bots per
-category, sign up, and ride. Everything stays on this computer (`~/.openride/race/`).
+simbici runs one inside the app. Create an event a few minutes ahead with some bots per
+category, sign up, and ride. Everything stays on this computer (`~/.simbici/race/`).
 
-**Racing other people.** Everyone points openride at the same race server: Events → *Race
+**Racing other people.** Everyone points simbici at the same race server: Events → *Race
 server…* → its address. Anyone can create a **private ride** there, joined with its invite
 code (Events → *Invite code* → *Join ride*). Riders' names, categories, W/kg, kit colours and
 race positions are public on the server; weights and FTPs are not. Running a race server, its
@@ -589,7 +589,7 @@ trainer or sensors. Open *Events*, pick the race and press *Watch*.
 - After the finish, *Results* shows the overall, category, points, mountains and
   timing-point classifications.
 
-To watch a race on a shared race server, point openride at the same server first (Events →
+To watch a race on a shared race server, point simbici at the same server first (Events →
 *Race server…*). A race server takes up to 2,000 spectators per race, and riders who
 signed up always get in.
 
@@ -602,14 +602,14 @@ is saved with your place, updated when the results are final.
 
 ### Online accounts (in development)
 
-`openride accounts` is the start of a hosted service where riders keep a profile. So far a
+`simbici accounts` is the start of a hosted service where riders keep a profile. So far a
 rider can sign up with a name, an email address and a password, confirm the address through
 a link sent by email, log in and out (on one device or all of them), change the password,
 and reset a forgotten one by email. They can also sign in with Google or Microsoft, turn on
 two-step login with an authenticator app, and see their devices and recent activity on a
 security page. Online accounts are optional. Subscriptions are still planned.
 
-- **Connect openride**: save the accounts address under *Settings → openride accounts address*
+- **Connect simbici**: save the accounts address under *Settings → simbici accounts address*
   and choose *Sign in*; the accounts site opens to approve this computer.
 - **Rider profile** and **sync** (manual and optional): edit your profile on the accounts
   site, then *Compare profiles* and keep the online or the local values, field by field.
@@ -651,7 +651,7 @@ that forgives one missed week a month, and 52 achievements, some of which unlock
 **Ride history**: power, target, HR, cadence, speed and elevation every second. Per-interval
 results (target vs. actual, % compliance, HR, cadence), NP / IF / TSS, charts. **TCX export with
 one lap per interval.** Delete rides one at a time or several at once, in the app or with
-`openride activities rm ID...`.
+`simbici activities rm ID...`.
 
 ### Strava and intervals.icu
 
@@ -664,29 +664,29 @@ in the description.
   at [strava.com/settings/api](https://www.strava.com/settings/api). Any name and website will do;
   set *Authorization Callback Domain* to `localhost`. Paste its client ID and secret into the
   Rider tab, save, then press **Connect Strava** and approve. The sign-in is stored in
-  `strava_token.json` in openride's folder and refreshed automatically.
-- From the terminal: `openride upload ACTIVITY_ID [--to strava|intervals]`.
+  `strava_token.json` in simbici's folder and refreshed automatically.
+- From the terminal: `simbici upload ACTIVITY_ID [--to strava|intervals]`.
 
 ### Backup & restore
 
 Rider tab → *Backup & restore* → **Download backup** saves one `.zip` with your settings,
 rides, routes, workouts, training plan and FTP history, goals & achievements, rider profiles,
-your look and your own rider model. It holds a `manifest.json` (format version, openride
+your look and your own rider model. It holds a `manifest.json` (format version, simbici
 version, date, and every file with its size and SHA-256). Map tiles, terrain, OpenStreetMap
-and routing caches are left out (openride downloads them again), and so is the training index
+and routing caches are left out (simbici downloads them again), and so is the training index
 (rebuilt from the rides).
 
 **API keys and tokens are left out** unless you tick *Include API keys and tokens*; anyone
 with such a file can use them, so keep it private. To restore, choose the `.zip` under
-*Restore*: openride checks it and shows what it holds, then **Merge** adds what is new and
+*Restore*: simbici checks it and shows what it holds, then **Merge** adds what is new and
 **Replace** moves your current data aside first (nothing is deleted). **Automatic backups**
 (off by default) make one a week into a folder you choose. What is in a backup, how merging
 works and the command line are in [docs/backup.md](docs/backup.md).
 
 ### Where things are stored
 
-Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set the
-`OPENRIDE_HOME` environment variable to move it.
+Everything lives in `~/.simbici` (`%USERPROFILE%\.simbici` on Windows). Set the
+`SIMBICI_HOME` environment variable to move it (see *Renamed from openride* for the old name).
 
 | Path | What |
 | --- | --- |
@@ -702,40 +702,56 @@ Everything lives in `~/.openride` (`%USERPROFILE%\.openride` on Windows). Set th
 | `training/` | the ride index cache (training & progress, goals & achievements) and your FTP history (`ftp.json`) |
 | `plan.json` | your training plan and how it has adapted |
 | `motivation.json` | goals & achievements: your goals, the achievements you earned (date and ride) and the goal streak |
-| `account.json` | your openride accounts app token, if you signed in (Settings) |
+| `account.json` | your simbici accounts app token, if you signed in (Settings) |
 | `companion.json` | phone companion: on / off, its port, paired phones (token hashes only) |
-| `race-server/` | `openride race-server`'s data (events, results, routes) |
+| `race-server/` | `simbici race-server`'s data (events, results, routes) |
 | `models/` | optional: your own rider model, `rider.glb` (see *Your look*) |
 | `before-restore-<date>/` | your data as it was before a *Replace* restore (see *Backup & restore*) |
 
 `settings.json` holds your API keys, so it is readable by you only. How the local server keeps
 other web sites out is in [docs/security.md](docs/security.md).
 
+### Renamed from openride
+
+simbici used to be called **openride**. An existing install keeps working:
+
+- **Data folder:** at the first start, `~/.openride` is moved to `~/.simbici` (one rename on the
+  same disk) and a link is left at the old path where the system allows one. If both folders
+  exist, `~/.simbici` is used and the old one is left alone (a warning says so); if the move
+  fails, simbici keeps using `~/.openride`. Nothing is deleted.
+- **Environment variables:** every `SIMBICI_X` setting can still be given as `OPENRIDE_X`
+  (`OPENRIDE_HOME`, `OPENRIDE_KEEP_AWAKE`, ...); when both are set, `SIMBICI_X` wins.
+- **Command:** `openride` still starts the app (with a one-line notice), and so does
+  `python -m openride`. Use `simbici`.
+- **Backups:** `openride-backup-*.zip` files restore as before; new ones are `simbici-backup-*.zip`.
+- **Riding with others:** simbici and older openride versions ride, race and relay together.
+- **Browser settings** (quality, sound, language, ...) are copied to their new names.
+
 ### Command line
 
 ```text
-openride                          start the app (same as `openride serve`)
-openride serve [--sim] [--port N] [--host 0.0.0.0] [--no-browser]
-openride scan                     list nearby trainers / power meters / HR straps / controllers
-openride pair trainer ADDRESS     remember a device (roles: trainer, hr, power, controls, controls2)
-openride controller [ADDRESS]     test a Zwift Ride / Play / Click: print every button message
-openride route add FILE.gpx ...   import routes   (route list | route rm ID)
-openride workout list             (workout add FILE.zwo|.erg|.mrc|.fit | rm ID | import-zwift [DIR])
-openride ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID]
+simbici                          start the app (same as `simbici serve`)
+simbici serve [--sim] [--port N] [--host 0.0.0.0] [--no-browser]
+simbici scan                     list nearby trainers / power meters / HR straps / controllers
+simbici pair trainer ADDRESS     remember a device (roles: trainer, hr, power, controls, controls2)
+simbici controller [ADDRESS]     test a Zwift Ride / Play / Click: print every button message
+simbici route add FILE.gpx ...   import routes   (route list | route rm ID)
+simbici workout list             (workout add FILE.zwo|.erg|.mrc|.fit | rm ID | import-zwift [DIR])
+simbici ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID]
                                   ride headless with a live terminal dashboard
-openride activities               list saved rides   (activities rm ID... deletes them)
-openride upload ID... [--to strava|intervals]
-openride backup [PATH] [--include-secrets]
+simbici activities               list saved rides   (activities rm ID... deletes them)
+simbici upload ID... [--to strava|intervals]
+simbici backup [PATH] [--include-secrets]
                                   everything in one .zip (see *Backup & restore*)
-openride restore PATH [--mode merge|replace] [--conflicts newer|both] [--yes]
-openride relay [--port 8766] [--behind-proxy]
+simbici restore PATH [--mode merge|replace] [--conflicts newer|both] [--yes]
+simbici relay [--port 8766] [--behind-proxy]
                                   run a relay for group rides over the internet (on a server)
-openride race-server ...          host competitions for many riders (on a server; admin pages at /admin)
-openride accounts ...             run the online accounts service (on a server; in development)
+simbici race-server ...          host competitions for many riders (on a server; admin pages at /admin)
+simbici accounts ...             run the online accounts service (on a server; in development)
 ```
 
 The servers, with all their options, are described in [docs/race-server.md](docs/race-server.md) and
-[docs/accounts-server.md](docs/accounts-server.md); developing and testing openride in
+[docs/accounts-server.md](docs/accounts-server.md); developing and testing simbici in
 [docs/development.md](docs/development.md).
 
 ## Map data and terms
@@ -770,7 +786,7 @@ The servers, with all their options, are described in [docs/race-server.md](docs
 
 ## License
 
-openride is **source-available** under the [PolyForm Noncommercial License 1.0.0](LICENSE)
+simbici is **source-available** under the [PolyForm Noncommercial License 1.0.0](LICENSE)
 (`PolyForm-Noncommercial-1.0.0`). Copyright (c) 2026 Antonio Jimeno Yepes and Maika Vicente Navarro.
 
 - **Free for non-commercial use:** personal riding, hobby projects, research, teaching, and use by
@@ -784,11 +800,11 @@ openride is **source-available** under the [PolyForm Noncommercial License 1.0.0
 
 Because commercial use is restricted, this is not an OSI "open source" license.
 
-Third-party code keeps its own license: Three.js (vendored in `openride/web/vendor`: the r170 build,
+Third-party code keeps its own license: Three.js (vendored in `simbici/web/vendor`: the r170 build,
 Sky.js, and from the same release's examples `GLTFLoader.js` and `BufferGeometryUtils.js`) is MIT
-licensed; Leaflet 1.9.4 (vendored in `openride/web/vendor/leaflet`, for the route builder's map) is
-BSD-2-Clause licensed; qrcode-generator (`openride/web/vendor/qrcode.js`) is MIT licensed. The optional ANT+
-support (`openride[ant]`) uses openant (MIT) and pyusb (BSD-3-Clause), installed separately, not
+licensed; Leaflet 1.9.4 (vendored in `simbici/web/vendor/leaflet`, for the route builder's map) is
+BSD-2-Clause licensed; qrcode-generator (`simbici/web/vendor/qrcode.js`) is MIT licensed. The optional ANT+
+support (`simbici[ant]`) uses openant (MIT) and pyusb (BSD-3-Clause), installed separately, not
 bundled. Map
 imagery, elevation data and routing services have their own terms of use (see the sections above);
-a commercial license for openride does not cover them.
+a commercial license for simbici does not cover them.

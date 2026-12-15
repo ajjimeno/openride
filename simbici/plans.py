@@ -1,6 +1,6 @@
 """Training plans (part of the optional training & progress feature): a few multi-week plans
 built from the workout library and generated workouts, scheduled on a calendar, adapting to
-the rider. The state is one file, ``~/.openride/plan.json``.
+the rider. The state is one file, ``~/.simbici/plan.json``.
 
 How a plan adapts (all deterministic, see tests/test_training.py):
 * every plan workout is ridden as workout id ``plan-<plan id>-<entry id>``, so the ride that

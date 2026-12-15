@@ -1,11 +1,11 @@
-"""Backup and restore of everything in the openride home folder, as one .zip file.
+"""Backup and restore of everything in the simbici home folder, as one .zip file.
 
-A backup holds ``manifest.json`` (format, openride version, when, and every file with its size,
+A backup holds ``manifest.json`` (format, simbici version, when, and every file with its size,
 modification time and sha256) and the files themselves under ``data/``, by their path in the
 home folder. What goes in is a fixed list (``USER_FILES`` / ``USER_DIRS``): settings, rides,
 routes, workouts, the training plan and FTP history, goals & achievements, rider profiles and
 your own rider model. Caches (map tiles, elevation, OpenStreetMap, routing, the training
-index) are left out: openride fetches or rebuilds them. API keys and sign-ins (``SECRET_*``)
+index) are left out: simbici fetches or rebuilds them. API keys and sign-ins (``SECRET_*``)
 are left out too unless asked for.
 
 Restoring checks the whole file first (format version, paths, sizes, file count, symlinks,
@@ -39,9 +39,13 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Optional
 
-from . import __version__, config
+from . import __version__, config, names
 
-FORMAT = "openride-backup"
+FORMAT = names.NAME + "-backup"
+# The manifest's "format" is written with the name from before the rename (names.wire), so an
+# older version can still restore a new backup; both spellings are read.
+FORMATS = names.both(FORMAT)
+VERSION_KEY = names.NAME + "_version"         # the old manifests' key is read too (names.first)
 FORMAT_VERSION = 1
 MANIFEST = "manifest.json"
 PREFIX = "data/"
@@ -57,7 +61,7 @@ RATIO_FLOOR = 1 << 20
 
 USER_FILES = ("settings.json", "plan.json", "motivation.json", "profiles.json", "training/ftp.json")
 USER_DIRS = ("routes", "activities", "workouts", "models")
-# API tokens and sign-ins: Strava OAuth, openride accounts, race server keys, paired phones
+# API tokens and sign-ins: Strava OAuth, simbici accounts, race server keys, paired phones
 SECRET_FILES = ("strava_token.json", "account.json", "race_tokens.json", "companion.json")
 SECRET_SETTINGS = ("strava_client_secret", "intervals_api_key", "mapillary_token", "google_maps_key",
                    "cesium_ion_token", "network_pin", "network_secret", "race_create_key", "group_code",
@@ -66,7 +70,7 @@ SECRET_SETTINGS = ("strava_client_secret", "intervals_api_key", "mapillary_token
 RENAMEABLE = ("routes", "workouts")
 _PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.\- ]{0,127}$")
 _SKIP = re.compile(r"\.(part|tmp)$")
-AUTO_NAME = re.compile(r"^openride-backup-\d{8}-\d{6}\.zip$")
+AUTO_NAME = re.compile(r"^(?:%s)-backup-\d{8}-\d{6}\.zip$" % "|".join(names.both(names.NAME)))   # older ones keep rotating
 AUTO_EVERY_S = 7 * 86400
 
 
@@ -201,7 +205,7 @@ def create(dest: Path, include_secrets: bool = False, home: Optional[Path] = Non
                         except OSError:
                             pass   # unreadable: an empty entry, listed as such
                 files.append({"path": rel, "size": size, "sha256": sha.hexdigest(), "mtime": round(st.st_mtime, 3)})
-            manifest = {"format": FORMAT, "format_version": FORMAT_VERSION, "openride_version": __version__,
+            manifest = {"format": names.wire(FORMAT), "format_version": FORMAT_VERSION, VERSION_KEY: __version__,
                         "created": datetime.now().astimezone().isoformat(timespec="seconds"),
                         "include_secrets": bool(include_secrets),
                         "counts": counts(f["path"] for f in files), "files": files}
@@ -214,7 +218,7 @@ def create(dest: Path, include_secrets: bool = False, home: Optional[Path] = Non
 
 
 def default_name(now: Optional[float] = None) -> str:
-    return time.strftime("openride-backup-%Y%m%d-%H%M%S.zip", time.localtime(now or time.time()))
+    return time.strftime(FORMAT + "-%Y%m%d-%H%M%S.zip", time.localtime(now or time.time()))
 
 
 # --------------------------------------------------------------- checking --
@@ -296,7 +300,7 @@ def check(path: Path, hashes: bool = True) -> dict:
             if total > MAX_TOTAL_BYTES:
                 raise BackupError("it expands to too much data")
         if MANIFEST not in seen:
-            raise BackupError("no manifest.json: not an openride backup")
+            raise BackupError("no manifest.json: not a simbici backup")
         mi = zf.getinfo(MANIFEST)
         if mi.file_size > MAX_MANIFEST_BYTES:
             raise BackupError("manifest.json is too big")
@@ -307,13 +311,13 @@ def check(path: Path, hashes: bool = True) -> dict:
             man = json.loads(raw)
         except (ValueError, zipfile.BadZipFile, OSError) as e:
             raise BackupError(f"manifest.json can't be read: {e}") from e
-        if not isinstance(man, dict) or man.get("format") != FORMAT:
-            raise BackupError("not an openride backup")
+        if not isinstance(man, dict) or man.get("format") not in FORMATS:
+            raise BackupError("not a simbici backup")
         v = man.get("format_version")
         if not isinstance(v, int) or isinstance(v, bool) or v < 1:
             raise BackupError("the backup's format version is missing")
         if v > FORMAT_VERSION:
-            raise BackupError(f"made by a newer openride (backup format {v}); update openride to restore it")
+            raise BackupError(f"made by a newer simbici (backup format {v}); update simbici to restore it")
         files = man.get("files")
         if not isinstance(files, list):
             raise BackupError("manifest.json lists no files")
@@ -409,7 +413,7 @@ def preview(path: Path, home: Optional[Path] = None) -> dict:
 
 def preview_of(man: dict, home: Optional[Path] = None) -> dict:
     p = plan(man, home)
-    return {"format_version": man["format_version"], "openride_version": man.get("openride_version"),
+    return {"format_version": man["format_version"], VERSION_KEY: names.first(man, VERSION_KEY),
             "created": man.get("created"), "include_secrets": bool(man.get("include_secrets")),
             "counts": counts(r for r in man["entries"] if allowed(r)), "current": current(home),
             "new": len(p["new"]), "same": len(p["same"]), "conflicts": len(p["conflict"]),
@@ -687,7 +691,7 @@ def auto_backup(folder: Path, keep: int, home: Optional[Path] = None, now: Optio
 def _stamp(name: str) -> float:
     """When an automatic backup was made, from its name (its file date may be copied around)."""
     try:
-        return time.mktime(time.strptime(name[len("openride-backup-"):-4], "%Y%m%d-%H%M%S"))
+        return time.mktime(time.strptime(name.split("-backup-", 1)[1][:-4], "%Y%m%d-%H%M%S"))
     except ValueError:
         return 0.0
 

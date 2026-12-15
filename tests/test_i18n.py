@@ -14,21 +14,21 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import i18n_check  # noqa: E402
 
-from openride import i18n  # noqa: E402
+from simbici import i18n  # noqa: E402
 
 
 # ------------------------------------------------------- the repository --
 def test_translations_are_complete():
     """Every key the code uses exists in English, every language has every key with the same
     placeholders and markup, and no UI module shows hard-coded English. On failure: add the
-    keys to openride/web/locales/*.json (or openride/locales/*.json for server pages), see
+    keys to simbici/web/locales/*.json (or simbici/locales/*.json for server pages), see
     CONTRIBUTING.md → Translations."""
     res = i18n_check.check(ROOT)
     assert not res["errors"], "\n" + "\n".join(i18n_check.describe(e) for e in res["errors"])
 
 
 def test_locale_files_are_valid_and_sorted_alike():
-    for folder in (ROOT / "openride/web/locales", ROOT / "openride/locales"):
+    for folder in (ROOT / "simbici/web/locales", ROOT / "simbici/locales"):
         en = json.loads((folder / "en.json").read_text(encoding="utf-8"))
         for p in folder.glob("*.json"):
             d = json.loads(p.read_text(encoding="utf-8"))
@@ -46,23 +46,23 @@ def _tree(tmp: Path, files: dict[str, str]) -> Path:
 
 
 BASE = {
-    "openride/web/locales/en.json": json.dumps({"a": {"hi": "Hi {name}", "bye": "Bye",
+    "simbici/web/locales/en.json": json.dumps({"a": {"hi": "Hi {name}", "bye": "Bye",
                                                       "laps": {"one": "{count} lap", "other": "{count} laps"},
                                                       "b": "Press <b>E</b>", "dyn": {"x": "X", "y": "Y"}},
                                                 "errors": {"no_file": "No file"}}),
-    "openride/web/locales/es.json": json.dumps({"a": {"hi": "Hola {name}", "bye": "Adiós",
+    "simbici/web/locales/es.json": json.dumps({"a": {"hi": "Hola {name}", "bye": "Adiós",
                                                       "laps": {"one": "una vuelta", "other": "{count} vueltas"},
                                                       "b": "Pulsa <b>E</b>", "dyn": {"x": "X", "y": "Y"}},
                                                 "errors": {"no_file": "Ningún archivo"}}),
-    "openride/locales/en.json": json.dumps({"page": {"title": "Sign in"}}),
-    "openride/locales/es.json": json.dumps({"page": {"title": "Entrar"}}),
-    "openride/web/app.js": "import { t } from './i18n.js';\n"
+    "simbici/locales/en.json": json.dumps({"page": {"title": "Sign in"}}),
+    "simbici/locales/es.json": json.dumps({"page": {"title": "Entrar"}}),
+    "simbici/web/app.js": "import { t } from './i18n.js';\n"
                            "el.textContent = t('a.hi', { name });\n"
                            "el.title = t(\"a.bye\");\n"
                            "x.innerHTML = `<p>${t('a.laps', { count: 2 })}</p><span data-i18n-html=\"a.b\"></span>`;\n"
                            "y.textContent = t(`a.dyn.${k}`);\n",
-    "openride/web/index.html": '<p data-i18n="a.bye">Bye</p><b data-i18n-skip>open<span>ride</span></b>\n',
-    "openride/pages.py": 'from .i18n import tr, api_error\nx = tr("page.title")\ny = api_error("no_file", "No file")\n',
+    "simbici/web/index.html": '<p data-i18n="a.bye">Bye</p><b data-i18n-skip>open<span>ride</span></b>\n',
+    "simbici/pages.py": 'from .i18n import tr, api_error\nx = tr("page.title")\ny = api_error("no_file", "No file")\n',
 }
 
 
@@ -85,12 +85,12 @@ def test_checker_clean_fixture(tmp_path):
 
 def test_checker_missing_and_untranslated(tmp_path):
     files = dict(BASE)
-    files["openride/web/app.js"] += "z.textContent = t('a.new_key');\n"
-    files["openride/pages.py"] += 'z = tr("page.other")\n'
-    es = json.loads(files["openride/web/locales/es.json"])
+    files["simbici/web/app.js"] += "z.textContent = t('a.new_key');\n"
+    files["simbici/pages.py"] += 'z = tr("page.other")\n'
+    es = json.loads(files["simbici/web/locales/es.json"])
     del es["a"]["bye"]
     es["a"]["stale"] = "Viejo"
-    files["openride/web/locales/es.json"] = json.dumps(es)
+    files["simbici/web/locales/es.json"] = json.dumps(es)
     res = i18n_check.check(_tree(tmp_path, files))
     got = {(e["kind"], e.get("key")) for e in res["errors"]}
     assert ("missing", "a.new_key") in got
@@ -101,11 +101,11 @@ def test_checker_missing_and_untranslated(tmp_path):
 
 def test_checker_placeholders_markup_plural(tmp_path):
     files = dict(BASE)
-    es = json.loads(files["openride/web/locales/es.json"])
+    es = json.loads(files["simbici/web/locales/es.json"])
     es["a"]["hi"] = "Hola {nombre}"
     es["a"]["b"] = "Pulsa E"
     es["a"]["laps"] = "vueltas"
-    files["openride/web/locales/es.json"] = json.dumps(es)
+    files["simbici/web/locales/es.json"] = json.dumps(es)
     res = i18n_check.check(_tree(tmp_path, files))
     got = {(e["kind"], e.get("key")) for e in res["errors"]}
     assert got == {("placeholders", "a.hi"), ("markup", "a.b"), ("plural", "a.laps")}
@@ -114,9 +114,9 @@ def test_checker_placeholders_markup_plural(tmp_path):
 def test_checker_unused_is_a_warning(tmp_path):
     files = dict(BASE)
     for code in ("en", "es"):
-        d = json.loads(files[f"openride/web/locales/{code}.json"])
+        d = json.loads(files[f"simbici/web/locales/{code}.json"])
         d["a"]["orphan"] = "Orphan"
-        files[f"openride/web/locales/{code}.json"] = json.dumps(d)
+        files[f"simbici/web/locales/{code}.json"] = json.dumps(d)
     res = i18n_check.check(_tree(tmp_path, files))
     assert res["errors"] == []
     assert [w["key"] for w in res["warnings"]] == ["a.orphan"]
@@ -124,7 +124,7 @@ def test_checker_unused_is_a_warning(tmp_path):
 
 def test_checker_finds_hard_coded_text(tmp_path):
     files = dict(BASE)
-    files["openride/web/app.js"] += (
+    files["simbici/web/app.js"] += (
         "toast('Route saved');\n"
         "el.textContent = ok ? t('a.bye') : 'Something failed';\n"
         "list.innerHTML = `<button title=\"Delete it\">${t('a.bye')}</button><p>Nothing here yet</p>`;\n"
@@ -135,14 +135,14 @@ def test_checker_finds_hard_coded_text(tmp_path):
         "el.textContent = `${fmt.num(w)} W`;\n"                  # units only
         "// el.textContent = 'In a comment';\n"
     )
-    files["openride/web/index.html"] += '<button title="Close the dialog">×</button><p>Plain English</p>\n'
+    files["simbici/web/index.html"] += '<button title="Close the dialog">×</button><p>Plain English</p>\n'
     res = i18n_check.check(_tree(tmp_path, files))
     texts = sorted(e["text"] for e in res["errors"] if e["kind"] == "hardcoded")
     assert texts == sorted(["Route saved", "Something failed", 'title="Delete it"', "Nothing here yet",
                             "Smart trainer", 'title="Close the dialog"', "Plain English"])
     # the allowlist silences real false positives
-    files["scripts/i18n_allowlist.txt"] = ("# test\nopenride/web/app.js :: Smart trainer\n"
-                                           "openride/web/*.html :: Plain*\n")
+    files["scripts/i18n_allowlist.txt"] = ("# test\nsimbici/web/app.js :: Smart trainer\n"
+                                           "simbici/web/*.html :: Plain*\n")
     res = i18n_check.check(_tree(tmp_path, files))
     texts = sorted(e["text"] for e in res["errors"] if e["kind"] == "hardcoded")
     assert "Smart trainer" not in texts and "Plain English" not in texts and "Route saved" in texts
@@ -151,7 +151,7 @@ def test_checker_finds_hard_coded_text(tmp_path):
 def test_checker_cli_exit_status(tmp_path):
     root = _tree(tmp_path, dict(BASE))
     assert i18n_check.main(["--root", str(root), "--quiet"]) == 0
-    (root / "openride/web/app.js").write_text("toast('Unlocalised message here');\n", encoding="utf-8")
+    (root / "simbici/web/app.js").write_text("toast('Unlocalised message here');\n", encoding="utf-8")
     assert i18n_check.main(["--root", str(root), "--quiet"]) == 1
 
 
@@ -195,8 +195,8 @@ def test_pick_language():
 
 
 def test_real_server_locales_have_the_same_keys():
-    en = i18n_check.flatten(json.loads((ROOT / "openride/locales/en.json").read_text(encoding="utf-8")))
-    es = i18n_check.flatten(json.loads((ROOT / "openride/locales/es.json").read_text(encoding="utf-8")))
+    en = i18n_check.flatten(json.loads((ROOT / "simbici/locales/en.json").read_text(encoding="utf-8")))
+    es = i18n_check.flatten(json.loads((ROOT / "simbici/locales/es.json").read_text(encoding="utf-8")))
     assert set(en) == set(es)
 
 
@@ -209,9 +209,9 @@ def test_accounts_pages_follow_the_browser_language(tmp_path):
 
     from aiohttp.test_utils import TestClient, TestServer
 
-    from openride.accounts import mail, passwords
-    from openride.accounts.app import Accounts, Config
-    from openride.accounts.db import Store
+    from simbici.accounts import mail, passwords
+    from simbici.accounts.app import Accounts, Config
+    from simbici.accounts.db import Store
 
     async def go():
         cfg = Config(db_path=str(tmp_path / "accounts.db"))
@@ -243,7 +243,7 @@ def test_accounts_pages_follow_the_browser_language(tmp_path):
                                               "terms": "yes"}, headers={"Accept-Language": "es"}, allow_redirects=False)
             assert r.status == 303
             await acc.idle()
-            assert outbox.sent and outbox.sent[-1]["subject"] == "Confirma tu cuenta de openride"
+            assert outbox.sent and outbox.sent[-1]["subject"] == "Confirma tu cuenta de simbici"
             assert outbox.sent[-1]["text"].startswith("Hola, Ana Ciclista:")
         finally:
             await c.close()
@@ -254,7 +254,7 @@ def test_accounts_pages_follow_the_browser_language(tmp_path):
 def test_api_errors_carry_a_code_the_browser_translates():
     import asyncio
 
-    from openride.i18n import CodedError, api_error, error_response
+    from simbici.i18n import CodedError, api_error, error_response
 
     async def go():
         r = api_error("race_max_bots", "at most 30 bots in an event", 400, n=30)
@@ -267,15 +267,15 @@ def test_api_errors_carry_a_code_the_browser_translates():
 
     asyncio.run(go())
     # every code has a translation in the browser's locale files (the checker also enforces it)
-    en = i18n_check.flatten(json.loads((ROOT / "openride/web/locales/en.json").read_text(encoding="utf-8")))
-    es = i18n_check.flatten(json.loads((ROOT / "openride/web/locales/es.json").read_text(encoding="utf-8")))
+    en = i18n_check.flatten(json.loads((ROOT / "simbici/web/locales/en.json").read_text(encoding="utf-8")))
+    es = i18n_check.flatten(json.loads((ROOT / "simbici/web/locales/es.json").read_text(encoding="utf-8")))
     for code in ("no_file", "race_max_bots", "route_too_short", "workout_name_taken", "link_strava_denied_route"):
         assert f"errors.{code}" in en and f"errors.{code}" in es
 
 
 def test_race_errors_keep_their_code_through_the_race_server(tmp_path):
     """A remote race server's {"error", "code", "params"} reaches the browser with its code."""
-    from openride.race.hub import RaceError
+    from simbici.race.hub import RaceError
 
     e = RaceError(400, "at most 5 bots in a private ride", "race_max_bots_private", n=5)
     assert (e.status, e.message, e.code, e.params) == (400, "at most 5 bots in a private ride", "race_max_bots_private", {"n": 5})

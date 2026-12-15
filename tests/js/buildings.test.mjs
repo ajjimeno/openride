@@ -1,9 +1,9 @@
-// Building geometry (openride/web/buildings.js) under node, run by tests/test_buildings.py:
+// Building geometry (simbici/web/buildings.js) under node, run by tests/test_buildings.py:
 // every roof shape is closed and sane, sits on its walls, gables follow roof:orientation and
 // the long side, and the window rows match the storeys.
 import assert from 'node:assert/strict';
 
-const B = await import(new URL('../../openride/web/buildings.js', import.meta.url));
+const B = await import(new URL('../../simbici/web/buildings.js', import.meta.url));
 const { Mesher, addBuilding, analyse, roofPlan, cell, earClip, cleanRing } = B;
 
 const rect = (w, d, x0 = 0, z0 = 0) => [[x0, z0], [x0 + w, z0], [x0 + w, z0 + d], [x0, z0 + d]];

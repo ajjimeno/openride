@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="openride sample (road geometry: OpenStreetMap contributors via OSRM)" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="simbici sample (road geometry: OpenStreetMap contributors via OSRM)" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata><name>Lake Mountain (from Marysville)</name></metadata>
   <trk><name>Lake Mountain (from Marysville)</name><trkseg>
       <trkpt lat="-37.509127" lon="145.749507"/>

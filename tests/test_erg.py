@@ -1,14 +1,14 @@
-"""ERG at low cadence: easing the target, ramping back, full stops, step-ups (openride/erg.py)."""
+"""ERG at low cadence: easing the target, ramping back, full stops, step-ups (simbici/erg.py)."""
 import asyncio
 import random
 
 import pytest
 
-from openride.ble.devices import DeviceManager, Metrics, SimTrainer
-from openride.config import Settings
-from openride.erg import FLOOR_FTP, MAX_RISE_WPS, ErgEase
-from openride.route import Route, build_route
-from openride.session import RideSession
+from simbici.ble.devices import DeviceManager, Metrics, SimTrainer
+from simbici.config import Settings
+from simbici.erg import FLOOR_FTP, MAX_RISE_WPS, ErgEase
+from simbici.route import Route, build_route
+from simbici.session import RideSession
 
 DT = 0.25
 GPX = b"""<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>
@@ -340,7 +340,7 @@ def test_erg_is_sent_again_after_a_reconnect_and_every_5_s(tmp_path):
 
 
 def test_erg_goes_to_a_replacement_trainer(tmp_path):
-    from openride.ble.devices import Metrics, SimTrainer
+    from simbici.ble.devices import Metrics, SimTrainer
     sess, sent, clock = _session(tmp_path, erg_step_ramp_s=0)
     _drive(sess, clock, 1, 90)
     new = SimTrainer(Metrics(), ftp=200)
@@ -368,7 +368,7 @@ def test_a_failed_trainer_write_is_sent_again(tmp_path):
 
 
 def test_ble_device_is_not_connected_while_it_reconnects():
-    from openride.ble.devices import Device
+    from simbici.ble.devices import Device
     d = Device(Metrics())
     d._set_state("connecting")
     d._set_state("connected")

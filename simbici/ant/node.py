@@ -1,8 +1,8 @@
 """The ANT radio: one USB stick, up to `max_channels` channels (8 on ANTUSB2 / ANTUSB-m).
 
-`AntNode` is the small interface the rest of openride uses; `OpenAntNode` implements it
-with the optional `openant` library (pip install "openride[ant]"), and tests use the fake
-in `openride.ant.fake`. Calls are blocking (run them in a thread); callbacks arrive on the
+`AntNode` is the small interface the rest of simbici uses; `OpenAntNode` implements it
+with the optional `openant` library (pip install "simbici[ant]"), and tests use the fake
+in `simbici.ant.fake`. Calls are blocking (run them in a thread); callbacks arrive on the
 node's own thread.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Callable, Optional
 
-log = logging.getLogger("openride.ant")
+log = logging.getLogger("simbici.ant")
 
 # channel event codes (ANT message protocol, channel response 0x40 with message id 0x01)
 EVENT_RX_SEARCH_TIMEOUT = 0x01
@@ -24,7 +24,7 @@ EVENT_TRANSFER_TX_FAILED = 0x06
 EVENT_CHANNEL_CLOSED = 0x07
 EVENT_RX_FAIL_GO_TO_SEARCH = 0x08
 
-INSTALL_HINT = "ANT+ needs the optional extra: pip install \"openride[ant]\""
+INSTALL_HINT = "ANT+ needs the optional extra: pip install \"simbici[ant]\""
 
 
 class AntError(Exception):
@@ -181,7 +181,7 @@ class OpenAntNode(AntNode):
 
         ant.response_function = on_response
         ant.channel_event_function = on_channel_event
-        self._thread = threading.Thread(target=ant.start, name="openride.ant", daemon=True)
+        self._thread = threading.Thread(target=ant.start, name="simbici.ant", daemon=True)
         self._thread.start()
         try:
             self._cmd(lambda: ant.set_network_key(0, list(ANTPLUS_NETWORK_KEY)), 0, 0x46)

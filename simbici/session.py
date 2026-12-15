@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from .ghost import Ghost
     from .pacer import PacerGroup
 
-log = logging.getLogger("openride.session")
+log = logging.getLogger("simbici.session")
 
 TICK_S = 0.25
 WRITE_WAIT_S = 0.1   # longest a trainer write may hold up a tick (the rest runs in the background)
@@ -825,7 +825,7 @@ def to_tcx(samples: list[dict], name: str, intervals: Optional[list[dict]] = Non
                 groups.append([x])
     else:
         groups = [samples]
-    notes = f"{name} (virtual ride, openride)" + (f" - workout: {workout}" if workout else "")
+    notes = f"{name} (virtual ride, simbici)" + (f" - workout: {workout}" if workout else "")
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">'

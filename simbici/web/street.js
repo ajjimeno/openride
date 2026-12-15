@@ -106,9 +106,9 @@ export class StreetView {
     if (window.google?.maps?.StreetViewPanorama) return;
     if (!this.gLoading) {
       this.gLoading = new Promise((resolve, reject) => {
-        window.__openrideGmaps = resolve;
+        window.__simbiciGmaps = resolve;
         const s = document.createElement('script');
-        s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(this.gKey)}&v=weekly&callback=__openrideGmaps`;
+        s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(this.gKey)}&v=weekly&callback=__simbiciGmaps`;
         s.async = true;
         s.onerror = () => reject(new Error(t('street.google_load')));
         document.head.appendChild(s);

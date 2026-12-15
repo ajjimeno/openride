@@ -9,16 +9,16 @@ organisers, the effective limits (read-only), and the moderation log.
 
 Who is an admin:
 
-- ``--auth accounts``: the openride accounts listed with ``--admin acct-<n>``. Signing in
+- ``--auth accounts``: the simbici accounts listed with ``--admin acct-<n>``. Signing in
   is a round trip to the accounts service through its connect flow: the browser goes to
-  ``{accounts}/connect/openride?redirect_uri={--public-url}/admin/callback&state=S``, the
+  ``{accounts}/connect/simbici?redirect_uri={--public-url}/admin/callback&state=S``, the
   rider approves there (the accounts service only allows a callback listed in its
-  ``OPENRIDE_ACCOUNTS_SERVER_CALLBACKS``, and only for an account with two-step login and a
+  ``SIMBICI_ACCOUNTS_SERVER_CALLBACKS``, and only for an account with two-step login and a
   login fresher than 15 minutes), and this server trades the one-time code at
   ``/api/connect/token`` for the account's id. A server callback's code makes no app token:
   nothing long-lived is created, and nothing is left to leak.
 - ``--auth rider-key``: whoever knows the admin key (``--admin-key`` or
-  ``OPENRIDE_RACE_ADMIN_KEY``, at least 24 characters), compared in constant time.
+  ``SIMBICI_RACE_ADMIN_KEY``, at least 24 characters), compared in constant time.
 
 Either way the browser then holds a random admin session cookie (HttpOnly, SameSite=Strict,
 ``__Host-`` over https, 30 minutes). The server keeps only its sha256, with the admin, the
@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlencode, urlsplit
 
+from .. import names
 from .events import STATUSES
 from .policy import REVIEW_TEXT, is_address
 from .profiles import PROFILE_ID
@@ -50,9 +51,9 @@ from .profiles import PROFILE_ID
 log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
-ADMIN_COOKIE = "openride_race_admin"          # "__Host-openride_race_admin" over https
-CSRF_COOKIE = "openride_race_admin_csrf"      # the login form's token, before there is a session
-STATE_COOKIE = "openride_race_admin_state"    # ties the trip to the accounts service to this browser
+ADMIN_COOKIE = "simbici_race_admin"          # "__Host-simbici_race_admin" over https
+CSRF_COOKIE = "simbici_race_admin_csrf"      # the login form's token, before there is a session
+STATE_COOKIE = "simbici_race_admin_state"    # ties the trip to the accounts service to this browser
 SESSION_TTL_S = 1800.0
 SESSIONS_FILE = "admin_sessions.json"
 MAX_SESSIONS = 200
@@ -116,7 +117,7 @@ class RaceAdmin:
                 raise ValueError(f"--admin takes account ids like acct-12, not {', '.join(bad)}")
             u = urlsplit(self.public_url)
             if u.scheme not in ("http", "https") or not u.netloc or u.path:
-                raise ValueError("admins signing in with openride accounts need --public-url "
+                raise ValueError("admins signing in with simbici accounts need --public-url "
                                  "(this server's address, like https://race.example.org)")
         self._sessions: dict = {}        # sha256(cookie) -> _Session (also in SESSIONS_FILE)
         self._fails: dict = {}           # address -> deque (hub._allow books)
@@ -144,7 +145,7 @@ class RaceAdmin:
     def _who_signs_in(self) -> str:
         """What a stored session was made under: the sign-in kind and, for the admin key, a
         hash of it. A different one at start-up signs everyone out."""
-        return "accounts" if self.mode == "accounts" else "key:" + _sha("openride race admin key|" + self.key)
+        return "accounts" if self.mode == "accounts" else "key:" + _sha(names.LEGACY_NAME + " race admin key|" + self.key)   # salt kept from before the rename: sessions survive it
 
     def _load_sessions(self) -> None:
         try:
@@ -190,7 +191,7 @@ class RaceAdmin:
         return ("__Host-" if self._secure(request) else "") + ADMIN_COOKIE
 
     def _session(self, request) -> Optional[_Session]:
-        tok = request.cookies.get(self._cookie_name(request), "")
+        tok = names.first(request.cookies, self._cookie_name(request), "")
         if not 20 <= len(tok) <= 128:
             return None
         s = self._sessions.get(_sha(tok))
@@ -216,11 +217,11 @@ class RaceAdmin:
         resp.del_cookie(CSRF_COOKIE, path="/admin")
 
     def _end_session(self, request, resp) -> None:
-        tok = request.cookies.get(self._cookie_name(request), "")
+        tok = names.first(request.cookies, self._cookie_name(request), "")
         if tok and self._sessions.pop(_sha(tok), None) is not None:
             self._save_sessions()
-        resp.set_cookie(self._cookie_name(request), "", max_age=0, httponly=True, samesite="Strict",
-                        secure=self._secure(request), path="/")
+        for name in names.both(self._cookie_name(request)):     # and the one set before the rename
+            resp.set_cookie(name, "", max_age=0, httponly=True, samesite="Strict", secure=self._secure(request), path="/")
 
     def _ip(self, request) -> str:
         return self.hub._ip(request)
@@ -295,7 +296,7 @@ class RaceAdmin:
             if not self.enabled:
                 return self._message("Admin pages are off",
                                      "Start the race server with --admin-key (rider keys) or --admin ACCOUNT_ID "
-                                     "(openride accounts) to use them.", 404)
+                                     "(simbici accounts) to use them.", 404)
             s = self._session(request)
             if s is None:
                 if request.method == "POST":
@@ -322,7 +323,7 @@ class RaceAdmin:
 
     # ---- signing in ------------------------------------------------------------------------
     def _login_csrf(self, request) -> tuple[str, str]:
-        have = request.cookies.get(CSRF_COOKIE, "")
+        have = names.first(request.cookies, CSRF_COOKIE, "")
         if 20 <= len(have) <= 64:
             return have, ""
         new = secrets.token_urlsafe(24)
@@ -336,19 +337,19 @@ class RaceAdmin:
 <input type="hidden" name="csrf" value="{esc(csrf)}">
 <label for="key">Admin key</label><input id="key" name="key" type="password" autocomplete="current-password" maxlength="256" required>
 <button>Sign in</button></form>
-<p class="dim">The key the race server was started with (--admin-key or OPENRIDE_RACE_ADMIN_KEY).</p>"""
+<p class="dim">The key the race server was started with (--admin-key or SIMBICI_RACE_ADMIN_KEY).</p>"""
         else:
-            body = f"""{err}<p>Sign in with your openride account at <b>{esc(self.accounts_url)}</b>. Your account
+            body = f"""{err}<p>Sign in with your simbici account at <b>{esc(self.accounts_url)}</b>. Your account
 needs two-step login, and a login from the last 15 minutes.</p>
 <form method="post" action="/admin/login/start" class="narrow"><input type="hidden" name="csrf" value="{esc(csrf)}">
-<button>Sign in with openride accounts</button></form>"""
+<button>Sign in with simbici accounts</button></form>"""
         resp = self._html("Sign in", body, None, status)
         if new:
             resp.set_cookie(CSRF_COOKIE, new, httponly=True, samesite="Strict", secure=self._secure(request), path="/admin")
         return resp
 
     def _login_csrf_ok(self, request, form) -> bool:
-        have = request.cookies.get(CSRF_COOKIE, "")
+        have = names.first(request.cookies, CSRF_COOKIE, "")
         return 20 <= len(have) <= 64 and _same(have, str(form.get("csrf", "")))
 
     async def login_form(self, request):
@@ -373,7 +374,7 @@ needs two-step login, and a login from the last 15 minutes.</p>
         """The admin key, posted from the sign-in form (rider-key servers)."""
         from aiohttp import web
         if not self.enabled or self.mode != "key":
-            return self._message("Not here", "This race server's admins sign in with openride accounts.", 404)
+            return self._message("Not here", "This race server's admins sign in with simbici accounts.", 404)
         form = await request.post()
         if not self._login_csrf_ok(request, form):
             return self._login_page(request, "That form has expired: try again.", 403)
@@ -399,7 +400,8 @@ needs two-step login, and a login from the last 15 minutes.</p>
         if self._limited(self._ip(request)):
             return self._login_page(request, "Too many attempts from this address: wait 15 minutes.", 429)
         state = secrets.token_urlsafe(24)
-        url = self.accounts_url + "/connect/openride?" + urlencode({"redirect_uri": self.callback_url(), "state": state})
+        url = self.accounts_url + names.wire("/connect/simbici") + "?" + urlencode(   # an older service has only the old path
+            {"redirect_uri": self.callback_url(), "state": state})
         resp = self._redirect((url))
         resp.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="Lax",
                         secure=self._secure(request), path="/admin")
@@ -436,7 +438,7 @@ needs two-step login, and a login from the last 15 minutes.</p>
         if not self.enabled or self.mode != "accounts":
             return self._message("Not here", "This race server's admins sign in with the admin key.", 404)
         ip = self._ip(request)
-        state, have = request.query.get("state", ""), request.cookies.get(STATE_COOKIE, "")
+        state, have = request.query.get("state", ""), names.first(request.cookies, STATE_COOKIE, "")
         if not have or not _same(state, have):
             return self._login_page(request, "That sign-in has expired or did not start here: try again.", 403)
         if request.query.get("error"):
@@ -500,7 +502,7 @@ needs two-step login, and a login from the last 15 minutes.</p>
         body = (f'<div class="tiles">{tiles}</div>'
                 f'<p class="dim">{st["upcoming_private"]} of the upcoming events are private rides. '
                 f'Server time {esc(when(st["server_now"]))}. Riders identify with '
-                f'{esc("openride accounts" if self.mode == "accounts" else "rider keys")}.</p>'
+                f'{esc("simbici accounts" if self.mode == "accounts" else "rider keys")}.</p>'
                 f'<h2>Latest moderation</h2>{self._log_table(recent)}<p><a href="/admin/log">The whole log</a></p>')
         return self._html("Dashboard", body, s)
 
@@ -660,7 +662,7 @@ someone decides. Accepting clears the mark; disqualifying ranks the rider last a
 <h2>Riders</h2><table>{head}<tbody>{rows("riders")}</tbody></table>
 <h2>Addresses and networks</h2><table>{head}<tbody>{rows("addresses")}</tbody></table>
 <p class="dim">Banned riders can't sign up, connect or send messages; banned addresses get 403 for everything.
-The command line (openride race-server ban|unban) and moderation.json edit the same list.</p>"""
+The command line (simbici race-server ban|unban) and moderation.json edit the same list.</p>"""
         return self._html("Server bans", body, s)
 
     async def bans_change(self, request, s, form):
@@ -726,7 +728,7 @@ Holders of the create key may too{" (this server has one)" if self.hub.create_ke
         body = f"""<p class="dim">The policy in effect: the defaults, then --config policy.json, then --organiser.
 Change them in that file and restart the server; nothing here changes them.</p>
 <table class="kv">{rows}</table><h2>Built in</h2><table class="kv">{rows2}</table>
-<p class="dim">Riders identify with {esc("openride accounts at " + hub.accounts_url if self.mode == "accounts" else "rider keys")}.
+<p class="dim">Riders identify with {esc("simbici accounts at " + hub.accounts_url if self.mode == "accounts" else "rider keys")}.
 Create key: {"set" if hub.create_key else "not set"}. Addresses from X-Forwarded-For: {"yes" if hub.trust_proxy else "no"}.</p>"""
         return self._html("Limits", body, s)
 

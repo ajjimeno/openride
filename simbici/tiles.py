@@ -21,7 +21,7 @@ from PIL import Image
 
 from .geo import decode_terrarium, lonlat_to_tile_frac
 
-USER_AGENT = "openride/0.1 (+https://github.com/; source-available indoor cycling)"
+USER_AGENT = "simbici/0.1 (+https://github.com/; source-available indoor cycling)"
 DEM_ZOOM = 14
 log = logging.getLogger(__name__)
 

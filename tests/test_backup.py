@@ -1,4 +1,4 @@
-"""Backup and restore (openride/backup.py, backup_api.py, `openride backup|restore`): round trip,
+"""Backup and restore (simbici/backup.py, backup_api.py, `simbici backup|restore`): round trip,
 merge and replace, API keys left out unless asked, hostile .zip files, no restore during a ride."""
 import asyncio
 import hashlib
@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from openride import backup, cli, config
-from openride.look import clean_look
-import openride.server as server
+from simbici import backup, cli, config
+from simbici.look import clean_look
+import simbici.server as server
 
 ROOT = Path(__file__).parent.parent
 
@@ -66,7 +66,7 @@ def homes(tmp_path, monkeypatch):
     a, b = tmp_path / "a", tmp_path / "b"
     a.mkdir()
     b.mkdir()
-    monkeypatch.setenv("OPENRIDE_HOME", str(a))
+    monkeypatch.setenv("SIMBICI_HOME", str(a))
     return a, b
 
 
@@ -244,7 +244,7 @@ def test_replace_rolls_back_on_failure(homes, tmp_path, monkeypatch):
 def make_zip(path: Path, entries: dict, manifest=None, version=1, symlink=None):
     files = [{"path": n[len("data/"):], "size": len(d), "sha256": hashlib.sha256(d).hexdigest()}
              for n, d in entries.items() if n.startswith("data/")]
-    man = manifest if manifest is not None else {"format": "openride-backup", "format_version": version, "files": files}
+    man = manifest if manifest is not None else {"format": "simbici-backup", "format_version": version, "files": files}
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
         for n, d in entries.items():
             info = zipfile.ZipInfo(n)
@@ -284,11 +284,11 @@ def test_path_traversal_and_absolute(tmp_path):
     refused(make_zip(tmp_path / "u2.zip", {"//server/share/evil": b"x"}), "absolute")
     refused(make_zip(tmp_path / "s.zip", {"data/routes/abc.json:hidden": b"x"}), "bad file name")
     for bad in ("..\\x", "routes\\..\\..\\x", "C:\\x", "\\\\server\\share\\x", "C:x", "routes/x.json:s"):
-        p = make_zip(tmp_path / "mw.zip", {"data/x": b"x"}, manifest={"format": "openride-backup", "format_version": 1,
+        p = make_zip(tmp_path / "mw.zip", {"data/x": b"x"}, manifest={"format": "simbici-backup", "format_version": 1,
                      "files": [{"path": bad, "size": 1, "sha256": "0" * 64}]})
         refused(p, "bad path")
     # a manifest path that tries to climb out, even if the zip entry exists
-    p = make_zip(tmp_path / "m.zip", {"data/x": b"x"}, manifest={"format": "openride-backup", "format_version": 1,
+    p = make_zip(tmp_path / "m.zip", {"data/x": b"x"}, manifest={"format": "simbici-backup", "format_version": 1,
                  "files": [{"path": "../x", "size": 1, "sha256": "0" * 64}]})
     refused(p, "bad path")
 
@@ -344,21 +344,21 @@ def test_too_many_files(tmp_path, monkeypatch):
 
 def test_bad_hash_and_manifest_mismatches(tmp_path):
     p = tmp_path / "h.zip"
-    make_zip(p, {"data/routes/abc123def0.json": b"{}"}, manifest={"format": "openride-backup", "format_version": 1,
+    make_zip(p, {"data/routes/abc123def0.json": b"{}"}, manifest={"format": "simbici-backup", "format_version": 1,
              "files": [{"path": "routes/abc123def0.json", "size": 2, "sha256": "0" * 64}]})
     refused(p, "checksum")
-    p2 = make_zip(tmp_path / "x.zip", {"data/routes/abc123def0.json": b"{}"}, manifest={"format": "openride-backup",
+    p2 = make_zip(tmp_path / "x.zip", {"data/routes/abc123def0.json": b"{}"}, manifest={"format": "simbici-backup",
                   "format_version": 1, "files": []})
     refused(p2, "not in the manifest")
-    p3 = make_zip(tmp_path / "y.zip", {}, manifest={"format": "openride-backup", "format_version": 1,
+    p3 = make_zip(tmp_path / "y.zip", {}, manifest={"format": "simbici-backup", "format_version": 1,
                   "files": [{"path": "routes/abc123def0.json", "size": 2, "sha256": "0" * 64}]})
     refused(p3, "missing")
 
 
 def test_wrong_format_version_and_not_a_backup(tmp_path):
-    refused(make_zip(tmp_path / "v.zip", {}, version=99), "newer openride")
+    refused(make_zip(tmp_path / "v.zip", {}, version=99), "newer simbici")
     refused(make_zip(tmp_path / "v0.zip", {}, version=0), "format version")
-    refused(make_zip(tmp_path / "f.zip", {}, manifest={"format": "something", "format_version": 1, "files": []}), "not an openride backup")
+    refused(make_zip(tmp_path / "f.zip", {}, manifest={"format": "something", "format_version": 1, "files": []}), "not a simbici backup")
     with zipfile.ZipFile(tmp_path / "n.zip", "w") as zf:
         zf.writestr("x.txt", "x")
     refused(tmp_path / "n.zip", "no manifest")
@@ -415,7 +415,7 @@ def test_http_backup_preview_restore_and_refused_while_riding(homes, tmp_path, m
             with zipfile.ZipFile(io.BytesIO(await r.read())) as zf:
                 assert "data/strava_token.json" in zf.namelist()
             # restore into an empty home through the API
-            monkeypatch.setenv("OPENRIDE_HOME", str(b))
+            monkeypatch.setenv("SIMBICI_HOME", str(b))
             core = c.server.app[server.CORE]
             r = await c.post("/api/restore/preview", data=data, headers={"Origin": "http://evil.example"})
             assert r.status == 403
@@ -471,7 +471,7 @@ def test_cli_backup_and_restore(homes, tmp_path, monkeypatch, capsys):
         assert "data/strava_token.json" not in zf.namelist()
     cli.main(["backup", str(tmp_path / "s.zip"), "--include-secrets"])
     assert "keep the file private" in capsys.readouterr().out
-    monkeypatch.setenv("OPENRIDE_HOME", str(b))
+    monkeypatch.setenv("SIMBICI_HOME", str(b))
     monkeypatch.setattr(cli, "_riding_now", lambda port=8765: True)
     with pytest.raises(SystemExit, match="ride is running"):
         cli.main(["restore", str(z), "--yes"])

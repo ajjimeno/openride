@@ -2,8 +2,8 @@
 // this the screensaver or display sleep starts in the middle of a long ERG workout.
 //
 // The Screen Wake Lock API needs a secure page: http://127.0.0.1 and http://localhost are, but
-// openride opened over the network by IP (a tablet on `serve --lan`) is not, and browsers hide
-// navigator.wakeLock there. Then this does nothing; the computer running openride is still kept
+// simbici opened over the network by IP (a tablet on `serve --lan`) is not, and browsers hide
+// navigator.wakeLock there. Then this does nothing; the computer running simbici is still kept
 // awake by the server (keep_awake.py). The browser drops the lock when the tab is hidden, so it
 // is asked for again when the page is visible again.
 export class ScreenWakeLock {

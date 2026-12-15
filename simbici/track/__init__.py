@@ -11,6 +11,6 @@ derny pacing ("tras moto").
   session.py    TrackSession: a RideSession on the track (trainer, recording, history)
   api.py        the HTTP API and the websocket commands
 
-The ride itself is an ordinary RideSession (openride/session.py): devices, physics, trainer
+The ride itself is an ordinary RideSession (simbici/session.py): devices, physics, trainer
 control, recording and history are shared with road rides.
 """

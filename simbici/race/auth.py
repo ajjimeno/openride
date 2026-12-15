@@ -3,14 +3,14 @@
 A race server never takes a rider id from a request body on trust. Its ``Authenticator``
 turns the request's credential into an ``Identity`` (id, display name, verified) or None:
 
-- ``RiderKeyAuth`` (the default, ``openride race-server --auth rider-key``): the server
+- ``RiderKeyAuth`` (the default, ``simbici race-server --auth rider-key``): the server
   issues a rider id and a random rider key the first time a rider registers
   (``POST /api/riders``) or signs up without one; only the key's sha256 is kept
-  (``<data>/rider_keys.json``). openride keeps the key in ``race_tokens.json`` and sends it
+  (``<data>/rider_keys.json``). simbici keeps the key in ``race_tokens.json`` and sends it
   as ``Authorization: Bearer <key>``. Ids bound to a credential by older servers
   (``<data>/rider_claims.json``) keep working with that credential.
 - ``AccountsAuth`` (``--auth accounts --accounts-url URL``, key in the environment
-  ``OPENRIDE_ACCOUNTS_INTROSPECT_KEY``): the bearer is an openride accounts app token; the
+  ``SIMBICI_ACCOUNTS_INTROSPECT_KEY``): the bearer is a simbici accounts app token; the
   server asks the accounts service (``POST /api/introspect``) who it belongs to, caching
   the answer (60 s when valid, 10 s when not). The rider id is the account id
   ``acct-<n>``, and the ProfileStore is keyed by it.
@@ -34,13 +34,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from .. import names
+
 log = logging.getLogger(__name__)
 
 ACCOUNT_ID = re.compile(r"^acct-[0-9]{1,18}$")
 RIDER_KEY_ID = re.compile(r"^rk-[0-9a-f]{12}$")
 BEARER = re.compile(r"^[A-Za-z0-9_.~+/=-]{16,256}$")
 MAX_KEYS = 500_000
-INTROSPECT_HEADER = "X-Openride-Introspect-Key"
+INTROSPECT_HEADER = "X-Simbici-Introspect-Key"
 
 
 class AuthUnavailable(Exception):
@@ -142,7 +144,7 @@ class RiderKeyAuth:
 
 
 class AccountsAuth:
-    """openride accounts app tokens, checked with the accounts service's introspection."""
+    """simbici accounts app tokens, checked with the accounts service's introspection."""
 
     kind = "accounts"
     OK_TTL_S = 30.0                # a disabled account is refused by new requests this soon ...
@@ -154,7 +156,7 @@ class AccountsAuth:
         if not url:
             raise ValueError("accounts auth needs --accounts-url")
         if not introspect_key:
-            raise ValueError("accounts auth needs OPENRIDE_ACCOUNTS_INTROSPECT_KEY")
+            raise ValueError("accounts auth needs SIMBICI_ACCOUNTS_INTROSPECT_KEY")
         self.url = url.rstrip("/")
         self.key = introspect_key
         self.clock = clock
@@ -167,7 +169,7 @@ class AccountsAuth:
             self._http = aiohttp.ClientSession()
         try:
             async with self._http.post(self.url + "/api/introspect", json={"token": token},
-                                       headers={INTROSPECT_HEADER: self.key},
+                                       headers={names.wire(INTROSPECT_HEADER): self.key},
                                        timeout=aiohttp.ClientTimeout(total=10)) as r:
                 if r.status != 200:
                     raise AuthUnavailable(f"the accounts service answered {r.status}")
@@ -207,7 +209,7 @@ class AccountsAuth:
 
 
 def make_authenticator(kind: str, data_dir: Path, accounts_url: str = "", introspect_key: str = ""):
-    """``openride race-server --auth``: "rider-key" (default) or "accounts"."""
+    """``simbici race-server --auth``: "rider-key" (default) or "accounts"."""
     if kind in ("", "rider-key"):
         return RiderKeyAuth(data_dir)
     if kind == "accounts":

@@ -1,3 +1,4 @@
+import './storage-rename.js';     // first: old settings keys copied before anything reads them
 import { World, groupKit, setImageryKind } from './world.js';
 import { StreetView } from './street.js';
 import { RideSound } from './sound.js';
@@ -28,9 +29,9 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 
 // touch-only devices (tablets) start on the light "tablet" preset; Silk is the Fire tablets' browser
 const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
-const quality = localStorage.getItem('openride.quality') || (touchOnly || /Silk\//.test(navigator.userAgent) ? 'tablet' : 'medium');
-// localStorage['openride.maxfps'] caps the frame rate (e.g. 30 on a laptop on battery)
-const world = new World($('#view'), quality, Number(localStorage.getItem('openride.maxfps')) || 0);
+const quality = localStorage.getItem('simbici.quality') || (touchOnly || /Silk\//.test(navigator.userAgent) ? 'tablet' : 'medium');
+// localStorage['simbici.maxfps'] caps the frame rate (e.g. 30 on a laptop on battery)
+const world = new World($('#view'), quality, Number(localStorage.getItem('simbici.maxfps')) || 0);
 // the control bar wraps onto more rows on tablets: the HUD's profile sits above whatever it takes
 new ResizeObserver(() => {
   const h = $('.controls').offsetHeight;
@@ -61,10 +62,10 @@ const hudScale = () => HUD_TEXT_SIZES[app.settings.hud_text_size] || 1;
 // Set on the page's root (the map credits outside the HUD follow the profile's height too); the
 // HUD canvases read hudScale() each time they draw, so a change shows without a reload.
 const applyHudTextSize = () => document.documentElement.style.setProperty('--hud-scale', String(hudScale()));
-if (world.noGL) { $('#no3d').classList.remove('hidden'); console.warn('openride: no WebGL, 3D view off:', world.noGL); }
+if (world.noGL) { $('#no3d').classList.remove('hidden'); console.warn('simbici: no WebGL, 3D view off:', world.noGL); }
 // Your look (Rider tab) lives in settings.json. Until the settings load, and to migrate them
 // there once, use the two jersey colours this browser used to keep.
-const oldKit = () => [localStorage.getItem('openride.kit1'), localStorage.getItem('openride.kit2')];
+const oldKit = () => [localStorage.getItem('simbici.kit1'), localStorage.getItem('simbici.kit2')];
 const applyLook = (look) => world.rider.userData.setLook(look);
 applyLook(kitLook(...oldKit()));
 let lookEditor = null;
@@ -184,7 +185,7 @@ function renderRoutes() {
   const el = $('#route-list');
   if (!app.routes.length) { el.innerHTML = `<p class="hint">${t('routes.empty')}</p>`; return; }
   // grouped by country (from the route's start), countries A to Z, unknown ones last
-  // race and group copies of other openrides' roads (r.copy) go in their own group, last
+  // race and group copies of other simbicis' roads (r.copy) go in their own group, last
   const COPIES = '\u0000copies', OTHER = '\u0000other';   // group keys, shown translated
   const groups = new Map();
   for (const r of app.routes) {
@@ -281,12 +282,12 @@ const repeatSel = $('#repeat'), endTopBox = $('#end-at-top');
 const REPEAT_N = [2, 3, 4, 5];
 const repeatPrefs = (() => {
   let p = {};
-  try { p = JSON.parse(localStorage.getItem('openride.repeat') || '{}') || {}; } catch { p = {}; }
-  if (!p.p2p && localStorage.getItem('openride.outAndBack') === '1') p.p2p = 'oab1';   // the old tickbox
-  localStorage.removeItem('openride.outAndBack');
+  try { p = JSON.parse(localStorage.getItem('simbici.repeat') || '{}') || {}; } catch { p = {}; }
+  if (!p.p2p && localStorage.getItem('simbici.outAndBack') === '1') p.p2p = 'oab1';   // the old tickbox
+  localStorage.removeItem('simbici.outAndBack');
   return p;
 })();
-const saveRepeatPrefs = () => localStorage.setItem('openride.repeat', JSON.stringify(repeatPrefs));
+const saveRepeatPrefs = () => localStorage.setItem('simbici.repeat', JSON.stringify(repeatPrefs));
 // what the selected route would be ridden as: {value, out_and_back, repeat (0: until I stop), end_at_top}
 function repeatChoice(r = app.routes.find(x => x.id === app.routeId)) {
   const loop = !!(r && r.loop);
@@ -336,7 +337,7 @@ function rideLength(r, c) {
 // Ghost: race an earlier ride on the same route (and direction). The choice "best" or "none"
 // is remembered; a specific ride is picked for this ride only.
 const ghostSel = $('#ghost');
-ghostSel.onchange = () => localStorage.setItem('openride.ghost', ghostSel.value ? 'best' : 'none');
+ghostSel.onchange = () => localStorage.setItem('simbici.ghost', ghostSel.value ? 'best' : 'none');
 let ghostReq = 0;
 const ghostQuery = app.ghostQuery = (routeId, c) => `route_id=${encodeURIComponent(routeId)}&out_and_back=${c.out_and_back ? 1 : 0}&repeat=${c.repeat}&end_at_top=${c.end_at_top ? 1 : 0}`;
 async function refreshGhosts(routeId, c) {
@@ -347,7 +348,7 @@ async function refreshGhosts(routeId, c) {
     catch { list = []; }
   }
   if (n !== ghostReq) return;   // a newer selection won
-  const want = localStorage.getItem('openride.ghost') !== 'none';
+  const want = localStorage.getItem('simbici.ghost') !== 'none';
   ghostSel.innerHTML = `<option value="">${t('ride.ghost.none')}</option>` + list.map((c, i) =>
     `<option value="${esc(c.id)}">${i === 0 && c.finished ? t('ride.ghost.best', { label: esc(c.label) }) : esc(c.label)}${c.finished ? '' : ` (${fmt.distance(c.distance_m)})`}</option>`).join('');
   ghostSel.value = want && list.length ? list[0].id : '';
@@ -526,7 +527,7 @@ const ROLES = () => [['trainer', t('devices.role.trainer.title'), t('devices.rol
   ['controls2', t('devices.role.controls2.title'), '']];
 const devState = (st) => (has(`devices.state.${st}`) ? t(`devices.state.${st}`) : esc(st));
 
-// openride/ant/node.py INSTALL_HINT, shown in the rider's language; other stick messages are
+// simbici/ant/node.py INSTALL_HINT, shown in the rider's language; other stick messages are
 // exception texts and stay as they are
 const antText = (msg) => (/^ANT\+ needs the optional extra/.test(msg || '') ? t('devices.ant.install_hint') : msg || '');
 
@@ -556,7 +557,7 @@ function renderDevices() {
     $('#eff-val').title = t('hud.sim_effort_title', { watts: Math.round((tr.ftp || 200) * 0.72 * tr.effort) });
   }
   renderDevstat();
-  const ant = app.ant || {};   // the ANT+ USB stick (its messages are English from openride/ant)
+  const ant = app.ant || {};   // the ANT+ USB stick (its messages are English from simbici/ant)
   $('#ant-status').textContent = ant.state === 'ready' ? t('devices.ant.in_use', { used: ant.channels_used, total: ant.channels })
     : antText(ant.message);
 }
@@ -654,7 +655,7 @@ async function loadSettings() {
   if (!app.settings.look || !Object.keys(app.settings.look).length) {
     app.settings = await (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ look: kitLook(...oldKit()) }) })).json();
-    localStorage.removeItem('openride.kit1'); localStorage.removeItem('openride.kit2');
+    localStorage.removeItem('simbici.kit1'); localStorage.removeItem('simbici.kit2');
   }
   app.look = normalizeLook(app.settings.look);
   applyLook(app.look);
@@ -734,7 +735,7 @@ $('#settings-form').onsubmit = async (e) => {
     }
   }
   const q = $('#quality').value;
-  if (q !== quality) { localStorage.setItem('openride.quality', q); }
+  if (q !== quality) { localStorage.setItem('simbici.quality', q); }
   const before = [app.settings.imagery_provider, app.settings.cesium_ion_token];
   data.look = app.look;
   const z = readZonesEditor();
@@ -821,7 +822,7 @@ async function refreshStrava() {
   if (st.connected) $('#strava-off').onclick = async () => { await fetch('/api/strava', { method: 'DELETE' }); refreshStrava(); };
 }
 
-// the openride accounts sign-in (the token itself never reaches the page)
+// the simbici accounts sign-in (the token itself never reaches the page)
 async function refreshAccount() {
   const st = await (await fetch('/api/account')).json();
   const s = $('#acct-state'), b = $('#acct-btns'); if (!s) return;
@@ -940,7 +941,7 @@ async function onlineUploads(action, values = {}) {
       const id = el.dataset.onlineRide, status = state.jobs[id];
       const busy = ['queued','sending','retry'].includes(status);
       el.innerHTML = `${status ? esc(t(`online.${status}`)) : ''} ${busy || status === 'uploaded' ? '' :
-        `<button type="button">${t('activity.upload.to',{service:'openride'})}</button>`}`;
+        `<button type="button">${t('activity.upload.to',{service:'simbici'})}</button>`}`;
       const button = el.querySelector('button');
       if (button) button.onclick = () => {
         if (confirm(t(state.gps ? 'online.confirmWithGps' : 'online.confirm'))) {
@@ -1659,8 +1660,8 @@ const track = initTrack({ world, send, toast, app, enterHud, esc, hudScale });  
 const builder = initBuilder({ toast, loadRoutes, selectRoute, app });   // Build a route, Import from link, Famous climbs
 const companion = initCompanionSettings({ toast });   // Rider tab → Phone companion (pairing, phones)
 const backups = initBackupSettings({ toast });        // Rider tab → Backup & restore
-// handy for debugging from the console; openride.mockRace() watches a fake race on the selected route
-window.openride = { world, app, sound, track, wakeLock, rideAssist, milestones, showClimbMilestone, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
+// handy for debugging from the console; simbici.mockRace() watches a fake race on the selected route
+window.simbici = { world, app, sound, track, wakeLock, rideAssist, milestones, showClimbMilestone, race, pacers, builder, workoutEditor, motivation, companion, backups, mockRace: (o) => race.mockRace(o) };
 // A new language: everything drawn from JS draws again (static HTML is done by i18n.js).
 // The HUD catches up on its next update.
 onLanguageChange(() => {

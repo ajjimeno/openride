@@ -1,18 +1,18 @@
-"""Who may talk to openride's local server (server.py), beyond the PIN of ``serve --lan``.
+"""Who may talk to simbici's local server (server.py), beyond the PIN of ``serve --lan``.
 
 The server trusts this computer (loopback peers) without a sign-in, so it must make sure a
-request really comes from openride's own page and not from some other web site the rider
+request really comes from simbici's own page and not from some other web site the rider
 has open in the same browser:
 
 * **Host** (DNS rebinding): a page on ``attacker.example`` that re-resolves its name to
-  127.0.0.1 would be same-origin with openride. Browsers always send the name they used,
+  127.0.0.1 would be same-origin with simbici. Browsers always send the name they used,
   so only IP addresses, ``localhost`` and this computer's own names are accepted
   (421 otherwise). Under ``--lan`` any IP address of this computer is fine; extra names
-  (a DNS name you gave the computer) go in ``OPENRIDE_ALLOWED_HOSTS``, comma separated.
+  (a DNS name you gave the computer) go in ``SIMBICI_ALLOWED_HOSTS``, comma separated.
 * **Origin** (cross-site requests, WebSockets): a state-changing request (POST, PUT,
-  DELETE, ...) and every WebSocket upgrade must come from openride's own origin when the
+  DELETE, ...) and every WebSocket upgrade must come from simbici's own origin when the
   browser says where it comes from (``Origin`` / ``Sec-Fetch-Site``); other programs
-  (another rider's openride joining a group ride, scripts) send neither and are let through.
+  (another rider's simbici joining a group ride, scripts) send neither and are let through.
 * **Content-Type** (CSRF with "simple" requests): bodies must be JSON
   (``application/json``) or a file upload (``multipart/form-data``, also checked by Origin);
   only the PIN form at /login posts a classic form, and only a backup restore sends a raw .zip.
@@ -28,6 +28,8 @@ import socket
 import time
 from typing import Optional
 from urllib.parse import urlsplit
+
+from .names import env
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 BODY_TYPES = frozenset({"application/json", "multipart/form-data"})
@@ -60,7 +62,7 @@ def host_port(host: str, default: int = 80) -> Optional[int]:
 
 def own_names() -> set[str]:
     """This computer's own names (Linux maps the hostname to 127.0.1.1) and the extra names
-    in OPENRIDE_ALLOWED_HOSTS."""
+    in SIMBICI_ALLOWED_HOSTS."""
     names = {"localhost"}
     try:
         h = socket.gethostname().lower().rstrip(".")
@@ -68,12 +70,12 @@ def own_names() -> set[str]:
             names |= {h, h.split(".")[0], h.split(".")[0] + ".local"}
     except OSError:
         pass
-    names |= {n.strip().lower().rstrip(".") for n in os.environ.get("OPENRIDE_ALLOWED_HOSTS", "").split(",") if n.strip()}
+    names |= {n.strip().lower().rstrip(".") for n in env("ALLOWED_HOSTS", "").split(",") if n.strip()}
     return names
 
 
 def host_allowed(name: Optional[str], lan: bool) -> bool:
-    """A Host name openride answers to: loopback addresses and localhost always, any IP
+    """A Host name simbici answers to: loopback addresses and localhost always, any IP
     address of this computer under --lan, this computer's own names."""
     if not name:
         return False
@@ -85,19 +87,19 @@ def host_allowed(name: Optional[str], lan: bool) -> bool:
 
 
 def origin_allowed(request, lan: bool) -> bool:
-    """The request comes from openride's own page (or from no page at all)."""
+    """The request comes from simbici's own page (or from no page at all)."""
     site = request.headers.get("Sec-Fetch-Site")
     if site is not None and site not in ("same-origin", "none"):
         return False
     origin = request.headers.get("Origin")
     if origin is None:
-        return True          # not a browser page: another openride, a script
+        return True          # not a browser page: another simbici, a script
     u = urlsplit(origin)
     if u.scheme not in ("http", "https") or not u.netloc:
         return False         # "null" (sandboxed frames, file://) and the like
     if u.netloc.lower() == request.host.lower():
         return True
-    # openride's other own origins: http://127.0.0.1:P and http://localhost:P are the same app
+    # simbici's other own origins: http://127.0.0.1:P and http://localhost:P are the same app
     try:
         port = u.port or (443 if u.scheme == "https" else 80)
     except ValueError:
@@ -108,7 +110,7 @@ def origin_allowed(request, lan: bool) -> bool:
 def check(request, lan: bool) -> Optional[tuple[int, str]]:
     """Why ``request`` must be refused, as (status, text), or None when it may go on."""
     if not host_allowed(host_name(request.host), lan):
-        return 421, "openride only answers to 127.0.0.1, localhost or this computer's own address"
+        return 421, "simbici only answers to 127.0.0.1, localhost or this computer's own address"
     upgrade = request.headers.get("Upgrade", "").lower() == "websocket"
     if request.method not in SAFE_METHODS or upgrade:
         if not origin_allowed(request, lan):

@@ -4,7 +4,7 @@
 //
 // The server shapes are in docs/racing.md (EventSummary, RaceView, Results). The top half of
 // this file is pure (no DOM, no three.js) so it can be tested in node; initRace() wires the
-// page. From the console, window.openride.mockRace() runs a fake race on the selected route.
+// page. From the console, window.simbici.mockRace() runs a fake race on the selected route.
 
 import { t, fmt, lang, errorText, onLanguageChange, unitInput, readUnitInput } from './i18n.js';
 
@@ -671,7 +671,7 @@ export function initRace(ctx) {
     if (fol && S.scrolledTo !== follow) { S.scrolledTo = follow; fol.scrollIntoView({ block: 'nearest' }); }
   }
   // muting is ours alone: kept in this browser
-  const muted = new Set((() => { try { return JSON.parse(localStorage.getItem('openride.muted') || '[]'); } catch { return []; } })());
+  const muted = new Set((() => { try { return JSON.parse(localStorage.getItem('simbici.muted') || '[]'); } catch { return []; } })());
   S.sayAt = 0;
   $('#race-panel').addEventListener('click', (e) => {
     const say = e.target.closest('[data-say]');
@@ -686,7 +686,7 @@ export function initRace(ctx) {
     const mute = e.target.closest('[data-mute]');
     if (mute) {
       muted.add(mute.dataset.mute);
-      localStorage.setItem('openride.muted', JSON.stringify([...muted].slice(-500)));
+      localStorage.setItem('simbici.muted', JSON.stringify([...muted].slice(-500)));
       if (S.view) renderPanel(S.view, followOf(S.view));
       return;
     }
@@ -870,7 +870,7 @@ export function initRace(ctx) {
   });
 
   // ----------------------------------------------------------- mock --
-  // window.openride.mockRace({n: 100, format: 'road' | 'tt', speedup: 1}) watches a fake race on
+  // window.simbici.mockRace({n: 100, format: 'road' | 'tt', speedup: 1}) watches a fake race on
   // the selected route; mockRace(false) stops it.
   async function mockRace(opts = {}) {
     if (opts === false) { await leave(); ctx.leaveHud(); return; }

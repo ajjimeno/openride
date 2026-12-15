@@ -721,7 +721,7 @@ export class World {
     this.scene.add(sunL, sunL.target, new THREE.HemisphereLight(0xcfe3ff, 0x4a4030, 1.2));
     this.detail = detailTexture();
 
-    // rider detail per preset (rider.js); our own rider may use ~/.openride/models/rider.glb
+    // rider detail per preset (rider.js); our own rider may use ~/.simbici/models/rider.glb
     this.riderDetail = this.q.rider || 'high';
     this.rider = makeRider({ detail: this.riderDetail, model: true });
     // the other riders: detail, shadows and animation rate by distance from the camera (lod.js)
@@ -1359,7 +1359,7 @@ export class World {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + ATLAS_GLSL.fragmentHead)
         .replace('#include <map_fragment>', ATLAS_GLSL.fragment);
     };
-    mat.customProgramCacheKey = () => 'openride-buildings';
+    mat.customProgramCacheKey = () => 'simbici-buildings';
     return mat;
   }
 

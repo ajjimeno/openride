@@ -1,4 +1,4 @@
-"""The local server only serves openride's own page (openride/netguard.py): no other web site
+"""The local server only serves simbici's own page (simbici/netguard.py): no other web site
 may drive the trainer over /ws, read settings by DNS rebinding or post cross-site; PIN
 guesses under --lan are limited even when sent all at once; settings.json is private."""
 import asyncio
@@ -10,8 +10,8 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import config, netguard
+import simbici.server as server
+from simbici import config, netguard
 
 
 class FakeDem:
@@ -24,7 +24,7 @@ class FakeDem:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     monkeypatch.setattr(server, "DemSampler", FakeDem)
     monkeypatch.setattr(server, "_failed", netguard.Attempts())
     return tmp_path
@@ -57,7 +57,7 @@ def test_cross_origin_websocket_is_refused(env):
             with pytest.raises(aiohttp.WSServerHandshakeError) as e:      # localhost:3000 is "same-site"
                 await c.ws_connect("/ws", headers={"Sec-Fetch-Site": "same-site"})
             assert e.value.status == 403
-            # openride's own page, opened as 127.0.0.1 or as localhost; programs send no Origin
+            # simbici's own page, opened as 127.0.0.1 or as localhost; programs send no Origin
             for headers in ({"Origin": f"http://127.0.0.1:{c.port}", "Sec-Fetch-Site": "same-origin"},
                             {"Origin": f"http://localhost:{c.port}", "Host": f"localhost:{c.port}"},
                             {"Origin": f"http://localhost:{c.port}"},          # the other own name, same app
@@ -75,7 +75,7 @@ def test_cross_origin_websocket_is_refused(env):
 
 def test_foreign_host_is_refused(env, monkeypatch):
     """DNS rebinding: attacker.example re-resolved to 127.0.0.1 still says Host: attacker.example."""
-    monkeypatch.delenv("OPENRIDE_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("SIMBICI_ALLOWED_HOSTS", raising=False)
 
     async def go():
         c = await client()
@@ -94,11 +94,11 @@ def test_foreign_host_is_refused(env, monkeypatch):
             assert e.value.status == 421
             for host in (f"127.0.0.1:{c.port}", f"localhost:{c.port}", f"[::1]:{c.port}", "LOCALHOST", "localhost."):
                 assert (await c.get("/api/settings", headers={"Host": host})).status == 200, host
-            # serve --lan: this computer's network addresses, and names given in OPENRIDE_ALLOWED_HOSTS
+            # serve --lan: this computer's network addresses, and names given in SIMBICI_ALLOWED_HOSTS
             core.lan = True
             assert (await c.get("/api/settings", headers={"Host": f"192.168.1.20:{c.port}"})).status == 200
             assert (await c.get("/api/settings", headers={"Host": f"attacker.example:{c.port}"})).status == 421
-            monkeypatch.setenv("OPENRIDE_ALLOWED_HOSTS", "trainer.home.arpa, other.example")
+            monkeypatch.setenv("SIMBICI_ALLOWED_HOSTS", "trainer.home.arpa, other.example")
             assert (await c.get("/api/settings", headers={"Host": f"trainer.home.arpa:{c.port}"})).status == 200
         finally:
             await c.close()
@@ -157,7 +157,7 @@ def test_cross_site_and_simple_posts_are_refused(env):
             assert r.status == 403
             r = await c.delete("/api/routes/abcdef", headers={"Origin": "http://attacker.example"})
             assert r.status == 403
-            # openride's own page still can
+            # simbici's own page still can
             r = await c.post("/api/group/name", json={"name": "Ana"},
                              headers={"Origin": f"http://127.0.0.1:{c.port}", "Sec-Fetch-Site": "same-origin"})
             assert r.status == 200 and core.settings.rider_name == "Ana"
@@ -227,7 +227,7 @@ def test_pin_attempts_are_limited_overall():
 
 
 def test_wrong_group_codes_count_before_the_check(env, monkeypatch):
-    from openride import group as groups
+    from simbici import group as groups
     monkeypatch.setattr(server, "_is_local", lambda r: False)
     real_sleep = asyncio.sleep
     monkeypatch.setattr(server.asyncio, "sleep", lambda s: real_sleep(0))
@@ -259,7 +259,7 @@ def test_settings_file_is_private(env):
     assert stat.S_IMODE(os.stat(env / "settings.json").st_mode) == 0o600
     assert stat.S_IMODE(os.stat(env).st_mode) == 0o700
     assert not [p for p in env.iterdir() if p.name.startswith(".settings")]     # no temp file left
-    # a file written by an older openride is fixed when openride loads it
+    # a file written by an older simbici is fixed when simbici loads it
     os.chmod(env / "settings.json", 0o644)
     os.chmod(env, 0o755)
     assert config.Settings.load().strava_client_secret == "S3CRET"
@@ -269,7 +269,7 @@ def test_settings_file_is_private(env):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 def test_new_home_is_private(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "fresh"))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "fresh"))
     config.Settings().save()
     assert stat.S_IMODE(os.stat(tmp_path / "fresh").st_mode) == 0o700
     assert stat.S_IMODE(os.stat(tmp_path / "fresh" / "settings.json").st_mode) == 0o600

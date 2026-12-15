@@ -1,10 +1,10 @@
 """Display units: metric (the default) or imperial (miles, feet, mph, pounds, °F).
 
-openride keeps, sends and saves everything metric: metres, km/h, kg, °C, in settings.json, the
+simbici keeps, sends and saves everything metric: metres, km/h, kg, °C, in settings.json, the
 API, rides, routes and every exported file. The ``units`` setting ("auto", "metric",
 "imperial") only changes how the browser shows numbers and reads what you type; "auto" follows
 the locale (US English: imperial, everything else metric). The conversions mirror
-openride/web/i18n.js (``toUnit`` / ``fromUnit``), which does the formatting.
+simbici/web/i18n.js (``toUnit`` / ``fromUnit``), which does the formatting.
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def resolve(choice: str, locales: Union[str, Iterable[str], None] = None) -> str
     return c if c in SYSTEMS else locale_units(locales)
 
 
-# kind -> (metric -> imperial, imperial -> metric); the metric side is what openride stores
+# kind -> (metric -> imperial, imperial -> metric); the metric side is what simbici stores
 _CONV = {
     "distance_m": (lambda m: m / M_PER_MI, lambda mi: mi * M_PER_MI),          # metres <-> miles
     "distance_km": (lambda km: km * 1000 / M_PER_MI, lambda mi: mi * M_PER_MI / 1000),

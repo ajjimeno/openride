@@ -80,7 +80,7 @@ export class WorkoutCues {
   constructor(sound) {
     this.sound = sound;
     let saved = {};
-    try { saved = JSON.parse(localStorage.getItem('openride.cues') || '{}') || {}; } catch (e) { saved = {}; }
+    try { saved = JSON.parse(localStorage.getItem('simbici.cues') || '{}') || {}; } catch (e) { saved = {}; }
     this.cfg = { on: false, speech: true, voice: '', volume: 0.8, ...saved };
     this.climbVoice = false;   // climb milestones spoken (the climb_milestones setting, saved on the server)
     this.ctx = null;
@@ -88,7 +88,7 @@ export class WorkoutCues {
     this.reset();
   }
 
-  save() { localStorage.setItem('openride.cues', JSON.stringify(this.cfg)); }
+  save() { localStorage.setItem('simbici.cues', JSON.stringify(this.cfg)); }
   reset() { this.prev = null; }
   get synth() { return window.speechSynthesis || null; }
   get lang() { const nav = navigator.language || 'en'; return nav.toLowerCase().startsWith(uiLang()) ? nav : uiLang(); }

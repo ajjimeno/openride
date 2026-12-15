@@ -1,5 +1,5 @@
 """The accounts service's admin pages (/admin): who is an administrator
-(OPENRIDE_ACCOUNTS_ADMINS, two-step login, a login fresher than 15 minutes for changes),
+(SIMBICI_ACCOUNTS_ADMINS, two-step login, a login fresher than 15 minutes for changes),
 finding accounts, every action and the log lines it leaves for the rider and the admin, and
 that no secret shows. Same harness as test_accounts.py."""
 import re
@@ -7,7 +7,7 @@ from urllib.parse import unquote
 
 import pytest
 
-from openride.accounts.app import ADMIN_FRESH_S, INTROSPECT_HEADER, Config, ConfigError
+from simbici.accounts.app import ADMIN_FRESH_S, INTROSPECT_HEADER, Config, ConfigError
 from test_accounts import GOOD, app_code, run, turn_on_two_step
 from test_accounts_apps import bearer, connected
 
@@ -17,7 +17,7 @@ KEY = "race-servers-share-this-key-0123456789"
 
 async def setup(e):
     """An administrator (logged in, two-step on, in e.c) and a rider (in their own browser,
-    with openride connected). Returns (rider browser, rider id, rider app token)."""
+    with simbici connected). Returns (rider browser, rider id, rider app token)."""
     await e.register(BOSS, GOOD, "Boss")
     await e.register("rider@example.com", GOOD, "Ada Rider")
     rider = await e.browser()
@@ -53,8 +53,8 @@ def test_settings_name_admins_by_id_or_email():
         with pytest.raises(ConfigError):
             Config(server_callbacks=[bad]).check()
     Config(server_callbacks=["http://127.0.0.1:8768/admin/callback"]).check()      # a test on one computer
-    env = Config.from_env({"OPENRIDE_ACCOUNTS_ADMINS": "acct-1, boss@example.com",
-                           "OPENRIDE_ACCOUNTS_SERVER_CALLBACKS": "https://a.example/admin/callback https://b.example/cb"})
+    env = Config.from_env({"SIMBICI_ACCOUNTS_ADMINS": "acct-1, boss@example.com",
+                           "SIMBICI_ACCOUNTS_SERVER_CALLBACKS": "https://a.example/admin/callback https://b.example/cb"})
     assert env.admins == ["acct-1", "boss@example.com"] and len(env.server_callbacks) == 2
 
 
@@ -102,7 +102,7 @@ def test_find_accounts(tmp_path):
         assert "No account matches" in await (await e.c.get("/admin?q=%25")).text()    # wildcards are text
         assert "No account matches" in await (await e.c.get("/admin?q=nobody")).text()
         html = await (await e.c.get(f"/admin/accounts/{uid}")).text()
-        assert "rider@example.com" in html and "openride (" in html and "Devices (1)" in html and "Apps (1)" in html
+        assert "rider@example.com" in html and "simbici (" in html and "Devices (1)" in html and "Apps (1)" in html
         assert (await e.c.get("/admin/accounts/999")).status == 404
     admin_run(test, tmp_path)
 
@@ -195,7 +195,7 @@ def test_changes_need_the_form_token_and_a_fresh_login(tmp_path):
         r = await e.login(BOSS)
         assert r.headers["Location"] == "/login/code"
         # the code step, then back to the account's admin page
-        from openride.accounts import totp
+        from simbici.accounts import totp
         boss = e.user(BOSS)
         secret = e.acc.vault.open(boss["id"], boss["totp_secret"])
         e.clock.t += 30
@@ -259,7 +259,7 @@ def test_race_server_sign_in_makes_no_app_token(tmp_path):
         assert r.status == 200 and "Sign in to race.example.org" in html
         assert "form-action 'self' https://race.example.org;" in r.headers["Content-Security-Policy"]
         csrf = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
-        r = await e.c.post("/connect/openride", data={"csrf": csrf, "redirect_uri": CB, "state": "state-abc_123",
+        r = await e.c.post("/connect/simbici", data={"csrf": csrf, "redirect_uri": CB, "state": "state-abc_123",
                                                       "decision": "allow"}, allow_redirects=False)
         code = re.search(r"code=([^&]+)", r.headers["Location"]).group(1)
         assert r.headers["Location"].startswith(CB + "?")
@@ -276,5 +276,5 @@ def test_race_server_sign_in_makes_no_app_token(tmp_path):
         e.clock.t += ADMIN_FRESH_S + 1
         r = await e.c.get(connect_url(CB))
         assert r.status == 403 and "Log in again" in await r.text()
-        assert 'name="next" value="/connect/openride?redirect_uri=https%3A%2F%2Frace.example.org' in await r.text()
+        assert 'name="next" value="/connect/simbici?redirect_uri=https%3A%2F%2Frace.example.org' in await r.text()
     run(test, tmp_path, server_callbacks=[CB])

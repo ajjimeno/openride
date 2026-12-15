@@ -366,7 +366,7 @@ class Event:
     def create(cls, body: Any, now: Optional[float] = None, route: Optional[dict] = None) -> tuple["Event", str]:
         """A new event from a creator's JSON. Returns (event, admin_token).
 
-        ``route`` is the route's stored data (openride.route format) when the caller has it:
+        ``route`` is the route's stored data (simbici.route format) when the caller has it:
         it fills route_name / route_distance_m / route_loop, checks laps and timing points,
         and makes "auto" timing points. Raises EventError."""
         now = time.time() if now is None else now

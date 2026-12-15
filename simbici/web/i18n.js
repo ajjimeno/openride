@@ -19,8 +19,10 @@
 // Loading the dictionaries is awaited at module level, so any module importing this one can call
 // t() while it is evaluated.
 
+import { currentCode } from './storage-rename.js';   // also copies old settings keys first
+
 export const LANGUAGES = { en: 'English', es: 'Español' };
-const PREF_KEY = 'openride.lang';
+const PREF_KEY = 'simbici.lang';
 const PLURAL_FORMS = new Set(['zero', 'one', 'two', 'few', 'many', 'other']);
 
 const dicts = {};          // lang -> nested dictionary
@@ -29,7 +31,7 @@ let pref = 'auto';
 const warned = new Set();
 const listeners = new Set();
 const dev = typeof location !== 'undefined' && (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
-  || (typeof localStorage !== 'undefined' && localStorage.getItem('openride.i18nDebug') === '1'));
+  || (typeof localStorage !== 'undefined' && localStorage.getItem('simbici.i18nDebug') === '1'));
 
 // ------------------------------------------------------------------ lookup --
 function lookup(dict, key) {
@@ -87,10 +89,11 @@ export function tOr(key, fallback, params) {
   return has(key) ? t(key, params) : fallback;
 }
 
-/** The text of an API error: servers send {"error": English, "code", "params"} (openride/i18n.py
+/** The text of an API error: servers send {"error": English, "code", "params"} (simbici/i18n.py
  *  api_error); a code we have a translation for is shown in the user's language. */
 export function errorText(body, fallback) {
-  if (body && body.code && has(`errors.${body.code}`)) return t(`errors.${body.code}`, body.params || {});
+  const code = body && currentCode(body.code);
+  if (code && has(`errors.${code}`)) return t(`errors.${code}`, body.params || {});
   return (body && body.error) || fallback || t('errors.unknown');
 }
 
@@ -178,7 +181,7 @@ function nf(min, max, extra = '') {
 
 /** Number and date formatting in the current language (decimal comma in Spanish, and so on),
  *  and quantities in the chosen units (setUnits): fmt.distance, fmt.speed, fmt.elevation... take
- *  the metric value openride keeps everywhere (metres, km/h, kg, °C) and show it in km or miles. */
+ *  the metric value simbici keeps everywhere (metres, km/h, kg, °C) and show it in km or miles. */
 export const fmt = {
   /** `v` with exactly `digits` decimals (like toFixed, localised). */
   num: (v, digits = 0) => (v == null || !Number.isFinite(Number(v)) ? '--' : nf(digits, digits).format(v)),
@@ -218,13 +221,13 @@ export const fmt = {
 };
 
 // ------------------------------------------------------------------ units --
-// openride keeps, sends and saves everything metric (metres, km/h, kg, °C): the chosen units are
-// only how numbers are shown and typed. Mirrors openride/units.py.
+// simbici keeps, sends and saves everything metric (metres, km/h, kg, °C): the chosen units are
+// only how numbers are shown and typed. Mirrors simbici/units.py.
 export const M_PER_MI = 1609.344;
 export const M_PER_FT = 0.3048;
 export const KG_PER_LB = 0.45359237;
 export const UNIT_SYSTEMS = ['metric', 'imperial'];
-const UNITS_KEY = 'openride.units';
+const UNITS_KEY = 'simbici.units';
 let unitsPref = 'auto';
 let units = 'metric';
 

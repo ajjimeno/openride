@@ -23,7 +23,7 @@ from .accounts import activities
 from . import backup_api
 from . import builder
 from . import companion as companions
-from . import config, places, profile_sync
+from . import config, names, places, profile_sync
 from .i18n import api_error, error_response
 from .ble.devices import EFFORT_MAX, EFFORT_MIN, ROLES, DeviceManager
 from . import ghost as ghosts
@@ -50,7 +50,7 @@ from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
 from . import workout_editor, workout_formats
 from . import zones
 
-log = logging.getLogger("openride.server")
+log = logging.getLogger("simbici.server")
 CORE = web.AppKey("core", object)
 TICKER = web.AppKey("ticker", asyncio.Task)
 PROBE = web.AppKey("probe", asyncio.Task)
@@ -267,7 +267,7 @@ class App:
 
     # ------------------------------------------------- optional rider model --
     async def list_models(self, request):
-        """Which rider model the user put in ~/.openride/models (the app loads it if there is one)."""
+        """Which rider model the user put in ~/.simbici/models (the app loads it if there is one)."""
         rider = next((n for n in ("rider.glb", "rider.gltf") if model_file(n)), None)
         return web.json_response({"rider": rider})
 
@@ -318,7 +318,7 @@ class App:
         return web.json_response({"ok": True})
 
     async def remove_route_copies(self, request):
-        """Delete the race and group copies of other openrides' routes ("Remove copies"),
+        """Delete the race and group copies of other simbicis' routes ("Remove copies"),
         never the rider's own routes, nor a copy a race still to ride needs or the one being
         ridden (route.remove_copies)."""
         keep_ids = {str(self.session.route.id).split(":")[0]} if self.session is not None else set()
@@ -481,7 +481,7 @@ class App:
         return web.json_response(accounts.public(self.settings.accounts_url))
 
     async def account_connect(self, request):
-        """Sign in: to the accounts service's approval page, coming back to this openride."""
+        """Sign in: to the accounts service's approval page, coming back to this simbici."""
         try:
             url = accounts.authorize_url(self.settings.accounts_url, request.host)
         except accounts.AccountError as e:
@@ -706,7 +706,7 @@ class App:
     async def copy_group_route(self, rid: str, route_hash: Optional[str]) -> dict:
         """The local route for another rider's ``rid`` / ``route_hash``: our own when it is the
         same road, else a copy from the host, checked against ``route_hash`` (ValueError) and
-        kept as "<name> (group copy)". Without a hash (an older openride): ours by id, else
+        kept as "<name> (group copy)". Without a hash (an older simbici): ours by id, else
         the host's copy as is. KeyError: nobody to copy from."""
         if route_hash:
             mine = same_road(self.routes, rid, route_hash)
@@ -733,9 +733,9 @@ class App:
         return {k: r.get(k) for k in ("id", "name", "distance_m", "ascent_m")}
 
     async def group_ws(self, request):
-        """A joined openride (another rider's computer) on the host."""
+        """A joined simbici (another rider's computer) on the host."""
         if not self.lan:
-            raise web.HTTPForbidden(text="this openride is not hosting a group ride")
+            raise web.HTTPForbidden(text="this simbici is not hosting a group ride")
         ws = web.WebSocketResponse(heartbeat=30)
         await ws.prepare(request)
         await self.hub.serve(ws)
@@ -1125,7 +1125,7 @@ class App:
         p = config.activities_dir() / f"{aid}.{ext}"
         if not p.exists():
             raise web.HTTPNotFound()
-        return web.FileResponse(p, headers={"Content-Disposition": f'attachment; filename="openride-{aid}.{ext}"'})
+        return web.FileResponse(p, headers={"Content-Disposition": f'attachment; filename="simbici-{aid}.{ext}"'})
 
     async def view_activity(self, request):
         aid = request.match_info["id"]
@@ -1199,7 +1199,7 @@ class App:
         op = c.get("cmd")
         s = self.session
         log.debug("ws command %s (session %s)", op, s.state if s else None)
-        if op == "start_track":         # a ride on the velodrome (openride/track/)
+        if op == "start_track":         # a ride on the velodrome (simbici/track/)
             return await track_api.start(self, c)
         if op == "track" and s:
             return track_api.command(s, c)
@@ -1250,7 +1250,7 @@ class App:
                 asyncio.get_running_loop().create_task(self.auto_upload(aid))
             return {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
         elif op == "end":
-            # no ride here (openride restarted mid-ride, or it already ended): say so, so the
+            # no ride here (simbici restarted mid-ride, or it already ended): say so, so the
             # page can leave its HUD instead of waiting for an answer that never comes
             return {"type": "finished", "activity_id": None, "summary": {}, "intervals": []}
         elif op == "shift" and s:
@@ -1317,9 +1317,9 @@ class App:
 
 
 # ------------------------------------------------------------ network mode --
-# On `serve --lan` other devices (a tablet as the screen) can reach openride. This computer
+# On `serve --lan` other devices (a tablet as the screen) can reach simbici. This computer
 # is always trusted; any other device must enter the PIN once, and then carries a cookie.
-AUTH_COOKIE = "openride_auth"
+AUTH_COOKIE = "simbici_auth"
 _failed = netguard.Attempts()      # wrong PINs / group codes, per address and overall
 
 
@@ -1331,13 +1331,13 @@ def _attempts() -> netguard.Attempts:
     return _failed
 
 LOGIN_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>openride</title><style>body{font-family:system-ui,sans-serif;background:#12161d;color:#e8edf4;display:flex;
+<title>simbici</title><style>body{font-family:system-ui,sans-serif;background:#12161d;color:#e8edf4;display:flex;
 align-items:center;justify-content:center;height:100vh;margin:0}form{background:#1c222c;padding:28px 32px;border-radius:16px;
 text-align:center}h1{margin:0 0 12px}h1 span{color:#ff6a13}input{font-size:1.6rem;width:8em;text-align:center;padding:10px;
 border-radius:10px;border:1px solid #3a4352;background:#12161d;color:#fff;letter-spacing:.2em}button{font-size:1.1rem;
 margin-top:14px;padding:12px 34px;border-radius:10px;border:0;background:#ff6a13;color:#fff;font-weight:600}
 p{color:#9aa6b5}</style></head><body><form method="post" action="/login"><h1>open<span>ride</span></h1>
-<p>Enter the PIN shown where openride is running</p><input name="pin" inputmode="numeric" autocomplete="off" autofocus>
+<p>Enter the PIN shown where simbici is running</p><input name="pin" inputmode="numeric" autocomplete="off" autofocus>
 <br><button>Open</button><p>%s</p></form></body></html>"""
 
 
@@ -1365,7 +1365,7 @@ def ensure_pin(settings: config.Settings) -> str:
 
 @web.middleware
 async def local_guard(request, handler):
-    """Only openride's own page may use the server (netguard.py): the Host it was opened
+    """Only simbici's own page may use the server (netguard.py): the Host it was opened
     as, the Origin of state-changing requests and WebSockets, JSON bodies."""
     refused = netguard.check(request, request.app[CORE].lan)
     if refused is not None:
@@ -1387,10 +1387,10 @@ async def network_auth(request, handler):
         return await handler(request)
     s = request.app[CORE].settings
     if not s.network_pin:
-        raise web.HTTPForbidden(text="openride only accepts other devices when started with `openride serve --lan`")
-    code = request.headers.get(groups.CODE_HEADER)
+        raise web.HTTPForbidden(text="simbici only accepts other devices when started with `simbici serve --lan`")
+    code = names.first(request.headers, groups.CODE_HEADER)
     if code is not None:
-        # another rider's openride: the group code opens the group socket and route copies, nothing else
+        # another rider's simbici: the group code opens the group socket and route copies, nothing else
         ip = request.remote or "?"
         stamp = _attempts().take(ip)      # counted now, before anything is awaited
         if stamp is None:
@@ -1421,7 +1421,7 @@ async def network_auth(request, handler):
                 await asyncio.sleep(1)
                 msg = "Wrong PIN"
         return web.Response(text=LOGIN_PAGE % msg, content_type="text/html")
-    if hmac.compare_digest(request.cookies.get(AUTH_COOKIE, "").encode(), _auth_token(s).encode()):
+    if hmac.compare_digest(names.first(request.cookies, AUTH_COOKIE, "").encode(), _auth_token(s).encode()):
         return await handler(request)
     if request.path == "/" and request.method == "GET":
         raise web.HTTPFound("/login")
@@ -1432,7 +1432,7 @@ MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.(glb|gltf|bin|png|jp
 
 
 def model_file(name: str) -> Optional[Path]:
-    """A file in ~/.openride/models, by plain name only (no folders, no dot-dot, no links out)."""
+    """A file in ~/.simbici/models, by plain name only (no folders, no dot-dot, no links out)."""
     if not isinstance(name, str) or not MODEL_NAME.match(name) or ".." in name:
         return None
     folder = (config.home() / "models").resolve()
@@ -1536,7 +1536,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/race/events/{id}/ban", core.race_ban)
     core.training = training_api.add_routes(r, core)     # optional training & progress
     core.motivation = motivation_api.add_routes(r, core)  # goals & achievements (motivation.py)
-    track_api.add_routes(r, core)                         # track mode (openride/track/)
+    track_api.add_routes(r, core)                         # track mode (simbici/track/)
     r.add_get("/api/account", core.account_status)
     r.add_get("/api/account/uploads", core.ride_upload)
     r.add_post("/api/account/uploads", core.ride_upload)
@@ -1609,7 +1609,7 @@ def make_app(sim: bool = False) -> web.Application:
 def serve(host: str = "127.0.0.1", port: int = 8765, sim: bool = False, open_browser: bool = True) -> None:
     app = make_app(sim)
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '127.0.0.1', 'localhost') else host}:{port}/"
-    print(f"openride running at {url}  (Ctrl+C to quit)")
+    print(f"simbici running at {url}  (Ctrl+C to quit)")
     if host not in ("127.0.0.1", "localhost", "::1"):
         core = app[CORE]
         pin = ensure_pin(core.settings)

@@ -3,10 +3,10 @@ import json
 
 import pytest
 
-from openride.race import protocol
-from openride.race.events import (Event, EventError, EventStore, TimingPoint, auto_timing_points,
+from simbici.race import protocol
+from simbici.race.events import (Event, EventError, EventStore, TimingPoint, auto_timing_points,
                                   check_token, parse_time)
-from openride.race.profiles import RiderProfile
+from simbici.race.profiles import RiderProfile
 
 NOW = 1_800_000_000.0
 

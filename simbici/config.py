@@ -1,25 +1,89 @@
 """User settings and data directories.
 
-Everything lives under ``~/.openride`` (override with the OPENRIDE_HOME
-environment variable): settings.json, imported routes, recorded activities
-and the map/elevation tile cache.
+Everything lives under ``~/.simbici`` (override with the SIMBICI_HOME
+environment variable, or the older OPENRIDE_HOME): settings.json, imported routes, recorded
+activities and the map/elevation tile cache.
+
+The folder was ``~/.openride`` before the project was renamed: ``home()`` moves it to the new
+place once (``migrate_home``), and keeps using the old one if it can't.
 """
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from . import names
 from .look import clean_look
 from .units import clean_choice as clean_units
 from .zones import HR_DEFAULT, HR_RANGE, POWER_DEFAULT, POWER_RANGE, clean_edges
 
 
+log = logging.getLogger(names.NAME + ".config")
+
+_resolved: dict = {}      # user home -> the data folder migrate_home chose (once per process)
+
+
+def migrate_home(user_home: Path) -> Path:
+    """The data folder under ``user_home``: ``.simbici``, moved there from the old ``.openride``
+    when only the old one exists. Never loses data:
+
+    - only ``.simbici``: used as is;
+    - neither: ``.simbici`` (home() creates it);
+    - only ``.openride``: renamed to ``.simbici`` (one atomic rename, same file system), and a
+      symlink left at the old path for anything still pointing there (or nothing, with a log
+      line, where links can't be made). If the rename fails, ``.openride`` stays in use;
+    - both (and the old one isn't the link we left): ``.simbici`` is used, nothing is moved or
+      deleted, and a warning says the old folder is still there.
+    """
+    new, old = user_home / ("." + names.NAME), user_home / ("." + names.LEGACY_NAME)
+    old_is_ours = old.is_symlink() and _same(old, new)
+    if new.exists():
+        if (old.exists() or old.is_symlink()) and not old_is_ours:
+            log.warning("both %s and %s exist: using %s; the old folder is left as it is "
+                        "(move anything you still need from it, then delete it)", new, old, new)
+        return new
+    if old.is_symlink() and not old.exists():
+        return new          # a dangling link (ours, from a move since undone): start fresh
+    if not old.exists():
+        return new
+    try:
+        os.rename(old, new)
+    except OSError as e:
+        if new.exists():     # another process moved it at the same moment
+            return new
+        log.warning("could not move the data folder %s to %s (%s): still using %s", old, new, e, old)
+        return old
+    try:
+        os.symlink(new, old, target_is_directory=True)
+        how = f"a link at {old} points to the new place"
+    except (OSError, NotImplementedError):
+        how = f"nothing is left at {old}"
+    log.warning("moved the data folder %s to %s (%s was renamed %s); %s", old, new,
+                names.LEGACY_NAME, names.NAME, how)
+    return new
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return False
+
+
 def home() -> Path:
-    p = Path(os.environ.get("OPENRIDE_HOME", Path.home() / ".openride"))
+    override = names.env("HOME")
+    if override:
+        p = Path(override)
+    else:
+        user = Path.home()
+        p = _resolved.get(user)
+        if p is None:
+            p = _resolved[user] = migrate_home(user)
     p.mkdir(parents=True, exist_ok=True, mode=0o700)    # settings and tokens: this user only
     return p
 
@@ -136,7 +200,7 @@ class Settings:
     crr: float = 0.004
     drivetrain_efficiency: float = 0.97
 
-    # Training zones (openride/zones.py): upper edges of each power zone but the last as
+    # Training zones (simbici/zones.py): upper edges of each power zone but the last as
     # fractions of FTP (default Coggan's 7), and of the heart-rate zones as fractions of max
     # HR or threshold HR (hr_zone_basis "max" | "lthr"); max_hr / lthr 0 = not set
     power_zones: list = field(default_factory=lambda: list(POWER_DEFAULT))
@@ -160,7 +224,7 @@ class Settings:
     # Virtual gear ratios are felt relative to it; 36x15 = 2.40 makes gear 12 neutral.
     physical_chainring: int = 36
     physical_cog: int = 15
-    # ERG at low cadence (openride/erg.py): ease the target when cadence drops below the
+    # ERG at low cadence (simbici/erg.py): ease the target when cadence drops below the
     # threshold so the rider doesn't stall against the trainer, then ramp back over
     # erg_ramp_s; workout step-ups are spread over erg_step_ramp_s (0 = at once)
     erg_ease: bool = True
@@ -203,7 +267,7 @@ class Settings:
     power_source: str = "auto"
     controls_address: str = ""    # Zwift Ride / Play / Click controller(s)
     controls2_address: str = ""
-    # remap controller buttons, e.g. {"y": "skip"}; see openride/controls.py
+    # remap controller buttons, e.g. {"y": "skip"}; see simbici/controls.py
     controller_buttons: dict = field(default_factory=dict)
 
     # Uploads: your own Strava API application (strava.com/settings/api) and/or an
@@ -214,7 +278,7 @@ class Settings:
     auto_upload_strava: bool = False
     auto_upload_intervals: bool = False
 
-    # Network mode (`openride serve --lan`): devices other than this computer need this PIN
+    # Network mode (`simbici serve --lan`): devices other than this computer need this PIN
     network_pin: str = ""
     network_secret: str = ""
     scenery_from_osm: bool = True     # buildings, guardrails, bridges, road widths from OpenStreetMap
@@ -227,10 +291,10 @@ class Settings:
     group_code: str = ""
     join_host: str = ""
     join_code: str = ""
-    relay_url: str = ""         # the relay for group rides over the internet (`openride relay`)
+    relay_url: str = ""         # the relay for group rides over the internet (`simbici relay`)
 
-    # Races (docs/racing.md): the central race server (`openride race-server`); "" = races
-    # run inside this openride (you against bots, no network)
+    # Races (docs/racing.md): the central race server (`simbici race-server`); "" = races
+    # run inside this simbici (you against bots, no network)
     race_server_url: str = ""
     race_create_key: str = ""   # the race server's create key, if it has one
     # where rider profiles come from: json | json:PATH | python:package.module:factory
@@ -238,7 +302,7 @@ class Settings:
     profile_store: str = "json"
     profile_id: str = ""        # this rider's profile id; made ("local-" + 12 hex) on first use
     race_category: str = ""     # preferred category when signing up ("" = from W/kg)
-    # the openride accounts service to sign in to (`openride accounts`); "" = off. The
+    # the simbici accounts service to sign in to (`simbici accounts`); "" = off. The
     # sign-in itself (an app token) is kept in account.json, not here (see account.py)
     accounts_url: str = ""
 
@@ -277,11 +341,11 @@ class Settings:
     auto_backup_dir: str = ""
     auto_backup_keep: int = 4
 
-    # Track mode (openride/track/): the track bike (CdA, Crr, inertia, weight) and the last
-    # gear and options per event; cleaned by openride/track/api.py when read
+    # Track mode (simbici/track/): the track bike (CdA, Crr, inertia, weight) and the last
+    # gear and options per event; cleaned by simbici/track/api.py when read
     track: dict = field(default_factory=dict)
 
-    # how your rider looks (jersey, kit, helmet, body, bike): see openride/look.py. Empty until
+    # how your rider looks (jersey, kit, helmet, body, bike): see simbici/look.py. Empty until
     # set (the app then fills it from the jersey colours it used to keep in the browser).
     look: dict = field(default_factory=dict)
 
@@ -294,7 +358,7 @@ class Settings:
     def load(cls) -> "Settings":
         path = home() / "settings.json"
         # API keys and the --lan secret are in there: make a file and folder written by an
-        # older openride (0644 / 0755) private too
+        # older simbici (0644 / 0755) private too
         _chmod(path.parent, 0o700)
         _chmod(path, 0o600)
         s = cls()

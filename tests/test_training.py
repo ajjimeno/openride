@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import plans, training
-from openride.config import Settings
-from openride.training import CURVE_DURATIONS, best_efforts, cp_fit, estimate_ftp, per_second, pmc, power_curve
-from openride.workout import WorkoutStore
+import simbici.server as server
+from simbici import plans, training
+from simbici.config import Settings
+from simbici.training import CURVE_DURATIONS, best_efforts, cp_fit, estimate_ftp, per_second, pmc, power_curve
+from simbici.workout import WorkoutStore
 
 ROOT = Path(__file__).parent.parent
 IX = {d: i for i, d in enumerate(CURVE_DURATIONS)}
@@ -22,7 +22,7 @@ TODAY = date(2026, 12, 12)   # a Saturday
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     return tmp_path
 
 
@@ -383,7 +383,7 @@ def test_off_switch(home):
 
 
 def test_progress_ftp_accept_and_plan_over_http(home, monkeypatch):
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
     today = date.today()
     hard = [150] * 600 + [300] * 1200 + [150] * 600
     save_ride(home, today - timedelta(days=3), hard)

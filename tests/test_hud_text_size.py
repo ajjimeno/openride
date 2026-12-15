@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from openride.config import HUD_TEXT_SIZES, Settings, SettingsError
+from simbici.config import HUD_TEXT_SIZES, Settings, SettingsError
 
-WEB = Path(__file__).resolve().parent.parent / "openride" / "web"
+WEB = Path(__file__).resolve().parent.parent / "simbici" / "web"
 
 
 def test_default_and_choices(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     s = Settings()
     assert s.hud_text_size == "normal"
     for v in HUD_TEXT_SIZES:
@@ -27,7 +27,7 @@ def test_default_and_choices(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("bad", ["huge", "150%", 1.5, ["large"], {"a": 1}])
 def test_bad_values_are_refused(tmp_path, monkeypatch, bad):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     s = Settings()
     s.update({"hud_text_size": "large"}, strict=True)
     with pytest.raises(SettingsError) as e:
@@ -37,7 +37,7 @@ def test_bad_values_are_refused(tmp_path, monkeypatch, bad):
 
 
 def test_saved_and_a_hand_edited_bad_value_keeps_the_default(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     s = Settings()
     s.update({"hud_text_size": "xlarge"}, strict=True)
     s.save()
@@ -48,10 +48,10 @@ def test_saved_and_a_hand_edited_bad_value_keeps_the_default(tmp_path, monkeypat
 
 
 def test_settings_api(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     from aiohttp.test_utils import TestClient, TestServer
 
-    import openride.server as server
+    import simbici.server as server
 
     async def go():
         c = TestClient(TestServer(server.make_app(sim=True)))

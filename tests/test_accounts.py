@@ -13,10 +13,10 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from openride import cli
-from openride.accounts import db, mail, passwords, providers, totp
-from openride.accounts.app import Accounts, Config, ConfigError, RateLimiter, clean_email, clean_name
-from openride.accounts.db import Store
+from simbici import cli
+from simbici.accounts import db, mail, passwords, providers, totp
+from simbici.accounts.app import Accounts, Config, ConfigError, RateLimiter, clean_email, clean_name
+from simbici.accounts.db import Store
 
 GOOD = "plum-tractor-ninety-kite"
 FAST = dict(time_cost=1, memory_cost=8, parallelism=1)       # Argon2 kept cheap so the suite stays quick
@@ -87,7 +87,7 @@ class Env:
         return (await (c or self.c).get("/account", allow_redirects=False)).status == 200
 
     @staticmethod
-    def cookie(c, name="openride_session"):
+    def cookie(c, name="simbici_session"):
         return {k.key: k.value for k in c.session.cookie_jar}.get(name)
 
     def reset_link(self, n=-1):
@@ -145,7 +145,7 @@ def test_a_newer_database_is_refused(tmp_path):
     s = Store(tmp_path / "x.db")
     s.db.execute("PRAGMA user_version = 99")
     s.close()
-    with pytest.raises(db.SchemaError, match="update openride"):
+    with pytest.raises(db.SchemaError, match="update simbici"):
         Store(tmp_path / "x.db")
 
 
@@ -200,7 +200,7 @@ def test_good_passwords_need_no_special_characters(password):
     ("short", "at least 15"), ("fourteen-chars", "at least 15"), ("x" * 129, "at most 128"),
     ("aaaaaaaaaaaaaaaa", "same few"), ("abababababababab", "same few"),
     ("passwordpassword", "first anyone"), ("PasswordPassword", "first anyone"), ("1234567890123456", "first anyone"),
-    ("qwertyuiopasdfgh", "first anyone"), ("abcdefghijklmnop", "first anyone"), ("welcometoopenride", "first anyone"),
+    ("qwertyuiopasdfgh", "first anyone"), ("abcdefghijklmnop", "first anyone"), ("welcometosimbici", "first anyone"),
     ("xk7!qzxk7!qzxk7!qz", "pattern repeated"),
     ("rider@example.com", "email"), ("rider.long.name1", "email"), ("Ada Rider 2026!!", "name")])
 def test_guessable_passwords_are_refused(password, why):
@@ -274,16 +274,16 @@ def test_settings_that_would_weaken_sign_up_are_refused():
     for url in ("accounts.example.org", "ftp://x.example.org", "https://x.example.org/path", ""):
         with pytest.raises(ConfigError):
             Config(base_url=url).check()
-    cfg = Config.from_env({"OPENRIDE_SMTP_PASSWORD": "hunter2-secret", "OPENRIDE_SMTP_PORT": "2525",
-                           "OPENRIDE_ACCOUNTS_BREACH_CHECK": "0"})
+    cfg = Config.from_env({"SIMBICI_SMTP_PASSWORD": "hunter2-secret", "SIMBICI_SMTP_PORT": "2525",
+                           "SIMBICI_ACCOUNTS_BREACH_CHECK": "0"})
     assert cfg.smtp_port == 2525 and cfg.breach_check is False and "hunter2" not in repr(cfg)
     with pytest.raises(ConfigError):
-        Config.from_env({"OPENRIDE_SMTP_PORT": "smtp"})
+        Config.from_env({"SIMBICI_SMTP_PORT": "smtp"})
 
 
 def test_cli_refuses_to_go_public_without_an_https_address(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
-    monkeypatch.delenv("OPENRIDE_ACCOUNTS_URL", raising=False)
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
+    monkeypatch.delenv("SIMBICI_ACCOUNTS_URL", raising=False)
     for argv in (["accounts", "--behind-proxy"], ["accounts", "--host", "0.0.0.0"]):
         with pytest.raises(SystemExit) as e:
             cli.main(argv)
@@ -481,7 +481,7 @@ def test_the_proxy_header_counts_only_behind_a_proxy(tmp_path):
     async def attempts(e):
         form = {"csrf": await e.csrf(), "name": "Ada", "email": "x", "password": "p", "password2": "p"}
         # the cookie by hand: behind the proxy it is Secure, and this test client speaks plain http
-        headers = {"Cookie": f"__Host-openride_csrf={form['csrf']}"}
+        headers = {"Cookie": f"__Host-simbici_csrf={form['csrf']}"}
         return [(await e.c.post("/signup", data=form, headers={**headers, "X-Forwarded-For": f"203.0.113.{i}"})).status
                 for i in range(12)]
 
@@ -580,7 +580,7 @@ def test_log_in_and_out(tmp_path):
         assert r.status == 401 and "Wrong email or password." in await r.text() and e.sessions() == 0
         r = await e.login(email="  RIDER@example.com ")
         assert r.status == 303 and r.headers["Location"] == "/account"
-        cookie = next(v for v in r.headers.getall("Set-Cookie") if v.startswith("openride_session="))
+        cookie = next(v for v in r.headers.getall("Set-Cookie") if v.startswith("simbici_session="))
         assert "HttpOnly" in cookie and "SameSite=Lax" in cookie and "Max-Age=2592000" in cookie and "Secure" not in cookie
         token = e.cookie(e.c)
         stored, = [row[0] for row in e.acc.store.db.execute("SELECT token_hash FROM sessions")]
@@ -595,7 +595,7 @@ def test_log_in_and_out(tmp_path):
         assert r.status == 303 and r.headers["Location"] == "/login" and not await e.logged_in()
         assert e.sessions() == 0 and e.cookie(e.c) is None
         # the old cookie, replayed by someone who copied it: the login is gone on the server
-        r = await e.c.get("/account", headers={"Cookie": f"openride_session={token}"}, allow_redirects=False)
+        r = await e.c.get("/account", headers={"Cookie": f"simbici_session={token}"}, allow_redirects=False)
         assert r.status == 303
     run(test, tmp_path)
 
@@ -674,12 +674,12 @@ def test_every_login_is_a_new_session(tmp_path):
     async def test(e):
         await e.register()
         planted = "attacker-chosen-session-value-0123456789"
-        e.c.session.cookie_jar.update_cookies({"openride_session": planted}, e.c.make_url("/"))
+        e.c.session.cookie_jar.update_cookies({"simbici_session": planted}, e.c.make_url("/"))
         assert not await e.logged_in()
         assert (await e.login()).status == 303
         first = e.cookie(e.c)
         assert first != planted and await e.logged_in()    # a cookie set before logging in is never adopted
-        r = await e.c.get("/account", headers={"Cookie": f"openride_session={planted}"}, allow_redirects=False)
+        r = await e.c.get("/account", headers={"Cookie": f"simbici_session={planted}"}, allow_redirects=False)
         b = await e.browser()
         await e.login(c=b)
         assert e.cookie(b) not in (first, planted) and e.sessions() == 2
@@ -736,14 +736,14 @@ def test_https_logins_use_a_host_bound_secure_cookie(tmp_path):
             "terms_accepted_at) VALUES ('rider@example.com', 'Ada', ?, 1, 1, 't', 1)", (e.acc.hasher.hash(GOOD),)).lastrowid
         csrf = await e.csrf("/login")                      # the cookie by hand: it is Secure, the test client is not
         r = await e.c.post("/login", data={"csrf": csrf, "email": "rider@example.com", "password": GOOD},
-                           headers={"Cookie": f"__Host-openride_csrf={csrf}"}, allow_redirects=False)
+                           headers={"Cookie": f"__Host-simbici_csrf={csrf}"}, allow_redirects=False)
         cookie = next(v for v in r.headers.getall("Set-Cookie") if "session" in v)
-        assert r.status == 303 and cookie.startswith("__Host-openride_session=")
+        assert r.status == 303 and cookie.startswith("__Host-simbici_session=")
         assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=Lax" in cookie and "Path=/" in cookie and "Domain" not in cookie
         token = cookie.split("=", 1)[1].split(";")[0]
-        r = await e.c.get("/account", headers={"Cookie": f"__Host-openride_session={token}"})
+        r = await e.c.get("/account", headers={"Cookie": f"__Host-simbici_session={token}"})
         assert r.status == 200 and uid
-        r = await e.c.get("/account", headers={"Cookie": f"openride_session={token}"}, allow_redirects=False)
+        r = await e.c.get("/account", headers={"Cookie": f"simbici_session={token}"}, allow_redirects=False)
         assert r.status == 303                             # the plain name is not accepted over https
     run(test, tmp_path, base_url="https://accounts.example.org", behind_proxy=True)
 
@@ -784,7 +784,7 @@ def test_change_password(tmp_path):
         assert e.acc.hasher.verify(u["password_hash"], NEW) and u["password_changed_at"] == int(e.clock.t)
         # this browser stays in, on a new session; every other login is over
         assert await e.logged_in() and e.cookie(e.c) != before and not await e.logged_in(b) and e.sessions() == 1
-        r = await e.c.get("/account", headers={"Cookie": f"openride_session={before}"}, allow_redirects=False)
+        r = await e.c.get("/account", headers={"Cookie": f"simbici_session={before}"}, allow_redirects=False)
         m, = e.outbox.sent
         assert m["to"] == "rider@example.com" and "was changed" in m["subject"] and "/forgot" in m["text"]
         assert NEW not in m["text"] and GOOD not in m["text"]
@@ -1018,7 +1018,7 @@ def test_authenticator_codes_follow_the_standard():
         assert totp.verify(secret, junk, now) is None
     fresh = totp.new_secret()
     assert len(fresh) == 32 and fresh != totp.new_secret() and base64.b32decode(fresh)
-    assert totp.uri(fresh, "rider+x@example.com").startswith("otpauth://totp/openride:rider%2Bx%40example.com?secret=" + fresh)
+    assert totp.uri(fresh, "rider+x@example.com").startswith("otpauth://totp/simbici:rider%2Bx%40example.com?secret=" + fresh)
     codes = totp.new_recovery_codes()
     assert len(set(codes)) == 10 and all(re.fullmatch(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", c) for c in codes)
     assert totp.recovery_hash(1, codes[0]) == totp.recovery_hash(1, codes[0].upper().replace("-", " "))
@@ -1052,7 +1052,7 @@ def test_two_step_login(tmp_path):
         r = await e.post("/account/2fa/start", form_at="/account/security", current=GOOD)
         html = await r.text()
         secret = re.search(r'<code class="key">([A-Z2-7 ]+)</code>', html).group(1).replace(" ", "")
-        assert "otpauth://totp/openride:rider%40example.com" in html and e.user()["totp_enabled_at"] is None
+        assert "otpauth://totp/simbici:rider%40example.com" in html and e.user()["totp_enabled_at"] is None
         proof = re.search(r'name="setup" value="([^"]+)"', html).group(1)
         r = await e.post("/account/2fa/confirm", form_at="/account/security", setup=proof, code="000000")
         assert r.status == 400 and "not right" in await r.text() and secret.replace(" ", "")[:4] in await r.text()
@@ -1077,7 +1077,7 @@ def test_two_step_login(tmp_path):
         b = await e.browser()
         r = await e.login(c=b)
         assert r.status == 303 and r.headers["Location"] == "/login/code" and not await e.logged_in(b)
-        assert e.cookie(b) is None and e.cookie(b, "openride_step2")
+        assert e.cookie(b) is None and e.cookie(b, "simbici_step2")
         form = await (await b.get("/login/code")).text()
         assert 'autocomplete="one-time-code"' in form
         r = await e.post("/login/code", c=b, code="123456")
@@ -1087,7 +1087,7 @@ def test_two_step_login(tmp_path):
         e.clock.t += 30
         r = await e.post("/login/code", c=b, code=app_code(e, secret))
         assert r.status == 303 and r.headers["Location"] == "/account" and await e.logged_in(b)
-        assert e.cookie(b, "openride_step2") is None
+        assert e.cookie(b, "simbici_step2") is None
         assert "Logged in (password + code)" in await (await b.get("/account/security")).text()
     run(test, tmp_path)
 
@@ -1216,7 +1216,7 @@ def test_a_password_found_in_a_breach_after_sign_up_must_be_changed(tmp_path):
         assert (await e.login()).headers["Location"] == "/account"         # the login itself is not held up
         assert e.user()["must_change_password"] == 1
         m, = e.outbox.sent
-        assert m["subject"] == "Change your openride password" and GOOD not in m["text"]
+        assert m["subject"] == "Change your simbici password" and GOOD not in m["text"]
         for url in ("/account", "/account/security"):
             assert (await e.c.get(url, allow_redirects=False)).headers["Location"] == "/account/password"
         r = await e.post("/account/2fa/start", form_at="/account/password", current=GOOD)
@@ -1240,7 +1240,7 @@ def test_a_breached_password_is_reported_once_and_logging_out_still_works(tmp_pa
         e.breached = True
         await e.login()
         await e.login(c=await e.browser())
-        assert [m["subject"] for m in e.outbox.sent].count("Change your openride password") == 1
+        assert [m["subject"] for m in e.outbox.sent].count("Change your simbici password") == 1
         r = await e.post("/logout", form_at="/account/password")
         assert r.headers["Location"] == "/login" and not await e.logged_in()
         e.breached = False                                 # a reset by email clears it as well
@@ -1268,7 +1268,7 @@ def test_security_log_devices_and_new_login_notice(tmp_path):
         e.clock.t += 3600
         await e.login(c=phone)
         m, = e.outbox.sent
-        assert m["subject"] == "New login to your openride account" and "Safari on iPhone" in m["text"] and "/account/security" in m["text"]
+        assert m["subject"] == "New login to your simbici account" and "Safari on iPhone" in m["text"] and "/account/security" in m["text"]
         e.outbox.sent.clear()
         await e.post("/logout", c=phone, form_at="/account")
         await e.login(c=phone)
@@ -1323,7 +1323,7 @@ def test_the_security_log_is_kept_for_half_a_year(tmp_path):
 
 
 def test_browser_names_are_readable():
-    from openride.accounts.pages import browser
+    from simbici.accounts.pages import browser
     assert browser("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36") == "Chrome on macOS"
     assert browser("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36 Edg/131.0") == "Edge on Windows"
     assert browser("Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0") == "Firefox on Linux"
@@ -1434,7 +1434,7 @@ def test_sign_in_buttons_appear_only_when_set_up(tmp_path):
         assert "Microsoft" not in login and "agree to the" in login
         assert (await e.c.get("/login/microsoft")).status == 404 and (await e.c.get("/login/nothing")).status == 404
         r = await e.c.get("/login/google", allow_redirects=False)
-        cookie = next(v for v in r.headers.getall("Set-Cookie") if v.startswith("openride_signin="))
+        cookie = next(v for v in r.headers.getall("Set-Cookie") if v.startswith("simbici_signin="))
         assert r.status == 303 and "HttpOnly" in cookie and "SameSite=Lax" in cookie and "google-app-secret" not in r.headers["Location"]
     run(plain, tmp_path / "a")
     run(google_only, tmp_path / "b", **GOOGLE)
@@ -1447,7 +1447,7 @@ def test_sign_up_and_log_in_with_google(tmp_path):
         assert e.last_exchange == {"code": "one-time-code", "redirect_uri": "http://127.0.0.1:8767/login/google/callback"}
         u = e.user("ada.rider@gmail.com")
         assert u["display_name"] == "Ada Rider" and u["email_verified_at"] and u["password_hash"] == "" and u["terms_version"]
-        assert not e.outbox.sent and e.cookie(e.c, "openride_signin") is None
+        assert not e.outbox.sent and e.cookie(e.c, "simbici_signin") is None
         page = await (await e.c.get("/account/security")).text()
         assert "Logged in (google)" in page and "Account created (Google)" in page and "Google: connected (ada.rider@gmail.com)" in page
         assert "You have no password" in await (await e.c.get("/account/password")).text()
@@ -1497,7 +1497,7 @@ def test_connect_and_disconnect_a_provider_from_the_account(tmp_path):
         r = await come_back(e, e.c, "google", url, sub="g-ada", email="ada@gmail.com")
         assert r.headers["Location"] == "/account/security?connected"
         m, = e.outbox.sent
-        assert m["subject"] == "Google was connected to your openride account"
+        assert m["subject"] == "Google was connected to your simbici account"
         assert "Google: connected (ada@gmail.com)" in await (await e.c.get("/account/security")).text()
 
         b = await e.browser()                              # now Google logs her in to that account
@@ -1517,7 +1517,7 @@ def test_connect_and_disconnect_a_provider_from_the_account(tmp_path):
         assert r.status == 400 and e.count("identities") == 1
         r = await e.post("/account/disconnect/google", form_at="/account/security", current=GOOD)
         assert r.headers["Location"] == "/account/security?disconnected" and e.count("identities") == 0
-        assert e.outbox.sent[0]["subject"] == "Google was disconnected from your openride account"
+        assert e.outbox.sent[0]["subject"] == "Google was disconnected from your simbici account"
         r = await provider_sign_in(e, await e.browser(), sub="g-ada", email="ada@gmail.com")
         assert r.headers["Location"] == "/account" and e.user("ada@gmail.com")       # no longer Ada's: a new, separate account
         assert e.user("ada@gmail.com")["id"] != e.user()["id"]
@@ -1544,7 +1544,7 @@ def test_a_connection_started_by_one_rider_cannot_be_finished_by_another(tmp_pat
         await e.login("other@example.com", c=b)
         r = await come_back(e, b, "google", url, sub="g-x", email="x@gmail.com")
         assert r.status == 400 and e.count("identities") == 0                # it never started in that browser
-        b.session.cookie_jar.update_cookies({"openride_signin": state}, b.make_url("/"))
+        b.session.cookie_jar.update_cookies({"simbici_signin": state}, b.make_url("/"))
         r = await come_back(e, b, "google", url, sub="g-x", email="x@gmail.com")
         assert r.status == 400 and e.count("identities") == 0                # and a trip is good for one try
     run(test, tmp_path, **GOOGLE)
@@ -1648,8 +1648,8 @@ def test_two_step_login_applies_to_provider_sign_in_too(tmp_path):
 
 
 def test_provider_settings_come_from_the_environment_and_stay_out_of_logs():
-    cfg = Config.from_env({"OPENRIDE_GOOGLE_CLIENT_ID": " id ", "OPENRIDE_GOOGLE_CLIENT_SECRET": "g-secret-value",
-                           "OPENRIDE_MICROSOFT_CLIENT_ID": "ms", "OPENRIDE_MICROSOFT_CLIENT_SECRET": "ms-secret-value"})
+    cfg = Config.from_env({"SIMBICI_GOOGLE_CLIENT_ID": " id ", "SIMBICI_GOOGLE_CLIENT_SECRET": "g-secret-value",
+                           "SIMBICI_MICROSOFT_CLIENT_ID": "ms", "SIMBICI_MICROSOFT_CLIENT_SECRET": "ms-secret-value"})
     assert cfg.google_client_id == "id" and "g-secret-value" not in repr(cfg) and "ms-secret-value" not in repr(cfg)
 
 
@@ -1676,7 +1676,7 @@ def test_older_accounts_keep_working_after_the_security_upgrade(tmp_path):
             assert e.acc.store.version() == len(db.MIGRATIONS)
             u = e.user()
             assert u["totp_enabled_at"] is None and u["must_change_password"] == 0
-            r = await e.c.get("/account/security", headers={"Cookie": "openride_session=old-session-token-0123456789"})
+            r = await e.c.get("/account/security", headers={"Cookie": "simbici_session=old-session-token-0123456789"})
             assert r.status == 200 and "(this device)" in await r.text()
             assert (await e.login()).headers["Location"] == "/account"
     asyncio.run(test())
@@ -1883,12 +1883,12 @@ def test_https_binds_the_form_cookie_to_the_host(tmp_path):
     async def test(e):
         r = await e.c.get("/signup")
         cookie = next(v for v in r.headers.getall("Set-Cookie") if "csrf" in v)
-        assert cookie.startswith("__Host-openride_csrf=") and "Secure" in cookie and "Path=/" in cookie and "Domain" not in cookie
+        assert cookie.startswith("__Host-simbici_csrf=") and "Secure" in cookie and "Path=/" in cookie and "Domain" not in cookie
         token = re.search(r'name="csrf" value="([^"]+)"', await r.text()).group(1)
         form = {"csrf": token, "name": "Ada", "email": "x", "password": "p", "password2": "p"}
-        r = await e.c.post("/signup", data=form, headers={"Cookie": f"openride_csrf={token}"})
+        r = await e.c.post("/signup", data=form, headers={"Cookie": f"simbici_csrf={token}"})
         assert r.status == 403                             # the plain name, as a sibling subdomain could set it, is ignored
-        r = await e.c.post("/signup", data=form, headers={"Cookie": f"__Host-openride_csrf={token}"})
+        r = await e.c.post("/signup", data=form, headers={"Cookie": f"__Host-simbici_csrf={token}"})
         assert r.status == 400                             # past the token: only the form itself is wrong
     run(test, tmp_path, base_url="https://accounts.example.org", behind_proxy=True)
 
@@ -2203,7 +2203,7 @@ def test_login_and_forgot_do_the_same_work_for_unknown_addresses(tmp_path, monke
 
 def test_a_loopback_proxy_without_behind_proxy_is_warned_about(tmp_path, caplog):
     async def test(e):
-        with caplog.at_level("WARNING", logger="openride.accounts"):
+        with caplog.at_level("WARNING", logger="simbici.accounts"):
             await e.c.get("/login")
             assert "behind-proxy" not in caplog.text                       # no proxy: nothing to say
             for _ in range(2):
@@ -2212,7 +2212,7 @@ def test_a_loopback_proxy_without_behind_proxy_is_warned_about(tmp_path, caplog)
     run(test, tmp_path)
 
     async def behind(e):
-        with caplog.at_level("WARNING", logger="openride.accounts"):
+        with caplog.at_level("WARNING", logger="simbici.accounts"):
             await e.c.get("/login", headers={"X-Forwarded-For": "203.0.113.9"})
         assert "--behind-proxy is off" not in caplog.text
     caplog.clear()
@@ -2232,7 +2232,7 @@ def test_logging_in_again_in_the_same_browser_ends_its_previous_login(tmp_path):
         page = await (await e.c.get("/account/security")).text()
         assert page.count("(this device)") == 1 and "Log this device out" not in page
         old = await e.browser()                            # the first cookie no longer logs anyone in
-        old.session.cookie_jar.update_cookies({"openride_session": first})
+        old.session.cookie_jar.update_cookies({"simbici_session": first})
         assert not await e.logged_in(old)
         # with two-step login on, the second step ends it too
         secret, _ = await turn_on_two_step(e)

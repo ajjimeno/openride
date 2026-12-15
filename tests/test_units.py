@@ -1,4 +1,4 @@
-"""Display units (openride/units.py and the browser's i18n.js): conversions and rounding, the
+"""Display units (simbici/units.py and the browser's i18n.js): conversions and rounding, the
 ``units`` setting (default from the locale, an explicit choice wins), and everything stored
 staying metric."""
 from __future__ import annotations
@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from openride import units
-from openride.config import Settings, SettingsError
+from simbici import units
+from simbici.config import Settings, SettingsError
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -93,7 +93,7 @@ def test_explicit_choice_wins():
 
 
 def test_settings_default_and_override(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     s = Settings()
     assert s.units == "auto"
     s.update({"units": "Imperial"}, strict=True)
@@ -113,10 +113,10 @@ def test_settings_default_and_override(tmp_path, monkeypatch):
 
 
 def test_settings_api_keeps_weights_metric(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     from aiohttp.test_utils import TestClient, TestServer
 
-    import openride.server as server
+    import simbici.server as server
 
     async def go():
         c = TestClient(TestServer(server.make_app(sim=True)))
@@ -141,10 +141,10 @@ def test_settings_api_keeps_weights_metric(tmp_path, monkeypatch):
 
 
 def test_companion_state_carries_the_choice(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     from aiohttp.test_utils import TestClient, TestServer
 
-    import openride.server as server
+    import simbici.server as server
 
     async def go():
         c = TestClient(TestServer(server.make_app(sim=True)))
@@ -168,7 +168,7 @@ def test_units_js_under_node():
 
 
 def test_js_and_python_constants_agree():
-    js = (ROOT / "openride/web/i18n.js").read_text(encoding="utf-8")
+    js = (ROOT / "simbici/web/i18n.js").read_text(encoding="utf-8")
     assert f"M_PER_MI = {units.M_PER_MI};" in js
     assert f"M_PER_FT = {units.M_PER_FT};" in js
     assert f"KG_PER_LB = {units.KG_PER_LB};" in js

@@ -2,7 +2,7 @@
 
 The README has the short version, [Routes](../README.md#routes). This page has the details:
 how the 3D world is built from a route, the route builder, importing from a link and the
-famous-climb library, and which services openride contacts.
+famous-climb library, and which services simbici contacts.
 
 - [The 3D world](#the-3d-world)
 - [Route builder, links and famous climbs](#route-builder-links-and-famous-climbs)
@@ -45,7 +45,7 @@ Routes tab:
   GPX file: it rides in 3D, appears in the route list and has a route fingerprint like any other.
 - **Import from link**: paste a RideWithGPS route or ride (public, or with its privacy link), a
   Strava route or activity (needs *Connect Strava*; reconnect once if you connected before this
-  version, so Strava asks to let openride read your routes and activities), a public Komoot tour,
+  version, so Strava asks to let simbici read your routes and activities), a public Komoot tour,
   or any link to a GPX / TCX file. Komoot tours that need a sign-in can't be fetched: on
   komoot.com choose *Download → GPX file* and import the file.
 - **Famous climbs**: 43 climbs (Alpe d'Huez, Ventoux from all three sides, Stelvio, Tourmalet,
@@ -58,7 +58,7 @@ Routes tab:
 
 ## Services contacted, and when
 
-Always by openride on this computer, never by the browser:
+Always by simbici on this computer, never by the browser:
 
 | When | Who | What is sent |
 | --- | --- | --- |
@@ -69,6 +69,6 @@ Always by openride on this computer, never by the browser:
 
 Link imports only fetch `http(s)` links, at most 10 MB in 30 s, and refuse addresses on this
 computer or your local network (also after redirects and DNS lookups), so a pasted link can't
-reach your router or a service on localhost. A user agent naming openride, with nothing about
+reach your router or a service on localhost. A user agent naming simbici, with nothing about
 you, is sent to every service. Routes keep where they came from only as the site's name (no
 link, share token or privacy code is stored).

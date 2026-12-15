@@ -1,8 +1,8 @@
 # Sample routes
 
-All files hold road geometry only. openride fills in the elevation from the terrain model
-when you import them (`openride route add samples/*.gpx`, or drag them into the app).
-The elevations below are what openride computes; the summits match the published heights to
+All files hold road geometry only. simbici fills in the elevation from the terrain model
+when you import them (`simbici route add samples/*.gpx`, or drag them into the app).
+The elevations below are what simbici computes; the summits match the published heights to
 within about 10 m (10–20 m on the steeper Bay Area summits and at Mt Buller and Lake
 Mountain, see those sections).
 
@@ -50,7 +50,7 @@ climbing, with two Cat 2 climbs (8.7 km, 384 m and 7.2 km, 365 m), start and fin
 out to Sant Joan de Moró, up to Vilafamés, across to la Pobla Tornesa and back through Borriol.
 It starts and finishes on the Ronda Oest at the Carretera de Borriol roundabout (west side of
 Castelló), where the road out and the cycle path back meet. 49.4 km and 423 m of climbing,
-from 64 m to 321 m at Vilafamés; openride finds one uncategorised climb, the ramp up into
+from 64 m to 321 m at Vilafamés; simbici finds one uncategorised climb, the ramp up into
 Vilafamés (1.3 km, 51 m, 3.9%). It stays off the CV-10 autovía and the AP-7, which bikes may
 not use:
 

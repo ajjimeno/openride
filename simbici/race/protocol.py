@@ -1,4 +1,4 @@
-"""The race wire format: constants and validators shared by the race server and openride.
+"""The race wire format: constants and validators shared by the race server and simbici.
 
 Everything received from the network goes through one of the ``clean_*`` functions here
 before it is used, like ``group.clean`` for group rides: the hub cleans what riders send,
@@ -15,10 +15,10 @@ from typing import Any, Optional
 from .profiles import CATEGORY_ID, COLOUR, COUNTRY, PROFILE_ID
 
 PROTO = 1                 # bumped on incompatible changes; sent in hello / welcome
-CLIENT = re.compile(r"^[0-9A-Za-z.+_-]{1,32}$")    # an openride version in the hello
+CLIENT = re.compile(r"^[0-9A-Za-z.+_-]{1,32}$")    # a simbici version in the hello
 TICK_S = 0.25             # the hub advances the race this often
 BROADCAST_S = 0.5         # ... and sends a tick to every subscriber this often
-SEND_EVERY = 0.5          # a rider's openride sends its state this often
+SEND_EVERY = 0.5          # a rider's simbici sends its state this often
 STALE_S = 60.0            # a racing rider not heard from for this long is DNF
 LATE_JOIN_S = 300.0       # a real rider may still sign up / start this long after their start
 WAITING_ROOM_S = 600.0    # the waiting room (field, countdown) opens this long before the gun
@@ -26,12 +26,14 @@ LATE_START_S = 300.0      # a hub that was down at the start time and is later t
 MAX_RACE_S = 6 * 3600.0   # a race still running after this is closed (everyone left is DNF)
 CLOSE_AFTER_S = 1200.0    # after the first finisher, the race closes this long after ...
 MAX_SPEED_KMH = 120.0     # ... and real riders claiming more are clamped
-ADMIN_HEADER = "X-Openride-Admin"      # an event's admin token (update / cancel)
-ENTRY_HEADER = "X-Openride-Entry"      # a rider's entry token (withdraw)
-CREATE_HEADER = "X-Openride-Create-Key"   # the server's create key, when it has one
+# Header names: the server reads both spellings (names.first); clients send names.wire(...), the
+# older spelling, so a server from before the rename still understands them.
+ADMIN_HEADER = "X-Simbici-Admin"      # an event's admin token (update / cancel)
+ENTRY_HEADER = "X-Simbici-Entry"      # a rider's entry token (withdraw)
+CREATE_HEADER = "X-Simbici-Create-Key"   # the server's create key, when it has one
 WS_BAD_TOKEN = 4401       # websocket close codes
 WS_NO_EVENT = 4404
-WS_REPLACED = 4409        # the same rider connected again (from another openride): this one is closed
+WS_REPLACED = 4409        # the same rider connected again (from another simbici): this one is closed
 CREDENTIAL = re.compile(r"^[A-Za-z0-9_.~+/=-]{16,256}$")   # a rider's sign-up credential
 WS_BAD_HELLO = 4400
 WS_ROUTE_MISMATCH = 4412  # a rider's route fingerprint is not the event's (or the event's route changed)
@@ -73,11 +75,11 @@ def _id(v: Any) -> Optional[str]:
 def clean_hello(d: Any) -> Optional[dict]:
     """{"type": "hello", "event_id", "role": "rider"|"spectator", "rider_id", "token", "proto",
     "route_hash", "auth", "client"}. ``route_hash`` (riders): route.route_fingerprint of the
-    road they ride, None when missing (older openrides); a malformed one makes the hello bad.
-    ``client``: the openride version that says hello ("" from openrides before it was sent),
+    road they ride, None when missing (older simbicis); a malformed one makes the hello bad.
+    ``client``: the simbici version that says hello ("" from simbicis before it was sent),
     for the operator's logs.
     ``auth`` (riders): the credential the rider signs in with (an accounts server checks it
-    again on every hello, auth.bearer reads it), "" when missing (older openrides)."""
+    again on every hello, auth.bearer reads it), "" when missing (older simbicis)."""
     if not isinstance(d, dict) or d.get("type") != "hello":
         return None
     eid, role = str(d.get("event_id") or ""), d.get("role")
@@ -104,7 +106,7 @@ def clean_hello(d: Any) -> Optional[dict]:
 
 
 def clean_rider_state(d: Any) -> Optional[dict]:
-    """A real rider's state, as their openride sends it (the ``rider`` of a "state" message).
+    """A real rider's state, as their simbici sends it (the ``rider`` of a "state" message).
 
     ``distance`` is metres from the rider's own start line along the race (laps included),
     the same number as their RideSession.distance."""

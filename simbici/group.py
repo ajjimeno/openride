@@ -1,19 +1,19 @@
 """Group rides, on the local network or over the internet.
 
-On a local network one openride is the host (started with ``openride serve --lan``): it keeps
-the list of riders. Every other rider runs openride on their own computer, with their own
+On a local network one simbici is the host (started with ``simbici serve --lan``): it keeps
+the list of riders. Every other rider runs simbici on their own computer, with their own
 trainer, and joins the host with its address and group code.
 
-Over the internet a relay (``openride relay``, on any server with a public address) plays the
+Over the internet a relay (``simbici relay``, on any server with a public address) plays the
 host for any number of separate rides, each found by a long random room code: one rider starts
 an online ride, which makes the code, and the others join with the relay's address and that
-code. The route each rider is on is passed through the relay so the others can copy it. Each openride sends where its rider is a few times a second and
+code. The route each rider is on is passed through the relay so the others can copy it. Each simbici sends where its rider is a few times a second and
 gets everyone back; riders on the same route then see each other on the road. Only positions
 and the numbers on the rider list are shared: no rides, settings or devices.
 
 Same road: each rider's state carries ``route_hash``, the route.route_fingerprint of the
 route they ride. Riders count as on the same road when their fingerprints match (by route
-id only when one of them has none, as older openrides). "Ride with" copies the other
+id only when one of them has none, as older simbicis). "Ride with" copies the other
 rider's route when ours differs, checks its fingerprint and keeps it as a separate local
 route "<name> (group copy)" (route.save_copy). A relay keeps routes by fingerprint and
 ``GET /api/routes/{id}?hash=`` picks the one asked for.
@@ -30,14 +30,16 @@ from typing import Callable, Optional
 
 import aiohttp
 
+from . import names
 from .look import clean_look
 from .route import ROUTE_HASH, route_fingerprint
 
-log = logging.getLogger("openride.group")
+log = logging.getLogger("simbici.group")
 
 SEND_EVERY = 0.5     # seconds between position updates
 STALE_S = 10.0       # a rider not heard from for this long has left
-CODE_HEADER = "X-Openride-Group"   # the group code: opens only the group socket and routes
+CODE_HEADER = "X-Simbici-Group"   # the group code: opens only the group socket and routes
+# (read with names.first, sent as names.wire: older relays and hosts still get the name they know)
 
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 _ROUTE_ID = re.compile(r"^[a-f0-9]{6,32}$")
@@ -81,7 +83,7 @@ def clean(r: dict) -> Optional[dict]:
 
 def same_route(a: dict, b: dict) -> bool:
     """Two riders (``clean`` dicts or alike) on the same road: equal fingerprints, or equal
-    route ids when either has no fingerprint (an older openride)."""
+    route ids when either has no fingerprint (an older simbici)."""
     ha, hb = a.get("route_hash"), b.get("route_hash")
     if ha and hb:
         return ha == hb
@@ -89,7 +91,7 @@ def same_route(a: dict, b: dict) -> bool:
 
 
 def clean_route(d) -> Optional[dict]:
-    """Validate a route received from another openride or a relay: only the fields a ride
+    """Validate a route received from another simbici or a relay: only the fields a ride
     needs, every number finite and every coordinate on the globe."""
     if not isinstance(d, dict) or not _ROUTE_ID.match(str(d.get("id", ""))):
         return None
@@ -158,7 +160,7 @@ class GroupHub:
         return [{**r, "age": round(now - t, 2)} for t, r in self._riders.values()]
 
     async def serve(self, ws, on_route: Optional[Callable[[dict], None]] = None) -> None:
-        """One joined openride, on the host's /api/group/ws socket (or a relay room's).
+        """One joined simbici, on the host's /api/group/ws socket (or a relay room's).
         `on_route` takes the routes riders share (a relay keeps them for the others)."""
         ids: set[str] = set()
 
@@ -198,7 +200,7 @@ def host_url(address: str) -> str:
     """Where to reach a host or relay.
 
     A computer on the local network ('192.168.1.20', 'mypc.local', '192.168.1.20:8765') is
-    plain http on openride's port; an internet name ('relay.example.org') is https; a full
+    plain http on simbici's port; an internet name ('relay.example.org') is https; a full
     URL is kept as it is."""
     a = address.strip().rstrip("/")
     if re.match(r"^(https?|wss?)://", a):
@@ -212,7 +214,7 @@ def host_url(address: str) -> str:
 
 
 class GroupLink:
-    """This openride joined to a host: send our rider, receive everyone."""
+    """This simbici joined to a host: send our rider, receive everyone."""
 
     def __init__(self, address: str, code: str, me: Callable[[], dict],
                  route: Optional[Callable[[str], Optional[dict]]] = None, online: bool = False):
@@ -247,7 +249,7 @@ class GroupLink:
     async def _run(self) -> None:
         while True:
             try:
-                async with aiohttp.ClientSession(headers={CODE_HEADER: self.code}) as http:
+                async with aiohttp.ClientSession(headers={names.wire(CODE_HEADER): self.code}) as http:
                     async with http.ws_connect(self.base + "/api/group/ws", heartbeat=30,
                                                timeout=aiohttp.ClientWSTimeout(ws_close=5)) as ws:
                         self.status, self.error = "connected", ""
@@ -269,7 +271,7 @@ class GroupLink:
                 if e.status in (401, 403):
                     self.status = "bad_code"
                     self.error = ("Wrong group code" if e.status == 401 else
-                                  "The host must be started with `openride serve --lan`")
+                                  "The host must be started with `simbici serve --lan`")
                     log.warning("group ride: %s", self.error)
                     return
                 self.status, self.error = "unreachable", f"host answered {e.status}"
@@ -301,7 +303,7 @@ class GroupLink:
         if not re.fullmatch(r"[a-f0-9]{6,32}", rid):
             raise KeyError(rid)
         q = {"hash": route_hash} if route_hash and ROUTE_HASH.match(route_hash) else None
-        async with aiohttp.ClientSession(headers={CODE_HEADER: self.code}) as http:
+        async with aiohttp.ClientSession(headers={names.wire(CODE_HEADER): self.code}) as http:
             async with http.get(f"{self.base}/api/routes/{rid}", params=q,
                                 timeout=aiohttp.ClientTimeout(total=30)) as r:
                 if r.status != 200:
@@ -391,7 +393,7 @@ class Room:
 class Relay:
     """Group rides over the internet: many separate rooms, each one a GroupHub.
 
-    It speaks the same two requests as an openride hosting on its network
+    It speaks the same two requests as a simbici hosting on its network
     (``/api/group/ws`` and ``GET /api/routes/{id}``, with the room code in place of the group
     code), so joining either is the same. It stores nothing on disk: a room, its riders and
     its routes live in memory and go a while after the last rider leaves.
@@ -457,7 +459,7 @@ class Relay:
 
     async def ws(self, request):
         from aiohttp import web
-        key = room_key(request.headers.get(CODE_HEADER, ""))
+        key = room_key(names.first(request.headers, CODE_HEADER, ""))
         if key is None:
             raise web.HTTPUnauthorized(text="room codes are 10 letters and digits, e.g. ABCDE-FGH23")
         self._sweep()
@@ -493,7 +495,7 @@ class Relay:
 
     async def route(self, request):
         from aiohttp import web
-        key = room_key(request.headers.get(CODE_HEADER, ""))
+        key = room_key(names.first(request.headers, CODE_HEADER, ""))
         room = self.rooms.get(key) if key else None
         r = room.find_route(request.match_info["rid"], request.query.get("hash") or None) if room else None
         if r is None:
@@ -502,7 +504,7 @@ class Relay:
 
     async def index(self, request):
         from aiohttp import web
-        return web.Response(text=f"openride relay: {len(self.rooms)} rooms, {sum(r.sockets for r in self.rooms.values())} riders\n")
+        return web.Response(text=f"simbici relay: {len(self.rooms)} rooms, {sum(r.sockets for r in self.rooms.values())} riders\n")
 
     def app(self):
         from aiohttp import web
@@ -515,5 +517,5 @@ class Relay:
 
 def run_relay(host: str = "0.0.0.0", port: int = 8766, trust_proxy: bool = False) -> None:
     from aiohttp import web
-    print(f"openride relay on {host}:{port}  (put it behind HTTPS: see docs/race-server.md)")
+    print(f"simbici relay on {host}:{port}  (put it behind HTTPS: see docs/race-server.md)")
     web.run_app(Relay(trust_proxy).app(), host=host, port=port, print=None)

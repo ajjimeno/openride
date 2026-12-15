@@ -1,9 +1,9 @@
-"""This openride signed in to an openride accounts service (``openride accounts``).
+"""This simbici signed in to a simbici accounts service (``simbici accounts``).
 
 Like connecting Strava: Settings -> Sign in opens the accounts service's
-``/connect/openride`` page in the browser, with a loopback ``redirect_uri`` back to this
-openride (``/api/account/callback``) and a one-time ``state``. The rider approves there;
-the service sends the browser back with a one-time ``code``, which this openride trades
+``/connect/simbici`` page in the browser, with a loopback ``redirect_uri`` back to this
+simbici (``/api/account/callback``) and a one-time ``state``. The rider approves there;
+the service sends the browser back with a one-time ``code``, which this simbici trades
 (server to server, ``POST /api/connect/token``) for an app token.
 
 The token is kept in ``<home>/account.json`` (readable by this user only), never in
@@ -23,7 +23,7 @@ from urllib.parse import urlencode, urlsplit
 
 import aiohttp
 
-from . import config
+from . import config, names
 
 CALLBACK_PATH = "/api/account/callback"     # the accounts service only sends riders back here
 STATE_TTL_S = 900
@@ -97,7 +97,7 @@ def public(accounts_url: str) -> dict:
 
 
 def authorize_url(accounts_url: str, host: str) -> str:
-    """Where to send the browser to approve this openride. ``host`` is the Host the browser
+    """Where to send the browser to approve this simbici. ``host`` is the Host the browser
     used to reach us: it must be this computer (127.0.0.1, localhost or [::1] with a port)."""
     url = clean_url(accounts_url)
     if not url:
@@ -110,7 +110,8 @@ def authorize_url(accounts_url: str, host: str) -> str:
     state = secrets.token_urlsafe(24)
     redirect = f"http://{host}{CALLBACK_PATH}"
     _pending[state] = (now, redirect, url)
-    return f"{url}/connect/openride?" + urlencode({"redirect_uri": redirect, "state": state})
+    # the old path: an accounts service from before the rename only has that one (new ones have both)
+    return url + names.wire("/connect/simbici") + "?" + urlencode({"redirect_uri": redirect, "state": state})
 
 
 def take_state(state: str) -> Optional[tuple[str, str]]:

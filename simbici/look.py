@@ -3,15 +3,15 @@
 It is stored in settings.json (``look``) and shared with the other riders in a group ride, so
 it is validated strictly wherever it comes in: only known keys, colours as ``#rrggbb``, choices
 from fixed lists, numbers in range. Anything else falls back to the default. The browser
-mirrors this in ``openride/web/look.js`` (normalizeLook).
+mirrors this in ``simbici/web/look.js`` (normalizeLook).
 
 The track look (``track``, track mode) sits in its own sub-object: the skinsuit's sleeves, the
 track helmets' colour, a visor, overshoes, and the helmet and wheels for timed events and for
 bunch rides (behind the derny, free rides). The skinsuit takes the jersey's colours and design,
 the track bike the frame colour, finish and bar tape, so they are not repeated here. A look
-without ``track`` (older ones) gets defaults from the road look's colours; an older openride
+without ``track`` (older ones) gets defaults from the road look's colours; an older simbici
 drops the key it does not know, so the look stays compatible both ways. The browser mirrors it
-in ``openride/web/track-kit.js`` (normalizeTrack).
+in ``simbici/web/track-kit.js`` (normalizeTrack).
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ BUILDS = ("slim", "regular", "strong")
 WHEELS = ("shallow", "deep", "disc", "ultradeep")       # ultradeep: an unlockable
 # Optional extras unlocked by achievements (motivation.py). They are only written when set to
 # something other than the first value, so a look without them is unchanged and an older
-# openride, which drops keys it doesn't know, simply shows the plain version.
+# simbici, which drops keys it doesn't know, simply shows the plain version.
 HELMET_DESIGNS = ("classic", "stripe", "checker", "dots", "gold")
 FINISHES = ("gloss", "matte", "pearl", "chrome", "gold")
 BADGES = ("", "first", "century", "everest", "climber", "podium", "winner", "streak", "power", "globe")

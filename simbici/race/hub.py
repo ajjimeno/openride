@@ -4,9 +4,9 @@ Owned by the HUB builder (docs/racing.md, "Hub"). A RaceHub owns the clock, the 
 calendar (EventStore), sign-ups, the authoritative race (one engine.RaceEngine per live
 event) and the results. It runs either
 
-- centrally: ``openride race-server`` (run_race_server) serves ``RaceHub.app()`` over HTTP
-  and websockets to every rider's openride and to spectators, like ``openride relay``; or
-- in-process: the local openride creates a RaceHub and calls its methods directly
+- centrally: ``simbici race-server`` (run_race_server) serves ``RaceHub.app()`` over HTTP
+  and websockets to every rider's simbici and to spectators, like ``simbici relay``; or
+- in-process: the local simbici creates a RaceHub and calls its methods directly
   (client.LocalRaceClient), so one rider can race bots with no network.
 
 Both use the same methods below; the HTTP handlers only translate them (RaceError ->
@@ -31,10 +31,10 @@ Choices where the contract left room:
 - One live connection per rider and event: a new rider subscription replaces the older one
   (its websocket is closed with WS_REPLACED), and a rider's states are rate-limited per
   rider (MIN_STATE_GAP_S), not per socket.
-- Who is who (``signup``, ``create_event``): the in-process hub trusts its own openride.
+- Who is who (``signup``, ``create_event``): the in-process hub trusts its own simbici.
   Over HTTP the rider id never comes from the body: the hub's Authenticator (auth.py)
   turns the request's bearer credential into an Identity (a server-issued rider key, or
-  an openride accounts app token). A sign-up with no credential on a rider-key server
+  a simbici accounts app token). A sign-up with no credential on a rider-key server
   registers a new rider and answers with their key. An id the ProfileStore has (a
   database profile) can still be used with the store's optional ``verify(profile_id,
   credential)``, and ids bound to a credential by older servers keep working with it.
@@ -49,7 +49,7 @@ Choices where the contract left room:
   creators' different routes with one id can't be mixed up: an uploaded route is always
   the one an event uses, even when another event has a route with that id. The event keeps
   ``route_hash``; a rider's hello must carry the same hash (else WS_ROUTE_MISMATCH). A hello
-  with none (openride before fingerprints) is let in and logged with the hello's openride
+  with none (simbici before fingerprints) is let in and logged with the hello's simbici
   version, unless the server runs with ``require_route_hash`` (``--require-route-hash``).
   Events from before fingerprints (no ``route_hash``) still use ``<data>/routes/<id>.json``,
   unchecked. Stored routes no event refers to (a deleted event, a road replaced before the
@@ -75,6 +75,7 @@ from typing import Any, Awaitable, Callable, Optional, Union
 from ..group import clean_route
 from ..i18n import language_middleware
 from ..route import ROUTE_HASH, Route, RouteBlobs, RouteStore, out_and_back, route_fingerprint
+from .. import names
 from . import protocol as P
 from .auth import AuthUnavailable, Identity, RiderKeyAuth, bearer
 from .events import ROUTE_ID, STATUSES, Entrant, Event, EventError, EventStore, check_token
@@ -105,7 +106,7 @@ SIGN_IN_SHAPE = re.compile(r"^[A-Za-z0-9_.~+/=-]{16,256}$")    # what a bearer c
 class RaceError(Exception):
     """An API error: HTTP ``status`` and a message fit to show the user (in English). ``code``
     and ``params``, when given, let the browser show it in the rider's language
-    (``errors.<code>`` in openride/web/locales, see openride/i18n.py)."""
+    (``errors.<code>`` in simbici/web/locales, see simbici/i18n.py)."""
 
     def __init__(self, status: int, message: str, code: str = "", **params):
         super().__init__(message)
@@ -128,7 +129,7 @@ def _field_factory(event, roster, seed):
 def _apply_review(res: dict, rid: str, decision: str) -> None:
     """Change stored results after a review: the rider's rows lose ``under_review`` and the
     results' ``review`` entry; disqualified, their rows say ``disqualified`` (state "dnf"
-    for older openrides), go to the end, and the positions and points lists close up."""
+    for older simbicis), go to the end, and the positions and points lists close up."""
     review = res.get("review")
     if isinstance(review, dict):
         review.pop(rid, None)
@@ -224,7 +225,7 @@ class RaceHub:
     field_factory = staticmethod(_field_factory)
 
     def __init__(self, data_dir: Path, profiles: ProfileStore, *, clock: Callable[[], float] = time.time,
-                 create_key: str = "", trust_proxy: bool = False, name: str = "openride race server",
+                 create_key: str = "", trust_proxy: bool = False, name: str = "simbici race server",
                  auth: Any = None, policy: Optional[Policy] = None, accounts_url: str = "",
                  require_route_hash: bool = False):
         """``data_dir``/events (EventStore) and ``data_dir``/routes (route.RouteStore) are
@@ -234,7 +235,7 @@ class RaceHub:
         ``auth``: an auth.RiderKeyAuth (default) or auth.AccountsAuth (``accounts_url`` is
         then advertised in info()). ``policy``: the limits (policy.Policy defaults).
         ``require_route_hash``: refuse a rider's hello without a route fingerprint (older
-        openrides) on an event that has one."""
+        simbicis) on an event that has one."""
         self.dir = Path(data_dir)
         (self.dir / "routes").mkdir(parents=True, exist_ok=True)
         self.store = EventStore(self.dir / "events")
@@ -643,9 +644,9 @@ class RaceHub:
 
     def register_rider(self) -> dict:
         """A new rider on a rider-key server: {"rider_id", "rider_key"} (the key is shown
-        once). 404 on a server that uses openride accounts."""
+        once). 404 on a server that uses simbici accounts."""
         if not isinstance(self.auth, RiderKeyAuth):
-            raise RaceError(404, "this race server uses openride accounts: sign in instead", "race_use_accounts")
+            raise RaceError(404, "this race server uses simbici accounts: sign in instead", "race_use_accounts")
         try:
             ident, key = self.auth.register()
         except OverflowError:
@@ -911,7 +912,7 @@ class RaceHub:
         body["route_id"] yet; without it and unknown route_id: 400 "unknown route".
 
         ``visibility`` "public" (the calendar) needs an organiser: ``trusted`` (the
-        in-process hub's own openride), the create ``key``, or an ``identity`` listed in
+        in-process hub's own simbici), the create ``key``, or an ``identity`` listed in
         Policy.organisers (else 403). "private" (an invite-only ride) needs an identity;
         it is the default for riders who may not publish. 409 too many upcoming / the
         server full at that time / too many private rides; 429 too many private rides from
@@ -1046,7 +1047,7 @@ class RaceHub:
     def hide_event(self, eid: str, hidden: bool, key: str = "", trusted: bool = False, reason: str = "",
                    by: str = "") -> dict:
         """The server owner (create key) hides an event from everyone (or shows it again).
-        Also ``openride race-server hide|unhide`` and the admin pages (``trusted``, ``by``).
+        Also ``simbici race-server hide|unhide`` and the admin pages (``trusted``, ``by``).
         {"hidden": bool}."""
         if not trusted and not self._key_ok(key):
             raise RaceError(403, "only the race server's owner can hide events")
@@ -1174,9 +1175,9 @@ class RaceHub:
         (known after the gun, else None), "rider_id"} (+ "rider_key" when this sign-up made
         the rider). ``profile`` is a RiderProfile dict from the rider; its id is not trusted:
 
-        - ``trusted`` (the in-process hub's own openride): the profile as sent.
+        - ``trusted`` (the in-process hub's own simbici): the profile as sent.
         - ``identity`` (auth.py, from the request's bearer credential): that rider id; with
-          openride accounts the account's display name too.
+          simbici accounts the account's display name too.
         - else a database profile id with ``credential`` its store's ``verify`` accepts, or
           an id an older server bound to ``credential``;
         - else (rider-key servers) a new rider: the answer carries their ``rider_key``.
@@ -1205,7 +1206,7 @@ class RaceHub:
             raise RaceError(403, "that rider id belongs to a profile on this race server: sign in to race as it", "race_id_taken")
         else:          # a new rider: made below, once the rest of the sign-up checks out
             if not isinstance(self.auth, RiderKeyAuth):
-                raise RaceError(401, "sign in with your openride account (Settings) to race on this server", "race_need_account")
+                raise RaceError(401, "sign in with your simbici account (Settings) to race on this server", "race_need_account")
             rid = "rk-000000000000"
         if rid.startswith(BOT_PREFIX):
             raise RaceError(400, "rider ids may not start with bot-")
@@ -1317,9 +1318,9 @@ class RaceHub:
         return res
 
     def get_route(self, rid: str, route_hash: Optional[str] = None) -> dict:
-        """A stored route's data (same shape as openride's /api/routes/{id}). With
+        """A stored route's data (same shape as simbici's /api/routes/{id}). With
         ``route_hash`` (an event's): exactly that road, whose id must be ``rid``; without
-        it (older openrides): the newest coming event's route with that id. 404."""
+        it (older simbicis): the newest coming event's route with that id. 404."""
         try:
             if route_hash:
                 if not ROUTE_HASH.match(str(route_hash)):
@@ -1347,10 +1348,10 @@ class RaceHub:
         A rider subscribing again replaces their older subscription: it gets an "error",
         is dropped and its ``on_replaced`` is called (the websocket closes).
 
-        A rider's ``route_hash`` (the fingerprint of the road their openride rides) must be
-        the event's: else RaceError 412 (websocket WS_ROUTE_MISMATCH). None (an openride
+        A rider's ``route_hash`` (the fingerprint of the road their simbici rides) must be
+        the event's: else RaceError 412 (websocket WS_ROUTE_MISMATCH). None (a simbici
         from before fingerprints) or an event without route_hash: not checked, logged with
-        ``client`` (the hello's openride version), or with ``require_route_hash`` a missing
+        ``client`` (the hello's simbici version), or with ``require_route_hash`` a missing
         one is refused (412).
         Spectators are not checked. If the event's road changes later, the rider gets an
         "error", is dropped and ``on_route_changed`` is called. ``credential`` (an accounts
@@ -1366,16 +1367,16 @@ class RaceHub:
                          route_hash, ev.route_hash)
                 raise RaceError(412, ROUTE_MISMATCH, "race_route_mismatch")
             if ev.route_hash and not route_hash and self.require_route_hash:
-                log.info("event %s: rider %s refused: no route fingerprint (openride %s)", ev.id, rider_id,
+                log.info("event %s: rider %s refused: no route fingerprint (simbici %s)", ev.id, rider_id,
                          client or "unknown: sent no version")
-                raise RaceError(412, "This race server needs a newer openride (one that checks the "
-                                     "race's route): update openride and join again", "race_update_openride")
+                raise RaceError(412, "This race server needs a newer simbici (one that checks the "
+                                     "race's route): update simbici and join again", "race_update_simbici")
             if not (ev.route_hash and route_hash):
-                log.info("event %s: rider %s joined without a route check (%s, openride %s)", ev.id, rider_id,
+                log.info("event %s: rider %s joined without a route check (%s, simbici %s)", ev.id, rider_id,
                          "old event" if not ev.route_hash else "no route_hash in the hello",
                          client or "unknown: sent no version")
             for old in [x for x in self._subs.get(ev.id, ()) if x.rider_id == rider_id]:
-                self._deliver(ev.id, old, {"type": "error", "message": "connected again from another openride"})
+                self._deliver(ev.id, old, {"type": "error", "message": "connected again from another simbici"})
                 self._drop(ev.id, old)
                 if old.on_replaced is not None:
                     try:
@@ -1572,7 +1573,7 @@ class RaceHub:
             route = b.pop("route", None)
             if route is not None:        # uploading a route costs a create, whatever happens
                 self._allow(self._creates, ip, self.CREATES_PER_HOUR)
-            out = self.create_event(b, route, request.headers.get(P.CREATE_HEADER, ""), identity=ident, ip=ip)
+            out = self.create_event(b, route, names.first(request.headers, P.CREATE_HEADER, ""), identity=ident, ip=ip)
             if route is None:
                 self._allow(self._creates, ip, self.CREATES_PER_HOUR)
             return web.json_response(out, status=201)
@@ -1584,10 +1585,10 @@ class RaceHub:
             eid = request.match_info["eid"]
             b = await body(request)
             route = b.pop("route", None) if isinstance(b, dict) else None
-            return web.json_response(self.update_event(eid, b, request.headers.get(P.ADMIN_HEADER, ""), route=route))
+            return web.json_response(self.update_event(eid, b, names.first(request.headers, P.ADMIN_HEADER, ""), route=route))
 
         async def delete_event(request):
-            self.cancel_event(request.match_info["eid"], request.headers.get(P.ADMIN_HEADER, ""))
+            self.cancel_event(request.match_info["eid"], names.first(request.headers, P.ADMIN_HEADER, ""))
             return web.Response(status=204)
 
         async def hide(request):
@@ -1595,19 +1596,19 @@ class RaceHub:
             hidden = bool(b.get("hidden", True)) if isinstance(b, dict) else True
             reason = str(b.get("reason") or "")[:200] if isinstance(b, dict) else ""
             return web.json_response(self.hide_event(request.match_info["eid"], hidden,
-                                                     request.headers.get(P.CREATE_HEADER, ""), reason=reason))
+                                                     names.first(request.headers, P.CREATE_HEADER, ""), reason=reason))
 
         async def ban(request):
             b = await body(request)
             if not isinstance(b, dict):
                 raise RaceError(400, "send {rider_id, reason}")
             return web.json_response(self.ban_rider(request.match_info["eid"], b.get("rider_id"),
-                                                    request.headers.get(P.ADMIN_HEADER, ""), str(b.get("reason") or ""),
+                                                    names.first(request.headers, P.ADMIN_HEADER, ""), str(b.get("reason") or ""),
                                                     ban=b.get("ban", True) is not False))
 
         async def unban(request):
             return web.json_response(self.unban_rider(request.match_info["eid"], request.match_info["rid"],
-                                                      request.headers.get(P.ADMIN_HEADER, "")))
+                                                      names.first(request.headers, P.ADMIN_HEADER, "")))
 
         async def signup(request):
             ip, eid = self._ip(request), request.match_info["eid"]
@@ -1633,7 +1634,7 @@ class RaceHub:
             rid = request.match_info["rid"]
             if not PROFILE_ID.match(rid):
                 raise RaceError(404, "not signed up", "race_not_signed_up")
-            self.withdraw(request.match_info["eid"], rid, request.headers.get(P.ENTRY_HEADER, ""))
+            self.withdraw(request.match_info["eid"], rid, names.first(request.headers, P.ENTRY_HEADER, ""))
             return web.Response(status=204)
 
         async def live(request):
@@ -1712,7 +1713,7 @@ class RaceHub:
                 await refuse(P.WS_BAD_HELLO, "send a hello first")
                 return ws
             if hello["proto"] != P.PROTO:
-                await refuse(P.WS_BAD_HELLO, f"protocol {hello['proto']}: this server speaks {P.PROTO}; update openride")
+                await refuse(P.WS_BAD_HELLO, f"protocol {hello['proto']}: this server speaks {P.PROTO}; update simbici")
                 return ws
 
             def send(m: dict) -> None:
@@ -1738,8 +1739,8 @@ class RaceHub:
                 credential = bearer(hello)
                 if not credential or not SIGN_IN_SHAPE.match(credential):
                     self._strike(ip)
-                    await refuse(P.WS_BAD_TOKEN, "sign in with your openride account to race on this server "
-                                                 "(update openride if it doesn't ask you to)")
+                    await refuse(P.WS_BAD_TOKEN, "sign in with your simbici account to race on this server "
+                                                 "(update simbici if it doesn't ask you to)")
                     return ws
                 try:
                     self._entrant(self._event(eid), rid, hello["token"])
@@ -1768,7 +1769,7 @@ class RaceHub:
                 unsubscribe = self.subscribe(
                     eid, send, rid, hello["token"],
                     on_replaced=lambda: asyncio.ensure_future(
-                        ws.close(code=P.WS_REPLACED, message=b"connected again from another openride")),
+                        ws.close(code=P.WS_REPLACED, message=b"connected again from another simbici")),
                     route_hash=hello.get("route_hash"),
                     on_route_changed=lambda: asyncio.ensure_future(
                         ws.close(code=P.WS_ROUTE_MISMATCH, message=b"the race's route changed")),
@@ -1837,12 +1838,12 @@ def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[
                     config_path: Optional[Path] = None, organisers: Optional[list] = None,
                     admin_key: str = "", admins: Optional[list] = None, public_url: str = "",
                     require_route_hash: bool = False) -> None:
-    """``openride race-server``: data_dir defaults to config.home()/"race-server";
+    """``simbici race-server``: data_dir defaults to config.home()/"race-server";
     profile_store as profiles.load_store (with home = data_dir). ``auth``: "rider-key" or
     "accounts" (with ``accounts_url`` and ``introspect_key``). ``config_path``: a JSON file
     of policy.Policy settings; ``organisers`` are added to its list. The admin pages
     (admin.py): ``admin_key`` (rider-key servers) or ``admins`` (account ids, accounts
-    servers, with ``public_url``). ``require_route_hash``: refuse riders whose openride sends
+    servers, with ``public_url``). ``require_route_hash``: refuse riders whose simbici sends
     no route fingerprint (RaceHub)."""
     from aiohttp import web
     from .. import config
@@ -1858,10 +1859,10 @@ def run_race_server(host: str = "0.0.0.0", port: int = 8768, data_dir: Optional[
                   require_route_hash=require_route_hash)
     from .admin import RaceAdmin
     admin = RaceAdmin(hub, key=admin_key if auth != "accounts" else "", admins=admins or [], public_url=public_url)
-    print(f"openride race server on {host}:{port}, data in {data_dir}  (put it behind HTTPS: see docs/race-server.md)")
-    print(f"  riders identify with {'openride accounts at ' + accounts_url if auth == 'accounts' else 'rider keys'}")
+    print(f"simbici race server on {host}:{port}, data in {data_dir}  (put it behind HTTPS: see docs/race-server.md)")
+    print(f"  riders identify with {'simbici accounts at ' + accounts_url if auth == 'accounts' else 'rider keys'}")
     if require_route_hash:
-        print("  riders' openrides must send the route fingerprint (--require-route-hash)")
+        print("  riders' simbicis must send the route fingerprint (--require-route-hash)")
     if not create_key and not policy.organisers:
         print("  nobody can add public calendar events: pass --create-key or --organiser (riders can still "
               "make private rides)")

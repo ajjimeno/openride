@@ -180,7 +180,7 @@ BUILTIN_DIR = Path(__file__).parent / "workouts"
 
 
 class WorkoutStore:
-    """User workouts (``~/.openride/workouts``) plus the bundled ones."""
+    """User workouts (``~/.simbici/workouts``) plus the bundled ones."""
 
     def __init__(self, directory: Path):
         self.dir = directory

@@ -1,14 +1,14 @@
 {
   "online": {
     "grant": "Para subir recorridos, cierra la sesión y vuelve a conectarte con acceso a recorridos.",
-    "auto": "Subir automáticamente los nuevos recorridos a openride",
+    "auto": "Subir automáticamente los nuevos recorridos a simbici",
     "gps": "Incluir coordenadas GPS al subir recorridos",
     "note": "Los cambios se aplican de inmediato. Desactivar las subidas automáticas cancela las automáticas pendientes.",
     "cancel": "Cancelar subida",
     "queued": "En cola",
     "sending": "Subiendo…",
     "retry": "Esperando para reintentar",
-    "uploaded": "Subido a openride",
+    "uploaded": "Subido a simbici",
     "failed": "Revisa el archivo y su fecha (solo los últimos 30 días).",
     "revoked": "Vuelve a conectar tu cuenta.",
     "limit": "Límite de subida o almacenamiento alcanzado.",
@@ -81,7 +81,7 @@
     },
     "keep_awake": {
       "label": "Mantener la pantalla encendida mientras pedaleas",
-      "insecure": "Abierto por la red, este navegador no puede mantener su pantalla encendida (hace falta https o este ordenador). El ordenador donde corre openride sigue sin dormirse durante las salidas."
+      "insecure": "Abierto por la red, este navegador no puede mantener su pantalla encendida (hace falta https o este ordenador). El ordenador donde corre simbici sigue sin dormirse durante las salidas."
     },
     "hud_text_size": {
       "label": "Tamaño del texto al rodar",
@@ -120,7 +120,7 @@
       "auto_upload_intervals": "Subir todas las salidas a intervals.icu",
       "scenery_from_osm": "Edificios, quitamiedos, puentes y anchos de carretera (OpenStreetMap)",
       "building_heights_overture": "Completar las alturas de edificios que faltan con Overture Maps",
-      "accounts_url": "Dirección de cuentas de openride (vacía: sin cuenta en línea)",
+      "accounts_url": "Dirección de cuentas de simbici (vacía: sin cuenta en línea)",
       "training_enabled": "Entrenamiento y progreso: pestaña Progreso, estimaciones de FTP y planes de entrenamiento",
       "motivation_enabled": "Objetivos y logros: objetivos semanales / mensuales, logros y los aspectos que desbloquean",
       "power_source": "Potencia registrada (con potenciómetro)",
@@ -182,18 +182,18 @@
       "street": "Las fotos a pie de calle te acompañan por la ruta junto a la vista 3D. Mapillary es abierto y gratuito (token en mapillary.com/dashboard/developers). Google usa tu propia clave de la API Maps JavaScript; Google cobra las cargas de Street View que pasen de su cuota mensual gratuita. La cobertura en carreteras apartadas varía.",
       "graphics": "Gráficos: <b>tableta</b> para Amazon Fire y otras tabletas económicas, <b>baja</b> para portátiles antiguos (sin sombras, menos área, menos árboles), <b>media</b> para gráficos integrados recientes, <b>alta</b> para tarjetas gráficas para juegos / Apple serie M (imágenes más nítidas, sombras más amplias). Cambiarla recarga la página.",
       "uploads": "Subidas: para Strava, crea tu propia aplicación de API en strava.com/settings/api (cualquier nombre y web; dominio de retorno <code>localhost</code>), pega arriba su ID y secreto de cliente, guarda y pulsa Conectar. Para intervals.icu, copia la clave de API de intervals.icu → Settings → Developer. Las salidas se suben como TCX con potencia, cadencia, frecuencia cardiaca y subidas.",
-      "account": "Una cuenta de openride permite a los servidores de carreras que usan cuentas de openride saber que eres tú. Escribe arriba la dirección de cuentas, guarda y pulsa Iniciar sesión: el navegador abre el sitio de cuentas para que apruebes este openride. openride solo guarda un token de app en este ordenador; Cerrar sesión lo revoca.",
-      "erg": "ERG con cadencia baja: si tu cadencia se queda por debajo del umbral 2 s (o cae deprisa sin llegar a los vatios), openride baja el objetivo ERG para que el rodillo no te frene las piernas, y vuelve al objetivo completo cuando recuperas la cadencia. Si dejas de pedalear, se quita la resistencia. Las salidas registran cuándo se suavizó el ERG."
+      "account": "Una cuenta de simbici permite a los servidores de carreras que usan cuentas de simbici saber que eres tú. Escribe arriba la dirección de cuentas, guarda y pulsa Iniciar sesión: el navegador abre el sitio de cuentas para que apruebes este simbici. simbici solo guarda un token de app en este ordenador; Cerrar sesión lo revoca.",
+      "erg": "ERG con cadencia baja: si tu cadencia se queda por debajo del umbral 2 s (o cae deprisa sin llegar a los vatios), simbici baja el objetivo ERG para que el rodillo no te frene las piernas, y vuelve al objetivo completo cuando recuperas la cadencia. Si dejas de pedalear, se quita la resistencia. Las salidas registran cuándo se suavizó el ERG."
     },
     "account": {
-      "title": "Cuenta de openride",
+      "title": "Cuenta de simbici",
       "signed_in_as": "Sesión iniciada como {name}",
       "not_signed_in": "sin iniciar sesión",
       "not_configured": "añade la dirección de cuentas y pulsa Guardar",
       "sign_in": "Iniciar sesión",
       "sign_out": "Cerrar sesión",
       "return": {
-        "connected": "Has iniciado sesión en tu cuenta de openride",
+        "connected": "Has iniciado sesión en tu cuenta de simbici",
         "denied": "Se ha cancelado el inicio de sesión",
         "failed": "No se ha podido iniciar sesión: revisa la dirección de cuentas y vuelve a intentarlo"
       }
@@ -218,8 +218,8 @@
     "unknown": "Algo ha fallado",
     "companion_too_many": "Demasiados intentos: espera unos minutos y genera un código nuevo",
     "companion_wrong_code": "Código incorrecto",
-    "companion_no_code": "No hay ningún código de emparejamiento activo: pulsa Emparejar un móvil en los ajustes de openride",
-    "companion_full": "Ya hay {max} móviles emparejados: quita uno en los ajustes de openride",
+    "companion_no_code": "No hay ningún código de emparejamiento activo: pulsa Emparejar un móvil en los ajustes de simbici",
+    "companion_full": "Ya hay {max} móviles emparejados: quita uno en los ajustes de simbici",
     "companion_off": "Activa primero el móvil como mando",
     "no_file": "No se ha subido ningún archivo",
     "service_unreachable": "No se ha podido conectar con {service}: {detail}",
@@ -259,7 +259,7 @@
     "route_too_long": "No se admiten rutas de más de {km} km",
     "routing_bad_point": "Un punto es [lat, lon]",
     "routing_off_map": "Hay un punto fuera del mapa",
-    "routing_bad_answer": "El servicio de rutas ha enviado una respuesta que openride no entiende",
+    "routing_bad_answer": "El servicio de rutas ha enviado una respuesta que simbici no entiende",
     "routing_no_route": "No hay ruta entre esos puntos",
     "routing_unreachable": "No se puede conectar con el servicio de rutas",
     "routing_too_large": "La respuesta del servicio de rutas es demasiado grande",
@@ -303,13 +303,13 @@
     "race_event_cancelled": "El evento se ha cancelado",
     "race_unreachable": "No se ha podido conectar con el servidor de carreras: {detail}",
     "race_other_accounts": "Este servidor de carreras identifica a los ciclistas con {where}: pon esa dirección de cuentas en Ajustes y vuelve a iniciar sesión",
-    "race_need_sign_in": "Este servidor de carreras usa cuentas de openride ({where}): inicia sesión primero en Ajustes",
+    "race_need_sign_in": "Este servidor de carreras usa cuentas de simbici ({where}): inicia sesión primero en Ajustes",
     "race_server_route_mismatch": "La copia de la ruta del servidor de carreras no es la ruta de la carrera (la huella no coincide): no se rueda",
     "race_route_invalid": "La ruta no es válida",
     "race_sign_in_again": "Tu sesión no es válida en este servidor de carreras: vuelve a iniciar sesión",
     "race_unknown_key": "Este servidor de carreras no conoce tu clave de ciclista",
     "race_banned": "Tienes prohibido el acceso a este servidor de carreras",
-    "race_use_accounts": "Este servidor de carreras usa cuentas de openride: inicia sesión",
+    "race_use_accounts": "Este servidor de carreras usa cuentas de simbici: inicia sesión",
     "race_full": "Este servidor de carreras tiene demasiados ciclistas: pregunta a quien lo gestiona",
     "race_sign_in_first": "Inicia sesión (o inscríbete en una carrera) primero",
     "race_invite_unknown": "No hay ninguna salida con ese código de invitación (puede que haya terminado)",
@@ -327,14 +327,14 @@
     "race_event_over": "Ese evento ya ha terminado",
     "race_rider_not_in_event": "Ese ciclista no está en este evento",
     "race_id_taken": "Ese id de ciclista pertenece a un perfil de este servidor de carreras: inicia sesión para correr con él",
-    "race_need_account": "Inicia sesión con tu cuenta de openride (Ajustes) para correr en este servidor",
+    "race_need_account": "Inicia sesión con tu cuenta de simbici (Ajustes) para correr en este servidor",
     "race_private_need_invite": "Es una salida privada: necesitas su código de invitación",
     "race_no_shows": "Te has inscrito y no has tomado la salida {count} veces últimamente: podrás volver a inscribirte a partir del {until}",
     "race_over": "La carrera ha terminado",
     "race_no_results": "Aún no hay resultados",
     "race_cant_race": "No puedes correr en este evento",
     "race_route_mismatch": "Tu copia de la ruta es distinta de la de la carrera; vuelve a unirte para descargarla",
-    "race_update_openride": "Este servidor de carreras necesita un openride más reciente (que compruebe la ruta de la carrera): actualiza openride y vuelve a unirte",
+    "race_update_simbici": "Este servidor de carreras necesita un simbici más reciente (que compruebe la ruta de la carrera): actualiza simbici y vuelve a unirte",
     "race_say_too_often": "Un mensaje cada {s} s",
     "race_only_riders_say": "Solo los ciclistas del evento pueden enviar mensajes",
     "race_too_many_riders_ip": "Demasiados ciclistas creados hoy desde esta dirección",
@@ -1062,7 +1062,7 @@
       "local": "este ordenador (tú y bots)",
       "racing_as": "corres como {name} ({wkg})",
       "racing_as_cat": "corres como {name} ({wkg}, categoría {cat})",
-      "signin": "acceso: cuentas de openride",
+      "signin": "acceso: cuentas de simbici",
       "signin_needed": "inicia sesión en Ajustes para correr aquí",
       "organiser": "organizador"
     },
@@ -1282,7 +1282,7 @@
       "url_placeholder": "https://ridewithgps.com/routes/…, strava.com/routes/…, komoot.com/tour/… o …/archivo.gpx",
       "name_placeholder": "Nombre (opcional)",
       "import": "Importar",
-      "hint": "Lo descarga openride en este ordenador. Strava necesita Conectar Strava (pestaña Ciclista).",
+      "hint": "Lo descarga simbici en este ordenador. Strava necesita Conectar Strava (pestaña Ciclista).",
       "importing": "Importando el enlace… (descargando la ruta y la altitud del terreno)",
       "imported": "Ruta importada: {name} — {dist}, {gain} de desnivel"
     },
@@ -1470,19 +1470,19 @@
     "export_mrc_title": "Descargar como .mrc (% del FTP)"
   },
   "companion": {
-    "page_title": "openride · móvil",
+    "page_title": "simbici · móvil",
     "connection": "conexión",
     "pair": {
-      "intro": "Empareja este móvil con openride en tu ordenador: abre <b>Ciclista → Móvil como mando</b>, pulsa <b>Emparejar un móvil</b> y escanea el código QR, o escribe aquí el código de 6 cifras.",
+      "intro": "Empareja este móvil con simbici en tu ordenador: abre <b>Ciclista → Móvil como mando</b>, pulsa <b>Emparejar un móvil</b> y escanea el código QR, o escribe aquí el código de 6 cifras.",
       "code_label": "Código de emparejamiento",
       "button": "Emparejar",
       "privacy": "Tu móvil habla directamente con tu ordenador por tu propia wifi. Nada pasa por internet.",
       "pairing": "Emparejando…",
-      "unreachable": "No se puede contactar con openride: ¿está este móvil en la misma wifi?",
+      "unreachable": "No se puede contactar con simbici: ¿está este móvil en la misma wifi?",
       "failed": "No se ha podido emparejar ({status})",
       "paired": "Emparejado como {name}",
       "six_digits": "El código tiene 6 cifras",
-      "removed": "Este móvil se ha quitado en openride. Vuelve a emparejarlo para usarlo.",
+      "removed": "Este móvil se ha quitado en simbici. Vuelve a emparejarlo para usarlo.",
       "again": "Vuelve a emparejar este móvil para usarlo."
     },
     "tab": {
@@ -1562,7 +1562,7 @@
       "on_listening": "Activado · los móviles de tu wifi pueden abrir {url}",
       "port": "puerto {port}",
       "on_not_listening": "Activado, pero sin escuchar",
-      "off": "Desactivado · solo se puede acceder a openride desde este ordenador",
+      "off": "Desactivado · solo se puede acceder a simbici desde este ordenador",
       "new_code": "Código nuevo",
       "pair": "Emparejar un móvil",
       "no_network": "No se encuentra ninguna red local: conecta este ordenador a una wifi o por cable.",
@@ -1573,7 +1573,7 @@
       "last_seen": "Última conexión",
       "connected": "conectado",
       "remove": "Quitar",
-      "help": "Al quitar un móvil se le cierra la sesión al momento. Si el móvil no conecta: los dos en la misma wifi (no una red de invitados), y permite openride / Python cuando macOS o Windows pregunten por conexiones entrantes.",
+      "help": "Al quitar un móvil se le cierra la sesión al momento. Si el móvil no conecta: los dos en la misma wifi (no una red de invitados), y permite simbici / Python cuando macOS o Windows pregunten por conexiones entrantes.",
       "remove_confirm": "¿Quitar {name}? Habrá que volver a emparejarlo para usarlo.",
       "this_phone": "este móvil",
       "error": "Móvil como mando: {message}",
@@ -1620,7 +1620,7 @@
     "loading_terrain": "Cargando terreno…",
     "drop": "Suelta archivos GPX, TCX o ZWO",
     "no3d": "Sin vista 3D: este navegador tiene WebGL desactivado o no lo admite (activa la aceleración por hardware en sus ajustes). Todo lo demás funciona.",
-    "reconnecting": "Se ha perdido la conexión con openride: reconectando…"
+    "reconnecting": "Se ha perdido la conexión con simbici: reconectando…"
   },
   "routes": {
     "empty": "Aún no hay rutas: importa un archivo GPX para empezar.",
@@ -1645,7 +1645,7 @@
       "importing_route": "Importando {name}… (descargando la altitud del terreno)",
       "done": "Ruta importada: {name} — {dist}, {ascent} de desnivel",
       "failed": "no se pudo importar",
-      "no_answer": "openride no responde",
+      "no_answer": "simbici no responde",
       "too_large": "archivo demasiado grande"
     },
     "gone": "Esa ruta ya no existe",
@@ -1681,8 +1681,8 @@
     },
     "ride": "Rodar",
     "no_trainer": "No hay rodillo conectado: la potencia y la velocidad se quedan en 0. Conecta uno (o el simulador) en la pestaña Dispositivos.",
-    "gone": "Esta salida ya no está en marcha en openride (¿se reinició?). Volviendo al menú.",
-    "end_failed_confirm": "openride no ha terminado esta salida (puede que no se haya guardado). ¿Volver al menú de todos modos?",
+    "gone": "Esta salida ya no está en marcha en simbici (¿se reinició?). Volviendo al menú.",
+    "end_failed_confirm": "simbici no ha terminado esta salida (puede que no se haya guardado). ¿Volver al menú de todos modos?",
     "repeat": {
       "label": "Repetir",
       "title": "Cuántas veces recorrer la ruta: una vez, subir y bajar, o vuelta tras vuelta",
@@ -1798,7 +1798,7 @@
     "not_mapped": "sin asignar",
     "ant": {
       "in_use": "Llave ANT+: {used}/{total} canales en uso",
-      "install_hint": "ANT+ necesita el extra opcional: pip install \"openride[ant]\""
+      "install_hint": "ANT+ necesita el extra opcional: pip install \"simbici[ant]\""
     },
     "trainer_not_connected": "rodillo: sin conectar"
   },
@@ -1996,7 +1996,7 @@
       "join_with": "Los demás se unen con {addresses} y el código {code}",
       "or": "o",
       "this_computer": "la dirección de este ordenador",
-      "how": "Para organizar una salida en grupo en tu red, arranca openride con <code>openride serve --lan</code>."
+      "how": "Para organizar una salida en grupo en tu red, arranca simbici con <code>simbici serve --lan</code>."
     },
     "status": {
       "joined": "Unido a {host}",
@@ -2014,13 +2014,13 @@
     "name_placeholder": "Ciclista",
     "internet": {
       "title": "Rodar por internet",
-      "hint": "Empieza una salida en un relé (un servidor que ejecuta <code>openride relay</code>) y envía a los demás su dirección y el código que recibas.",
+      "hint": "Empieza una salida en un relé (un servidor que ejecuta <code>simbici relay</code>) y envía a los demás su dirección y el código que recibas.",
       "relay_placeholder": "Relé, p. ej. relay.example.org",
       "start": "Empezar salida en línea"
     },
     "join": {
       "title": "Unirse a una salida en grupo",
-      "hint": "Cada ciclista usa openride en su propio ordenador con su propio rodillo. Escribe la dirección y el código que te ha dado el anfitrión: un ordenador de tu red, o un relé para una salida por internet.",
+      "hint": "Cada ciclista usa simbici en su propio ordenador con su propio rodillo. Escribe la dirección y el código que te ha dado el anfitrión: un ordenador de tu red, o un relé para una salida por internet.",
       "addr_placeholder": "Anfitrión o relé, p. ej. 192.168.1.20:8765",
       "code_placeholder": "Código",
       "join": "Unirse"
@@ -2042,13 +2042,13 @@
       "key_placeholder": "solo si el servidor la tiene",
       "category": "Categoría preferida",
       "category_placeholder": "vacío: según tus W/kg",
-      "hint": "Un servidor de carreras (<code>openride race-server</code>) acoge eventos para muchos ciclistas: escribe su dirección, como <code>races.example.org</code>. Déjalo vacío para competir contra bots en este ordenador, sin red. En un servidor de carreras solo sus organizadores añaden eventos al calendario; cualquiera puede crear una salida privada y compartir su código de invitación. Los servidores que usan cuentas de openride necesitan que hayas iniciado sesión (Ciclista)."
+      "hint": "Un servidor de carreras (<code>simbici race-server</code>) acoge eventos para muchos ciclistas: escribe su dirección, como <code>races.example.org</code>. Déjalo vacío para competir contra bots en este ordenador, sin red. En un servidor de carreras solo sus organizadores añaden eventos al calendario; cualquiera puede crear una salida privada y compartir su código de invitación. Los servidores que usan cuentas de simbici necesitan que hayas iniciado sesión (Ciclista)."
     },
     "loading": "Cargando el calendario de eventos…"
   },
   "backup": {
     "title": "Copia de seguridad y restauración",
-    "intro": "Un único archivo .zip con tus ajustes, salidas, rutas, entrenamientos, plan de entrenamiento, objetivos y aspecto. Las cachés de mapas y terreno no se incluyen: openride las vuelve a descargar.",
+    "intro": "Un único archivo .zip con tus ajustes, salidas, rutas, entrenamientos, plan de entrenamiento, objetivos y aspecto. Las cachés de mapas y terreno no se incluyen: simbici las vuelve a descargar.",
     "download": "Descargar copia",
     "include_secrets": "Incluir claves de API y tokens",
     "secrets_warning": "Quien tenga este archivo puede usar tus claves de Strava, intervals.icu, Mapillary y Cesium y tus inicios de sesión. Guárdalo en privado.",
@@ -2087,7 +2087,7 @@
       "keep_both": "Distintos en ambos lados: conservar ambos",
       "button": "Restaurar",
       "cancel": "Cancelar",
-      "confirm_replace": "¿Reemplazar tus datos por la copia? Los datos actuales se mueven a una carpeta con fecha dentro de la carpeta de openride.",
+      "confirm_replace": "¿Reemplazar tus datos por la copia? Los datos actuales se mueven a una carpeta con fecha dentro de la carpeta de simbici.",
       "done": "Restaurado. Recargando…"
     },
     "auto": {
@@ -2203,7 +2203,7 @@
   },
   "track": {
     "loading": "Cargando el velódromo…",
-    "load_failed": "No se pudo cargar el velódromo. ¿Sigue abierto openride?",
+    "load_failed": "No se pudo cargar el velódromo. ¿Sigue abierto simbici?",
     "ride": "Rodar en pista",
     "keys": "En la pista: ← → bajar / subir por el peralte, C cámara, A ataque (ejercicio tras moto)",
     "vs_pb": "Contra mi mejor marca (diferencia en directo y fantasma)",

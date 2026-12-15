@@ -1,4 +1,4 @@
-// Goals & achievements (the motivation_enabled setting, on by default; openride/motivation.py):
+// Goals & achievements (the motivation_enabled setting, on by default; simbici/motivation.py):
 // the "Goals & achievements" box on the Rider tab (goal rings, the streak, the achievement
 // list), what a ride earned in its summary, a small toast when a ride crosses a milestone, the
 // locks on the unlockable looks in "Your look" and name badges in group rides.

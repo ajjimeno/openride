@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from openride import cornering
-from openride.ble.devices import DeviceManager
-from openride.config import Settings
-from openride.cornering import CornerLimit, curvature, speed_limits
-from openride.physics import G, BikeModel
-from openride.route import Route, ride_plan
-from openride.session import RideSession
+from simbici import cornering
+from simbici.ble.devices import DeviceManager
+from simbici.config import Settings
+from simbici.cornering import CornerLimit, curvature, speed_limits
+from simbici.physics import G, BikeModel
+from simbici.route import Route, ride_plan
+from simbici.session import RideSession
 
 ROOT = Path(__file__).resolve().parent.parent
 LAT0, M_PER_DEG = 45.0, 111_195.0
@@ -182,7 +182,7 @@ def test_out_and_back_repeat_brakes_on_the_way_down(tmp_path):
 
 
 def test_pacers_brake_for_the_same_bends(tmp_path):
-    from openride.pacer import Pacer, PacerGroup, PacerSpec
+    from simbici.pacer import Pacer, PacerGroup, PacerSpec
     data = hairpin_road()
     s = session(tmp_path, data)
     g = PacerGroup(s.route, None)
@@ -209,10 +209,10 @@ def test_setting_defaults_on_and_saves(tmp_path):
 
 def test_settings_tab_offers_it_in_english_and_spanish():
     import json
-    app = (ROOT / "openride/web/app.js").read_text(encoding="utf-8")
+    app = (ROOT / "simbici/web/app.js").read_text(encoding="utf-8")
     assert "['corner_braking', 'check']" in app
     for lang in ("en", "es"):
-        loc = json.loads((ROOT / f"openride/web/locales/{lang}.json").read_text(encoding="utf-8"))
+        loc = json.loads((ROOT / f"simbici/web/locales/{lang}.json").read_text(encoding="utf-8"))
         assert loc["settings"]["field"]["corner_braking"]
         assert loc["climb_signs"]["summit"]
 

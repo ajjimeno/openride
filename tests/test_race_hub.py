@@ -10,12 +10,12 @@ import pytest
 from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
-from openride import cli
-from openride.race import hub as hubmod
-from openride.race import protocol as P
-from openride.race.events import Entrant
-from openride.race.hub import RaceError, RaceHub
-from openride.race.profiles import JsonProfileStore, RiderProfile
+from simbici import cli
+from simbici.race import hub as hubmod
+from simbici.race import protocol as P
+from simbici.race.events import Entrant
+from simbici.race.hub import RaceError, RaceHub
+from simbici.race.profiles import JsonProfileStore, RiderProfile
 
 CRED = "c" * 24                      # a rider credential (sign-ups over HTTP)
 NOW = 1_800_000_000.0
@@ -122,7 +122,7 @@ def hub(tmp_path, monkeypatch):
     clock = Clock()
     h = RaceHub(tmp_path / "race", JsonProfileStore(tmp_path / "profiles.json"), clock=clock)
     h.routes.save(flat_route())
-    # these tests create events as the server's own openride (the access rules have their
+    # these tests create events as the server's own simbici (the access rules have their
     # own tests in test_race_access.py)
     h.create_event = functools.partial(h.create_event, trusted=True)
     return h
@@ -385,7 +385,7 @@ def test_http_api(hub):
     async def go():
         c = await client_for(hub)
         try:
-            assert "openride race server" in await (await c.get("/")).text()
+            assert "simbici race server" in await (await c.get("/")).text()
             assert (await (await c.get("/api/race/info")).json())["proto"] == P.PROTO
             r = await c.post("/api/events", json={**body(route_id="0123abcd"), "route": flat_route("0123abcd")})
             assert r.status == 201
@@ -516,10 +516,10 @@ def test_websocket_hello_timeout(hub, monkeypatch):
 def test_cli_race_server(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(hubmod, "run_race_server", lambda *a, **k: seen.setdefault("args", (a, k)))
-    monkeypatch.setenv("OPENRIDE_RACE_CREATE_KEY", "envkey")
-    monkeypatch.setenv("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", "ik")
-    monkeypatch.setenv("OPENRIDE_RACE_ADMIN_KEY", "")
-    monkeypatch.setenv("OPENRIDE_RACE_PUBLIC_URL", "")
+    monkeypatch.setenv("SIMBICI_RACE_CREATE_KEY", "envkey")
+    monkeypatch.setenv("SIMBICI_ACCOUNTS_INTROSPECT_KEY", "ik")
+    monkeypatch.setenv("SIMBICI_RACE_ADMIN_KEY", "")
+    monkeypatch.setenv("SIMBICI_RACE_PUBLIC_URL", "")
     cli.main(["race-server", "--port", "9000", "--data", str(tmp_path), "--behind-proxy", "--auth", "accounts",
               "--accounts-url", "https://acc.example", "--organiser", "acct-1", "--organiser", "acct-2",
               "--admin", "acct-1", "--public-url", "https://race.example"])

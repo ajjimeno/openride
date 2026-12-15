@@ -1,7 +1,7 @@
 // Track mode: the pure parts (no DOM, no Three.js), shared by track.js and track-view.js and
 // tested under node (tests/test_track_js.py).
 //
-// The velodrome comes from the server (openride/track/velodrome.py, GET /api/track): the black
+// The velodrome comes from the server (simbici/track/velodrome.py, GET /api/track): the black
 // line every half metre as [x, y, heading, bank] in a plan view (metres; heading in radians,
 // anticlockwise from +x; bank in degrees). Positions along the track, `s`, are metres along
 // the black line from the finish line. `y` across the track is metres up the surface from the
@@ -105,7 +105,7 @@ export function cueOf(c) {
     // a workout on the derny: a step coming (params: its name and watts)
     case 'derny_up': return { key: c.label ? 'track.cue.derny_up_step' : 'track.cue.derny_up', big: true, params: { label: c.label, watts: c.target_w } };
     case 'derny_down': return { key: c.label ? 'track.cue.derny_down_step' : 'track.cue.derny_down', params: { label: c.label, watts: c.target_w } };
-    // bunch races (openride/track/races.py, bunch.py): yours, and everyone's eliminations and laps
+    // bunch races (simbici/track/races.py, bunch.py): yours, and everyone's eliminations and laps
     case 'points': return { key: 'track.cue.points', big: c.place === 1, params: { n: c.points, count: c.points } };
     case 'finished': return { key: 'track.cue.finished', big: true, params: { n: c.place } };
     case 'out': return c.me ? { key: 'track.cue.you_out', big: true } : { key: 'track.cue.out', params: { name: c.name } };

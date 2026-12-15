@@ -1,5 +1,5 @@
 """Who may do what on a race server, its limits, and abuse protection (docs/racing.md,
-"Access, limits and abuse"): identities (rider keys, openride accounts), public calendar vs
+"Access, limits and abuse"): identities (rider keys, simbici accounts), public calendar vs
 private rides, caps, text rules, preset messages, plausibility, no-shows, profile changes,
 moderation, slowdown, and that nothing private leaks from a public endpoint."""
 import asyncio
@@ -9,14 +9,15 @@ import pytest
 from aiohttp import WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer
 
-from openride import cli
-from openride.race import hub as hubmod
-from openride.race import protocol as P
-from openride.race.auth import AccountsAuth, Identity, RiderKeyAuth, bearer
-from openride.race.hub import RaceError, RaceHub
-from openride.race.policy import (PRESETS, Moderation, NoShows, Plausibility, Policy, ProfileChanges,
+from simbici import names
+from simbici import cli
+from simbici.race import hub as hubmod
+from simbici.race import protocol as P
+from simbici.race.auth import AccountsAuth, Identity, RiderKeyAuth, bearer
+from simbici.race.hub import RaceError, RaceHub
+from simbici.race.policy import (PRESETS, Moderation, NoShows, Plausibility, Policy, ProfileChanges,
                                   TextRules)
-from openride.race.profiles import JsonProfileStore, RiderProfile
+from simbici.race.profiles import JsonProfileStore, RiderProfile
 
 from test_race_hub import NOW, Clock, FakeEngine, body, fake_field, flat_route
 
@@ -360,11 +361,11 @@ def test_failed_requests_slow_an_address_down(hub, monkeypatch):
     asyncio.run(go())
 
 
-# --------------------------------------------------------------- openride accounts --
+# --------------------------------------------------------------- simbici accounts --
 def fake_accounts(calls):
     async def introspect(request):
-        calls.append(request.headers.get("X-Openride-Introspect-Key"))
-        if request.headers.get("X-Openride-Introspect-Key") != "ik-secret":
+        calls.append(names.first(request.headers, "X-Simbici-Introspect-Key"))
+        if names.first(request.headers, "X-Simbici-Introspect-Key") != "ik-secret":
             return web.json_response({"error": "no"}, status=403)
         tok = (await request.json()).get("token")
         if tok == "good-token-0123456789":

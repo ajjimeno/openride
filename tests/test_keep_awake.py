@@ -1,6 +1,6 @@
 """Keep awake while riding: the OS layer (keep_awake.py, with fake subprocess / ctypes: nothing
 real is ever started), its hooks in the server's ride lifecycle, the setting, and the
-browser's Screen Wake Lock (openride/web/wake-lock.js) under node."""
+browser's Screen Wake Lock (simbici/web/wake-lock.js) under node."""
 from __future__ import annotations
 
 import asyncio
@@ -12,10 +12,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import openride.server as server
-from openride import keep_awake
-from openride.config import Settings
-from openride.keep_awake import ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, KeepAwake
+import simbici.server as server
+from simbici import keep_awake
+from simbici.config import Settings
+from simbici.keep_awake import ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, KeepAwake
 
 from test_server import ROOT, client, env, upload  # noqa: F401  (pytest fixture)
 
@@ -137,16 +137,16 @@ def test_a_tool_that_does_not_start_is_fine():
 
 
 def test_disabled_by_the_environment(monkeypatch):
-    monkeypatch.setenv("OPENRIDE_KEEP_AWAKE", "off")
+    monkeypatch.setenv("SIMBICI_KEEP_AWAKE", "off")
     sp = Spawner()
     k = KeepAwake(platform="darwin", spawn=sp, which=tools("caffeinate"))
     assert k.start() is False and sp.procs == []
-    monkeypatch.setenv("OPENRIDE_KEEP_AWAKE", "")
+    monkeypatch.setenv("SIMBICI_KEEP_AWAKE", "")
     assert KeepAwake(platform="darwin").enabled
 
 
 def test_the_tests_never_keep_this_computer_awake():
-    assert os.environ.get("OPENRIDE_KEEP_AWAKE") == "off"      # set in conftest.py
+    assert os.environ.get("SIMBICI_KEEP_AWAKE") == "off"      # set in conftest.py
     assert KeepAwake().start() is False
 
 
@@ -163,7 +163,7 @@ def test_released_at_exit(monkeypatch):
 # --------------------------------------------------------- the settings --
 
 def test_setting_on_by_default_and_saved(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     s = Settings()
     assert s.keep_awake is True
     s.update({"keep_awake": False}, strict=True)
@@ -285,8 +285,8 @@ def test_wake_lock_js_under_node():
 
 
 def test_settings_form_has_the_checkbox():
-    js = (ROOT / "openride/web/app.js").read_text(encoding="utf-8")
+    js = (ROOT / "simbici/web/app.js").read_text(encoding="utf-8")
     assert 'name="keep_awake"' in js and "data.keep_awake = e.target.elements.keep_awake.checked" in js
     for lang in ("en", "es"):
-        loc = json.loads((ROOT / f"openride/web/locales/{lang}.json").read_text(encoding="utf-8"))
+        loc = json.loads((ROOT / f"simbici/web/locales/{lang}.json").read_text(encoding="utf-8"))
         assert loc["settings"]["keep_awake"]["label"]

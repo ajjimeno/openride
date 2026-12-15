@@ -2,7 +2,7 @@
 
 Security model (docs/security.md, "Phone companion"):
 
-* openride's own server stays on 127.0.0.1. Turning the companion on (Settings) starts a
+* simbici's own server stays on 127.0.0.1. Turning the companion on (Settings) starts a
   *second, separate* listener on the local network (``0.0.0.0``, port 8769 by default) that
   serves only the phone page and the companion API below: the desktop UI and its APIs are not
   routed there at all.
@@ -33,14 +33,14 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import config
+from . import config, names
 from .i18n import api_error
 
-log = logging.getLogger("openride.companion")
+log = logging.getLogger("simbici.companion")
 WEB = Path(__file__).parent / "web" / "companion"
 # the desktop's modules the phone page imports (../i18n.js from /companion/static/companion.js)
-SHARED_JS = ("/companion/i18n.js", "/companion/climb-milestones.js")
-COOKIE = "openride_phone"
+SHARED_JS = ("/companion/i18n.js", "/companion/climb-milestones.js", "/companion/storage-rename.js")
+COOKIE = "simbici_phone"
 DEVICE = web.RequestKey("device", dict)
 DEFAULT_PORT = 8769
 CODE_TTL_S = 120.0           # a pairing code lives two minutes ...
@@ -130,7 +130,7 @@ class Companion:
 
     # ------------------------------------------------------------ devices --
     def device_for(self, request) -> Optional[dict]:
-        token = request.cookies.get(COOKIE, "")
+        token = names.first(request.cookies, COOKIE, "")
         auth = request.headers.get("Authorization", "")
         if not token and auth.startswith("Bearer "):
             token = auth[7:].strip()
@@ -160,14 +160,14 @@ class Companion:
         p = self.pairing
         if p is None or now() > p["expires"]:
             self.pairing = None
-            return None, None, "No pairing code is active: press Pair a phone in openride's Settings"
+            return None, None, "No pairing code is active: press Pair a phone in simbici's Settings"
         if not (isinstance(code, str) and hmac.compare_digest(code.strip().encode(), p["code"].encode())):
             p["fails"] += 1
             if p["fails"] >= CODE_MAX_FAILS:
                 self.pairing = None
             return None, None, "Wrong code"
         if len(self.data["devices"]) >= MAX_DEVICES:
-            return None, None, f"{MAX_DEVICES} phones are paired already: remove one in openride's Settings"
+            return None, None, f"{MAX_DEVICES} phones are paired already: remove one in simbici's Settings"
         self.pairing = None                    # one time only
         token = secrets.token_urlsafe(32)
         name = re.sub(r"[^\w .,'()+-]", "", str(name or ""))[:40].strip() or "Phone"
@@ -191,7 +191,7 @@ class Companion:
 
     # ----------------------------------------------------------- listener --
     def bind_host(self) -> str:
-        return os.environ.get("OPENRIDE_COMPANION_BIND", "0.0.0.0")
+        return names.env("COMPANION_BIND", "0.0.0.0")
 
     def urls(self) -> list[str]:
         if self.bound is None:
@@ -270,6 +270,7 @@ class Companion:
         # translations: companion.js imports ../i18n.js, which fetches ./locales/<lang>.json
         r.add_get("/companion/i18n.js", self.i18n_js)
         r.add_get("/companion/climb-milestones.js", self.shared_js)   # the same climb milestones as the HUD
+        r.add_get("/companion/storage-rename.js", self.shared_js)    # old settings keys, before i18n.js reads them
         r.add_static("/companion/locales", WEB.parent / "locales")
         r.add_static("/companion/static", WEB)
         r.add_post("/companion/api/pair", self.pair_endpoint)
@@ -298,7 +299,7 @@ class Companion:
         else:
             dev = self.device_for(request)
             if dev is None:
-                raise web.HTTPUnauthorized(text="pair this phone first: openride → Settings → Phone companion")
+                raise web.HTTPUnauthorized(text="pair this phone first: simbici → Settings → Phone companion")
             request[DEVICE] = dev
             resp = await handler(request)
         if isinstance(resp, web.StreamResponse) and not isinstance(resp, web.WebSocketResponse) and not resp.prepared:
@@ -358,7 +359,8 @@ class Companion:
     async def forget(self, request):
         await self.revoke(request[DEVICE]["id"])
         resp = web.json_response({"ok": True})
-        resp.del_cookie(COOKIE, path="/companion")
+        for name in names.both(COOKIE):      # and the one set before the rename
+            resp.del_cookie(name, path="/companion")
         return resp
 
     async def route(self, request):
@@ -522,7 +524,7 @@ class Companion:
 # --------------------------------------------- the computer's own API --
 def register(app: web.Application, core) -> Companion:
     """Settings → Phone companion: turn it on/off, pair, list and revoke phones. These live on
-    openride's own (loopback) server, behind its usual protection."""
+    simbici's own (loopback) server, behind its usual protection."""
     comp = Companion(core)
     r = app.router
 

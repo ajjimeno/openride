@@ -15,7 +15,7 @@ the stick through **libusb**.
 
 **Supported devices** (the same roles as Bluetooth ones; mix them as you like):
 
-| ANT+ profile | Role in openride | What it does |
+| ANT+ profile | Role in simbici | What it does |
 | --- | --- | --- |
 | **FE-C** (fitness equipment: Tacx, Wahoo, Elite, Saris, Zwift Hub...) | Smart trainer | power, cadence, speed (and HR if the trainer relays it); simulation mode (grade, rolling resistance, wind resistance), ERG target power, rider and bike weight |
 | **Bicycle Power** (crank, pedal, hub meters) | Power meter, or a read-only trainer | power (page 16, or from wheel / crank torque), cadence |
@@ -24,11 +24,11 @@ the stick through **libusb**.
 
 Pair them in **Devices → Scan**: ANT+ devices are listed next to Bluetooth ones with their
 device number (*ANT+ trainer (FE-C) 12345*), and are remembered by it (`ant:fec:12345`). From
-the command line: `openride scan --ant`, then e.g. `openride pair trainer ant:fec:12345`
+the command line: `simbici scan --ant`, then e.g. `simbici pair trainer ant:fec:12345`
 (profiles: `fec`, `pwr`, `hr`, `spdcad`, `cad`, `spd`; roles `trainer`, `power`, `hr`, `cadence`).
 One stick serves every ANT+ device (8 channels on usual sticks; a scan borrows the free ones for
 a few seconds). Paired devices keep searching for their device number, so a sensor that sleeps
-or drops out comes back by itself, and if the stick is unplugged openride picks it up again
+or drops out comes back by itself, and if the stick is unplugged simbici picks it up again
 when it is plugged back in.
 
 With an FE-C trainer and a separate power meter, **Rider → Recorded power** picks which one
@@ -40,14 +40,14 @@ Setting up the stick on Linux, macOS and Windows is in
 
 ## Virtual gears
 
-openride has 24 virtual gears with Zwift's ratios (gear 1 = 0.75, like 34×45, up to gear 24 = 5.49),
+simbici has 24 virtual gears with Zwift's ratios (gear 1 = 0.75, like 34×45, up to gear 24 = 5.49),
 shifted with `+`/`−` (or `↑`/`↓`) or the Zwift Ride / Play / Click shifters. The ride starts in the
 virtual gear closest to your real one; hover the gear in the ride screen's top bar to see its ratio and how many
 times the watts of your real gear it takes at your current cadence and grade.
 
 **Set your real gear.** Leave the chain in one real gear and enter it under **Rider → Real gear
 for virtual shifting** (chainring and cog teeth; default 36×15 = 2.40, which is virtual gear 12).
-It matters: openride works out your wheel speed on the trainer from it (when the trainer doesn't
+It matters: simbici works out your wheel speed on the trainer from it (when the trainer doesn't
 report a speed), and every virtual gear is felt relative to it. If the real gear is wrong, every
 virtual gear feels off by the same factor. With a Zwift Cog (one cog, no derailleur), enter your
 chainring and the Cog's tooth count.
@@ -55,7 +55,7 @@ chainring and the Cog's tooth count.
 **How a gear feels (setting `virtual_shifting`).** In a gear *q* times your real one, the same
 cadence means *q* times the road speed, and your legs feel *q* times the road's force at that
 speed: the climb, the rolling resistance and the air drag (which grows with the square of the
-speed). With the default **`equivalent_grade`**, openride works that force out several times a
+speed). With the default **`equivalent_grade`**, simbici works that force out several times a
 second and sends it to the trainer as **one grade**, the grade at which the trainer's own physics
 (sent as crr 0.004 and your own air drag coefficient) resists with exactly that force at its wheel
 speed. Every FTMS trainer honours the grade, so a harder gear is harder everywhere: on the flat
@@ -78,7 +78,7 @@ that assume their own mass feel proportionally lighter or heavier on every grade
 
 The buttons on the **Zwift Ride** hoods, a **Zwift Play** pair or a **Zwift Click** control
 the ride. Pair them in **Devices → Scan → Use as controller**. A Zwift Play has two pads, so
-pair both: openride has two controller slots.
+pair both: simbici has two controller slots.
 
 | Button | Action |
 | --- | --- |
@@ -91,21 +91,21 @@ pair both: openride has two controller slots.
 | d-pad **↑ / ↓** | Workout intensity ±5% (ERG: ±10 W) |
 | d-pad **←** twice | Skip the current workout segment |
 
-To remap a button, add it to `controller_buttons` in `~/.openride/settings.json`, e.g.
+To remap a button, add it to `controller_buttons` in `~/.simbici/settings.json`, e.g.
 `"controller_buttons": {"y": "skip", "z": "none"}`. The actions are `gear_up`, `gear_down`,
 `pause`, `erg`, `harder`, `easier`, `skip`, `camera`, `street` and `none`. The button names
-are printed by `openride controller` (below), and shown in the Devices tab when you press one.
+are printed by `simbici controller` (below), and shown in the Devices tab when you press one.
 
-**Testing a controller:** run `openride controller`. It finds the controller, prints its
+**Testing a controller:** run `simbici controller`. It finds the controller, prints its
 firmware and every message it sends, and shows the button name and action for each press.
 
 **Locked firmware:** Zwift locks the **Zwift Ride V2** (firmware 1.3 and later) and the
 **Zwift Click v2** to its own app. They hide their service until unlocked from Zwift, and
-openride can't unlock them. openride says so when you connect one. Earlier Zwift Ride firmware,
+simbici can't unlock them. simbici says so when you connect one. Earlier Zwift Ride firmware,
 the Zwift Play and the original Zwift Click are not locked.
 
 The controller protocol was worked out by the open-source community
 ([BikeControl](https://github.com/OpenBikeControl/bikecontrol),
 [zwiftplay](https://github.com/ajchellew/zwiftplay),
-[qdomyos-zwift](https://github.com/cagnulein/qdomyos-zwift)). openride's implementation is
+[qdomyos-zwift](https://github.com/cagnulein/qdomyos-zwift)). simbici's implementation is
 its own and has not yet been tested against real hardware.

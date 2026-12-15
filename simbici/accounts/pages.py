@@ -2,8 +2,8 @@
 through ``esc``. The one script (static/accounts.js) adds the "Show password" box; every
 page works without it.
 
-Every text comes from openride/locales/<lang>.json (``tr``) in the language of the request
-(openride/i18n.py's middleware). Texts with markup (links, bold) keep it in the locale file;
+Every text comes from simbici/locales/<lang>.json (``tr``) in the language of the request
+(simbici/i18n.py's middleware). Texts with markup (links, bold) keep it in the locale file;
 the values put into them are escaped first (``h``)."""
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def s(key: str, **params) -> str:
 def layout(title: str, body: str, wide: bool = False) -> str:
     return f"""<!DOCTYPE html>
 <html lang="{current_language()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{esc(title)} · openride</title><link rel="stylesheet" href="/static/accounts.css">
+<title>{esc(title)} · simbici</title><link rel="stylesheet" href="/static/accounts.css">
 <script src="/static/accounts.js" defer></script></head>
 <body data-show-password="{s('accounts.show_password')}" data-show-passwords="{s('accounts.show_passwords')}">
 <main{' class="wide"' if wide else ''}><p class="brand">open<span>ride</span></p>
@@ -368,9 +368,9 @@ def security(csrf: str, user, sessions, current_session: int, events, identities
 
 
 def _decision_forms(hidden: str, allow: str, extra: str = "") -> str:
-    return (f'<form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="allow">{extra}\n'
+    return (f'<form method="post" action="/connect/simbici">{hidden}<input type="hidden" name="decision" value="allow">{extra}\n'
             f'<button>{esc(allow)}</button></form>\n'
-            f'<form method="post" action="/connect/openride">{hidden}<input type="hidden" name="decision" value="deny">\n'
+            f'<form method="post" action="/connect/simbici">{hidden}<input type="hidden" name="decision" value="deny">\n'
             f'<button class="quiet">{s("accounts.cancel")}</button></form>')
 
 
@@ -415,7 +415,7 @@ def totp_setup(csrf: str, secret_grouped: str, uri: str, proof: str, errors: dic
     e = errors or {}
     return layout(tr("accounts.totp.title"), f"""<h1>{s("accounts.totp.title")}</h1>
 <p>{h("accounts.totp.step1", uri=uri)}</p>
-<p>{s("accounts.totp.account")} <b>openride</b><br>{s("accounts.totp.key")} <code class="key">{esc(secret_grouped)}</code><br>
+<p>{s("accounts.totp.account")} <b>simbici</b><br>{s("accounts.totp.key")} <code class="key">{esc(secret_grouped)}</code><br>
 <span class="dim">{s("accounts.totp.kind")}</span></p>
 <p>{s("accounts.totp.step2")}</p>
 {_notice(e)}

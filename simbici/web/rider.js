@@ -7,7 +7,7 @@
 //   makeRider({ detail: 'low' })        a handful of draw calls, shared geometry, for distant riders
 //   makeRider({ lod: { near: 'high', far: 'low', at: 40 } })
 //                                       switches by distance: call obj.userData.lod(camera)
-//   makeRider({ look, model: true })    a look (see look.js); model: use ~/.openride/models/rider.glb
+//   makeRider({ look, model: true })    a look (see look.js); model: use ~/.simbici/models/rider.glb
 //                                       for the body if there is one
 //   makeRider({ fade: 0.45 })           see-through (the ghost), every detail level, no shadow
 //
@@ -1307,7 +1307,7 @@ function buildLow(L, D) {
 }
 
 // --------------------------------------------------------- glTF rider body --
-// If ~/.openride/models/rider.glb (or .gltf) exists, the local server lists it at /api/models and
+// If ~/.simbici/models/rider.glb (or .gltf) exists, the local server lists it at /api/models and
 // serves it under /models/. It must be a rigged humanoid with Mixamo-style bone names (see
 // docs/riding.md); it is scaled to the look's leg length and posed by the same IK as the built-in body.
 let MODEL = null;
@@ -1323,7 +1323,7 @@ export function riderModel() {
       const gltf = await new GLTFLoader().loadAsync('/models/' + encodeURIComponent(j.rider));
       return gltf.scene;
     } catch (e) {
-      console.warn('openride: rider model not loaded:', e);
+      console.warn('simbici: rider model not loaded:', e);
       return null;
     }
   })();
@@ -1348,7 +1348,7 @@ function findBones(scene) {
 
 function attachModel(variant, scene, D) {
   const bones = findBones(scene);
-  if (bones.missing) { console.warn('openride: rider model is missing bones:', bones.missing.join(', ')); return null; }
+  if (bones.missing) { console.warn('simbici: rider model is missing bones:', bones.missing.join(', ')); return null; }
   const holder = new THREE.Group();
   holder.add(scene);
   variant.group.add(holder);

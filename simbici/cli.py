@@ -1,26 +1,26 @@
 """Command line interface.
 
-  openride                         start the 3D app in your browser (same as `serve`)
-  openride serve [--sim]           ... with simulated trainer + HR (no hardware needed)
-  openride scan                    list nearby trainers, power meters, HR straps
-  openride pair trainer ADDRESS    remember a device (roles: trainer, hr, power, cadence;
+  simbici                         start the 3D app in your browser (same as `serve`)
+  simbici serve [--sim]           ... with simulated trainer + HR (no hardware needed)
+  simbici scan                    list nearby trainers, power meters, HR straps
+  simbici pair trainer ADDRESS    remember a device (roles: trainer, hr, power, cadence;
                                    ANT+ addresses look like ant:fec:12345)
-  openride route add FILE.gpx      import a GPX/TCX route (elevation from DEM if missing)
-  openride route list | rm ID
-  openride ride ROUTE_ID [--sim]   ride headless with a live terminal dashboard
-  openride workout list | add FILE.zwo | rm ID | import-zwift [DIR]
-  openride ride ROUTE_ID --workout WORKOUT_ID
-  openride activities              list recorded rides (TCX files for Strava etc.)
-  openride upload ID [--to strava|intervals]   send a ride (connect Strava in the app first)
-  openride relay [--port 8766]     host group rides over the internet (rooms)
-  openride race-server [--port 8768] [--create-key KEY] [--profile-store SPEC] [--config FILE]
+  simbici route add FILE.gpx      import a GPX/TCX route (elevation from DEM if missing)
+  simbici route list | rm ID
+  simbici ride ROUTE_ID [--sim]   ride headless with a live terminal dashboard
+  simbici workout list | add FILE.zwo | rm ID | import-zwift [DIR]
+  simbici ride ROUTE_ID --workout WORKOUT_ID
+  simbici activities              list recorded rides (TCX files for Strava etc.)
+  simbici upload ID [--to strava|intervals]   send a ride (connect Strava in the app first)
+  simbici relay [--port 8766]     host group rides over the internet (rooms)
+  simbici race-server [--port 8768] [--create-key KEY] [--profile-store SPEC] [--config FILE]
                        [--organiser RIDER_ID] [--auth rider-key|accounts --accounts-url URL]
                        [--admin-key KEY | --admin ACCOUNT_ID --public-url URL]   admin pages at /admin
                                    host competitions centrally (events, races with bots, results)
-  openride race-server ban|unban RIDER_ID_OR_ADDRESS [--reason TEXT]
-  openride race-server hide|unhide EVENT_ID        moderate a race server (its --data folder)
-  openride backup [PATH] [--include-secrets]       everything in one .zip (backup.py)
-  openride restore PATH [--mode merge|replace] [--conflicts newer|both] [--yes]
+  simbici race-server ban|unban RIDER_ID_OR_ADDRESS [--reason TEXT]
+  simbici race-server hide|unhide EVENT_ID        moderate a race server (its --data folder)
+  simbici backup [PATH] [--include-secrets]       everything in one .zip (backup.py)
+  simbici restore PATH [--mode merge|replace] [--conflicts newer|both] [--yes]
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ import logging
 import sys
 from pathlib import Path
 
-from . import __version__, config
+from . import __version__, config, names
 from .controls import UI_ACTIONS, ButtonMapper
 
 
@@ -64,15 +64,15 @@ def cmd_race_server(a) -> None:
     from .race.hub import run_race_server
     try:
         run_race_server(a.host, a.port, data, a.profile_store,
-                        a.create_key or os.environ.get("OPENRIDE_RACE_CREATE_KEY", ""), a.behind_proxy,
+                        a.create_key or names.env("RACE_CREATE_KEY", ""), a.behind_proxy,
                         auth=a.auth, accounts_url=a.accounts_url,
-                        introspect_key=os.environ.get("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", ""),
+                        introspect_key=names.env("ACCOUNTS_INTROSPECT_KEY", ""),
                         config_path=Path(a.config).expanduser() if a.config else None, organisers=a.organiser,
-                        admin_key=a.admin_key or os.environ.get("OPENRIDE_RACE_ADMIN_KEY", ""), admins=a.admin,
-                        public_url=a.public_url or os.environ.get("OPENRIDE_RACE_PUBLIC_URL", ""),
+                        admin_key=a.admin_key or names.env("RACE_ADMIN_KEY", ""), admins=a.admin,
+                        public_url=a.public_url or names.env("RACE_PUBLIC_URL", ""),
                         require_route_hash=a.require_route_hash)
     except (ValueError, OSError) as e:
-        sys.exit(f"openride race-server: {e}")
+        sys.exit(f"simbici race-server: {e}")
 
 
 def _race_moderate(a, data: Path) -> None:
@@ -82,7 +82,7 @@ def _race_moderate(a, data: Path) -> None:
     from .race.profiles import PROFILE_ID
     target = (a.target or "").strip()
     if not target:
-        sys.exit(f"openride race-server {a.action}: what to {a.action}?")
+        sys.exit(f"simbici race-server {a.action}: what to {a.action}?")
     mod = Moderation(data)
     if a.action in ("hide", "unhide"):
         if not EVENT_ID.match(target):
@@ -107,7 +107,7 @@ def cmd_accounts(a) -> None:
         from .accounts.passwords import Unavailable
         run(a.host, a.port, a.behind_proxy)
     except (ConfigError, SchemaError, MailError, Unavailable) as e:
-        sys.exit(f"openride accounts: {e}")
+        sys.exit(f"simbici accounts: {e}")
 
 
 def cmd_scan(a) -> None:
@@ -123,7 +123,7 @@ def cmd_scan(a) -> None:
     res = asyncio.run(run())
     found = res["devices"]
     if res["error"]:
-        print(f"{res['error']}\n(On WSL2 run openride from Windows instead, or attach the adapter with usbipd.)")
+        print(f"{res['error']}\n(On WSL2 run simbici from Windows instead, or attach the adapter with usbipd.)")
     if res["ant"]:
         print(res['ant'])
     if not found:
@@ -170,7 +170,7 @@ def cmd_route(a) -> None:
         places.tag_all(store)
         routes = store.list()
         if not routes:
-            print("No routes yet. Import one with: openride route add my-ride.gpx")
+            print("No routes yet. Import one with: simbici route add my-ride.gpx")
         for country, group in places.grouped(routes):
             print(f"{country}")
             for r in group:
@@ -227,7 +227,7 @@ def cmd_workout(a) -> None:
         dirs = ([extra] if extra else []) + zwift_workout_dirs()
         if not dirs:
             sys.exit("No Zwift workouts folder found (Documents/Zwift/Workouts). Pass the folder: "
-                     "openride workout import-zwift PATH")
+                     "simbici workout import-zwift PATH")
         print("Looking in:\n  " + "\n  ".join(map(str, dirs)))
         res = import_zwift_folder(store, extra)
         for f, r in res:
@@ -262,7 +262,7 @@ def cmd_activities(a) -> None:
     d = config.activities_dir()
     if a.action == "rm":
         if not a.ids:
-            sys.exit("usage: openride activities rm ID [ID...]   (IDs from `openride activities`)")
+            sys.exit("usage: simbici activities rm ID [ID...]   (IDs from `simbici activities`)")
         for aid in a.ids:
             files = [d / f"{aid}.{ext}" for ext in ("json", "tcx")] if re.fullmatch(r"[0-9]{8}-[0-9]{6}", aid) else []
             files = [f for f in files if f.exists()]
@@ -297,7 +297,7 @@ def cmd_ride(a) -> None:
         data = RouteStore(config.routes_dir()).get(a.route)
         route = Route(out_and_back(data) if a.back else data)
     except KeyError:
-        sys.exit(f"Unknown route {a.route!r}; see `openride route list`")
+        sys.exit(f"Unknown route {a.route!r}; see `simbici route list`")
     ghost = None
     if a.ghost:
         gid = a.ghost
@@ -308,13 +308,13 @@ def cmd_ride(a) -> None:
             gid = c[0]["id"]
         ghost = ghosts.load(config.activities_dir(), gid) if re.fullmatch(r"[0-9]{8}-[0-9]{6}", gid) else None
         if not ghost:
-            sys.exit(f"Unknown activity {a.ghost!r}; see `openride activities`")
+            sys.exit(f"Unknown activity {a.ghost!r}; see `simbici activities`")
     workout = None
     if a.workout:
         try:
             workout = Workout(WorkoutStore(config.workouts_dir()).get(a.workout))
         except KeyError:
-            sys.exit(f"Unknown workout {a.workout!r}; see `openride workout list`")
+            sys.exit(f"Unknown workout {a.workout!r}; see `simbici workout list`")
 
     async def run():
         dm = DeviceManager()
@@ -328,7 +328,7 @@ def cmd_ride(a) -> None:
                 if addr:
                     await dm.connect(role, addr, ftp=s.ftp_w)
         if not dm.devices:
-            sys.exit("No devices configured: use --sim, --trainer ADDR, or `openride pair`.")
+            sys.exit("No devices configured: use --sim, --trainer ADDR, or `simbici pair`.")
         sess = RideSession(route, s, dm, config.activities_dir(), mode="erg" if a.erg else "sim",
                            erg_watts=a.erg or 0, workout=workout, ghost=ghost)
         mapper = ButtonMapper(s.controller_buttons)
@@ -417,14 +417,14 @@ def cmd_backup(a) -> None:
 def cmd_restore(a) -> None:
     from . import backup
     if _riding_now():
-        sys.exit("openride restore: a ride is running; finish it first")
+        sys.exit("simbici restore: a ride is running; finish it first")
     path = Path(a.path).expanduser()
     try:
         man = backup.check(path)
     except backup.BackupError as e:
-        sys.exit(f"openride restore: {e}")
+        sys.exit(f"simbici restore: {e}")
     pv = backup.preview_of(man)
-    print(f"backup of {pv['created']} (openride {pv['openride_version']}): {_fmt_counts(pv['counts'])}")
+    print(f"backup of {pv['created']} (simbici {pv['simbici_version']}): {_fmt_counts(pv['counts'])}")
     print(f"here now: {_fmt_counts(pv['current'])}")
     if a.mode == "replace":
         print(f"replace: the current data moves to {config.home()}/before-restore-<time>/ first (nothing is deleted)")
@@ -440,15 +440,29 @@ def cmd_restore(a) -> None:
     try:
         rep = backup.restore(path, a.mode, a.conflicts, man=man)
     except backup.BackupError as e:
-        sys.exit(f"openride restore: {e}")
+        sys.exit(f"simbici restore: {e}")
     print(f"restored: {rep['added']} added, {rep['replaced']} replaced, {rep['kept']} kept, "
           f"{rep['kept_both']} kept both, {rep['same']} unchanged" + ("; settings restored" if rep["settings"] else ""))
     if rep["moved_to"]:
         print(f"the previous data is in {rep['moved_to']}")
-    print("restart openride if it is running")
+    print("restart simbici if it is running")
+
+
+def invoked_as_legacy(argv0: str) -> bool:
+    """Started through the old command name (the deprecated console script, ``python -m`` of
+    the old package)? ``.venv/bin/<old>``, ``<old>.exe``, ``<old>-script.py`` all count."""
+    stem = Path(argv0 or "").name.lower()
+    return stem == names.LEGACY_NAME or stem.startswith(names.LEGACY_NAME + ".") or stem.startswith(names.LEGACY_NAME + "-")
+
+
+def legacy_notice() -> None:
+    print(f"note: '{names.LEGACY_NAME}' is now called '{names.NAME}'; the '{names.LEGACY_NAME}' command "
+          f"still works for now, but please use '{names.NAME}'", file=sys.stderr)
 
 
 def main(argv=None) -> None:
+    if invoked_as_legacy(sys.argv[0] if sys.argv else ""):
+        legacy_notice()
     # A Windows console or pipe may use a code page (cp1252) that has no letter for a route or
     # workout name in another script: print a stand-in for it rather than fail the command.
     for stream in (sys.stdout, sys.stderr):
@@ -457,7 +471,7 @@ def main(argv=None) -> None:
                 stream.reconfigure(errors="replace")
             except (ValueError, OSError):
                 pass
-    p = argparse.ArgumentParser(prog="openride", description="Source-available indoor cycling on any GPX route (PolyForm Noncommercial).")
+    p = argparse.ArgumentParser(prog=names.NAME, description="Source-available indoor cycling on any GPX route (PolyForm Noncommercial).")
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd")
@@ -478,35 +492,35 @@ def main(argv=None) -> None:
                     help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limit)")
     sp.set_defaults(func=cmd_relay)
 
-    sp = sub.add_parser("race-server", help="host competitions (events, sign-ups, live races) for many openrides (on a server)")
+    sp = sub.add_parser("race-server", help="host competitions (events, sign-ups, live races) for many simbicis (on a server)")
     sp.add_argument("action", nargs="?", default="serve", choices=["serve", "ban", "unban", "hide", "unhide"],
                     help="serve (default), or moderate: ban/unban a rider id or address, hide/unhide an event")
     sp.add_argument("target", nargs="?", help="the rider id, address or event id to moderate")
     sp.add_argument("--reason", default="", help="why (written to the moderation log)")
     sp.add_argument("--auth", default="rider-key", choices=["rider-key", "accounts"],
-                    help="how riders identify: server-issued rider keys, or openride accounts "
-                         "(--accounts-url; the introspection key in OPENRIDE_ACCOUNTS_INTROSPECT_KEY)")
-    sp.add_argument("--accounts-url", default="", help="the openride accounts service (with --auth accounts)")
+                    help="how riders identify: server-issued rider keys, or simbici accounts "
+                         "(--accounts-url; the introspection key in SIMBICI_ACCOUNTS_INTROSPECT_KEY)")
+    sp.add_argument("--accounts-url", default="", help="the simbici accounts service (with --auth accounts)")
     sp.add_argument("--config", help="a JSON file of race server limits (docs/racing.md, 'Access, limits and abuse')")
     sp.add_argument("--organiser", action="append", default=[], metavar="RIDER_ID",
                     help="a rider who may add public calendar events (repeat for more)")
     sp.add_argument("--admin-key", default="",
-                    help="rider-key servers: the key that opens the admin pages at /admin (or set OPENRIDE_RACE_ADMIN_KEY)")
+                    help="rider-key servers: the key that opens the admin pages at /admin (or set SIMBICI_RACE_ADMIN_KEY)")
     sp.add_argument("--admin", action="append", default=[], metavar="ACCOUNT_ID",
                     help="accounts servers: an account (acct-12) that may use the admin pages (repeat for more)")
     sp.add_argument("--public-url", default="",
-                    help="this server's https address, for admins signing in with openride accounts "
-                         "(or set OPENRIDE_RACE_PUBLIC_URL)")
+                    help="this server's https address, for admins signing in with simbici accounts "
+                         "(or set SIMBICI_RACE_PUBLIC_URL)")
     sp.add_argument("--require-route-hash", action="store_true",
-                    help="refuse riders whose openride sends no route fingerprint (older versions; "
+                    help="refuse riders whose simbici sends no route fingerprint (older versions; "
                          "the log names their version), instead of letting them race unchecked")
     sp.add_argument("--host", default="0.0.0.0")
     sp.add_argument("--port", type=int, default=8768)
-    sp.add_argument("--data", help="folder for events, results and routes (default: <openride home>/race-server)")
+    sp.add_argument("--data", help="folder for events, results and routes (default: <simbici home>/race-server)")
     sp.add_argument("--profile-store", default="json",
                     help="where rider profiles come from: json, json:PATH or python:package.module:factory")
     sp.add_argument("--create-key", default="",
-                    help="only who knows this key may create events (or set OPENRIDE_RACE_CREATE_KEY)")
+                    help="only who knows this key may create events (or set SIMBICI_RACE_CREATE_KEY)")
     sp.add_argument("--behind-proxy", action="store_true",
                     help="trust X-Forwarded-For from the HTTPS proxy in front (for the per-address limits)")
     sp.set_defaults(func=cmd_race_server)
@@ -599,7 +613,7 @@ def main(argv=None) -> None:
             p.error("unrecognized arguments: " + " ".join(extra))
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.WARNING,
                         format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    if not a.cmd:  # bare `openride` (e.g. double-clicked) starts the app
+    if not a.cmd:  # bare `simbici` (e.g. double-clicked) starts the app
         a.host, a.port, a.sim, a.no_browser, a.func = "127.0.0.1", 8765, False, False, cmd_serve
     a.func(a)
 

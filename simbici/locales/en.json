@@ -85,7 +85,7 @@
       "signup": "Sign up with {provider}",
       "login": "Log in with {provider}",
       "or": "or",
-      "terms": "Continuing with one of these creates your openride account if you don't have one, and means you agree to the <a href=\"/terms\">terms</a> and the <a href=\"/privacy\">privacy policy</a>."
+      "terms": "Continuing with one of these creates your simbici account if you don't have one, and means you agree to the <a href=\"/terms\">terms</a> and the <a href=\"/privacy\">privacy policy</a>."
     },
     "signup": {
       "title": "Create your account",
@@ -106,7 +106,7 @@
     },
     "confirm": {
       "title": "Confirm your email",
-      "text": "Press the button to finish creating your openride account.",
+      "text": "Press the button to finish creating your simbici account.",
       "submit": "Confirm my email"
     },
     "verified": {
@@ -129,7 +129,7 @@
     },
     "code": {
       "title": "Enter your code",
-      "lead": "Open your authenticator app and type the six digits it shows for openride.",
+      "lead": "Open your authenticator app and type the six digits it shows for simbici.",
       "hint": "Lost your phone? Type one of your recovery codes instead.",
       "again": "Start again"
     },
@@ -214,7 +214,7 @@
     },
     "apps": {
       "title": "Apps",
-      "lead": "openride on your computers, signed in to race as you. Logging out on every device does not\ndisconnect apps. Changing or resetting your password does.",
+      "lead": "simbici on your computers, signed in to race as you. Logging out on every device does not\ndisconnect apps. Changing or resetting your password does.",
       "line": "Connected {connected}; {used}; until {until}",
       "last_used": "last used {when}",
       "not_used": "not used yet",
@@ -268,10 +268,10 @@
       "invite_accepted": "Account set up from an emailed link"
     },
     "connect_app": {
-      "title": "Connect openride",
-      "ask": "Allow openride on this computer (port {port}) to use your account, <b>{name}</b>?",
+      "title": "Connect simbici",
+      "ask": "Allow simbici on this computer (port {port}) to use your account, <b>{name}</b>?",
       "sees": "It will see your display name and account id, not your email. It can enter races as you\nuntil you revoke it on your <a href=\"/account/security\">security page</a>, for 180 days at most.",
-      "only": "Only approve this if you just pressed Sign in in openride yourself.",
+      "only": "Only approve this if you just pressed Sign in in simbici yourself.",
       "approve": "Approve"
     },
     "connect_server": {
@@ -302,15 +302,15 @@
     "provider_go": {
       "continue": "Continue to {provider}",
       "again_title": "Confirm it is you",
-      "again_text": "{provider} will ask you to sign in again. Then, for five minutes, you can make one change to how your\nopenride account is protected.",
-      "text": "You will be asked to log in to {provider}. Afterwards you can log in to openride with it."
+      "again_text": "{provider} will ask you to sign in again. Then, for five minutes, you can make one change to how your\nsimbici account is protected.",
+      "text": "You will be asked to log in to {provider}. Afterwards you can log in to simbici with it."
     },
     "forgot": {
       "title": "Reset your password",
       "lead": "Enter your account's email address and we will send it a link to choose a new password.",
       "submit": "Send the link",
       "back": "Back to log in",
-      "sent": "If that address has an openride account, we have sent it a link to choose a new password.\nThe link works for 30 minutes.",
+      "sent": "If that address has a simbici account, we have sent it a link to choose a new password.\nThe link works for 30 minutes.",
       "nothing": "Nothing there? Look in the spam folder, or <a href=\"/forgot\">ask again</a>."
     },
     "reset": {
@@ -320,7 +320,7 @@
       "done_text": "Your password has been changed and every device has been logged out."
     },
     "legal": {
-      "draft": "Draft. Whoever runs this openride accounts service has to write this page\nbefore opening sign-up to the public.",
+      "draft": "Draft. Whoever runs this simbici accounts service has to write this page\nbefore opening sign-up to the public.",
       "back": "Back to sign-up",
       "terms": "Terms",
       "privacy": "Privacy policy"
@@ -454,7 +454,7 @@
       "move_email_submit": "Send the link",
       "email_heading": "Email address",
       "role_heading": "Administrator",
-      "role_owner": "Owner: named in OPENRIDE_ACCOUNTS_ADMINS. Only the service's settings change that.",
+      "role_owner": "Owner: named in SIMBICI_ACCOUNTS_ADMINS. Only the service's settings change that.",
       "role_since": "Administrator since {when}",
       "role_given_by": "(given by {who})",
       "role_needs_two_step": "Needs two-step login to use the admin pages.",
@@ -526,17 +526,17 @@
       "new_inbox_text": "If the address is available, open the link in this browser within one hour.",
       "link_unavailable": "Link unavailable",
       "link_unavailable_text": "Use the latest link in the browser where you requested the change.",
-      "log_in_to_confirm": "Log in to openride first, then confirm from your security page.",
-      "log_in_to_connect": "Log in to openride first, then connect from your security page.",
-      "provider_other_account": "That is not the {provider} account connected to your openride account. Nothing has changed.",
+      "log_in_to_confirm": "Log in to simbici first, then confirm from your security page.",
+      "log_in_to_connect": "Log in to simbici first, then connect from your security page.",
+      "provider_other_account": "That is not the {provider} account connected to your simbici account. Nothing has changed.",
       "provider_not_fresh": "{provider} did not confirm a fresh sign-in. Try again, and sign in when {provider} asks.",
       "provider_only_way": "{provider} is the only way you log in. Add a password first, or you would be locked out.",
       "provider_failed": "Could not sign in with {provider}",
       "provider_trip": "That sign-in was not started here, or took too long. Go back and try again.",
       "provider_incomplete": "{provider} did not complete the sign-in. Nothing has changed.",
       "provider_no_email": "{provider} did not share a usable email address.",
-      "provider_taken": "That {provider} account is already connected to an openride account, or yours already has a {provider} account connected.",
-      "provider_exists": "An openride account with that email address already exists. Log in with your password, then connect {provider} from your security page.",
+      "provider_taken": "That {provider} account is already connected to a simbici account, or yours already has a {provider} account connected.",
+      "provider_exists": "A simbici account with that email address already exists. Log in with your password, then connect {provider} from your security page.",
       "and": " and ",
       "a_connected_account": "a connected account",
       "not_current_password": "That is not your current password.",
@@ -545,7 +545,7 @@
       "server_needs_two_step": "Signing in to a race server's admin pages needs two-step login on your account: turn it on from your security page, then try again.",
       "server_needs_fresh": "Signing in to a race server's admin pages needs a login from the last 15 minutes.",
       "link_wrong": "That link is not right",
-      "start_again": "Start again from Settings in openride (Sign in).",
+      "start_again": "Start again from Settings in simbici (Sign in).",
       "not_admin": "Not an administrator",
       "not_admin_text": "Only this service's administrators can open these pages.",
       "admin_needs_two_step": "Administrators need two-step login: turn it on from your security page first.",
@@ -557,12 +557,12 @@
       "too_large": "Too much data",
       "too_large_text": "That form was too large.",
       "too_many_mails": "Too many emails sent. Wait an hour and try again.",
-      "admin_owner_only": "This account is one of the service's owners (OPENRIDE_ACCOUNTS_ADMINS): only another owner can change it.",
+      "admin_owner_only": "This account is one of the service's owners (SIMBICI_ACCOUNTS_ADMINS): only another owner can change it.",
       "admin_address_taken_by": "acct-{id} already has this address.",
       "admin_address_taken": "Another account has this address.",
       "admin_grant_needs": "Only an enabled account with a confirmed address can be an administrator.",
       "owners_only": "Only the service's owners",
-      "owners_only_mail": "Only the administrators named in OPENRIDE_ACCOUNTS_ADMINS can change the mail server: whoever controls it can read every sign-in link the service sends.",
+      "owners_only_mail": "Only the administrators named in SIMBICI_ACCOUNTS_ADMINS can change the mail server: whoever controls it can read every sign-in link the service sends.",
       "new_email_title": "Email address changed",
       "new_email_text": "Your account uses this address now. Log in again on your devices."
     },
@@ -575,7 +575,7 @@
       "bad_port": "Enter a port from 1 to 65535 (usually 587, or 465 for ssl).",
       "bad_tls": "Choose auto, starttls, ssl or none.",
       "bad_user": "That login is too long.",
-      "bad_sender": "Enter an address, e.g. openride <no-reply@example.org>.",
+      "bad_sender": "Enter an address, e.g. simbici <no-reply@example.org>.",
       "bad_password": "That password can't be used."
     },
     "mail_test": {
@@ -584,7 +584,7 @@
       "failed_type": "Not sent ({error})."
     },
     "startup": {
-      "local_mail": "that is the local test inbox: confirmation emails are not really going out. Set the mail server at /admin/mail or with OPENRIDE_SMTP_HOST"
+      "local_mail": "that is the local test inbox: confirmation emails are not really going out. Set the mail server at /admin/mail or with SIMBICI_SMTP_HOST"
     },
     "welcome": {
       "title": "Set up your account",
@@ -594,12 +594,12 @@
     "new_email": {
       "title": "Confirm email",
       "heading": "Confirm your new email address",
-      "text": "Use {email} for your openride account? Every device logged in to it will be logged out.",
+      "text": "Use {email} for your simbici account? Every device logged in to it will be logged out.",
       "submit": "Confirm the new address"
     },
     "mail_page": {
       "title": "Mail server",
-      "lead": "Confirmation, password reset and security emails go out through this server. Settings saved here take effect at once and win over the environment's (OPENRIDE_SMTP_HOST, …), field by field. A field never saved here follows the environment. Mail never leaves this machine unencrypted.",
+      "lead": "Confirmation, password reset and security emails go out through this server. Settings saved here take effect at once and win over the environment's (SIMBICI_SMTP_HOST, …), field by field. A field never saved here follows the environment. Mail never leaves this machine unencrypted.",
       "now": "Now: {source}.",
       "source": {
         "saved": "saved here",
@@ -615,7 +615,7 @@
       "password_unset": "Not set.",
       "clear_password": "Clear the password",
       "sender": "From address",
-      "sender_hint": "e.g. openride <no-reply@example.org>",
+      "sender_hint": "e.g. simbici <no-reply@example.org>",
       "tls": {
         "auto": "Automatic (from the port: ssl on 465, else starttls; none on this machine)",
         "starttls": "STARTTLS",
@@ -623,7 +623,7 @@
         "none": "None (only to a server on this machine)"
       },
       "save": "Save",
-      "owners_only": "Only the administrators named in OPENRIDE_ACCOUNTS_ADMINS can change these.",
+      "owners_only": "Only the administrators named in SIMBICI_ACCOUNTS_ADMINS can change these.",
       "reset": "Forget the saved settings (use the environment's)",
       "fixed": "This service was started with its own mailer (a test or a simulation): settings saved here are kept but not used until it runs normally.",
       "test_heading": "Test",
@@ -633,87 +633,87 @@
   },
   "mail": {
     "verify": {
-      "subject": "Confirm your openride account",
-      "body": "Hi {name},\n\nConfirm your email address to finish creating your openride account:\n\n{link}\n\nOpen this one-hour link in the browser where you signed up. It works once.\n\nIf you didn't sign up for openride, ignore this email: without the link, no account is created.\n"
+      "subject": "Confirm your simbici account",
+      "body": "Hi {name},\n\nConfirm your email address to finish creating your simbici account:\n\n{link}\n\nOpen this one-hour link in the browser where you signed up. It works once.\n\nIf you didn't sign up for simbici, ignore this email: without the link, no account is created.\n"
     },
     "already": {
-      "subject": "You already have an openride account",
-      "body": "Hi,\n\nSomeone, probably you, tried to create an openride account with this email address,\nbut it already has one. Nothing has been changed.\n\nLog in:                {base}/login\nForgot your password:  {base}/forgot\n\nIf this wasn't you, there is nothing you need to do.\n"
+      "subject": "You already have a simbici account",
+      "body": "Hi,\n\nSomeone, probably you, tried to create a simbici account with this email address,\nbut it already has one. Nothing has been changed.\n\nLog in:                {base}/login\nForgot your password:  {base}/forgot\n\nIf this wasn't you, there is nothing you need to do.\n"
     },
     "reset": {
-      "subject": "Choose a new openride password",
-      "body": "Hi {name},\n\nUse this link to choose a new password for your openride account:\n\n{link}\n\nThe link works once, for 30 minutes.\n\nIf you didn't ask for this, ignore this email: your password stays as it is.\n"
+      "subject": "Choose a new simbici password",
+      "body": "Hi {name},\n\nUse this link to choose a new password for your simbici account:\n\n{link}\n\nThe link works once, for 30 minutes.\n\nIf you didn't ask for this, ignore this email: your password stays as it is.\n"
     },
     "password_changed": {
-      "subject": "Your openride password was changed",
-      "body": "Hi {name},\n\nThe password of your openride account was just changed, and every other device\nwas logged out.\n\nIf this was you, there is nothing to do. If it wasn't, take the account back by\nchoosing a new password now:\n\n{base}/forgot\n"
+      "subject": "Your simbici password was changed",
+      "body": "Hi {name},\n\nThe password of your simbici account was just changed, and every other device\nwas logged out.\n\nIf this was you, there is nothing to do. If it wasn't, take the account back by\nchoosing a new password now:\n\n{base}/forgot\n"
     },
     "new_login": {
-      "subject": "New login to your openride account",
+      "subject": "New login to your simbici account",
       "from": "from {ip}",
-      "body": "Hi {name},\n\nYour openride account was just logged in to from a browser it hasn't seen before:\n\n  {what}\n  {at}{where}\n\nIf this was you, there is nothing to do. If it wasn't, change your password now and\nlog out every device:\n\n{base}/account/security\n{base}/forgot\n"
+      "body": "Hi {name},\n\nYour simbici account was just logged in to from a browser it hasn't seen before:\n\n  {what}\n  {at}{where}\n\nIf this was you, there is nothing to do. If it wasn't, change your password now and\nlog out every device:\n\n{base}/account/security\n{base}/forgot\n"
     },
     "two_step": {
       "subject_on": "Two-step login was turned on",
       "subject_off": "Two-step login was turned off",
-      "body_on": "Hi {name},\n\nTwo-step login was just turned on for your openride account.\n\nIf this wasn't you, change your password and check your account's security page:\n\n{base}/account/security\n{base}/forgot\n",
-      "body_off": "Hi {name},\n\nTwo-step login was just turned off for your openride account.\n\nIf this wasn't you, change your password and check your account's security page:\n\n{base}/account/security\n{base}/forgot\n"
+      "body_on": "Hi {name},\n\nTwo-step login was just turned on for your simbici account.\n\nIf this wasn't you, change your password and check your account's security page:\n\n{base}/account/security\n{base}/forgot\n",
+      "body_off": "Hi {name},\n\nTwo-step login was just turned off for your simbici account.\n\nIf this wasn't you, change your password and check your account's security page:\n\n{base}/account/security\n{base}/forgot\n"
     },
     "recovery_used": {
       "subject": "A recovery code was used to log in",
-      "body": "Hi {name},\n\nOne of your recovery codes was just used to log in to your openride account.\nYou have {count} left. You can make a new set on your security page:\n\n{base}/account/security\n\nIf this wasn't you, change your password now: {base}/forgot\n"
+      "body": "Hi {name},\n\nOne of your recovery codes was just used to log in to your simbici account.\nYou have {count} left. You can make a new set on your security page:\n\n{base}/account/security\n\nIf this wasn't you, change your password now: {base}/forgot\n"
     },
     "provider": {
-      "subject_connected": "{provider} was connected to your openride account",
-      "subject_disconnected": "{provider} was disconnected from your openride account",
-      "body_connected": "Hi {name},\n\n{provider} sign-in was just connected to your openride account.\n\nIf this wasn't you, change your password and check your security page:\n\n{base}/account/security\n{base}/forgot\n",
-      "body_disconnected": "Hi {name},\n\n{provider} sign-in was just disconnected from your openride account.\n\nIf this wasn't you, change your password and check your security page:\n\n{base}/account/security\n{base}/forgot\n"
+      "subject_connected": "{provider} was connected to your simbici account",
+      "subject_disconnected": "{provider} was disconnected from your simbici account",
+      "body_connected": "Hi {name},\n\n{provider} sign-in was just connected to your simbici account.\n\nIf this wasn't you, change your password and check your security page:\n\n{base}/account/security\n{base}/forgot\n",
+      "body_disconnected": "Hi {name},\n\n{provider} sign-in was just disconnected from your simbici account.\n\nIf this wasn't you, change your password and check your security page:\n\n{base}/account/security\n{base}/forgot\n"
     },
     "breached": {
-      "subject": "Change your openride password",
-      "body": "Hi {name},\n\nThe password of your openride account has appeared in a data breach somewhere else.\nopenride itself was not breached, but anyone who has that list can now try the\npassword here, so you will be asked to choose a new one the next time you visit:\n\n{base}/account/password\n"
+      "subject": "Change your simbici password",
+      "body": "Hi {name},\n\nThe password of your simbici account has appeared in a data breach somewhere else.\nsimbici itself was not breached, but anyone who has that list can now try the\npassword here, so you will be asked to choose a new one the next time you visit:\n\n{base}/account/password\n"
     },
     "deleted": {
-      "subject": "Your openride account was deleted",
+      "subject": "Your simbici account was deleted",
       "body": "Your online account has been deleted. Local rides are unchanged."
     },
     "email_change": {
-      "subject": "Confirm your new openride email",
+      "subject": "Confirm your new simbici email",
       "body": "Open this link in the same browser within one hour:\n\n{link}\n\nIf you did not request the change, ignore this email."
     },
     "email_changed": {
-      "subject": "Your openride email changed",
+      "subject": "Your simbici email changed",
       "body": "The email address on your account has changed. Contact support if this was unexpected."
     },
     "disabled": {
-      "subject": "Your openride account was disabled",
-      "body": "An administrator has disabled your openride account: you can't log in, and apps signed in as you were disconnected.\n\nIf you think this is a mistake, reply to this email or contact the service's operator."
+      "subject": "Your simbici account was disabled",
+      "body": "An administrator has disabled your simbici account: you can't log in, and apps signed in as you were disconnected.\n\nIf you think this is a mistake, reply to this email or contact the service's operator."
     },
     "invitation": {
-      "subject": "Your openride account is waiting",
-      "body": "Hi {name},\n\nAn administrator of openride has made an account for this email address. Choose your\npassword to finish setting it up:\n\n{link}\n\nThe link works once, for a week. If you weren't expecting this, ignore this email:\nwithout the link, nobody can use the account.\n"
+      "subject": "Your simbici account is waiting",
+      "body": "Hi {name},\n\nAn administrator of simbici has made an account for this email address. Choose your\npassword to finish setting it up:\n\n{link}\n\nThe link works once, for a week. If you weren't expecting this, ignore this email:\nwithout the link, nobody can use the account.\n"
     },
     "admin_email_change": {
-      "subject": "Confirm your new openride email",
-      "body": "Hi {name},\n\nAn administrator of openride has asked to move your account to this email address.\nOpen this link to confirm it; the account changes only then:\n\n{link}\n\nThe link works once, for a week. If you weren't expecting this, ignore this email.\n"
+      "subject": "Confirm your new simbici email",
+      "body": "Hi {name},\n\nAn administrator of simbici has asked to move your account to this email address.\nOpen this link to confirm it; the account changes only then:\n\n{link}\n\nThe link works once, for a week. If you weren't expecting this, ignore this email.\n"
     },
     "admin_email_changed": {
-      "subject": "Your openride email changed",
+      "subject": "Your simbici email changed",
       "body": "The email address on your account has changed, at an administrator's request. Contact the service's operator if this was unexpected."
     },
     "admin_deleted": {
-      "subject": "Your openride account was deleted",
-      "body": "An administrator has deleted your openride account. Local rides on your computer are unchanged.\n\nIf you think this is a mistake, reply to this email or contact the service's operator."
+      "subject": "Your simbici account was deleted",
+      "body": "An administrator has deleted your simbici account. Local rides on your computer are unchanged.\n\nIf you think this is a mistake, reply to this email or contact the service's operator."
     },
     "admin_role": {
-      "subject_on": "You are an openride administrator",
-      "body_on": "Hi {name},\n\nAn administrator has made your openride account an administrator. The admin pages need\ntwo-step login, turned on from your security page:\n\n{base}/admin\n{base}/account/security\n\nIf you weren't expecting this, contact the service's operator.\n",
-      "subject_off": "You are no longer an openride administrator",
-      "body_off": "Hi {name},\n\nAn administrator has removed your openride account's administrator role.\n"
+      "subject_on": "You are a simbici administrator",
+      "body_on": "Hi {name},\n\nAn administrator has made your simbici account an administrator. The admin pages need\ntwo-step login, turned on from your security page:\n\n{base}/admin\n{base}/account/security\n\nIf you weren't expecting this, contact the service's operator.\n",
+      "subject_off": "You are no longer a simbici administrator",
+      "body_off": "Hi {name},\n\nAn administrator has removed your simbici account's administrator role.\n"
     },
     "test": {
-      "subject": "openride test email",
-      "body": "This is a test email from the openride accounts service at {base}.\n\nIts mail server settings work: confirmation and password reset emails can reach riders.\n"
+      "subject": "simbici test email",
+      "body": "This is a test email from the simbici accounts service at {base}.\n\nIts mail server settings work: confirmation and password reset emails can reach riders.\n"
     }
   }
 }

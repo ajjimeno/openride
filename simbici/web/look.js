@@ -1,6 +1,6 @@
 // The rider's look: one small JSON object (stored in settings.json as `look`, and shared in
 // group rides). normalizeLook() fills in defaults and drops anything unknown; it mirrors
-// clean_look() in openride/look.py, which validates the same object on the Python side.
+// clean_look() in simbici/look.py, which validates the same object on the Python side.
 //
 // {
 //   jersey: { pattern: 'panels', colors: ['#ff6a13', '#1d3557', '#ffffff'], number: 0, name: '' },
@@ -14,7 +14,7 @@
 //   bike: { frame: '#d11f2f', wheels: 'deep', tape: '#111111' },   // wheels: shallow | deep | disc
 // }
 // The track look (track mode) is its own sub-object, `track`: see track-kit.js.
-// Optional extras, unlocked by achievements (openride/motivation.py) and only present when not
+// Optional extras, unlocked by achievements (simbici/motivation.py) and only present when not
 // plain: helmet.design, bike.finish and badge (a label next to your name in group rides).
 
 import { t, tOr, unitInput, readUnitInput, unitLabel, unitSystem } from './i18n.js';

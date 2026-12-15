@@ -1,5 +1,5 @@
 <workout_file>
-    <author>openride</author>
+    <author>simbici</author>
     <name>Cadence Pyramid</name>
     <description>Endurance pace with cadence steps 80 → 95 → 110 → 120 → 110 → 95 rpm, three times. Pedal smoother, not harder.</description>
     <sportType>bike</sportType>

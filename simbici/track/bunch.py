@@ -1,6 +1,6 @@
 """The bunch on the track: computer riders who ride a race with you (races.py has the rules).
 
-What comes from the road race (openride/race/bots.py), unchanged:
+What comes from the road race (simbici/race/bots.py), unchanged:
   * the riders: names, countries and kit colours (generate_bots), their weight;
   * the legs: ``BotBrain`` picks every bot's power each tick from what it sees (a BotContext):
     on a wheel it matches the speed ahead and digs into its anaerobic reserve (W') rather than

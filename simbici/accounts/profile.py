@@ -1,5 +1,5 @@
 """Rider profile fields. Measurements are stored in kg and cm. The labels shown are
-accounts.profile.* in openride/locales; the English ones here document the fields."""
+accounts.profile.* in simbici/locales; the English ones here document the fields."""
 import re
 
 from ..i18n import tr

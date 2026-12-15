@@ -23,7 +23,7 @@ from aiohttp import web
 
 from . import backup, config
 
-log = logging.getLogger("openride.backup")
+log = logging.getLogger("simbici.backup")
 AUTO_CHECK_S = 3600          # how often the weekly backup looks whether one is due
 AUTO_FIRST_S = 120           # ... and the first time, after startup
 
@@ -36,7 +36,7 @@ def _local(request) -> bool:
 
 
 def _same_origin(request) -> bool:
-    """Writes come from openride's own page, not from another web site in the browser."""
+    """Writes come from simbici's own page, not from another web site in the browser."""
     if request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
         return False
     origin = request.headers.get("Origin")
@@ -72,7 +72,7 @@ class BackupApi:
         secrets_on = request.query.get("secrets") in ("1", "true")
         if secrets_on and not _local(request):
             return _err("API keys and tokens can only be backed up on this computer itself", 403)
-        td = Path(tempfile.mkdtemp(prefix="openride-backup-"))
+        td = Path(tempfile.mkdtemp(prefix="simbici-backup-"))
         name = backup.default_name()
         try:
             await asyncio.to_thread(backup.create, td / name, secrets_on)
@@ -106,7 +106,7 @@ class BackupApi:
             return _err("the file is too big", 413)
         async with self.lock:
             self._drop_pending()
-            td = Path(tempfile.mkdtemp(prefix="openride-restore-"))
+            td = Path(tempfile.mkdtemp(prefix="simbici-restore-"))
             path = td / "upload.zip"
             n = 0
             try:
@@ -122,7 +122,7 @@ class BackupApi:
                 pv = await asyncio.to_thread(backup.preview_of, man, None)
             except backup.BackupError as e:
                 shutil.rmtree(td, ignore_errors=True)
-                return _err(f"Not a backup openride can restore: {e}")
+                return _err(f"Not a backup simbici can restore: {e}")
             except BaseException:
                 shutil.rmtree(td, ignore_errors=True)
                 raise

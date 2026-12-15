@@ -1,8 +1,8 @@
 # Running the online accounts service
 
-`openride accounts` is the hosted service where riders keep a profile (in development). What
+`simbici accounts` is the hosted service where riders keep a profile (in development). What
 riders do with it (signing up, the rider profile, syncing settings, two-step login, connecting
-openride) is in the README, [Online accounts](../README.md#online-accounts-in-development).
+simbici) is in the README, [Online accounts](../README.md#online-accounts-in-development).
 This page is for whoever runs the service.
 
 - [Starting it](#starting-it)
@@ -15,6 +15,7 @@ This page is for whoever runs the service.
 - [Owners and administrators](#owners-and-administrators)
 - [Mail server](#mail-server)
 - [Google and Microsoft](#google-and-microsoft)
+- [Upgrading from openride](#upgrading-from-openride)
 
 ## Starting it
 
@@ -22,7 +23,7 @@ It runs on a server, like the relay, and uses the server extra:
 
 ```bash
 .venv/bin/pip install ".[server]"
-.venv/bin/openride accounts          # http://127.0.0.1:8767, mail to a local test inbox
+.venv/bin/simbici accounts          # http://127.0.0.1:8767, mail to a local test inbox
 ```
 
 To try it on one computer, run a catch-all inbox such as [Mailpit](https://mailpit.axllent.org/)
@@ -31,10 +32,10 @@ sends shows up at <http://127.0.0.1:8025> and nothing leaves the machine.
 
 On a server, put it behind an HTTPS proxy (as for the relay, port 8767; see
 [race-server.md](race-server.md#running-a-relay)) and start it with
-`openride accounts --behind-proxy`. It refuses to start that way without its public address.
+`simbici accounts --behind-proxy`. It refuses to start that way without its public address.
 
 ```text
-openride accounts [--port 8767] [--behind-proxy]
+simbici accounts [--port 8767] [--behind-proxy]
                                   run the online accounts service (on a server; in development)
 ```
 
@@ -49,29 +50,30 @@ make up the header, and don't chain a second proxy or CDN in front (the last ent
 that proxy's address). Without `--behind-proxy` the header is ignored and every rider has
 the proxy's address, so they share one set of limits: when requests arrive from a proxy on
 this machine (a loopback address with `X-Forwarded-For`) and the flag is off, the service
-logs a warning once. Emailed links use `OPENRIDE_ACCOUNTS_URL`; a sign-up has to be confirmed
+logs a warning once. Emailed links use `SIMBICI_ACCOUNTS_URL`; a sign-up has to be confirmed
 in the same browser at that same address (on one computer, `localhost` and `127.0.0.1`
 count as different addresses), and the pages say so when they are opened at another one.
 
 ## Settings
 
-Settings come from the environment:
+Settings come from the environment. Each `SIMBICI_X` below is also read as `OPENRIDE_X`, the
+name from before the rename (`SIMBICI_X` wins when both are set):
 
 | Variable | What |
 | --- | --- |
-| `OPENRIDE_ACCOUNTS_URL` | the public address, e.g. `https://accounts.example.org`; it goes into the emailed links |
-| `OPENRIDE_SMTP_HOST`, `OPENRIDE_SMTP_PORT` | your mail provider's SMTP server (default: `127.0.0.1:1025`). The mail settings can also be set at `/admin/mail` (see *Mail server* below); what is saved there wins |
-| `OPENRIDE_SMTP_USER`, `OPENRIDE_SMTP_PASSWORD` | its login |
-| `OPENRIDE_SMTP_TLS` | `starttls`, `ssl` or `none` (default: chosen from the port; `none` only works for a local server) |
-| `OPENRIDE_MAIL_FROM` | the sender, e.g. `openride <no-reply@example.org>` |
-| `OPENRIDE_TOTP_KEY` | 64 hexadecimal characters (32 random bytes) for authenticator encryption. See below. |
-| `OPENRIDE_ACCOUNTS_DB` | the database file (default: `~/.openride/accounts/accounts.db`) |
-| `OPENRIDE_ACCOUNTS_BREACH_CHECK` | `0` turns off the breached-password check |
-| `OPENRIDE_GOOGLE_CLIENT_ID`, `OPENRIDE_GOOGLE_CLIENT_SECRET` | offer *Log in with Google* |
-| `OPENRIDE_MICROSOFT_CLIENT_ID`, `OPENRIDE_MICROSOFT_CLIENT_SECRET` | offer *Log in with Microsoft* (personal accounts: Outlook.com, Hotmail, Live) |
-| `OPENRIDE_ACCOUNTS_INTROSPECT_KEY` | a long random secret shared with race servers (`openride race-server --auth accounts`); unset, `/api/introspect` is off |
-| `OPENRIDE_ACCOUNTS_ADMINS` | administrators: account ids (`acct-12`) or email addresses, separated by commas or spaces (see *Admin pages* below) |
-| `OPENRIDE_ACCOUNTS_SERVER_CALLBACKS` | race servers whose admins sign in here: their exact callback addresses, e.g. `https://races.example.org/admin/callback` |
+| `SIMBICI_ACCOUNTS_URL` | the public address, e.g. `https://accounts.example.org`; it goes into the emailed links |
+| `SIMBICI_SMTP_HOST`, `SIMBICI_SMTP_PORT` | your mail provider's SMTP server (default: `127.0.0.1:1025`). The mail settings can also be set at `/admin/mail` (see *Mail server* below); what is saved there wins |
+| `SIMBICI_SMTP_USER`, `SIMBICI_SMTP_PASSWORD` | its login |
+| `SIMBICI_SMTP_TLS` | `starttls`, `ssl` or `none` (default: chosen from the port; `none` only works for a local server) |
+| `SIMBICI_MAIL_FROM` | the sender, e.g. `simbici <no-reply@example.org>` |
+| `SIMBICI_TOTP_KEY` | 64 hexadecimal characters (32 random bytes) for authenticator encryption. See below. |
+| `SIMBICI_ACCOUNTS_DB` | the database file (default: `~/.simbici/accounts/accounts.db`) |
+| `SIMBICI_ACCOUNTS_BREACH_CHECK` | `0` turns off the breached-password check |
+| `SIMBICI_GOOGLE_CLIENT_ID`, `SIMBICI_GOOGLE_CLIENT_SECRET` | offer *Log in with Google* |
+| `SIMBICI_MICROSOFT_CLIENT_ID`, `SIMBICI_MICROSOFT_CLIENT_SECRET` | offer *Log in with Microsoft* (personal accounts: Outlook.com, Hotmail, Live) |
+| `SIMBICI_ACCOUNTS_INTROSPECT_KEY` | a long random secret shared with race servers (`simbici race-server --auth accounts`); unset, `/api/introspect` is off |
+| `SIMBICI_ACCOUNTS_ADMINS` | administrators: account ids (`acct-12`) or email addresses, separated by commas or spaces (see *Admin pages* below) |
+| `SIMBICI_ACCOUNTS_SERVER_CALLBACKS` | race servers whose admins sign in here: their exact callback addresses, e.g. `https://races.example.org/admin/callback` |
 
 ## How passwords are handled
 
@@ -94,7 +96,7 @@ placeholders: whoever runs the service has to write them before opening sign-up 
 ## Authenticator keys
 
 Install the updated server extra before upgrading. The first startup
-encrypts existing authenticator secrets with AES-256-GCM. For hosting, set `OPENRIDE_TOTP_KEY`
+encrypts existing authenticator secrets with AES-256-GCM. For hosting, set `SIMBICI_TOTP_KEY`
 before that startup (generate it with `python -c "import secrets; print(secrets.token_hex(32))"`).
 Otherwise the service creates a private key file beside the database with `.key` appended.
 Back up the key separately and retain it across restarts. Losing the key prevents startup
@@ -103,13 +105,13 @@ To move a local installation to a secret manager, use the existing key file's co
 
 ## What apps and race servers can call
 
-How openride connects (the one-time code and the app token) is in the README,
-[Connecting openride](accounts.md#connecting-openride). What apps
+How simbici connects (the one-time code and the app token) is in the README,
+[Connecting simbici](accounts.md#connecting-simbici). What apps
 and race servers can call:
 
 | Call | What |
 | --- | --- |
-| `POST /api/connect/token` `{code, redirect_uri}` | openride exchanges the code for `{token, id, name, expires_at}` plus separate `sync_token` and `activity_token` credentials only for approved permissions |
+| `POST /api/connect/token` `{code, redirect_uri}` | simbici exchanges the code for `{token, id, name, expires_at}` plus separate `sync_token` and `activity_token` credentials only for approved permissions |
 | `GET /api/profile` with the sync bearer token | Read allowed fields and the current revision. The race sign-in token cannot access this endpoint. |
 | `POST /api/profile` with the sync bearer token | Send `{revision, changes}` with selected fields. Empty changes acknowledge an import. A stale revision returns 409. |
 | `POST /api/activities` | Activity bearer token. Send an uncompressed JSON recording. Returns an opaque ID with 201, 200 on an identical retry or 409 for different content under the same local ride ID. |
@@ -118,7 +120,7 @@ and race servers can call:
 | `POST /account/activities/{id}/delete` | Signed-in owner’s browser session and CSRF form token only. Returns 204. |
 | `GET /api/me`, `Authorization: Bearer TOKEN` | `{id: "acct-N", name, email_verified, created}`; never the email address; 401 for a revoked or expired token |
 | `POST /api/token/revoke`, `Authorization: Bearer TOKEN` | the token ends (204) |
-| `POST /api/introspect` `{token}`, `X-Openride-Introspect-Key: KEY` | for race servers: `{active: true, id, name, verified}` or `{active: false}`; not counted as a use |
+| `POST /api/introspect` `{token}`, `X-Simbici-Introspect-Key: KEY` | for race servers: `{active: true, id, name, verified}` or `{active: false}`; not counted as a use |
 
 For the activity API, send `Authorization: Bearer ACTIVITY_TOKEN`. Use the local activity
 JSON structure with `summary`, `samples` and optional `intervals`. The local ID is
@@ -138,7 +140,7 @@ per hour. Each request is limited to 8 MiB and 43,200 samples.
 
 ## Admin pages
 
-Administrators (the owners listed in `OPENRIDE_ACCOUNTS_ADMINS`, and accounts
+Administrators (the owners listed in `SIMBICI_ACCOUNTS_ADMINS`, and accounts
 given the role on these pages) open `/admin` once they
 have two-step login on. They find an account by email (or its start), id (`acct-12`) or name,
 and see what its rider sees: profile summary, devices with their address, apps, the security
@@ -175,7 +177,7 @@ stop within a minute.
 
 ## Owners and administrators
 
-The accounts in `OPENRIDE_ACCOUNTS_ADMINS` are the *owners*: the
+The accounts in `SIMBICI_ACCOUNTS_ADMINS` are the *owners*: the
 pages can't take that away. An owner (or another administrator) can give a confirmed account
 the administrator role from its admin page; it is kept in the database and still needs
 two-step login to use. Only an owner can change an owner's account or the mail server.
@@ -185,12 +187,12 @@ Nobody can disable, delete, move or demote their own account from the admin page
 
 `/admin/mail` shows the mail settings (server, port, encryption, login,
 password, from address) and where each comes from: *saved here*, *from the environment*
-(`OPENRIDE_SMTP_HOST`, …) or *the built-in default*. An owner can change them there, with a
+(`SIMBICI_SMTP_HOST`, …) or *the built-in default*. An owner can change them there, with a
 login from the last 15 minutes; they apply at once, no restart. Precedence, field by field: a
 value saved on the page wins over the environment, which wins over the default. A field that
 was never changed on the page keeps following the environment, and *Forget the saved
 settings* goes back to the environment's entirely. The password is sealed with the same key as
-authenticator secrets (`OPENRIDE_TOTP_KEY` or the `.key` file) and never shown: leave the field
+authenticator secrets (`SIMBICI_TOTP_KEY` or the `.key` file) and never shown: leave the field
 empty to keep it, or tick *Clear the password*. Settings that would send mail unencrypted to
 another machine are refused. *Send test email* sends one to the admin's own address now and
 shows the mail server's error if it fails (ten an hour). While mail still goes to
@@ -203,7 +205,7 @@ Register an application with the provider (Google Cloud console →
 *OAuth client ID*, type *Web application*; Microsoft Entra → *App registrations*, account type
 *Personal Microsoft accounts*), give it the redirect address
 `https://accounts.example.org/login/google/callback` (or `/login/microsoft/callback`), and set
-the client ID and secret above. The buttons appear once both are set. openride asks only for
+the client ID and secret above. The buttons appear once both are set. simbici asks only for
 the rider's name and email address and never sees their Google or Microsoft password. A
 provider is never joined to an existing account by matching email addresses: the account's
 owner connects it from the security page. Google's verified addresses are accepted as
@@ -211,3 +213,27 @@ confirmed; an account created through Microsoft still confirms its address by em
 Enable the optional `auth_time` ID-token claim in the Microsoft registration for fresh sign-in.
 The server checks RS256 signatures using public keys fetched from the provider at sign-in.
 If keys are unavailable, provider sign-in must be retried.
+
+## Upgrading from openride
+
+The project was called openride. A service started with the old version keeps its data and
+its riders' logins:
+
+- **Data:** the default database is under the data folder, `~/.simbici/accounts/accounts.db`
+  (its key file next to it). At the first start, `~/.openride` is moved to `~/.simbici` for the
+  user the service runs as; with `SIMBICI_ACCOUNTS_DB` (or the old `OPENRIDE_ACCOUNTS_DB`) the
+  file stays where you put it. The file names didn't change.
+- **Environment:** the `OPENRIDE_*` variables keep working. Rename them to `SIMBICI_*` when
+  convenient (in a systemd unit, `Environment=`/`EnvironmentFile=` lines).
+- **Command and unit:** `ExecStart=.../bin/openride accounts` still works (with a notice on
+  the log); change it to `.../bin/simbici accounts`. If you named the unit `openride-accounts.service`,
+  you may rename it (`systemctl disable --now` the old one, enable the new one); nothing
+  depends on the unit's name.
+- **Cookies:** the service now sets `simbici_*` cookies (`__Host-simbici_session` over HTTPS)
+  and still accepts the `openride_*` ones, so riders stay logged in; logging out clears both.
+- **Apps and race servers:** apps from before the rename approve at `/connect/openride`, new
+  ones at `/connect/simbici`; both paths work. App tokens, the introspection key and its header
+  (`X-Openride-Introspect-Key`, also accepted as `X-Simbici-Introspect-Key`) are unchanged.
+- **Emails and pages** say simbici. Authenticator apps keep the entry they have (named
+  openride); codes don't depend on the name. Set `SIMBICI_MAIL_FROM` if your sender's name
+  still says openride.

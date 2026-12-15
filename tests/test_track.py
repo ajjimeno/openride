@@ -1,4 +1,4 @@
-"""Track mode (openride/track/): the velodrome, the fixed gear, drafting, the derny, the
+"""Track mode (simbici/track/): the velodrome, the fixed gear, drafting, the derny, the
 event clocks, personal bests and the API."""
 from __future__ import annotations
 
@@ -9,17 +9,17 @@ from pathlib import Path
 
 import pytest
 
-from openride.config import Settings
-from openride.session import TRAINER_CRR
-from openride.track import api as track_api
-from openride.track import derny as D
-from openride.track import draft
-from openride.track import events as E
-from openride.track import records
-from openride.track.field import BIKE_M, Rider
-from openride.track.gearing import Gear
-from openride.track.session import TrackSession, clean_settings
-from openride.track.velodrome import LINES, Velodrome, standard
+from simbici.config import Settings
+from simbici.session import TRAINER_CRR
+from simbici.track import api as track_api
+from simbici.track import derny as D
+from simbici.track import draft
+from simbici.track import events as E
+from simbici.track import records
+from simbici.track.field import BIKE_M, Rider
+from simbici.track.gearing import Gear
+from simbici.track.session import TrackSession, clean_settings
+from simbici.track.velodrome import LINES, Velodrome, standard
 
 DT = 0.25
 
@@ -409,10 +409,10 @@ def test_unfinished_rides_have_no_result(tmp_path):
 
 # ------------------------------------------------------------------ api --
 def test_api_and_a_track_ride_over_the_websocket(tmp_path, monkeypatch):
-    import openride.server as server
+    import simbici.server as server
     from aiohttp.test_utils import TestClient, TestServer
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
 
     async def go():
         c = TestClient(TestServer(server.make_app(sim=True)))
@@ -502,7 +502,7 @@ def test_other_layouts_are_checked():
 
 
 def test_field_gap_wraps_round_the_lap():
-    from openride.track.field import gap_to
+    from simbici.track.field import gap_to
     der = D.Derny(D.DernyPlan(), 250.0)
     me = Rider(pos=0.0)
     assert gap_to(der, me) == pytest.approx(1.0)
@@ -513,8 +513,8 @@ def test_field_gap_wraps_round_the_lap():
 
 
 # ------------------------------------------------------- zone 2 and workouts --
-from openride.track import power_pace as PP     # noqa: E402
-from openride.workout import Workout          # noqa: E402
+from simbici.track import power_pace as PP     # noqa: E402
+from simbici.workout import Workout          # noqa: E402
 
 
 def workout(*steps, wid="w-test"):

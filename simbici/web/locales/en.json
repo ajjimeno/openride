@@ -1,14 +1,14 @@
 {
   "online": {
     "grant": "To upload rides, sign out and reconnect with activity access.",
-    "auto": "Automatically upload new rides to openride",
+    "auto": "Automatically upload new rides to simbici",
     "gps": "Include GPS coordinates in ride uploads",
     "note": "Changes apply immediately. Turning off automatic uploads cancels pending automatic jobs.",
     "cancel": "Cancel upload",
     "queued": "Queued",
     "sending": "Uploading…",
     "retry": "Waiting to retry",
-    "uploaded": "Uploaded to openride",
+    "uploaded": "Uploaded to simbici",
     "failed": "Check the recording and its date (last 30 days only).",
     "revoked": "Reconnect your account.",
     "limit": "Upload or storage limit reached.",
@@ -81,7 +81,7 @@
     },
     "keep_awake": {
       "label": "Keep the screen awake while riding",
-      "insecure": "Opened over the network, this browser can't keep its own screen on (that needs https or this computer). The computer running openride still stays awake during rides."
+      "insecure": "Opened over the network, this browser can't keep its own screen on (that needs https or this computer). The computer running simbici still stays awake during rides."
     },
     "hud_text_size": {
       "label": "Ride screen text size",
@@ -120,7 +120,7 @@
       "auto_upload_intervals": "Upload every ride to intervals.icu",
       "scenery_from_osm": "Buildings, guardrails, bridges and road widths (OpenStreetMap)",
       "building_heights_overture": "Fill missing building heights from Overture Maps",
-      "accounts_url": "openride accounts address (empty: no online account)",
+      "accounts_url": "simbici accounts address (empty: no online account)",
       "training_enabled": "Training & progress: Progress tab, FTP estimates and training plans",
       "motivation_enabled": "Goals & achievements: weekly / monthly goals, achievements and the looks they unlock",
       "power_source": "Recorded power (with a power meter)",
@@ -182,18 +182,18 @@
       "street": "Street-level photos follow you along the route next to the 3D view. Mapillary is open and free (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills Street View loads beyond its free monthly quota. Coverage on remote roads varies.",
       "graphics": "Graphics: <b>tablet</b> for Amazon Fire and other budget tablets, <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent integrated graphics, <b>high</b> for gaming GPUs / Apple M-series (sharper imagery, larger shadows). Changing it reloads the page.",
       "uploads": "Uploads: for Strava, create your own API application at strava.com/settings/api (any name and website; callback domain <code>localhost</code>), paste its client ID and secret above, save, then press Connect. For intervals.icu, copy the API key from intervals.icu → Settings → Developer. Rides are uploaded as TCX with power, cadence, HR and climbs.",
-      "account": "An openride account lets race servers that use openride accounts know it is you. Enter the accounts address above, save, then press Sign in: your browser opens the accounts site to approve this openride. openride keeps only an app token for it on this computer; Sign out revokes it.",
-      "erg": "ERG at low cadence: when your cadence stays under the threshold for 2 s (or falls fast while the watts fall short), openride lowers the ERG target so the trainer stops dragging your legs down, then ramps back to the full target once you spin up. Stop pedalling and the resistance is released. Rides record when ERG was eased."
+      "account": "A simbici account lets race servers that use simbici accounts know it is you. Enter the accounts address above, save, then press Sign in: your browser opens the accounts site to approve this simbici. simbici keeps only an app token for it on this computer; Sign out revokes it.",
+      "erg": "ERG at low cadence: when your cadence stays under the threshold for 2 s (or falls fast while the watts fall short), simbici lowers the ERG target so the trainer stops dragging your legs down, then ramps back to the full target once you spin up. Stop pedalling and the resistance is released. Rides record when ERG was eased."
     },
     "account": {
-      "title": "openride account",
+      "title": "simbici account",
       "signed_in_as": "Signed in as {name}",
       "not_signed_in": "not signed in",
       "not_configured": "add the accounts address, then Save",
       "sign_in": "Sign in",
       "sign_out": "Sign out",
       "return": {
-        "connected": "Signed in to your openride account",
+        "connected": "Signed in to your simbici account",
         "denied": "Sign-in was cancelled",
         "failed": "Signing in failed: check the accounts address and try again"
       }
@@ -218,8 +218,8 @@
     "unknown": "Something went wrong",
     "companion_too_many": "Too many tries: wait a few minutes and make a new code",
     "companion_wrong_code": "Wrong code",
-    "companion_no_code": "No pairing code is active: press Pair a phone in openride's Settings",
-    "companion_full": "{max} phones are paired already: remove one in openride's Settings",
+    "companion_no_code": "No pairing code is active: press Pair a phone in simbici's Settings",
+    "companion_full": "{max} phones are paired already: remove one in simbici's Settings",
     "companion_off": "Turn the phone companion on first",
     "no_file": "No file uploaded",
     "service_unreachable": "Couldn't reach {service}: {detail}",
@@ -259,7 +259,7 @@
     "route_too_long": "Routes longer than {km} km aren't supported",
     "routing_bad_point": "A point is [lat, lon]",
     "routing_off_map": "A point is outside the map",
-    "routing_bad_answer": "The routing service sent an answer openride doesn't understand",
+    "routing_bad_answer": "The routing service sent an answer simbici doesn't understand",
     "routing_no_route": "No route between those points",
     "routing_unreachable": "The routing service is unreachable",
     "routing_too_large": "The routing service's answer is too large",
@@ -303,13 +303,13 @@
     "race_event_cancelled": "The event was cancelled",
     "race_unreachable": "Couldn't reach the race server: {detail}",
     "race_other_accounts": "This race server signs riders in with {where}: set that accounts address in Settings and sign in again",
-    "race_need_sign_in": "This race server uses openride accounts ({where}): sign in under Settings first",
+    "race_need_sign_in": "This race server uses simbici accounts ({where}): sign in under Settings first",
     "race_server_route_mismatch": "The race server's copy of the route is not the race's route (its fingerprint does not match): not riding it",
     "race_route_invalid": "The route is not valid",
     "race_sign_in_again": "Your sign-in is not valid on this race server: sign in again",
     "race_unknown_key": "This race server does not know your rider key",
     "race_banned": "You are banned from this race server",
-    "race_use_accounts": "This race server uses openride accounts: sign in instead",
+    "race_use_accounts": "This race server uses simbici accounts: sign in instead",
     "race_full": "This race server has too many riders: ask its operator",
     "race_sign_in_first": "Sign in (or sign up for a race) first",
     "race_invite_unknown": "No ride with that invite code (it may have finished)",
@@ -327,14 +327,14 @@
     "race_event_over": "That event is over already",
     "race_rider_not_in_event": "That rider is not in this event",
     "race_id_taken": "That rider id belongs to a profile on this race server: sign in to race as it",
-    "race_need_account": "Sign in with your openride account (Settings) to race on this server",
+    "race_need_account": "Sign in with your simbici account (Settings) to race on this server",
     "race_private_need_invite": "This is a private ride: you need its invite code",
     "race_no_shows": "You signed up and didn't start {count} times recently: you can sign up again from {until}",
     "race_over": "The race is over",
     "race_no_results": "No results yet",
     "race_cant_race": "You can't race in this event",
     "race_route_mismatch": "Your copy of the route differs from the race's; re-join to download it",
-    "race_update_openride": "This race server needs a newer openride (one that checks the race's route): update openride and join again",
+    "race_update_simbici": "This race server needs a newer simbici (one that checks the race's route): update simbici and join again",
     "race_say_too_often": "One message every {s} s",
     "race_only_riders_say": "Only riders in the event can send messages",
     "race_too_many_riders_ip": "Too many riders made from this address today",
@@ -1062,7 +1062,7 @@
       "local": "this computer (you and bots)",
       "racing_as": "racing as {name} ({wkg})",
       "racing_as_cat": "racing as {name} ({wkg}, category {cat})",
-      "signin": "sign-in: openride accounts",
+      "signin": "sign-in: simbici accounts",
       "signin_needed": "sign in under Settings to race here",
       "organiser": "organiser"
     },
@@ -1282,7 +1282,7 @@
       "url_placeholder": "https://ridewithgps.com/routes/…, strava.com/routes/…, komoot.com/tour/…, or …/file.gpx",
       "name_placeholder": "Name (optional)",
       "import": "Import",
-      "hint": "Fetched by openride on this computer. Strava needs Connect Strava (Rider tab).",
+      "hint": "Fetched by simbici on this computer. Strava needs Connect Strava (Rider tab).",
       "importing": "Importing the link… (fetching the route and terrain elevation)",
       "imported": "Route imported: {name} — {dist}, {gain} climbing"
     },
@@ -1470,19 +1470,19 @@
     "export_mrc_title": "Download as .mrc (% of FTP)"
   },
   "companion": {
-    "page_title": "openride · phone",
+    "page_title": "simbici · phone",
     "connection": "connection",
     "pair": {
-      "intro": "Pair this phone with openride on your computer: open <b>Rider → Phone companion</b>, press <b>Pair a phone</b> and scan the QR code, or type the 6-digit code here.",
+      "intro": "Pair this phone with simbici on your computer: open <b>Rider → Phone companion</b>, press <b>Pair a phone</b> and scan the QR code, or type the 6-digit code here.",
       "code_label": "Pairing code",
       "button": "Pair",
       "privacy": "Your phone talks straight to your computer over your own Wi-Fi. Nothing goes through the internet.",
       "pairing": "Pairing…",
-      "unreachable": "Cannot reach openride: is this phone on the same Wi-Fi?",
+      "unreachable": "Cannot reach simbici: is this phone on the same Wi-Fi?",
       "failed": "Pairing failed ({status})",
       "paired": "Paired as {name}",
       "six_digits": "The code has 6 digits",
-      "removed": "This phone was removed in openride. Pair it again to use it.",
+      "removed": "This phone was removed in simbici. Pair it again to use it.",
       "again": "Pair this phone again to use it."
     },
     "tab": {
@@ -1562,7 +1562,7 @@
       "on_listening": "On · phones on your Wi-Fi can open {url}",
       "port": "port {port}",
       "on_not_listening": "On, but not listening",
-      "off": "Off · openride is only reachable from this computer",
+      "off": "Off · simbici is only reachable from this computer",
       "new_code": "New code",
       "pair": "Pair a phone",
       "no_network": "No local network found: connect this computer to Wi-Fi or Ethernet.",
@@ -1573,7 +1573,7 @@
       "last_seen": "Last seen",
       "connected": "connected",
       "remove": "Remove",
-      "help": "Removing a phone signs it out at once. If the phone can't connect: both on the same Wi-Fi (not a guest network), and allow openride / Python when macOS or Windows asks about incoming connections.",
+      "help": "Removing a phone signs it out at once. If the phone can't connect: both on the same Wi-Fi (not a guest network), and allow simbici / Python when macOS or Windows asks about incoming connections.",
       "remove_confirm": "Remove {name}? It has to be paired again to use it.",
       "this_phone": "this phone",
       "error": "Phone companion: {message}",
@@ -1620,7 +1620,7 @@
     "loading_terrain": "Loading terrain…",
     "drop": "Drop GPX, TCX or ZWO files",
     "no3d": "No 3D view: this browser has WebGL turned off or unsupported (turn on hardware acceleration in its settings). Everything else works.",
-    "reconnecting": "Lost the connection to openride: reconnecting…"
+    "reconnecting": "Lost the connection to simbici: reconnecting…"
   },
   "routes": {
     "empty": "No routes yet — import a GPX file to get started.",
@@ -1645,7 +1645,7 @@
       "importing_route": "Importing {name}… (fetching terrain elevation)",
       "done": "Route imported: {name} — {dist}, {ascent} climbing",
       "failed": "could not be imported",
-      "no_answer": "no answer from openride",
+      "no_answer": "no answer from simbici",
       "too_large": "file too large"
     },
     "gone": "That route no longer exists",
@@ -1681,8 +1681,8 @@
     },
     "ride": "Ride",
     "no_trainer": "No trainer connected: power and speed stay at 0. Connect one (or the simulator) on the Devices tab.",
-    "gone": "This ride is no longer running in openride (was it restarted?). Back to the menu.",
-    "end_failed_confirm": "openride did not end this ride (the ride may not be saved). Go back to the menu anyway?",
+    "gone": "This ride is no longer running in simbici (was it restarted?). Back to the menu.",
+    "end_failed_confirm": "simbici did not end this ride (the ride may not be saved). Go back to the menu anyway?",
     "repeat": {
       "label": "Repeat",
       "title": "How many times to ride the route: once, up and back down, or lap after lap",
@@ -1798,7 +1798,7 @@
     "not_mapped": "not mapped",
     "ant": {
       "in_use": "ANT+ stick: {used}/{total} channels in use",
-      "install_hint": "ANT+ needs the optional extra: pip install \"openride[ant]\""
+      "install_hint": "ANT+ needs the optional extra: pip install \"simbici[ant]\""
     },
     "trainer_not_connected": "trainer: not connected"
   },
@@ -1996,7 +1996,7 @@
       "join_with": "Other riders join with {addresses} and the code {code}",
       "or": "or",
       "this_computer": "this computer's address",
-      "how": "To host a group ride on your network, start openride with <code>openride serve --lan</code>."
+      "how": "To host a group ride on your network, start simbici with <code>simbici serve --lan</code>."
     },
     "status": {
       "joined": "Joined {host}",
@@ -2014,13 +2014,13 @@
     "name_placeholder": "Rider",
     "internet": {
       "title": "Ride over the internet",
-      "hint": "Start a ride on a relay (a server running <code>openride relay</code>) and send the others its address and the code you get.",
+      "hint": "Start a ride on a relay (a server running <code>simbici relay</code>) and send the others its address and the code you get.",
       "relay_placeholder": "Relay, e.g. relay.example.org",
       "start": "Start online ride"
     },
     "join": {
       "title": "Join a group ride",
-      "hint": "Every rider runs openride on their own computer with their own trainer. Enter the address and code the host gave you: a computer on your network, or a relay for a ride over the internet.",
+      "hint": "Every rider runs simbici on their own computer with their own trainer. Enter the address and code the host gave you: a computer on your network, or a relay for a ride over the internet.",
       "addr_placeholder": "Host or relay, e.g. 192.168.1.20:8765",
       "code_placeholder": "Code",
       "join": "Join"
@@ -2042,13 +2042,13 @@
       "key_placeholder": "only if the server has one",
       "category": "Preferred category",
       "category_placeholder": "empty: from your W/kg",
-      "hint": "A race server (<code>openride race-server</code>) hosts events for many riders: enter its address, like <code>races.example.org</code>. Leave it empty to race bots on this computer, with no network. On a race server only its organisers add events to the calendar; anyone can create a private ride and share its invite code. Servers that use openride accounts need you signed in (Settings)."
+      "hint": "A race server (<code>simbici race-server</code>) hosts events for many riders: enter its address, like <code>races.example.org</code>. Leave it empty to race bots on this computer, with no network. On a race server only its organisers add events to the calendar; anyone can create a private ride and share its invite code. Servers that use simbici accounts need you signed in (Settings)."
     },
     "loading": "Loading the event calendar…"
   },
   "backup": {
     "title": "Backup &amp; restore",
-    "intro": "One .zip file with your settings, rides, routes, workouts, training plan, goals and look. Map and terrain caches are left out: openride downloads them again.",
+    "intro": "One .zip file with your settings, rides, routes, workouts, training plan, goals and look. Map and terrain caches are left out: simbici downloads them again.",
     "download": "Download backup",
     "include_secrets": "Include API keys and tokens",
     "secrets_warning": "Anyone with this file can use your Strava, intervals.icu, Mapillary and Cesium keys and your sign-ins. Keep it private.",
@@ -2087,7 +2087,7 @@
       "keep_both": "Different on both sides: keep both",
       "button": "Restore",
       "cancel": "Cancel",
-      "confirm_replace": "Replace your data with the backup? The current data is moved to a dated folder in the openride folder.",
+      "confirm_replace": "Replace your data with the backup? The current data is moved to a dated folder in the simbici folder.",
       "done": "Restored. Reloading…"
     },
     "auto": {
@@ -2203,7 +2203,7 @@
   },
   "track": {
     "loading": "Loading the velodrome…",
-    "load_failed": "Couldn't load the velodrome. Is openride still running?",
+    "load_failed": "Couldn't load the velodrome. Is simbici still running?",
     "ride": "Ride on the track",
     "keys": "On the track: ← → down / up the track, C camera, A attack (derny drill)",
     "vs_pb": "Race my best (live gap and ghost)",

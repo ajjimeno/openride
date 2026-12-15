@@ -125,7 +125,7 @@ MIGRATIONS = [
     ALTER TABLE oauth_states ADD COLUMN purpose TEXT NOT NULL DEFAULT '';
     ALTER TABLE sessions ADD COLUMN reauth_at INTEGER;
     """,
-    # 6: apps acting for the rider (openride on their computer). An app token is a long-lived
+    # 6: apps acting for the rider (simbici on their computer). An app token is a long-lived
     #    bearer secret kept as a hash; app_codes are the one-time codes the browser carries back
     #    to the app, exchanged once for a token.
     """
@@ -171,7 +171,7 @@ MIGRATIONS = [
     ALTER TABLE email_tokens ADD COLUMN new_email TEXT;
     ALTER TABLE email_tokens ADD COLUMN change_session INTEGER REFERENCES sessions(id) ON DELETE CASCADE;
     """,
-    # 8: administrators (OPENRIDE_ACCOUNTS_ADMINS) can disable an account; the security log
+    # 8: administrators (SIMBICI_ACCOUNTS_ADMINS) can disable an account; the security log
     #    records which administrator did something to an account (actor: their acct-<n>).
     """
     ALTER TABLE users ADD COLUMN disabled_at INTEGER;
@@ -181,7 +181,7 @@ MIGRATIONS = [
     # 9: managing accounts from /admin. last_login_at for sorting; invited_at keeps an
     #    invitation (or an administrator's new confirmation link) from being purged as a stale
     #    sign-up; admin_granted_at is the administrator role given from the admin pages (the
-    #    ones in OPENRIDE_ACCOUNTS_ADMINS never need it). settings holds what administrators
+    #    ones in SIMBICI_ACCOUNTS_ADMINS never need it). settings holds what administrators
     #    change without a restart (the mail server); a secret in it is sealed with the vault.
     """
     ALTER TABLE users ADD COLUMN last_login_at INTEGER;
@@ -242,7 +242,7 @@ MFA_TTL_S = 300                # time to type the second step after the password
 OAUTH_TTL_S = 600              # time to come back from Google or Microsoft
 EVENTS_KEEP_S = 180 * 86400    # how long the security log goes back
 UNVERIFIED_TTL_S = 86400       # a sign-up that is never confirmed is forgotten after a day
-APP_TOKEN_TTL_S = 180 * 86400  # an app (openride on a computer) stays connected half a year at most
+APP_TOKEN_TTL_S = 180 * 86400  # an app (simbici on a computer) stays connected half a year at most
 APP_CODE_TTL_S = 120           # the code carried back to the app is exchanged within two minutes
 APP_TOUCH_S = 300              # how often an app's use is written down
 APP_KEEP_S = 30 * 86400        # ended app tokens are forgotten a month later
@@ -285,8 +285,8 @@ class Store:
         with self._lock:
             v = self.version()
             if v > len(MIGRATIONS):
-                raise SchemaError(f"the database is at schema {v}, newer than this openride ({len(MIGRATIONS)}): "
-                                  "update openride before starting the accounts service")
+                raise SchemaError(f"the database is at schema {v}, newer than this simbici ({len(MIGRATIONS)}): "
+                                  "update simbici before starting the accounts service")
             ran = 0
             for n in range(v, len(MIGRATIONS)):
                 # each migration and its version bump land together or not at all
@@ -929,8 +929,8 @@ class Store:
         return n
 
     # ---------------------------------------------------------------- apps --
-    # openride on the rider's computer acts for them with an app token (docs/accounts.md,
-    # "Connecting openride"). Logging out everywhere leaves apps connected; a new password disconnects them.
+    # simbici on the rider's computer acts for them with an app token (docs/accounts.md,
+    # "Connecting simbici"). Logging out everywhere leaves apps connected; a new password disconnects them.
     def _revoke_apps(self, user_id: int, now: int) -> None:
         """Inside the caller's transaction: end every app token and pending code of the user."""
         self.db.execute("UPDATE app_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", (now, user_id))
@@ -1029,7 +1029,7 @@ class Store:
                                    (user_id, int(self.now()))).fetchall()
 
     # --------------------------------------------------------------- admin --
-    # What OPENRIDE_ACCOUNTS_ADMINS may do (app.Accounts.admin_*): find accounts, disable them,
+    # What SIMBICI_ACCOUNTS_ADMINS may do (app.Accounts.admin_*): find accounts, disable them,
     # end their logins and apps, turn their two-step login off.
     ADMIN_COLUMNS = ("id, email, display_name, created_at, email_verified_at, disabled_at, totp_enabled_at, "
                      "last_login_at, invited_at, admin_granted_at")

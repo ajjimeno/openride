@@ -195,7 +195,7 @@ def validate(data: Any) -> tuple[Optional[dict], list[dict]]:
     errs: list[dict] = []
 
     def err(field: str, msg: str, code: str = "", **params) -> None:
-        # code / params: errors.<code> in the browser's locale files (openride/i18n.py)
+        # code / params: errors.<code> in the browser's locale files (simbici/i18n.py)
         if len(errs) < 50:
             errs.append({"field": field, "message": msg, **({"code": code, "params": params} if code else {})})
 

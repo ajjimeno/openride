@@ -1,4 +1,4 @@
-// Power and heart-rate zones (openride/zones.py): the rider's zone edges, one colour per zone
+// Power and heart-rate zones (simbici/zones.py): the rider's zone edges, one colour per zone
 // used everywhere (HUD, workout charts, activity charts, time in zone), the time-in-zone bars
 // and the zone editor on the Rider tab.
 //

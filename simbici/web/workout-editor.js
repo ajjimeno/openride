@@ -1,5 +1,5 @@
 // Workout editor: build a structured workout from blocks, preview it, save it as a .zwo.
-// The model is the server's (openride/workout_editor.py): powers are FTP fractions, durations
+// The model is the server's (simbici/workout_editor.py): powers are FTP fractions, durations
 // seconds. Values the rider doesn't touch go back to the server exactly as they came, so
 // load → save keeps everything the .zwo parser understands. The server validates again.
 import { t, fmt, errorText, onLanguageChange } from './i18n.js';

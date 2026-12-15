@@ -2,7 +2,7 @@
 
   python scripts/readme_shots.py [--out docs/readme] [--only climb,track,...] [--gl gpu|swiftshader]
 
-It starts `openride serve --sim` on a throw-away data folder (never ~/.openride), with a
+It starts `simbici serve --sim` on a throw-away data folder (never ~/.simbici), with a
 fixed rider, look and settings, uploads the sample routes, and drives the app in headless
 Chrome at 1600×900 on the *high* graphics preset. Before each shot it waits until the
 terrain, imagery and OpenStreetMap scenery have finished loading and no "Loading…" box shows,
@@ -43,7 +43,7 @@ QUALITY = 80
 RIDER = {"rider_weight_kg": 70, "ftp_w": 260, "max_hr": 188, "language": "en", "units": "metric",
          "scenery_from_osm": True, "auto_pause": False, "hud_text_size": "normal"}
 LOOK = {
-    "jersey": {"pattern": "sash", "colors": ["#0b4f8a", "#f2c230", "#ffffff"], "number": 27, "name": "OPENRIDE"},
+    "jersey": {"pattern": "sash", "colors": ["#0b4f8a", "#f2c230", "#ffffff"], "number": 27, "name": "SIMBICI"},
     "shorts": "bib", "helmet": {"color": "#f2c230", "shape": "road"}, "glasses": "mirror",
     "socks": {"color": "#ffffff", "height": "high"}, "shoes": "#ffffff", "skin": "medium", "ponytail": False,
     "body": {"height": 1.78, "build": "regular"},
@@ -55,7 +55,7 @@ LOOK = {
 # Everything the 3D view is still waiting for: tiles in flight or without all their imagery,
 # failed downloads to retry, the "Loading terrain…" box, and the route's scenery.
 PENDING = """(() => {
-  const w = window.openride.world, out = [];
+  const w = window.simbici.world, out = [];
   if (w.loading) out.push(`${w.loading} tiles loading`);
   if (!document.querySelector('#loading').classList.contains('hidden')) out.push('Loading box');
   if (!w.override) {
@@ -71,15 +71,15 @@ PENDING = """(() => {
 
 
 # a km sign 20 to 40 m up the road, inside the middle of the picture
-SIGN_IN_VIEW = """(() => { const w = window.openride.world;
+SIGN_IN_VIEW = """(() => { const w = window.simbici.world;
   const s = (w.signSpec || []).find(k => k.kind === 'km' && k.d > w.dist + 20 && k.d < w.dist + 40);
   if (!s) return false;
   const v = w.signFrame(s.d).p.clone(); v.y += 1.5; v.project(w.camera);
   return v.z < 1 && v.x > -0.55 && v.x < 0.55 && v.y > -0.3 && v.y < 0.5; })()"""
 # the rider in a banked bend
-IN_BEND = "window.openride.track.view.T.at(window.openride.app.last.track.s).bank > 25"
+IN_BEND = "window.simbici.track.view.T.at(window.simbici.app.last.track.s).bank > 25"
 # what the app does when a route is picked: get its scenery (the server downloads it once)
-REFETCH_SCENERY = """const w = window.openride.world, id = w.routeId;
+REFETCH_SCENERY = """const w = window.simbici.world, id = w.routeId;
   const r = await fetch(`/api/routes/${id}/scenery`); const sc = r.ok ? await r.json() : null;
   if (sc && sc.version && w.routeId === id) w.setScenery(sc);"""
 
@@ -88,8 +88,8 @@ def fetch_scenery(base: str, cache: Path, rid: str) -> None:
     """A route's OpenStreetMap scenery where the server looks for it (cache/osm/<id>.json),
     from the copy kept by route name, else downloaded here: each Overpass mirror in turn, a
     few rounds (the server itself waits 10 minutes after a failed download)."""
-    from openride import config, osm
-    from openride.tiles import DemSampler, TileCache
+    from simbici import config, osm
+    from simbici.tiles import DemSampler, TileCache
     route = api(base, "GET", f"/api/routes/{rid}")
     road = json.dumps([route["name"], route["points"][0], route["points"][-1], len(route["points"])])
     keep = cache / "readme-osm" / (hashlib.sha1(road.encode()).hexdigest()[:12] + ".json")   # the same road
@@ -160,10 +160,10 @@ class Shooter:
 
     async def select_route(self, name: str, scenery: bool = True) -> str:
         await self.b.js("document.querySelector('[data-tab=routes]').click();")
-        rid = await self.b.js(f"return window.openride.app.routes.find(r => r.name.startsWith({json.dumps(name)})).id;")
+        rid = await self.b.js(f"return window.simbici.app.routes.find(r => r.name.startsWith({json.dumps(name)})).id;")
         await self.b.js(f"window.__needScenery = {json.dumps(scenery)};"
                         f"document.querySelector('#route-list .card[data-id=\"{rid}\"]').click();")
-        await self.b.until(f"window.openride.world.routeId === '{rid}' && window.openride.app.route && window.openride.app.route.id === '{rid}'",
+        await self.b.until(f"window.simbici.world.routeId === '{rid}' && window.simbici.app.route && window.simbici.app.route.id === '{rid}'",
                            60, f"route {name}")
         return rid
 
@@ -175,14 +175,14 @@ class Shooter:
           await new Promise(r => setTimeout(r, 300)); w.close();""")
 
     async def ride(self, workout: str | None = None, camera: int = 0, gear_delta: int = 0) -> None:
-        await self.b.js(f"window.openride.app.workoutId = {json.dumps(workout)}; document.querySelector('#ghost').value = '';"
+        await self.b.js(f"window.simbici.app.workoutId = {json.dumps(workout)}; document.querySelector('#ghost').value = '';"
                         "document.querySelector('#btn-ride').click();")
-        await self.b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 60, "ride to open")
-        await self.b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-        await self.b.until("window.openride.app.last.state === 'riding'", 60, "ride to start")
+        await self.b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 60, "ride to open")
+        await self.b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+        await self.b.until("window.simbici.app.last.state === 'riding'", 60, "ride to start")
         if gear_delta:
             await self.shift(gear_delta)
-        await self.b.js(f"window.openride.world.cameraMode = {camera}; window.openride.world.camPos = null;")
+        await self.b.js(f"window.simbici.world.cameraMode = {camera}; window.simbici.world.camPos = null;")
 
     async def end_ride(self) -> None:
         await self.b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
@@ -202,7 +202,7 @@ class Shooter:
         """A road climb in progress: the ride screen with the climb panel and a km sign ahead.
         The route starts 250 m before a km sign high on the climb (a copy cut from the sample)."""
         await self.select_route(CLIMB_ROUTE)
-        spec = await self.b.js(f"""const w = window.openride.world, r = window.openride.app.route;
+        spec = await self.b.js(f"""const w = window.simbici.world, r = window.simbici.app.route;
           const km = w.signSpec.filter(s => s.kind === 'km');
           return {{ km: km.map(s => [s.d, s.label]), points: r.points, length: w.geo.length, name: r.name }};""")
         km = [k for k in spec["km"] if k[1].startswith(CLIMB_SIGN + " ")]
@@ -213,14 +213,14 @@ class Shooter:
         cut = pts[int(d0 / step):]
         gpx = self.work / "climb.gpx"
         trk = "".join(f'<trkpt lat="{p[0]}" lon="{p[1]}"><ele>{p[2]}</ele></trkpt>' for p in cut)
-        gpx.write_text(f'<?xml version="1.0"?><gpx version="1.1" creator="openride"><trk><name>{spec["name"]}</name>'
+        gpx.write_text(f'<?xml version="1.0"?><gpx version="1.1" creator="simbici"><trk><name>{spec["name"]}</name>'
                        f"<trkseg>{trk}</trkseg></trk></gpx>", encoding="utf-8")
         rid = upload(self.base, "routes", gpx)["id"]
         await asyncio.to_thread(fetch_scenery, self.base, self.work / "home" / "cache", rid)
         await self.b.js("location.reload();")
-        await self.b.until("window.openride && window.openride.app.routes.length", 60, "app reload")
+        await self.b.until("window.simbici && window.simbici.app.routes.length", 60, "app reload")
         await self.b.js(f"window.__needScenery = true; document.querySelector('#route-list .card[data-id=\"{rid}\"]').click();")
-        await self.b.until(f"window.openride.world.routeId === '{rid}' && window.openride.app.route", 60, "cut route")
+        await self.b.until(f"window.simbici.world.routeId === '{rid}' && window.simbici.app.route", 60, "cut route")
         await self.ride(gear_delta=-9)      # a climbing gear: the simulated rider spins up the steep bits
         await self.b.until("!document.querySelector('#climb-panel').classList.contains('hidden')"
                            " && /to the top/.test(document.querySelector('#climb-panel').textContent)", 60, "climb panel")
@@ -236,9 +236,9 @@ class Shooter:
         """Buildings from OpenStreetMap at the start of a route through a town."""
         await self.select_route(TOWN_ROUTE)
         await self.settled("town scenery", timeout=600)
-        await self.b.until("(window.openride.world.buildingStats || {}).buildings > 20", 60, "buildings")
+        await self.b.until("(window.simbici.world.buildingStats || {}).buildings > 20", 60, "buildings")
         await self.ride(camera=0)
-        await self.b.until(f"window.openride.app.last.distance > {TOWN_AT}", 240, "into town")
+        await self.b.until(f"window.simbici.app.last.distance > {TOWN_AT}", 240, "into town")
         await self.settled("town")
         await self.shot("town")
         await self.end_ride()
@@ -265,16 +265,16 @@ class Shooter:
 
     async def track_ride(self, event: str, setup: str = "") -> None:
         await self.b.js("document.querySelector('[data-tab=track]').click();")
-        await self.b.until("document.querySelector(`#track-body [data-ev=" + event + "]`) && window.openride.world.override", 60, "the Track tab")
+        await self.b.until("document.querySelector(`#track-body [data-ev=" + event + "]`) && window.simbici.world.override", 60, "the Track tab")
         await self.b.js(f"document.querySelector('#track-body [data-ev={event}]').click(); {setup} document.querySelector('#tk-go').click();")
-        await self.b.until("window.openride.app.last && window.openride.app.last.track && ['ready', 'riding'].includes(window.openride.app.last.state)", 60, "track ride")
-        await self.b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-        await self.b.until("window.openride.app.last.state === 'riding'", 60, "track ride to start")
+        await self.b.until("window.simbici.app.last && window.simbici.app.last.track && ['ready', 'riding'].includes(window.simbici.app.last.state)", 60, "track ride")
+        await self.b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+        await self.b.until("window.simbici.app.last.state === 'riding'", 60, "track ride to start")
 
     async def close_camera(self, ahead: float, lateral: float, height: float, look: float) -> None:
         """A closer camera than the app's four: ``ahead`` metres along the track from the rider
         and ``lateral`` metres up the banking, looking at ``look`` metres ahead of the rider."""
-        await self.b.js(f"""const v = window.openride.track.view;
+        await self.b.js(f"""const v = window.simbici.track.view;
           v.updateCamera = function (dt, rp, s) {{
             const T = this.T, cam = this.world.camera, lane = 0.2 + this.lane;
             const q = T.surface(s + {ahead}, lane + {lateral}), a = T.surface(s + {look}, lane);
@@ -284,7 +284,7 @@ class Shooter:
     async def track(self) -> None:
         """A 4 km pursuit: the rider on the aero bars, in the track kit, on the banking."""
         await self.track_ride("ip4000")
-        await self.b.until("window.openride.app.last.distance > 500", 240, "the pursuit up to speed")
+        await self.b.until("window.simbici.app.last.distance > 500", 240, "the pursuit up to speed")
         await self.close_camera(ahead=3.2, lateral=3.0, height=1.0, look=0.2)
         await self.b.until(IN_BEND, 120, "the rider in a bend")
         await self.shot("velodrome")
@@ -293,11 +293,11 @@ class Shooter:
     async def derny(self) -> None:
         """Derny pacing at zone 2: the rider on the derny's wheel."""
         await self.track_ride("derny", "const sel = document.querySelector('#tk-d-target'); sel.value = 'power'; sel.onchange();")
-        await self.b.until("window.openride.track.view.dernyObj && window.openride.track.view.dernyObj.visible"
-                           " && window.openride.app.last.distance > 800", 300, "the derny pacing")
+        await self.b.until("window.simbici.track.view.dernyObj && window.simbici.track.view.dernyObj.visible"
+                           " && window.simbici.app.last.distance > 800", 300, "the derny pacing")
         await self.close_camera(ahead=-2.0, lateral=3.4, height=1.4, look=2.5)
         try:
-            await self.b.until("window.openride.app.last.track.derny.mode === 'pace' && window.openride.app.last.track.derny.gap_m < 2.5"
+            await self.b.until("window.simbici.app.last.track.derny.mode === 'pace' && window.simbici.app.last.track.derny.gap_m < 2.5"
                                " && " + IN_BEND, 300, "on the derny's wheel")
         except AssertionError:
             print("  (the rider never got on the derny's wheel: shot anyway)")
@@ -306,7 +306,7 @@ class Shooter:
 
     async def race(self) -> None:
         """A road race against bots on the in-app race server: the field and the leaderboard."""
-        rid = await self.b.js(f"return window.openride.app.routes.find(r => r.name.startsWith({json.dumps(RACE_ROUTE)})).id;")
+        rid = await self.b.js(f"return window.simbici.app.routes.find(r => r.name.startsWith({json.dumps(RACE_ROUTE)})).id;")
         ev = await self.b.js(f"""const r = await fetch('/api/race/events', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
           body: JSON.stringify({{ name: 'Sunday club race', route_id: '{rid}', start_in_s: 40, bots_per_category: 7, format: 'road' }}) }});
           return [r.status, await r.json()];""")
@@ -320,10 +320,10 @@ class Shooter:
         await self.b.js("document.querySelector('#su-ok').click();")
         await self.b.until(f"document.querySelector('{card} button[data-act=ride]')", 30, "Ride button")
         await self.b.js(f"document.querySelector('{card} button[data-act=ride]').click();")
-        await self.b.until("window.openride.app.racing && window.openride.app.last && window.openride.app.last.state === 'ready'", 60, "waiting room")
-        await self.b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.race && window.openride.app.last.race.phase === 'racing'", 120, "the gun")
-        await self.b.js("window.openride.world.cameraMode = 0; window.openride.world.camPos = null;")
-        await self.b.until(f"window.openride.app.last.distance > {RACE_AT}", 240, "racing")
+        await self.b.until("window.simbici.app.racing && window.simbici.app.last && window.simbici.app.last.state === 'ready'", 60, "waiting room")
+        await self.b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.race && window.simbici.app.last.race.phase === 'racing'", 120, "the gun")
+        await self.b.js("window.simbici.world.cameraMode = 0; window.simbici.world.camPos = null;")
+        await self.b.until(f"window.simbici.app.last.distance > {RACE_AT}", 240, "racing")
         await self.settled("race", quiet_s=2)
         await self.shot("race")
         await self.b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
@@ -340,10 +340,10 @@ ACTIVITY_ROUTE, ACTIVITY_WORKOUT = "Mt Hamilton", "builtin-sweet-spot-3x10"
 def make_activity(home: Path, route_id: str, workout_id: str) -> str:
     """Ride the route with the workout on a simulated rider, faster than real time, and save
     it as a ride of 8 December 2026 at 7:30 (the same file every time)."""
-    from openride import config, session as session_mod
-    from openride.ble.devices import DeviceManager
-    from openride.route import Route, RouteStore
-    from openride.workout import Workout, WorkoutStore
+    from simbici import config, session as session_mod
+    from simbici.ble.devices import DeviceManager
+    from simbici.route import Route, RouteStore
+    from simbici.workout import Workout, WorkoutStore
 
     clock = {"t": time.mktime((2026, 12, 8, 7, 30, 0, 0, 0, -1))}
 
@@ -386,16 +386,16 @@ async def run(chrome: str, work: Path, out: Path, only: list[str], gl: str, cach
     home.mkdir(parents=True)
     cache.mkdir(parents=True, exist_ok=True)
     (home / "cache").symlink_to(cache, target_is_directory=True)   # tiles and OSM kept between runs
-    os.environ["OPENRIDE_HOME"] = str(home)      # for the openride code this script runs itself
+    os.environ["SIMBICI_HOME"] = str(home)      # for the simbici code this script runs itself
     sys.path.insert(0, str(ROOT))
     (home / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}), encoding="utf-8")
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    env = dict(os.environ, OPENRIDE_HOME=str(home), OPENRIDE_COMPANION_BIND="127.0.0.1", OPENRIDE_KEEP_AWAKE="off")
+    env = dict(os.environ, SIMBICI_HOME=str(home), SIMBICI_COMPANION_BIND="127.0.0.1", SIMBICI_KEEP_AWAKE="off")
     logf = open(work / "server.log", "w+", encoding="utf-8")
 
     def start_server():
-        return _spawn([sys.executable, "-m", "openride", "serve", "--sim", "--no-browser", "--port", str(port)],
+        return _spawn([sys.executable, "-m", "simbici", "serve", "--sim", "--no-browser", "--port", str(port)],
                       env=env, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, text=True)
     srv = start_server()
     b = None
@@ -418,10 +418,10 @@ async def run(chrome: str, work: Path, out: Path, only: list[str], gl: str, cach
         b = Browser(chrome, work, "1600,900", gl=gl)
         await b.start()
         await b.cmd("Page.addScriptToEvaluateOnNewDocument",
-                    source="localStorage.setItem('openride.quality', 'high'); localStorage.setItem('openride.maxfps', '30');"
-                           "localStorage.setItem('openride.ghost', 'none');")
+                    source="localStorage.setItem('simbici.quality', 'high'); localStorage.setItem('simbici.maxfps', '30');"
+                           "localStorage.setItem('simbici.ghost', 'none');")
         await b.cmd("Page.navigate", url=base + "/")
-        await b.until("window.openride && window.openride.app.routes.length", 90, "app boot")
+        await b.until("window.simbici && window.simbici.app.routes.length", 90, "app boot")
         s = Shooter(b, base, out, work)
         s.activity_id = aid
         for name in SHOTS:
@@ -454,8 +454,8 @@ def main() -> int:
     ap.add_argument("--chrome")
     ap.add_argument("--out", default=str(ROOT / "docs" / "readme"), help="folder for the JPEGs")
     ap.add_argument("--only", default=",".join(SHOTS), help="comma-separated: " + ", ".join(SHOTS))
-    ap.add_argument("--cache", default=str(Path(tempfile.gettempdir()) / "openride-readme-shots-cache"),
-                    help="map tiles and OpenStreetMap downloads kept between runs (not your ~/.openride)")
+    ap.add_argument("--cache", default=str(Path(tempfile.gettempdir()) / "simbici-readme-shots-cache"),
+                    help="map tiles and OpenStreetMap downloads kept between runs (not your ~/.simbici)")
     ap.add_argument("--gl", default="gpu", choices=["gpu", "swiftshader"], help="WebGL on the graphics card or in software")
     a = ap.parse_args()
     chrome = find_chrome(a.chrome)
@@ -469,7 +469,7 @@ def main() -> int:
         return 2
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="openride-shots-") as td:
+    with tempfile.TemporaryDirectory(prefix="simbici-shots-") as td:
         asyncio.run(run(chrome, Path(td), out, only, a.gl, Path(a.cache)))
     return 0
 

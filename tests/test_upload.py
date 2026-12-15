@@ -9,9 +9,10 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import upload as up
-from openride.config import Settings
+from simbici import names
+import simbici.server as server
+from simbici import upload as up
+from simbici.config import Settings
 
 AID = "20261201-080000"
 
@@ -66,7 +67,7 @@ class FakeServices:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     acts = tmp_path / "activities"
     acts.mkdir()
     (acts / f"{AID}.json").write_text(json.dumps({"summary": {
@@ -98,7 +99,7 @@ def test_describe_lists_climbs_and_prs():
         {"name": "The climb", "category": "HC", "length_m": 29300, "avg_grade": 4.5, "time_s": 5410, "avg_power": 210,
          "pr": True, "pb_s": 5500}]})
     assert name == "Z2 on Mt Hotham"
-    assert "The climb (HC, 29.3 km @ 4.5%): 1:30:10, 210 W 🏆 PR" in desc and "openride" in desc
+    assert "The climb (HC, 29.3 km @ 4.5%): 1:30:10, 210 W 🏆 PR" in desc and "simbici" in desc
 
 
 def test_intervals_upload(env, monkeypatch):
@@ -108,7 +109,7 @@ def test_intervals_upload(env, monkeypatch):
             res = await up.upload_activity(settings(), AID, "intervals")
             assert res["url"] == "https://intervals.icu/activities/i777"
             call = svc.calls[-1][1]
-            assert call["athlete"] == "0" and call["external_id"] == f"openride-{AID}"
+            assert call["athlete"] == "0" and call["external_id"] == f"{names.LEGACY_NAME}-{AID}"
             assert call["name"] == "Zone 2 – 2 Hours on Mt Hotham" and call["file"] == "<TrainingCenterDatabase/>"
             saved = json.loads((env / "activities" / f"{AID}.json").read_text(encoding="utf-8"))["summary"]["uploads"]["intervals"]
             assert saved["id"] == "i777"
@@ -135,7 +136,7 @@ def test_strava_oauth_refresh_upload_and_duplicate(env, monkeypatch):
             assert tok["athlete"] == "Ada L" and up.strava_token()["refresh_token"] == "ref1"
             # an expired token is refreshed first, and the rotated refresh token kept
             t = up.strava_token(); t["expires_at"] = int(time.time()) - 10; up._save_token(t)
-            res = await up.upload_strava(s, b"<x/>", "n", "d", f"openride-{AID}", poll_s=0.01)
+            res = await up.upload_strava(s, b"<x/>", "n", "d", f"{names.LEGACY_NAME}-{AID}", poll_s=0.01)
             assert res == {"id": "987654321", "url": "https://www.strava.com/activities/987654321", "duplicate": False}
             assert [c[1]["grant_type"] for c in svc.calls if c[0] == "token"] == ["authorization_code", "refresh_token"]
             assert up.strava_token()["refresh_token"] == "ref2"

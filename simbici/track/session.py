@@ -1,4 +1,4 @@
-"""A ride on the velodrome: a RideSession (openride/session.py) with a fixed gear, track bike
+"""A ride on the velodrome: a RideSession (simbici/session.py) with a fixed gear, track bike
 physics, an event clock and whatever else is on the track (the derny).
 
 The trainer:
@@ -56,7 +56,7 @@ from . import power_pace
 from .records import better
 from .velodrome import Velodrome, standard
 
-log = logging.getLogger("openride.track")
+log = logging.getLogger("simbici.track")
 
 # track bike defaults: a track position on a track bike, wooden boards, still indoor air
 DEFAULTS = {"cda": 0.22, "crr": 0.0025, "inertia": 0.5, "bike_kg": 7.5}

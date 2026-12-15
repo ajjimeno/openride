@@ -1,4 +1,4 @@
-// The unlockable parts of the look (goals & achievements, openride/motivation.py): extra jersey
+// The unlockable parts of the look (goals & achievements, simbici/motivation.py): extra jersey
 // patterns, helmet designs and frame finishes. rider.js calls these from its own drawing code
 // (drawJersey, drawHelmet, materials), so everything stays procedural: canvas drawing on the
 // textures rider.js already has, and material parameters. No images, nothing new to load.

@@ -34,7 +34,7 @@ from .routing import track_gpx
 MAX_BYTES = 10 * 1024 * 1024
 TIMEOUT_S = 30
 MAX_REDIRECTS = 5
-USER_AGENT = "openride/0.1 (source-available indoor cycling; route import)"
+USER_AGENT = "simbici/0.1 (source-available indoor cycling; route import)"
 STRAVA_API = "https://www.strava.com/api/v3"
 
 
@@ -221,7 +221,7 @@ def points_gpx(name: str, pts: list) -> bytes:
     """A GPX with elevation when every point has one (else none: terrain data fills it)."""
     if pts and all(len(p) > 2 and p[2] is not None for p in pts):
         body = "".join(f'<trkpt lat="{p[0]:.7f}" lon="{p[1]:.7f}"><ele>{p[2]:.1f}</ele></trkpt>' for p in pts)
-        return ('<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="openride" '
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="simbici" '
                 f'xmlns="http://www.topografix.com/GPX/1/1"><trk><name>{escape(name)}</name><trkseg>{body}</trkseg></trk></gpx>').encode()
     return track_gpx([(p[0], p[1]) for p in pts], name).encode()
 

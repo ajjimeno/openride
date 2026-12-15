@@ -2,18 +2,18 @@
 
 Trainer and Bluetooth data are not user input to the operating system, so a long ERG workout
 with no keyboard or mouse would let the screensaver or sleep start mid-ride. The browser holds
-a Screen Wake Lock (web/wake-lock.js); this is the fallback on the computer running openride,
+a Screen Wake Lock (web/wake-lock.js); this is the fallback on the computer running simbici,
 for browsers without that API and so the computer itself doesn't sleep:
 
-- macOS: ``caffeinate -d -i -w <our pid>``. With ``-w`` it exits when openride does, even
+- macOS: ``caffeinate -d -i -w <our pid>``. With ``-w`` it exits when simbici does, even
   after a crash or a kill, so it never outlives us.
 - Windows: ``SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)``.
   Windows drops it when the thread or the process ends.
 - Linux: ``systemd-inhibit --what=idle:sleep`` around ``tail --pid=<our pid> -f /dev/null``,
-  so the inhibitor goes when openride does. Without systemd-inhibit: nothing.
+  so the inhibitor goes when simbici does. Without systemd-inhibit: nothing.
 
 start() and stop() can be called any number of times. A missing tool is logged once and
-otherwise ignored. OPENRIDE_KEEP_AWAKE=off turns it all off (the tests and the browser smoke
+otherwise ignored. SIMBICI_KEEP_AWAKE=off turns it all off (the tests and the browser smoke
 set it, so they never keep a developer's computer awake).
 """
 from __future__ import annotations
@@ -26,9 +26,11 @@ import subprocess
 import sys
 from typing import Callable, Optional
 
+from . import names
+
 log = logging.getLogger(__name__)
 
-ENV = "OPENRIDE_KEEP_AWAKE"
+ENV = names.ENV_PREFIX + "KEEP_AWAKE"      # or under the old prefix (names.env)
 
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
@@ -36,7 +38,7 @@ ES_DISPLAY_REQUIRED = 0x00000002
 
 
 def disabled_by_env() -> bool:
-    return os.environ.get(ENV, "").strip().lower() in ("0", "off", "false", "no")
+    return names.env("KEEP_AWAKE", "").strip().lower() in ("0", "off", "false", "no")
 
 
 def command(platform: Optional[str] = None, pid: Optional[int] = None,
@@ -51,7 +53,7 @@ def command(platform: Optional[str] = None, pid: Optional[int] = None,
         inhibit, tail = which("systemd-inhibit"), which("tail")
         if not (inhibit and tail):
             return None
-        return [inhibit, "--what=idle:sleep", "--who=openride", "--why=A ride is on", "--mode=block",
+        return [inhibit, "--what=idle:sleep", "--who=simbici", "--why=A ride is on", "--mode=block",
                 tail, f"--pid={pid}", "-f", "/dev/null"]
     return None
 

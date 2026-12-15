@@ -1,9 +1,9 @@
-// The Screen Wake Lock during rides (openride/web/wake-lock.js) under node, run by
+// The Screen Wake Lock during rides (simbici/web/wake-lock.js) under node, run by
 // tests/test_keep_awake.py: one lock however often asked, released at the end, asked again when
 // the page is visible again, and quiet without the API (not a secure page) or when refused.
 import assert from 'node:assert/strict';
 
-const { ScreenWakeLock } = await import(new URL('../../openride/web/wake-lock.js', import.meta.url));
+const { ScreenWakeLock } = await import(new URL('../../simbici/web/wake-lock.js', import.meta.url));
 
 function fakes({ refuse = false } = {}) {
   const listeners = {};

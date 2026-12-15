@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import workout_editor as we
-from openride.workout import Workout, WorkoutError, WorkoutStore, parse_zwo
+import simbici.server as server
+from simbici import workout_editor as we
+from simbici.workout import Workout, WorkoutError, WorkoutStore, parse_zwo
 
 ROOT = Path(__file__).parent.parent
-BUILTIN = sorted((ROOT / "openride" / "workouts").glob("*.zwo"))
+BUILTIN = sorted((ROOT / "simbici" / "workouts").glob("*.zwo"))
 
 MODEL = {
     "name": "Editor test", "description": "Made in a test\nsecond line", "author": "me", "tags": ["Threshold"],
@@ -76,11 +76,11 @@ def test_parser_synonyms_and_defaults_survive():
 
 def test_imports_from_older_versions_edit_as_plain_segments(tmp_path):
     store = WorkoutStore(tmp_path)
-    w = store.add((ROOT / "openride/workouts/vo2max-5x3.zwo").read_bytes())
+    w = store.add((ROOT / "simbici/workouts/vo2max-5x3.zwo").read_bytes())
     (tmp_path / f"{w['id']}.zwo").unlink()          # saved before the editor existed
     model = we.model_of(store, w["id"])
     assert parse_zwo(we.to_zwo(model))["segments"] == w["segments"]
-    assert [b["type"] for b in model["blocks"]] == [b["type"] for b in we.from_zwo((ROOT / "openride/workouts/vo2max-5x3.zwo").read_bytes())["blocks"]]
+    assert [b["type"] for b in model["blocks"]] == [b["type"] for b in we.from_zwo((ROOT / "simbici/workouts/vo2max-5x3.zwo").read_bytes())["blocks"]]
 
 
 # --------------------------------------------------------------- validation --
@@ -185,7 +185,7 @@ def test_store_zwo_lookup_rejects_traversal(tmp_path):
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     return tmp_path
 
 
@@ -238,7 +238,7 @@ def test_api_builtins_are_read_only_but_can_be_duplicated(env):
         assert r.status == 403 and "read-only" in (await r.json())["error"]
         assert (await c.delete("/api/workouts/builtin-vo2max-5x3")).status == 404
         r = await c.get("/api/workouts/builtin-vo2max-5x3.zwo")
-        assert r.status == 200 and await r.read() == (ROOT / "openride/workouts/vo2max-5x3.zwo").read_bytes()
+        assert r.status == 200 and await r.read() == (ROOT / "simbici/workouts/vo2max-5x3.zwo").read_bytes()
         m["name"] = "VO2 Max 5x3 (copy)"
         r = await c.post("/api/workouts", json=m)
         copy_ = await r.json()
@@ -296,12 +296,12 @@ def test_api_multipart_upload_still_works_and_is_editable(env):
     async def test(c):
         import aiohttp
         form = aiohttp.FormData()
-        form.add_field("file", (ROOT / "openride/workouts/over-unders.zwo").read_bytes(), filename="ou.zwo")
+        form.add_field("file", (ROOT / "simbici/workouts/over-unders.zwo").read_bytes(), filename="ou.zwo")
         r = await c.post("/api/workouts", data=form)
         wid = (await r.json())["added"][0]["id"]
         m = await (await c.get(f"/api/workouts/{wid}/edit")).json()
         assert m["builtin"] is False and m["source"] == "upload:ou.zwo"
-        assert m["blocks"] == we.from_zwo((ROOT / "openride/workouts/over-unders.zwo").read_bytes())["blocks"]
+        assert m["blocks"] == we.from_zwo((ROOT / "simbici/workouts/over-unders.zwo").read_bytes())["blocks"]
         r = await c.put(f"/api/workouts/{wid}", json=m)
         assert r.status == 200 and (await r.json())["source"] == "editor"
     api(test)
@@ -322,7 +322,7 @@ def test_browser_preview_matches_the_server(tmp_path):
     models = {p.stem: we.from_zwo(p.read_bytes()) for p in BUILTIN}
     script = tmp_path / "check.mjs"
     script.write_text(f"""
-      import {{ segmentsOf, stress, validate, parseDur, fmtDur }} from {json.dumps((ROOT / 'openride/web/workout-editor.js').as_uri())};
+      import {{ segmentsOf, stress, validate, parseDur, fmtDur }} from {json.dumps((ROOT / 'simbici/web/workout-editor.js').as_uri())};
       const models = {json.dumps(models)};
       const out = {{}};
       for (const [k, m] of Object.entries(models)) {{

@@ -19,7 +19,7 @@ from typing import Optional
 # device types and channel periods (1/32768 s) of the profiles we use; RF channel 57 (2457 MHz)
 ANT_FREQ = 57
 PROFILES = {
-    # short name: (device type, channel period, label, the openride roles it can fill)
+    # short name: (device type, channel period, label, the simbici roles it can fill)
     "fec": (17, 8192, "ANT+ trainer (FE-C)", ("trainer",)),
     "pwr": (11, 8182, "ANT+ power meter", ("power", "trainer")),
     "hr": (120, 8070, "ANT+ heart rate", ("hr",)),

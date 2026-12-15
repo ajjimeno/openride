@@ -1,7 +1,7 @@
 # Troubleshooting
 
 Setting up ANT+ on each system, and what to do when a trainer, a sensor, an ANT+ stick or the
-phone companion doesn't connect. Installing openride itself is in the README,
+phone companion doesn't connect. Installing simbici itself is in the README,
 [Install & first ride](../README.md#install--first-ride).
 
 - [Bluetooth](#bluetooth)
@@ -12,19 +12,19 @@ phone companion doesn't connect. Installing openride itself is in the README,
 ## Bluetooth
 
 - **The trainer is *read-only* or the resistance doesn't change.** A trainer can only be
-  controlled by **one app at a time**. If openride shows the trainer as
+  controlled by **one app at a time**. If simbici shows the trainer as
   *read-only* or doesn't change resistance, quit Zwift, TrainerRoad and the Companion app, then
   reconnect.
 - **The trainer isn't found by *Scan*.** Pedal a few strokes to wake the trainer, **close
   Zwift** (and the Zwift Companion app, which can also hold the connection), then scan again.
-  On Windows, **don't pair** the trainer or HR strap in Windows settings: openride connects to
+  On Windows, **don't pair** the trainer or HR strap in Windows settings: simbici connects to
   them directly.
 - **Linux: scanning fails with a permissions error.** Add yourself to the `bluetooth` group
   (`sudo usermod -aG bluetooth $USER`, then log out and in). Make sure the adapter is up:
   `bluetoothctl show` should say `Powered: yes`.
 - **macOS: nothing is found.** The first time it scans, macOS asks to let **Terminal** (or
   iTerm/VS Code) use Bluetooth. Allow it under System Settings → Privacy & Security → Bluetooth.
-- **WSL users:** WSL2 can't see the PC's Bluetooth adapter: run openride with Windows Python
+- **WSL users:** WSL2 can't see the PC's Bluetooth adapter: run simbici with Windows Python
   (see the README, [Windows 10 / 11](../README.md#windows-10--11)).
 - **Dropouts.** A Bluetooth 5 dongle on a USB extension cable near the trainer gives fewer
   dropouts than a built-in adapter on the far side of the room.
@@ -55,10 +55,10 @@ phone companion doesn't connect. Installing openride itself is in the README,
 
 ## ANT+ troubleshooting
 
-- **"ANT+ needs the optional extra"**: install `openride[ant]` (see the README,
-  [ANT+](../README.md#ant)) and restart openride.
+- **"ANT+ needs the optional extra"**: install `simbici[ant]` (see the README,
+  [ANT+](../README.md#ant)) and restart simbici.
 - **"ANT+ needs libusb"**: install libusb for your system (see above).
-- **"no ANT+ USB stick found"**: plug it in (openride keeps looking every few seconds); on Windows
+- **"no ANT+ USB stick found"**: plug it in (simbici keeps looking every few seconds); on Windows
   check the WinUSB driver with Zadig.
 - **"permission denied"** (Linux): add the udev rule above, then unplug and replug the stick.
 - **"in use by another program"**: close Garmin Express, Zwift, TrainerRoad, GoldenCheetah...
@@ -67,7 +67,7 @@ phone companion doesn't connect. Installing openride itself is in the README,
   USB 3 ports also disturb the 2.4 GHz radio), or another app on another computer holds the trainer.
 - **"all 8 ANT+ channels are in use"**: forget a device you don't use.
 - **Two power meters or HR straps in the room:** a scan's wildcard search finds **one device of
-  each kind** (the first it hears). Wake only yours, or pair by number (`openride pair power
+  each kind** (the first it hears). Wake only yours, or pair by number (`simbici pair power
   ant:pwr:NUMBER`; the number is on the device's packaging, or in its app).
 
 What has been tested: the page decoding / encoding and the channel management, reconnects and
@@ -78,11 +78,11 @@ ANT+ is still to be done, so please report how your stick and devices behave.
 
 - The phone must be on the **same Wi-Fi** as the computer, not a guest network (those often
   keep devices apart), and not on mobile data. A VPN on either side can also get in the way.
-- **macOS** asks once whether Python / openride may "accept incoming network connections":
+- **macOS** asks once whether Python / simbici may "accept incoming network connections":
   choose *Allow* (System Settings → Network → Firewall → Options if you missed it).
   **Windows** shows a Defender Firewall prompt: allow *Private networks*; if your Wi-Fi is set
   to *Public*, switch it to *Private* or allow the app for public networks.
 - "Could not listen on port 8769": another program uses it; set `"port"` in
-  `~/.openride/companion.json` to another number and turn the companion off and on.
+  `~/.simbici/companion.json` to another number and turn the companion off and on.
 - If the address shown starts with an unexpected number (several network adapters), open the
   phone page with the computer's Wi-Fi address instead: `http://<address>:8769/companion/`.

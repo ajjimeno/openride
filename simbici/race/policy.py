@@ -4,7 +4,7 @@ The rules (docs/racing.md, "Access, limits and abuse") are decided here and appl
 hub (hub.RaceHub):
 
 - ``Policy``: the numbers (who organises, how many bots, private-ride limits, ...), with
-  defaults, loaded from an optional JSON file (``openride race-server --config``).
+  defaults, loaded from an optional JSON file (``simbici race-server --config``).
 - ``TextRules``: names and event titles: length, characters, no links, a banned-word list
   matched on whole words (case, accents and look-alike digits ignored: "Scunthorpe" passes).
 - ``PRESETS``: the only messages riders can send during a race (no free text).
@@ -51,7 +51,7 @@ class Policy:
     private_upcoming_per_rider: int = 3
     private_per_day_per_address: int = 10
     enforce_categories: bool = True     # own category or a harder one, whatever the creator says
-    banned_words_file: str = ""         # "" = the list shipped with openride
+    banned_words_file: str = ""         # "" = the list shipped with simbici
     say_every_s: float = 5.0            # preset messages: one per rider this often
     noshow_limit: int = 3               # sign-ups not started ...
     noshow_window_days: int = 30        # ... in this many days ...
@@ -186,7 +186,7 @@ class TextRules:
 
 
 # --------------------------------------------------------------------- presets --
-# The only things riders can say during a race: ids on the wire, text shown by openride.
+# The only things riders can say during a race: ids on the wire, text shown by simbici.
 PRESETS = {
     "ride_on": "Ride on 👍",
     "nice_pull": "Nice pull!",

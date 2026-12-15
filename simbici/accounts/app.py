@@ -1,6 +1,6 @@
 """The accounts web service: sign-up, email confirmation, logging in and passwords.
 
-Run it with ``openride accounts``. On a server it sits behind an HTTPS proxy, like the
+Run it with ``simbici accounts``. On a server it sits behind an HTTPS proxy, like the
 relay. Settings come from the environment (see ``Config.from_env``), so no secret has to
 be written into a file in the repository.
 
@@ -29,17 +29,17 @@ What it takes care of:
   its owner can read, and a login from a browser the account hasn't seen is reported by email.
 - Signing in through Google or Microsoft never attaches itself to an existing account by
   matching email addresses: only the account's owner, logged in, connects a provider.
-- openride on the rider's own computer can act for them (``/connect/openride``): the rider
-  approves it on a page here, the browser carries a one-time code back to openride on a
-  loopback address only, and openride exchanges it for an app token (a bearer secret kept
+- simbici on the rider's own computer can act for them (``/connect/simbici``): the rider
+  approves it on a page here, the browser carries a one-time code back to simbici on a
+  loopback address only, and simbici exchanges it for an app token (a bearer secret kept
   here as a hash, for at most 180 days). ``/api/me`` tells the app who it acts for (never
   the email address) and ``/api/introspect`` lets a race server holding the shared
   introspection key check a token without it counting as a use. Logging out everywhere
   leaves apps connected; changing or resetting the password disconnects them.
 - A race server's admins sign in there through the same approval, to a callback listed in
-  ``OPENRIDE_ACCOUNTS_SERVER_CALLBACKS``; such a code is exchanged for the account's id only
+  ``SIMBICI_ACCOUNTS_SERVER_CALLBACKS``; such a code is exchanged for the account's id only
   (no app token), and only an account with two-step login and a recent login gets one.
-- Administrators need two-step login. The owners are named in ``OPENRIDE_ACCOUNTS_ADMINS``
+- Administrators need two-step login. The owners are named in ``SIMBICI_ACCOUNTS_ADMINS``
   (account ids or emails) and can't be demoted from the pages; they give other accounts the
   administrator role there (kept in the database) and take it back. At ``/admin`` an
   administrator lists accounts (filters: unconfirmed, disabled, administrators, two-step on
@@ -53,8 +53,8 @@ What it takes care of:
   the account's log (the rider sees "An administrator ...") and to the admin's; the emails
   these changes send are limited per administrator and per address.
 - The mail server can be set at ``/admin/mail`` without a restart, by an owner. Field by
-  field, what was saved there wins over the environment (``OPENRIDE_SMTP_*``,
-  ``OPENRIDE_MAIL_FROM``), which wins over the local-test default (127.0.0.1:1025, which
+  field, what was saved there wins over the environment (``SIMBICI_SMTP_*``,
+  ``SIMBICI_MAIL_FROM``), which wins over the local-test default (127.0.0.1:1025, which
   ``/admin`` warns about). The SMTP password is sealed with the same key as authenticator
   secrets and never shown again. A test email goes to the administrator's own address.
 """
@@ -78,21 +78,21 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 from aiohttp import web
 
-from .. import config as core_config
+from .. import config as core_config, names
 from ..i18n import language_middleware, tr
 from . import activities, history, pages, profile, passwords, providers as provider_mod, totp
 from .providers import ProviderError
 from .db import APP_TOKEN_TTL_S, SESSION_TTL_S, Store
 from .mail import MailError, SmtpMailer
 
-log = logging.getLogger("openride.accounts")
+log = logging.getLogger("simbici.accounts")
 
 STATIC = Path(__file__).parent / "static"
-CSRF_COOKIE = "openride_csrf"                # "__Host-openride_csrf" over https
-SESSION_COOKIE = "openride_session"      # "__Host-openride_session" over https
-MFA_COOKIE = "openride_step2"            # between the password and the second step
-DEVICE_COOKIE = "openride_device"        # tells a browser the account has seen from a new one
-OAUTH_COOKIE = "openride_signin"         # ties the trip to Google or Microsoft to this browser
+CSRF_COOKIE = "simbici_csrf"                # "__Host-simbici_csrf" over https
+SESSION_COOKIE = "simbici_session"      # "__Host-simbici_session" over https
+MFA_COOKIE = "simbici_step2"            # between the password and the second step
+DEVICE_COOKIE = "simbici_device"        # tells a browser the account has seen from a new one
+OAUTH_COOKIE = "simbici_signin"         # ties the trip to Google or Microsoft to this browser
 DEVICE_TTL_S = 365 * 86400
 TERMS_VERSION = "draft-1"
 SIGNUPS_PER_IP = (10, 3600.0)        # attempts from one network address an hour
@@ -107,9 +107,9 @@ API_PER_IP = (120, 60.0)                 # /api/me calls from one network addres
 API_FAILS_PER_IP = (20, 900.0)           # unknown app tokens from one network address in 15 minutes
 INTROSPECT_PER_IP = (600, 60.0)          # token checks from one race server a minute (in memory)
 INTROSPECT_KEY_FAILS = (10, 900.0)       # wrong introspection keys from one network address in 15 minutes
-INTROSPECT_HEADER = "X-Openride-Introspect-Key"
-NEXT_COOKIE = "openride_next"            # where to go back to after logging in (only /connect/openride)
-APP_CALLBACK_PATH = "/api/account/callback"   # the path openride listens on for the way back
+INTROSPECT_HEADER = "X-Simbici-Introspect-Key"
+NEXT_COOKIE = "simbici_next"            # where to go back to after logging in (only /connect/simbici)
+APP_CALLBACK_PATH = "/api/account/callback"   # the path simbici listens on for the way back
 _LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 _STATE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 _BEARER = re.compile(r"^Bearer ([A-Za-z0-9_-]{20,128})$")
@@ -145,7 +145,7 @@ class Config:
     smtp_user: str = ""
     smtp_password: str = field(default="", repr=False)
     smtp_tls: str = "auto"
-    mail_from: str = "openride <no-reply@openride.test>"
+    mail_from: str = "simbici <no-reply@simbici.test>"
     google_client_id: str = ""
     google_client_secret: str = field(default="", repr=False)
     microsoft_client_id: str = ""
@@ -156,42 +156,42 @@ class Config:
     mail_env: set = field(default_factory=set)              # the smtp_* / mail_from settings the environment set
 
     # the mail server's settings: (name on the admin page, Config field, environment variable)
-    MAIL_FIELDS = (("host", "smtp_host", "OPENRIDE_SMTP_HOST"), ("port", "smtp_port", "OPENRIDE_SMTP_PORT"),
-                   ("tls", "smtp_tls", "OPENRIDE_SMTP_TLS"), ("user", "smtp_user", "OPENRIDE_SMTP_USER"),
-                   ("password", "smtp_password", "OPENRIDE_SMTP_PASSWORD"), ("sender", "mail_from", "OPENRIDE_MAIL_FROM"))
+    MAIL_FIELDS = (("host", "smtp_host", "SIMBICI_SMTP_HOST"), ("port", "smtp_port", "SIMBICI_SMTP_PORT"),
+                   ("tls", "smtp_tls", "SIMBICI_SMTP_TLS"), ("user", "smtp_user", "SIMBICI_SMTP_USER"),
+                   ("password", "smtp_password", "SIMBICI_SMTP_PASSWORD"), ("sender", "mail_from", "SIMBICI_MAIL_FROM"))
 
     @classmethod
     def from_env(cls, env=os.environ, **over) -> "Config":
-        """``OPENRIDE_ACCOUNTS_URL``, ``OPENRIDE_ACCOUNTS_DB``, ``OPENRIDE_ACCOUNTS_BREACH_CHECK`` (0 turns
-        it off), ``OPENRIDE_SMTP_HOST`` / ``_PORT`` / ``_USER`` / ``_PASSWORD`` / ``_TLS`` and
-        ``OPENRIDE_MAIL_FROM`` (the mail settings an administrator saves at ``/admin/mail`` win
+        """``SIMBICI_ACCOUNTS_URL``, ``SIMBICI_ACCOUNTS_DB``, ``SIMBICI_ACCOUNTS_BREACH_CHECK`` (0 turns
+        it off), ``SIMBICI_SMTP_HOST`` / ``_PORT`` / ``_USER`` / ``_PASSWORD`` / ``_TLS`` and
+        ``SIMBICI_MAIL_FROM`` (the mail settings an administrator saves at ``/admin/mail`` win
         over these, field by field: see ``Accounts.mail_settings``); and, to offer signing in with Google or Microsoft,
-        ``OPENRIDE_GOOGLE_CLIENT_ID`` / ``_SECRET`` and ``OPENRIDE_MICROSOFT_CLIENT_ID`` / ``_SECRET``.
+        ``SIMBICI_GOOGLE_CLIENT_ID`` / ``_SECRET`` and ``SIMBICI_MICROSOFT_CLIENT_ID`` / ``_SECRET``.
         The defaults suit a test on one computer with a local inbox."""
         c = cls(**over)
-        c.base_url = env.get("OPENRIDE_ACCOUNTS_URL", c.base_url)
-        c.totp_key = env.get("OPENRIDE_TOTP_KEY", c.totp_key)
-        c.db_path = env.get("OPENRIDE_ACCOUNTS_DB", c.db_path)
-        c.breach_check = env.get("OPENRIDE_ACCOUNTS_BREACH_CHECK", "1").strip().lower() not in ("0", "no", "off", "false")
-        c.smtp_host = env.get("OPENRIDE_SMTP_HOST", c.smtp_host)
+        c.base_url = names.env("ACCOUNTS_URL", c.base_url, env)
+        c.totp_key = names.env("TOTP_KEY", c.totp_key, env)
+        c.db_path = names.env("ACCOUNTS_DB", c.db_path, env)
+        c.breach_check = names.env("ACCOUNTS_BREACH_CHECK", "1", env).strip().lower() not in ("0", "no", "off", "false")
+        c.smtp_host = names.env("SMTP_HOST", c.smtp_host, env)
         try:
-            c.smtp_port = int(env.get("OPENRIDE_SMTP_PORT", c.smtp_port))
+            c.smtp_port = int(names.env("SMTP_PORT", c.smtp_port, env))
         except ValueError:
-            raise ConfigError("OPENRIDE_SMTP_PORT must be a number") from None
-        c.smtp_user = env.get("OPENRIDE_SMTP_USER", c.smtp_user)
-        c.smtp_password = env.get("OPENRIDE_SMTP_PASSWORD", c.smtp_password)
-        c.smtp_tls = env.get("OPENRIDE_SMTP_TLS", c.smtp_tls)
-        c.mail_from = env.get("OPENRIDE_MAIL_FROM", c.mail_from)
-        c.mail_env = {f for _, f, var in cls.MAIL_FIELDS if var in env}
-        c.google_client_id = env.get("OPENRIDE_GOOGLE_CLIENT_ID", c.google_client_id).strip()
-        c.google_client_secret = env.get("OPENRIDE_GOOGLE_CLIENT_SECRET", c.google_client_secret).strip()
-        c.microsoft_client_id = env.get("OPENRIDE_MICROSOFT_CLIENT_ID", c.microsoft_client_id).strip()
-        c.microsoft_client_secret = env.get("OPENRIDE_MICROSOFT_CLIENT_SECRET", c.microsoft_client_secret).strip()
-        c.introspect_key = env.get("OPENRIDE_ACCOUNTS_INTROSPECT_KEY", c.introspect_key).strip()
-        if "OPENRIDE_ACCOUNTS_ADMINS" in env:
-            c.admins = [x for x in re.split(r"[\s,]+", env["OPENRIDE_ACCOUNTS_ADMINS"]) if x]
-        if "OPENRIDE_ACCOUNTS_SERVER_CALLBACKS" in env:
-            c.server_callbacks = [x for x in re.split(r"[\s,]+", env["OPENRIDE_ACCOUNTS_SERVER_CALLBACKS"]) if x]
+            raise ConfigError("SIMBICI_SMTP_PORT must be a number") from None
+        c.smtp_user = names.env("SMTP_USER", c.smtp_user, env)
+        c.smtp_password = names.env("SMTP_PASSWORD", c.smtp_password, env)
+        c.smtp_tls = names.env("SMTP_TLS", c.smtp_tls, env)
+        c.mail_from = names.env("MAIL_FROM", c.mail_from, env)
+        c.mail_env = {f for _, f, var in cls.MAIL_FIELDS if names.env_set(var[len(names.ENV_PREFIX):], env)}
+        c.google_client_id = names.env("GOOGLE_CLIENT_ID", c.google_client_id, env).strip()
+        c.google_client_secret = names.env("GOOGLE_CLIENT_SECRET", c.google_client_secret, env).strip()
+        c.microsoft_client_id = names.env("MICROSOFT_CLIENT_ID", c.microsoft_client_id, env).strip()
+        c.microsoft_client_secret = names.env("MICROSOFT_CLIENT_SECRET", c.microsoft_client_secret, env).strip()
+        c.introspect_key = names.env("ACCOUNTS_INTROSPECT_KEY", c.introspect_key, env).strip()
+        if names.env_set("ACCOUNTS_ADMINS", env):
+            c.admins = [x for x in re.split(r"[\s,]+", names.env("ACCOUNTS_ADMINS", "", env)) if x]
+        if names.env_set("ACCOUNTS_SERVER_CALLBACKS", env):
+            c.server_callbacks = [x for x in re.split(r"[\s,]+", names.env("ACCOUNTS_SERVER_CALLBACKS", "", env)) if x]
         return c
 
     def check(self, public: bool = False) -> None:
@@ -200,9 +200,9 @@ class Config:
         self.base_url = self.base_url.rstrip("/")
         u = urlsplit(self.base_url)
         if u.scheme not in ("http", "https") or not u.netloc or u.path or u.query:
-            raise ConfigError("OPENRIDE_ACCOUNTS_URL must look like https://accounts.example.org")
+            raise ConfigError("SIMBICI_ACCOUNTS_URL must look like https://accounts.example.org")
         if (public or self.behind_proxy) and u.scheme != "https":
-            raise ConfigError("set OPENRIDE_ACCOUNTS_URL to the service's public https:// address: "
+            raise ConfigError("set SIMBICI_ACCOUNTS_URL to the service's public https:// address: "
                               "it goes into the links sent by email, and passwords must not travel over plain http")
         admins = []
         for a in self.admins:
@@ -212,7 +212,7 @@ class Config:
             elif clean_email(a):
                 admins.append(clean_email(a))
             else:
-                raise ConfigError(f"OPENRIDE_ACCOUNTS_ADMINS: an account id (acct-12) or an email address, not {a!r}")
+                raise ConfigError(f"SIMBICI_ACCOUNTS_ADMINS: an account id (acct-12) or an email address, not {a!r}")
         self.admins = admins
         for cb in self.server_callbacks:
             try:
@@ -222,7 +222,7 @@ class Config:
                 v, local = None, False
             if (v is None or v.scheme not in ("https",) + (("http",) if local else ()) or not v.netloc
                     or "@" in v.netloc or v.query or v.fragment or not v.path.startswith("/")):
-                raise ConfigError(f"OPENRIDE_ACCOUNTS_SERVER_CALLBACKS: an https:// address like "
+                raise ConfigError(f"SIMBICI_ACCOUNTS_SERVER_CALLBACKS: an https:// address like "
                                   f"https://race.example.org/admin/callback, not {cb!r}")
 
     @property
@@ -312,7 +312,7 @@ def clean_email(raw: str) -> Optional[str]:
 
 
 def app_redirect(raw: str) -> Optional[str]:
-    """The address openride asked to come back to, if it is one we send codes to: plain http
+    """The address simbici asked to come back to, if it is one we send codes to: plain http
     on this computer's loopback (127.0.0.1, localhost or [::1]), any port, exactly
     APP_CALLBACK_PATH, nothing else. Anything else could carry the code off the machine."""
     if not isinstance(raw, str) or len(raw) > 200 or not raw.isascii():
@@ -411,7 +411,7 @@ class Accounts:
             self.store.protect_totp(self.vault)
         except (OSError, ValueError, InvalidTag):
             self.store.close()
-            raise ConfigError("Cannot open authenticator secrets. Check OPENRIDE_TOTP_KEY or the database key file.") from None
+            raise ConfigError("Cannot open authenticator secrets. Check SIMBICI_TOTP_KEY or the database key file.") from None
         self.mail_fixed = mailer is not None     # a mailer handed in (tests, the simulated host) is kept
         self.mailer = mailer
         if not self.mail_fixed:
@@ -429,7 +429,7 @@ class Accounts:
 
     # ---------------------------------------------------------------- mail --
     # Precedence, field by field: what an administrator saved at /admin/mail, else the
-    # environment (OPENRIDE_SMTP_*, OPENRIDE_MAIL_FROM), else the local-test default.
+    # environment (SIMBICI_SMTP_*, SIMBICI_MAIL_FROM), else the local-test default.
     def mail_settings(self) -> dict[str, tuple]:
         """Each mail setting as ``(value, source)``; source is "saved", "env" or "default".
         The password comes out of the vault here and must never reach a page."""
@@ -537,7 +537,7 @@ class Accounts:
 
     @staticmethod
     def _session_csrf(session: str) -> str:
-        return hashlib.sha256(b"openride-form:" + session.encode()).hexdigest()
+        return hashlib.sha256((names.LEGACY_NAME + "-form:" + session).encode()).hexdigest()   # salt kept from before the rename
 
     def _csrf(self, request) -> tuple[str, str]:
         """The form token for this browser, and the same value again if a cookie has to be set.
@@ -545,7 +545,7 @@ class Accounts:
         that it is a random value that must come back both in the form and in a cookie."""
         if request.get(SESSION):
             return self._session_csrf(request[SESSION]), ""
-        have = request.cookies.get(self._csrf_cookie, "")
+        have = names.first(request.cookies, self._csrf_cookie, "")
         if _CSRF.match(have):
             return have, ""
         new = secrets.token_urlsafe(24)
@@ -555,7 +555,7 @@ class Accounts:
         sent = str(form.get("csrf", ""))
         if request.get(SESSION):
             return _same(self._session_csrf(request[SESSION]), sent)
-        cookie = request.cookies.get(self._csrf_cookie, "")
+        cookie = names.first(request.cookies, self._csrf_cookie, "")
         return bool(_CSRF.match(cookie)) and _same(cookie, sent)
 
     @property
@@ -573,7 +573,8 @@ class Accounts:
                         secure=self.cfg.secure, path="/")
 
     def _log_out(self, resp) -> None:
-        resp.set_cookie(self._session_cookie, "", max_age=0, httponly=True, samesite="Lax", secure=self.cfg.secure, path="/")
+        for name in names.both(self._session_cookie):     # and the one set before the rename
+            resp.set_cookie(name, "", max_age=0, httponly=True, samesite="Lax", secure=self.cfg.secure, path="/")
 
     def _cookie(self, resp, name: str, value: str, max_age: int) -> None:
         """A cookie only this service's pages get back (never scripts): Lax, so it also comes
@@ -672,7 +673,7 @@ class Accounts:
     async def _complete_login(self, request, user, how: str) -> None:
         self._refuse_disabled(request, user)
         ip, agent = self._where(request)
-        device = request.cookies.get(DEVICE_COOKIE, "")
+        device = names.first(request.cookies, DEVICE_COOKIE, "")
         if not _CSRF.match(device):
             device = secrets.token_urlsafe(24)
         new, first = await asyncio.to_thread(self.store.seen_device, user["id"], device)
@@ -709,9 +710,9 @@ class Accounts:
         return created is not None and self.store.now() - created < ADMIN_FRESH_S
 
     def _next(self, request) -> Optional[str]:
-        """The page to go back to after logging in: only ever a valid /connect/openride, or an
+        """The page to go back to after logging in: only ever a valid /connect/simbici, or an
         admin page."""
-        return self._clean_next(request.cookies.get(NEXT_COOKIE, ""))
+        return self._clean_next(names.first(request.cookies, NEXT_COOKIE, ""))
 
     def _clean_next(self, raw: str) -> Optional[str]:
         if not raw or len(raw) > 600:
@@ -721,11 +722,11 @@ class Accounts:
             return None
         if _ADMIN_NEXT.match(u.path) and not u.query:
             return u.path
-        if u.path != "/connect/openride":
+        if u.path not in names.both("/connect/simbici"):
             return None
         q = dict(parse_qsl(u.query))
         ok = self._connect_params(q.get("redirect_uri", ""), q.get("state", ""))
-        return "/connect/openride?" + urlencode({"redirect_uri": ok[0], "state": ok[1]}) if ok else None
+        return "/connect/simbici?" + urlencode({"redirect_uri": ok[0], "state": ok[1]}) if ok else None
 
     def _expired_form(self, request, text: str = "") -> web.Response:
         return self._page(request, pages.message(tr("accounts.msg.expired_title"), text or tr("accounts.msg.expired_text")), 403)
@@ -831,7 +832,7 @@ class Accounts:
         raise self._signup_sent(token)
 
     def _verification_cookie(self, part):
-        return ("__Host-" if self.cfg.secure else "") + "openride_verify_" + hashlib.sha256(part.encode()).hexdigest()[:32]
+        return ("__Host-" if self.cfg.secure else "") + "simbici_verify_" + hashlib.sha256(part.encode()).hexdigest()[:32]
 
     def _signup_sent(self, token=None):
         # Split the random token between email and browser. Send an indistinguishable
@@ -844,7 +845,7 @@ class Accounts:
     def _verification_token(self, request, part):
         if not re.fullmatch(r"[A-Za-z0-9_-]{22}", part):
             return ""
-        rest = request.cookies.get(self._verification_cookie(part), "")
+        rest = names.first(request.cookies, self._verification_cookie(part), "")
         return part + rest if re.fullmatch(r"[A-Za-z0-9_-]{21}", rest) else ""
 
     async def signup_sent(self, request):
@@ -919,7 +920,7 @@ class Accounts:
         await self._continue_login(request, user, "password")
 
     async def code_form(self, request):
-        token = request.cookies.get(MFA_COOKIE, "")
+        token = names.first(request.cookies, MFA_COOKIE, "")
         if not token or not await asyncio.to_thread(self.store.token_user, token, "mfa"):
             raise web.HTTPSeeOther("/login")
         csrf, new = self._csrf(request)
@@ -929,7 +930,7 @@ class Accounts:
         form = await request.post()
         if not self._csrf_ok(request, form):
             return self._expired_form(request)
-        token = request.cookies.get(MFA_COOKIE, "")
+        token = names.first(request.cookies, MFA_COOKIE, "")
         user = await asyncio.to_thread(self.store.token_user, token, "mfa") if token else None
         if not user or not user["totp_enabled_at"]:
             raise web.HTTPSeeOther("/login")             # the five minutes are up: the password again
@@ -943,7 +944,7 @@ class Accounts:
             left = await asyncio.to_thread(self.store.recovery_codes_left, user["id"])
             await self._event(request, user["id"], "recovery_used", f"{left} left")
             self._later(self._send(user["email"], *pages.recovery_code_used(user["display_name"], left, self.cfg.base_url)))
-        how = request.cookies.get(MFA_COOKIE + "_how", "password")
+        how = names.first(request.cookies, MFA_COOKIE + "_how", "password")
         await self._complete_login(request, user, (how if how in ("password", *self.providers) else "password") + " + code")
 
     async def logout(self, request):
@@ -1020,7 +1021,7 @@ class Accounts:
             if data is None:
                 raise web.HTTPSeeOther("/login")
             await self._event(request, user["id"], "export")
-            return await asyncio.to_thread(web.json_response, data, headers={"Content-Disposition": 'attachment; filename="openride-account.json"'})
+            return await asyncio.to_thread(web.json_response, data, headers={"Content-Disposition": 'attachment; filename="simbici-account.json"'})
         if action == "delete":
             if not await asyncio.to_thread(self.store.delete_account, session):
                 raise web.HTTPSeeOther("/login")
@@ -1272,7 +1273,7 @@ class Accounts:
             resp.del_cookie(OAUTH_COOKIE, path="/")
             return resp
 
-        state, cookie = request.query.get("state", ""), request.cookies.get(OAUTH_COOKIE, "")
+        state, cookie = request.query.get("state", ""), names.first(request.cookies, OAUTH_COOKIE, "")
         # the trip must have started in this browser, be the one we remember, and be used once
         trip = None
         if state and 20 <= len(state) <= 128 and _same(state, cookie):
@@ -1434,9 +1435,9 @@ class Accounts:
         self._log_out(resp)                           # this browser's login ended with all the others
         return resp
 
-    # ------------------------------------------------------ apps (openride) --
+    # ------------------------------------------------------ apps (simbici) --
     def _connect_csp(self, resp: web.Response, server: str = "") -> web.Response:
-        # the approval form's answer redirects to openride on this computer (or to the race
+        # the approval form's answer redirects to simbici on this computer (or to the race
         # server named): browsers check that redirect against form-action, so this page alone
         # also allows it
         target = server or "http://127.0.0.1:* http://localhost:* http://[::1]:*"
@@ -1457,17 +1458,17 @@ class Accounts:
         return None
 
     async def connect_form(self, request):
-        """openride on the rider's computer asks to act for them: show what it gets, and ask."""
+        """simbici on the rider's computer asks to act for them: show what it gets, and ask."""
         ok = self._connect_params(request.query.get("redirect_uri", ""), request.query.get("state", ""))
         if not ok:
             return self._page(request, pages.message(tr("accounts.msg.link_wrong"), tr("accounts.msg.start_again")), 400)
         if not request[USER]:
             resp = web.HTTPSeeOther("/login")
-            self._cookie(resp, NEXT_COOKIE, "/connect/openride?" + urlencode({"redirect_uri": ok[0], "state": ok[1]}), 600)
+            self._cookie(resp, NEXT_COOKIE, "/connect/simbici?" + urlencode({"redirect_uri": ok[0], "state": ok[1]}), 600)
             raise resp
         user = self._member(request)
         if self._server_callback(ok[0]):
-            again = "/connect/openride?" + urlencode({"redirect_uri": ok[0], "state": ok[1]})
+            again = "/connect/simbici?" + urlencode({"redirect_uri": ok[0], "state": ok[1]})
             refused = self._server_ready(request, user, again)
             if refused is not None:
                 return refused
@@ -1490,13 +1491,13 @@ class Accounts:
             raise web.HTTPSeeOther(redirect + "?" + urlencode({"error": "access_denied", "state": state}))
         server = self._server_callback(redirect)
         if server:
-            refused = self._server_ready(request, user, "/connect/openride?" + urlencode({"redirect_uri": redirect,
+            refused = self._server_ready(request, user, "/connect/simbici?" + urlencode({"redirect_uri": redirect,
                                                                                           "state": state}))
             if refused is not None:
                 return refused
             label = urlsplit(redirect).netloc
         else:
-            label = f"openride ({pages.browser(request.headers.get('User-Agent', ''))})"
+            label = f"simbici ({pages.browser(request.headers.get('User-Agent', ''))})"
         code = await asyncio.to_thread(self.store.create_app_code, user["id"], redirect, label,
                                        not server and form.get("profile_sync") == "yes",
                                        not server and form.get("activities") == "yes", form.get("gps") == "yes")
@@ -1516,7 +1517,7 @@ class Accounts:
         return d if isinstance(d, dict) else {}
 
     async def api_token(self, request):
-        """openride trades the one-time code for its app token (no cookies: server to server)."""
+        """simbici trades the one-time code for its app token (no cookies: server to server)."""
         if not await self._allow("app-token-ip:" + self._ip(request), *APP_TOKENS_PER_IP):
             return self._json_error(429, "too many attempts: wait and try again")
         d = await self._json_body(request)
@@ -1533,7 +1534,7 @@ class Accounts:
                                       "two_step": bool(user["totp_enabled_at"])})
         sync_token = secrets.token_urlsafe(32) if row["sync_allowed"] else None
         activity_token = secrets.token_urlsafe(32) if row["activities_allowed"] else None
-        token = await asyncio.to_thread(self.store.create_app_token, user["id"], "openride", row["label"],
+        token = await asyncio.to_thread(self.store.create_app_token, user["id"], "simbici", row["label"],
                                         sync_token, activity_token, row["gps_allowed"])
         data = {"token": token, "id": app_id(user), "name": user["display_name"],
                 "expires_at": int(self.store.now()) + APP_TOKEN_TTL_S}
@@ -1617,7 +1618,7 @@ class Accounts:
             except (ValueError, OSError, OverflowError):
                 raise web.HTTPUnprocessableEntity()
             return web.Response(text=text, content_type="application/vnd.garmin.tcx+xml",
-                                headers={"Content-Disposition": f'attachment; filename="openride-{doc["id"]}.tcx"'})
+                                headers={"Content-Disposition": f'attachment; filename="simbici-{doc["id"]}.tcx"'})
         page = await asyncio.to_thread(history.detail, doc, user["units"] == "imperial", self._csrf(request)[0])
         return self._page(request, page)
 
@@ -1687,7 +1688,7 @@ class Accounts:
         ip = self._ip(request)
         if await asyncio.to_thread(self.limiter.blocked, "introspect-fail:" + ip, *INTROSPECT_KEY_FAILS):
             return self._json_error(429, "too many wrong keys: wait 15 minutes")
-        if not _same(request.headers.get(INTROSPECT_HEADER, ""), key):
+        if not _same(names.first(request.headers, INTROSPECT_HEADER, ""), key):
             await asyncio.to_thread(self.limiter.hit, "introspect-fail:" + ip)
             return self._json_error(403, "wrong introspection key")
         if not self.api_limiter.allow("introspect:" + ip, *INTROSPECT_PER_IP):
@@ -1713,7 +1714,7 @@ class Accounts:
 
     # --------------------------------------------------------------- admin --
     def _is_owner(self, user) -> bool:
-        """Named in OPENRIDE_ACCOUNTS_ADMINS: an administrator the admin pages can't demote."""
+        """Named in SIMBICI_ACCOUNTS_ADMINS: an administrator the admin pages can't demote."""
         return bool(user) and (app_id(user) in self.cfg.admins or user["email"] in self.cfg.admins)
 
     def _is_admin(self, user) -> bool:
@@ -1724,7 +1725,7 @@ class Accounts:
         return "owner" if self._is_owner(user) else ("admin" if user["admin_granted_at"] else "")
 
     def _admin(self, request, change: bool = False):
-        """The administrator making this request: logged in, an owner (OPENRIDE_ACCOUNTS_ADMINS)
+        """The administrator making this request: logged in, an owner (SIMBICI_ACCOUNTS_ADMINS)
         or given the role, with two-step login on, and (for a change) a login from the last 15
         minutes. Anyone else gets a redirect or a 403 page."""
         user = request[USER]
@@ -2138,7 +2139,7 @@ class Accounts:
     async def _harden(self, request, handler):
         request[USER] = request[SESSION] = None
         self._check_proxy(request)
-        session = request.cookies.get(self._session_cookie, "")
+        session = names.first(request.cookies, self._session_cookie, "")
         if 20 <= len(session) <= 128 and not request.path.startswith("/static/"):
             request[USER] = await asyncio.to_thread(self.store.session_user, session)
             request[SESSION] = session if request[USER] else None
@@ -2152,7 +2153,7 @@ class Accounts:
             else:
                 resp = e
         h = resp.headers
-        if "Content-Security-Policy" not in h:      # a page may widen it (only the openride approval does)
+        if "Content-Security-Policy" not in h:      # a page may widen it (only the simbici approval does)
             h["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; "
                                             "frame-ancestors 'none'; base-uri 'none'")
         h["X-Content-Type-Options"] = "nosniff"
@@ -2217,8 +2218,9 @@ class Accounts:
         r.add_get("/forgot/sent", self.forgot_sent)
         r.add_get("/reset", self.reset_form)
         r.add_post("/reset", self.reset)
-        r.add_get("/connect/openride", self.connect_form)
-        r.add_post("/connect/openride", self.connect)
+        for path in names.both("/connect/simbici"):     # apps from before the rename ask at the old path
+            r.add_get(path, self.connect_form)
+            r.add_post(path, self.connect)
         r.add_post("/account/apps/revoke", self.apps_revoke)
         r.add_post("/api/connect/token", self.api_token)
         r.add_get("/api/me", self.api_me)
@@ -2275,7 +2277,7 @@ def run(host: str = "127.0.0.1", port: int = 8767, behind_proxy: bool = False) -
     local = is_loopback(host)
     cfg.check(public=not local)
     accounts = Accounts(cfg)
-    print(f"openride accounts on {host}:{port}  (riders reach it at {cfg.base_url})")
+    print(f"simbici accounts on {host}:{port}  (riders reach it at {cfg.base_url})")
     if local and not behind_proxy and not is_loopback(urlsplit(cfg.base_url).hostname or ""):
         print("  only this machine can reach it: if an HTTPS proxy here forwards riders to it, start it with "
               "--behind-proxy, or every rider shares the proxy's address for the limits")

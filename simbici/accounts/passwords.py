@@ -19,27 +19,29 @@ import unicodedata
 import urllib.request
 from typing import Optional
 
+from .. import names
 from ..i18n import tr
 
-log = logging.getLogger("openride.accounts")
+log = logging.getLogger("simbici.accounts")
 
 MIN_LENGTH = 15             # NIST SP 800-63B-4, sec. 3.1.1.2: single-factor passwords
 MAX_LENGTH = 128            # long passphrases are fine; this only bounds the hashing work
 PWNED_RANGE = "https://api.pwnedpasswords.com/range/"
-USER_AGENT = "openride-accounts/0.1 (password breach check)"
+USER_AGENT = "simbici-accounts/0.1 (password breach check)"
 
 # What a guesser tries first at this length. The breach check below covers far more;
 # this list still works with that check turned off or unreachable.
 _COMMON = {
     "passwordpassword", "password123456789", "passwordpassword1", "mypasswordispassword", "thisismypassword",
-    "pleaseletmeinnow", "iloveyouforever1", "welcometoopenride", "qwertyqwertyqwerty", "administrator123", "password1234", "password12345", "password123456", "passw0rd1234", "mypassword123",
+    "pleaseletmeinnow", "iloveyouforever1", "qwertyqwertyqwerty", "administrator123", "password1234", "password12345", "password123456", "passw0rd1234", "mypassword123",
     "qwertyuiop12", "qwertyuiop123", "qwertyuiopas", "qwertyuiopasdf", "qwerty123456", "1q2w3e4r5t6y",
     "1qaz2wsx3edc", "zaq12wsxcde3", "qazwsxedcrfv", "asdfghjkl123", "asdfghjklzxc", "iloveyou1234",
     "iloveyouiloveyou", "letmein12345", "letmeinplease", "welcome12345", "welcome123456", "administrator",
     "administrator1", "changeme1234", "changemeplease", "trustno1trustno1", "correcthorsebatterystaple",
     "abcdefghijkl", "abcdefghijklm", "abcdefgh1234", "abcd1234abcd", "abc123abc123", "monkey123456",
     "dragon123456", "football1234", "baseball1234", "superman1234", "sunshine1234", "princess1234",
-    "openrideopenride", "openride1234", "cycling12345", "ilovecycling",
+    "cycling12345", "ilovecycling",
+    *(w for n in names.both(names.NAME) for w in (f"welcometo{n}", n * 2, f"{n}1234")),   # the old name too
 }
 _RUNS = ("01234567890123456789", "98765432109876543210", "abcdefghijklmnopqrstuvwxyz", "zyxwvutsrqponmlkjihgfedcba",
          "qwertyuiopasdfghjklzxcvbnm", "qwertyuiop", "asdfghjkl", "zxcvbnm")
@@ -111,7 +113,7 @@ class Hasher:
         try:
             import argon2
         except ImportError:
-            raise Unavailable('the accounts service needs argon2-cffi: pip install "openride[server]"') from None
+            raise Unavailable('the accounts service needs argon2-cffi: pip install "simbici[server]"') from None
         self._argon2 = argon2
         self._ph = argon2.PasswordHasher(**params)      # the library's defaults follow RFC 9106
 

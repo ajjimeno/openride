@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="openride sample (road geometry: OpenStreetMap contributors via OSRM)" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="simbici sample (road geometry: OpenStreetMap contributors via OSRM)" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata><name>Montebello (from Stevens Canyon)</name></metadata>
   <trk><name>Montebello (from Stevens Canyon)</name><trkseg>
       <trkpt lat="37.295443" lon="-122.084254"/>

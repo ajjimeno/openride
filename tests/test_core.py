@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from openride.ble import protocol as P
-from openride.ble.devices import DeviceManager
-from openride.config import Settings
-from openride.physics import BikeModel
-from openride.route import Route, RouteError, ascent, build_route, gaussian, median_filter, parse_track
-from openride.session import RideSession, normalized_power, to_tcx
-from openride.workout import Workout, WorkoutError, WorkoutStore, parse_zwo
+from simbici.ble import protocol as P
+from simbici.ble.devices import DeviceManager
+from simbici.config import Settings
+from simbici.physics import BikeModel
+from simbici.route import Route, RouteError, ascent, build_route, gaussian, median_filter, parse_track
+from simbici.session import RideSession, normalized_power, to_tcx
+from simbici.workout import Workout, WorkoutError, WorkoutStore, parse_zwo
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 
@@ -226,7 +226,7 @@ def test_session_records_workout_and_writes_tcx(tmp_path):
 
 def test_trainer_grade_difficulty_and_gears_scaled(tmp_path):
     """The old "scaled" virtual shifting, still there as a setting."""
-    from openride.session import VIRTUAL_GEARS
+    from simbici.session import VIRTUAL_GEARS
     s = Settings()
     s.trainer_difficulty = 0.5
     s.virtual_shifting = "scaled"
@@ -260,14 +260,14 @@ def _shifting_session(tmp_path, **kw):
 
 def _gear(sess, q_wanted):
     """Shift to the virtual gear whose factor is closest to q_wanted; returns that factor."""
-    from openride.session import VIRTUAL_GEARS
+    from simbici.session import VIRTUAL_GEARS
     sess.gear = 1 + min(range(len(VIRTUAL_GEARS)), key=lambda i: abs(VIRTUAL_GEARS[i] / sess.physical_ratio - q_wanted))
     return sess.gear_factor
 
 
 def test_equivalent_grade_flat_harder_gear_takes_far_more_watts(tmp_path):
-    from openride.physics import G
-    from openride.session import TRAINER_CRR, WHEEL_M
+    from simbici.physics import G
+    from simbici.session import TRAINER_CRR, WHEEL_M
     sess = _shifting_session(tmp_path)
     assert sess.settings.virtual_shifting == "equivalent_grade"
     m, crr, cda = sess.bike.mass_kg, sess.bike.crr, sess.bike.cda
@@ -288,7 +288,7 @@ def test_equivalent_grade_flat_harder_gear_takes_far_more_watts(tmp_path):
 
 
 def test_equivalent_grade_climbs_difficulty_downhill_and_clamps(tmp_path):
-    from openride.session import WHEEL_M
+    from simbici.session import WHEEL_M
     sess = _shifting_session(tmp_path, trainer_difficulty=0.5)
     v_t = 70 / 60 * sess.physical_ratio * WHEEL_M
     watts = lambda grade: sess.trainer_force(sess.trainer_params(grade, v_t)[0], v_t) * v_t   # noqa: E731
@@ -326,7 +326,7 @@ def test_equivalent_grade_climbs_difficulty_downhill_and_clamps(tmp_path):
 
 
 def test_trainer_speed_from_ftms_else_cadence(tmp_path):
-    from openride.session import WHEEL_M
+    from simbici.session import WHEEL_M
     sess = _shifting_session(tmp_path)
     sess.devices.readings = lambda: {"power": 200, "cadence": 90, "hr": 0, "trainer_speed": 0}
     assert sess.trainer_speed() == pytest.approx(90 / 60 * 2.4 * WHEEL_M)
@@ -427,7 +427,7 @@ def test_tcx_minimal():
 # ----------------------------------------------------------- out and back ---
 
 def test_out_and_back_rides_the_same_road_down():
-    from openride.route import out_and_back
+    from simbici.route import out_and_back
     dem = lambda lats, lons: [300 + i * 0.4 for i in range(len(lats))]   # noqa: E731  steady 4% climb
     d = build_route((SAMPLES / "mt-buffalo.gpx").read_bytes(), elevation_source="dem", dem_sampler=dem)
     d["id"] = "x"
@@ -462,7 +462,7 @@ def test_builtin_library_has_categories_and_tss(tmp_path):
 
 
 def test_tss_estimate():
-    from openride.workout import Segment, estimate_tss
+    from simbici.workout import Segment, estimate_tss
     assert estimate_tss([Segment("steady", 3600, 1.0, 1.0)]) == 100
     assert estimate_tss([Segment("steady", 3600, 0.5, 0.5)]) == 25
     assert estimate_tss([Segment("ramp", 3600, 0.0, 1.0)]) == 33
@@ -480,7 +480,7 @@ def test_older_saved_workouts_get_derived_fields(tmp_path):
 
 
 def test_drafting_saves_air_and_lightens_the_trainer(tmp_path):
-    from openride.group import draft_saving, extrapolate
+    from simbici.group import draft_saving, extrapolate
     assert draft_saving([]) == 0 and draft_saving([20]) == 0 and draft_saving([-3]) == 0
     on_wheel, three, ten = draft_saving([1]), draft_saving([3]), draft_saving([10])
     assert 0.25 < on_wheel < 0.33 and 0.15 < three < 0.25 and ten < 0.05
@@ -525,7 +525,7 @@ def _sim_avg(tr, grade, ratio, speed, steps=120, dt=0.5):
 
 def test_sim_trainer_pedals_the_gear_and_the_road():
     import random
-    from openride.ble.devices import Metrics, SimTrainer
+    from simbici.ble.devices import Metrics, SimTrainer
     random.seed(1)
     tr = SimTrainer(Metrics(), ftp=250)
     v90 = 90 / 60 * 2.4 * 2.1                                  # 90 rpm in a 2.40 gear
@@ -555,7 +555,7 @@ def test_sim_trainer_pedals_the_gear_and_the_road():
 def test_sim_trainer_without_a_ride_spins_as_before():
     import random
     from statistics import mean
-    from openride.ble.devices import Metrics, SimTrainer
+    from simbici.ble.devices import Metrics, SimTrainer
     random.seed(2)
     tr = SimTrainer(Metrics(), ftp=200)
     out = [tr.step(0.5) for _ in range(60)][30:]
@@ -564,7 +564,7 @@ def test_sim_trainer_without_a_ride_spins_as_before():
 
 
 def test_sim_heart_rate_follows_power_with_lag_and_a_ceiling():
-    from openride.ble.devices import Metrics, SimHeartRate
+    from simbici.ble.devices import Metrics, SimHeartRate
     h = SimHeartRate(Metrics(), ftp=200, max_hr=190)
     assert h.target(0) == 60 and h.target(200) == pytest.approx(172, abs=1) and h.target(600) == 190
     h.hr = 100.0

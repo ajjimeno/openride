@@ -1,7 +1,7 @@
 """Signing in with an account the rider already has: Google or Microsoft (OpenID Connect).
 
 The rider is sent to the provider, logs in there, and comes back with a one-time code that
-this service exchanges, server to server, for an ID token saying who they are. openride
+this service exchanges, server to server, for an ID token saying who they are. simbici
 never sees their Google or Microsoft password.
 
 What is checked: the ``state`` that came back is the one this browser was given; the code is
@@ -11,7 +11,7 @@ against the provider's public signing keys before accepting any claims.
 
 A provider's word about an email address is only taken when it says it has verified it.
 Google does. Microsoft's ``email`` claim is not a verified address, so an account created
-through Microsoft still confirms its address through openride's own emailed link.
+through Microsoft still confirms its address through simbici's own emailed link.
 """
 from __future__ import annotations
 

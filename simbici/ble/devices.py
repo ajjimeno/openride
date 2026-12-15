@@ -11,7 +11,7 @@ Roles:
   controls, controls2 - Zwift Ride / Play / Click handlebar buttons (two slots,
             because the Zwift Play's left and right pads are separate devices).
 
-ANT+ devices (openride.ant, through a USB stick) fill the same roles; their addresses
+ANT+ devices (simbici.ant, through a USB stick) fill the same roles; their addresses
 look like ant:fec:12345.
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import Callable, Optional
 
 from . import protocol as P
 
-log = logging.getLogger("openride.ble")
+log = logging.getLogger("simbici.ble")
 
 STALE_S = 3.0
 
@@ -560,7 +560,7 @@ class DeviceManager:
         # the trainer), "power" (same) or "trainer" (the trainer's, even with a power meter)
         self.power_source = "auto"
         self.user = (75.0, 9.0, 2.1)       # rider kg, bike kg, wheel circumference m (ANT+ FE-C)
-        self.ant = None                     # openride.ant.devices.AntStick, made on first use
+        self.ant = None                     # simbici.ant.devices.AntStick, made on first use
         self.ant_node_factory = None        # tests: a fake ANT node
 
     def configure(self, power_source: str = "auto", rider_kg: float = 75.0, bike_kg: float = 9.0,

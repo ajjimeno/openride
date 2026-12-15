@@ -7,8 +7,8 @@ Modules (docs/racing.md is the contract between them):
 - protocol: wire constants and validators for everything sent over the network
 - bots:     computer riders (who they are, how hard they pedal)
 - engine:   the race simulation (pure: positions, drafting, timing, scoring, results)
-- hub:      the race server (central `openride race-server`, or in-process)
-- client:   this openride talking to a race server
+- hub:      the race server (central `simbici race-server`, or in-process)
+- client:   this simbici talking to a race server
 """
 from __future__ import annotations
 

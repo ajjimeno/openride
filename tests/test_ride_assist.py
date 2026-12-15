@@ -1,15 +1,15 @@
-"""Ride assist: sensor dropout warnings, auto-pause and moving time (openride/ride_assist.py)."""
+"""Ride assist: sensor dropout warnings, auto-pause and moving time (simbici/ride_assist.py)."""
 import asyncio
 import json
 
 import pytest
 
-from openride.ble.devices import DeviceManager, SimTrainer
-from openride.config import Settings
-from openride.ride_assist import AutoPause, SensorWatch
-from openride.route import Route
-from openride.session import RideSession
-from openride.workout import Workout, parse_zwo
+from simbici.ble.devices import DeviceManager, SimTrainer
+from simbici.config import Settings
+from simbici.ride_assist import AutoPause, SensorWatch
+from simbici.route import Route
+from simbici.session import RideSession
+from simbici.workout import Workout, parse_zwo
 
 DT = 0.25
 
@@ -265,7 +265,7 @@ def test_manual_pause_still_works_and_resets_auto_pause(tmp_path):
 
 def test_dropouts_are_saved_flagged_in_samples_and_left_out_of_np(tmp_path, monkeypatch):
     import types
-    from openride.ble import devices as devmod
+    from simbici.ble import devices as devmod
     rig = Rig(("trainer",))
     monkeypatch.setattr(devmod, "time", types.SimpleNamespace(monotonic=rig.clock))   # readings age by it too
     sess = RideSession(straight(), Settings(), rig.dm, tmp_path)
@@ -299,7 +299,7 @@ def test_dropouts_are_saved_flagged_in_samples_and_left_out_of_np(tmp_path, monk
 
 # -------------------------------------------------------- the simulator --
 def test_sim_trainer_stops_pedalling_and_goes_silent():
-    from openride.ble.devices import Metrics
+    from simbici.ble.devices import Metrics
     t = SimTrainer(Metrics())
     t.pedalling = False
     for _ in range(20):
@@ -313,8 +313,8 @@ def test_sim_trainer_stops_pedalling_and_goes_silent():
 
 # ------------------------------------------------------- server commands --
 def test_sim_command_drives_the_simulators_and_refuses_real_devices(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
-    import openride.server as server
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
+    import simbici.server as server
 
     async def go():
         core = server.App(sim=True)
@@ -333,7 +333,7 @@ def test_sim_command_drives_the_simulators_and_refuses_real_devices(tmp_path, mo
 
 # ----------------------------------------------- with ERG easing and epochs --
 def test_auto_pause_releases_erg_and_resumes_eased_from_a_standstill(tmp_path):
-    from openride.route import build_route
+    from simbici.route import build_route
     sess = RideSession(straight(), Settings(), DeviceManager(), tmp_path, mode="erg", erg_watts=250)
     sent = []
 

@@ -1,17 +1,17 @@
-// Pacers (openride/pacer.py): computer riders on your own ride holding a target for you to
+// Pacers (simbici/pacer.py): computer riders on your own ride holding a target for you to
 // follow. The server simulates them (so a tablet screen shows the same); this module is the
 // UI: the set-up dialog (menu and during a ride), the HUD panel with the live gaps and the
 // ±5% buttons, the riders on the road with a name tag (target and gap), the dots on the
 // minimap and the elevation profile, and the result in the ride summary.
 //
 // Keys while riding: P add a pacer, , and . the selected pacer 5% easier / harder, ; the
-// next pacer. The set-up for the next ride is kept in localStorage['openride.pacers'].
+// next pacer. The set-up for the next ride is kept in localStorage['simbici.pacers'].
 import * as THREE from 'three';
 import { makeRider } from './rider.js';
 import { t, fmt, onLanguageChange, unitInput, readUnitInput, unitSystem } from './i18n.js';
 
 const MAX = 3;
-const STORE = 'openride.pacers';
+const STORE = 'simbici.pacers';
 const KITS = [['#ffd60a', '#1d3557'], ['#4cc9f0', '#222222'], ['#c77dff', '#ffffff']];
 // label: t(`pacer.kind.${kind}`); unit: shown as is, t(`pacer.unit.${unitKey}`) or, for a quantity,
 // fmt.unit(quantity) (the speed is typed in km/h or mph and kept in km/h)

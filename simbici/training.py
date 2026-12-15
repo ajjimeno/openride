@@ -9,7 +9,7 @@
 
 Reading every saved ride on each request would be slow with hundreds of rides, so each
 ride's numbers (date, TSS, its best efforts...) are kept in a small index,
-``~/.openride/training/index.json``. It is updated incrementally (new or changed files are
+``~/.simbici/training/index.json``. It is updated incrementally (new or changed files are
 read, deleted ones dropped) and rebuilt from the activities if it is missing or unreadable.
 Nothing here runs unless the feature is on: it is only called from the /api/training endpoints.
 """
@@ -193,7 +193,7 @@ _INDEX_LOCK = threading.Lock()
 
 
 class TrainingIndex:
-    """The per-ride cache under ~/.openride/training/index.json."""
+    """The per-ride cache under ~/.simbici/training/index.json."""
 
     def __init__(self, activities: Optional[Path] = None, path: Optional[Path] = None):
         self.activities = activities or config.activities_dir()
@@ -399,7 +399,7 @@ def _test_is_stale(r: dict, ftp: float, changed_at: Optional[float]) -> bool:
 
 
 class FtpHistory:
-    """~/.openride/training/ftp.json: every accepted FTP change, and the estimate dismissed last."""
+    """~/.simbici/training/ftp.json: every accepted FTP change, and the estimate dismissed last."""
 
     def __init__(self, path: Optional[Path] = None):
         self.path = path or training_dir() / "ftp.json"

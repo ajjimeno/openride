@@ -1,5 +1,5 @@
 // Rider tab → Backup & restore: download everything as one .zip, restore one (preview first),
-// and the automatic weekly backups. The work is done by openride/backup.py.
+// and the automatic weekly backups. The work is done by simbici/backup.py.
 import { t, fmt, errorText, onLanguageChange } from './i18n.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -87,7 +87,7 @@ export function initBackupSettings({ toast }) {
     const secrets = box.querySelector('#bk-secrets').checked;
     const r = await fetch(`/api/backup${secrets ? '?secrets=1' : ''}`);
     if (!r.ok) throw new Error(errorText(await r.json().catch(() => ({})), `${r.status}`));
-    const name = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'openride-backup.zip';
+    const name = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'simbici-backup.zip';
     const url = URL.createObjectURL(await r.blob());
     const a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();

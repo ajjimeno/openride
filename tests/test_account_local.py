@@ -1,4 +1,4 @@
-"""This openride signed in to an openride accounts service (account.py, the /api/account
+"""This simbici signed in to a simbici accounts service (account.py, the /api/account
 routes of server.py) and the token going only to race servers that use that service
 (race/client.py)."""
 import asyncio
@@ -11,12 +11,13 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import account as accounts
-from openride.race.auth import Identity, bearer
-from openride.race.client import RaceController, RemoteRaceClient
-from openride.race.hub import RaceError, RaceHub
-from openride.race.profiles import JsonProfileStore, RiderProfile
+from simbici import names
+import simbici.server as server
+from simbici import account as accounts
+from simbici.race.auth import Identity, bearer
+from simbici.race.client import RaceController, RemoteRaceClient
+from simbici.race.hub import RaceError, RaceHub
+from simbici.race.profiles import JsonProfileStore, RiderProfile
 
 from test_race_hub import flat_route
 
@@ -44,7 +45,7 @@ def fake_accounts(seen):
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     return tmp_path
 
 
@@ -56,7 +57,7 @@ def test_authorize_url_needs_an_address_and_this_computer(home):
     url = accounts.authorize_url("https://acc.example/", "localhost:8765")
     p = urlsplit(url)
     q = parse_qs(p.query)
-    assert url.startswith("https://acc.example/connect/openride?")
+    assert url.startswith("https://acc.example" + names.wire("/connect/simbici") + "?")
     assert q["redirect_uri"] == ["http://localhost:8765/api/account/callback"]
     assert accounts.take_state(q["state"][0]) == ("http://localhost:8765/api/account/callback", "https://acc.example")
     assert accounts.take_state(q["state"][0]) is None                           # once
@@ -79,7 +80,7 @@ def test_sign_in_and_out_through_the_local_server(home):
             assert r.status == 302
             loc = urlsplit(r.headers["Location"])
             q = parse_qs(loc.query)
-            assert f"{loc.scheme}://{loc.netloc}" == acc_url and loc.path == "/connect/openride"
+            assert f"{loc.scheme}://{loc.netloc}" == acc_url and loc.path == names.wire("/connect/simbici")
             redirect, state = q["redirect_uri"][0], q["state"][0]
             assert urlsplit(redirect).path == "/api/account/callback"
             # the accounts service sends the browser back with a one-time code

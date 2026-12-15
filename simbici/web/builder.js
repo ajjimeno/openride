@@ -1,5 +1,5 @@
 // Route builder (draw a route on a map), import from a link, and the famous-climb library.
-// All three end in the server's normal route import (openride/builder.py), so what they make
+// All three end in the server's normal route import (simbici/builder.py), so what they make
 // rides like an imported GPX. Leaflet (vendor/leaflet, BSD-2-Clause) is loaded the first time
 // the builder opens; map tiles come through the local server's tile cache like the 3D view's.
 import { t, fmt, errorText, translateDom, onLanguageChange, unitSystem } from './i18n.js';
@@ -332,17 +332,17 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
     for (const l of info.layers) {
       layers[l.name] = L.tileLayer(`/tiles/${l.kind}/{z}/{x}/{y}`, { maxNativeZoom: l.max_zoom, maxZoom: 18, attribution: esc(l.attribution) });
     }
-    const pick = localStorage.getItem('openride.builder.layer');
+    const pick = localStorage.getItem('simbici.builder.layer');
     (layers[pick] || Object.values(layers)[0]).addTo(map);
     L.control.layers(layers, null, { position: 'topright' }).addTo(map);
-    map.on('baselayerchange', (e) => localStorage.setItem('openride.builder.layer', e.name));
+    map.on('baselayerchange', (e) => localStorage.setItem('simbici.builder.layer', e.name));
     setScale();
     legLayer = L.layerGroup().addTo(map);
     gradLayer = L.layerGroup().addTo(map);
     markers = L.layerGroup().addTo(map);
     hoverMark = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#ff6a13', fillOpacity: 1, interactive: false });
     map.on('click', (e) => commit(edits.add(st.wps, [e.latlng.lat, e.latlng.lng], st.mode)));
-    map.on('moveend', () => { const c = map.getCenter(); localStorage.setItem('openride.builder.view', JSON.stringify([c.lat, c.lng, map.getZoom()])); });
+    map.on('moveend', () => { const c = map.getCenter(); localStorage.setItem('simbici.builder.view', JSON.stringify([c.lat, c.lng, map.getZoom()])); });
     $('#bd-profile').addEventListener('mousemove', onProfileHover);
     $('#bd-profile').addEventListener('mouseleave', () => { hoverMark.remove(); drawProfile(); $('#bd-hover').innerHTML = '&nbsp;'; });
   }
@@ -353,7 +353,7 @@ export function initBuilder({ toast, loadRoutes, selectRoute, app }) {
       return map.fitBounds(L.latLngBounds(r.points.map(p => [p[0], p[1]])).pad(0.2));
     }
     try {
-      const v = JSON.parse(localStorage.getItem('openride.builder.view'));
+      const v = JSON.parse(localStorage.getItem('simbici.builder.view'));
       if (Array.isArray(v) && v.length === 3) return map.setView([v[0], v[1]], v[2]);
     } catch { /* first time */ }
     map.setView([45.5, 6.5], 7);   // the Alps

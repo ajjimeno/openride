@@ -5,7 +5,7 @@
 CI runners have 2 CPUs and software GL, so CI uses --quality low --max-fps 5 --window 800,450
 (see .github/workflows/browser.yml, run by hand from the Actions tab).
 
-It starts `openride serve --sim` with a throw-away data folder, uploads every
+It starts `simbici serve --sim` with a throw-away data folder, uploads every
 sample GPX and workout through the HTTP API, then in Chrome:
   * loads the page and checks the menu, routes and workouts render
   * selects every route (3D world + preview) and checks the route geometry loads
@@ -48,7 +48,7 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * phone companion: turns it on in the Rider tab (listening on 127.0.0.1 only here, so no
     firewall prompt), pairs a second, phone-sized page through the QR code's URL, shifts a gear
     and pauses / resumes from the phone and sees it on the desktop HUD, ends the ride from the phone
-  * backup & restore: downloads a backup from the Rider tab, starts a second openride on a fresh
+  * backup & restore: downloads a backup from the Rider tab, starts a second simbici on a fresh
     data folder, restores the file there through its Rider tab and finds the routes and rides
 Any uncaught exception or console.error (other than missing map tiles) fails the run.
 Needs Google Chrome / Chromium. Map tiles need internet, but missing tiles don't fail it.
@@ -135,7 +135,7 @@ def wait_http(url: str, timeout: float = 30) -> None:
 
 
 def upload(base: str, kind: str, path: Path) -> dict:
-    boundary = "----openridesmoke"
+    boundary = "----simbicismoke"
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{path.name}\"\r\n"
             f"Content-Type: application/octet-stream\r\n\r\n").encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
     req = urllib.request.Request(f"{base}/api/{kind}", data=body,
@@ -292,14 +292,14 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
                 window: str = "1600,900") -> list[str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    # OPENRIDE_KEEP_AWAKE=off: the smoke never keeps this computer awake (no caffeinate)
-    env = dict(os.environ, OPENRIDE_HOME=str(workdir / "home"), OPENRIDE_COMPANION_BIND="127.0.0.1", OPENRIDE_KEEP_AWAKE="off")
+    # SIMBICI_KEEP_AWAKE=off: the smoke never keeps this computer awake (no caffeinate)
+    env = dict(os.environ, SIMBICI_HOME=str(workdir / "home"), SIMBICI_COMPANION_BIND="127.0.0.1", SIMBICI_KEEP_AWAKE="off")
     (workdir / "home").mkdir(parents=True, exist_ok=True)       # the phone companion on a free port
     (workdir / "home" / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}), encoding="utf-8")
     # Log to a file, not a pipe: an unread pipe fills after ~64 KB of access-log lines and then
     # blocks the server's next log write, freezing the whole server mid-test.
     logf = open(workdir / "server.log", "w+", encoding="utf-8")
-    srv = _spawn([sys.executable, "-m", "openride", "-v", "serve", "--sim", "--no-browser", "--port", str(port)],
+    srv = _spawn([sys.executable, "-m", "simbici", "-v", "serve", "--sim", "--no-browser", "--port", str(port)],
                            env=env, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, text=True)
     b = None
     failed = False
@@ -316,8 +316,8 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.start()
         # the app reads its render quality from localStorage at startup
         await b.cmd("Page.addScriptToEvaluateOnNewDocument",
-                    source=f"localStorage.setItem('openride.quality', {json.dumps(quality)});"
-                           f"localStorage.setItem('openride.maxfps', '{max_fps}');"
+                    source=f"localStorage.setItem('simbici.quality', {json.dumps(quality)});"
+                           f"localStorage.setItem('simbici.maxfps', '{max_fps}');"
                            # a stand-in Screen Wake Lock that counts what the app holds
                            "window.__wake = { requests: 0, held: 0 };"
                            "Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { async request(type) {"
@@ -330,16 +330,16 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
                            " window.__long.push([Math.round(e.startTime), Math.round(e.duration)]); })"
                            ".observe({ type: 'longtask', buffered: true }); } catch (e) {}")
         await b.cmd("Page.navigate", url=base + "/")
-        await b.until("window.openride && window.openride.app.routes.length", 60, "app boot")
+        await b.until("window.simbici && window.simbici.app.routes.length", 60, "app boot")
         n = await b.js("return document.querySelectorAll('#route-list .card').length;")
         assert n == len(samples), f"{n} route cards for {len(samples)} routes"
         nw = await b.js("return document.querySelectorAll('#workout-list .card').length;")
         assert nw >= 8, f"only {nw} workout cards"
-        ids = await b.js("return window.openride.app.routes.map(r => r.id);")
+        ids = await b.js("return window.simbici.app.routes.map(r => r.id);")
         for rid in ids:
             await b.js(f"document.querySelector('#route-list .card[data-id=\"{rid}\"]').click();")
-            await b.until(f"window.openride.world.routeId === '{rid}' && window.openride.world.geo", 30, f"route {rid} in 3D")
-            name = await b.js("return window.openride.app.route.name;")
+            await b.until(f"window.simbici.world.routeId === '{rid}' && window.simbici.world.geo", 30, f"route {rid} in 3D")
+            name = await b.js("return window.simbici.app.route.name;")
             print(f"  3D world built for {name}")
         await asyncio.sleep(3)
         if shots:
@@ -354,7 +354,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         # Repeat: the choices fit the route (laps on a loop, out and back on a point-to-point
         # one), "End at the top" only with two or more, and the selection shows the total
         rep = await b.js("""
-          const sel = document.querySelector('#repeat'), r = window.openride.app.route, was = sel.value;
+          const sel = document.querySelector('#repeat'), r = window.simbici.app.route, was = sel.value;
           const opts = [...sel.options].map(o => o.value);
           const pick = r.loop ? 'lap3' : 'oab2';
           sel.value = pick; sel.dispatchEvent(new Event('change'));
@@ -373,13 +373,13 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
           [...document.querySelectorAll('#workout-list .card')].find(c => c.textContent.includes('Sweet Spot')).click();
           document.querySelector('#btn-ride').click();""")
         # auto-start waits for terrain; press Start like a rider who doesn't want to wait
-        await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ride to open")
-        await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-        await b.until("window.openride.app.last.state === 'riding'", 30, "ride to start")
+        await b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "ride to open")
+        await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+        await b.until("window.simbici.app.last.state === 'riding'", 30, "ride to start")
         await b.until("window.__wake.held === 1", 10, "a screen wake lock during the ride")
-        await b.until("window.openride.app.last.distance > 5 && window.openride.world.dist > 1", 40, "rider to move")
+        await b.until("window.simbici.app.last.distance > 5 && window.simbici.world.dist > 1", 40, "rider to move")
         # ride sounds: the audio graph exists and follows the speed (browsers may keep it suspended without a real click)
-        snd = await b.js("const s = window.openride.sound; return [!!s.ctx, s.ctx ? s.ctx.state : null, s.ctx ? s.windGain.gain.value : 0];")
+        snd = await b.js("const s = window.simbici.sound; return [!!s.ctx, s.ctx ? s.ctx.state : null, s.ctx ? s.windGain.gain.value : 0];")
         assert snd[0], f"no audio graph: {snd}"
         print(f"  ride sound: {snd[1]}")
         hud = await b.js("return [document.querySelector('#m-power').textContent, document.querySelector('#wk-target').textContent];")
@@ -388,10 +388,10 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
                       20, "climb panel on the HUD")
         # climb milestones: ticks on a categorised climb's bar; a milestone badge on the panel
         # (injected: the smoke ride is too short to pass 10 % of a real climb)
-        ticks = await b.js("""const c = window.openride.app.last.climb;
+        ticks = await b.js("""const c = window.simbici.app.last.climb;
           return c && c.phase === 'on' && c.category !== 'Uncategorised' ? document.querySelectorAll('#climb-panel .cm-tick').length : null;""")
         assert ticks in (None, 9), f"{ticks} milestone ticks on the climb bar"
-        await b.js("window.openride.showClimbMilestone({ kind: 'mark', pct: 30, to_go_m: 2100, time_s: 200, pb_s: 400, vs_pb_s: -15 });")
+        await b.js("window.simbici.showClimbMilestone({ kind: 'mark', pct: 30, to_go_m: 2100, time_s: 200, pb_s: 400, vs_pb_s: -15 });")
         await b.until("/30% · 2.1 km to go/.test(document.querySelector('#climb-panel .cm-badge.show').textContent)"
                       " && !document.querySelector('#climb-panel').classList.contains('hidden')", 10, "climb milestone badge")
         print(f"  climb milestone badge shown{'' if ticks is None else ', 9 ticks on the climb bar'}")
@@ -402,7 +402,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
           await new Promise(r => setTimeout(r, 300)); w.close();""")
         await b.until("document.querySelector('#gear').textContent.includes('13')", 30, "controller shift on the HUD")
         await b.until("/Z\\d/.test(document.querySelector('#m-wkg').textContent) && document.querySelector('#m-wkg .zsw')", 10, "power zone on the HUD")
-        await b.until("(window.openride.app.lastButton || '').startsWith('shift_up_right')", 30, "controller press in the UI")
+        await b.until("(window.simbici.app.lastButton || '').startsWith('shift_up_right')", 30, "controller press in the UI")
         await asyncio.sleep(4)
         if shots:
             await b.shot(shots / "smoke-ride.png")
@@ -426,18 +426,18 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.js("document.querySelector('#act-close').click();")
         await b.until("!document.querySelector('.ghost-pick').classList.contains('hidden') && document.querySelector('#ghost').value", 20, "ghost offered")
         await b.js("document.querySelector('#btn-ride').click();")
-        await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ghost ride to open")
-        await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-        await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.ghost", 30, "ghost in the ride state")
+        await b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "ghost ride to open")
+        await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+        await b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.ghost", 30, "ghost in the ride state")
         await b.until("!document.querySelector('#m-ghost-box').classList.contains('hidden') && /[0-9]:[0-9]{2}|done/.test(document.querySelector('#m-ghost').textContent)"
-                      " && window.openride.world.ghost && window.openride.world.ghost.visible", 30, "ghost on the HUD and in 3D")
+                      " && window.simbici.world.ghost && window.simbici.world.ghost.visible", 30, "ghost on the HUD and in 3D")
         await asyncio.sleep(3)
         if shots:
             await b.shot(shots / "smoke-ghost.png")
         await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
         await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 60, "ghost ride summary")
         await b.js("document.querySelector('#sum-close').click();")
-        await b.until("window.openride.world.ghost.visible === false && !document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
+        await b.until("window.simbici.world.ghost.visible === false && !document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
         print("  raced the recorded ride as a ghost")
         if shots:
             await b.shot(shots / "smoke-activity.png")
@@ -466,12 +466,12 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
                 print("could not read long tasks:", e)
         if b:   # leave enough behind to debug a CI failure
             try:
-                state = await b.js("""return JSON.stringify({ last: window.openride && window.openride.app.last && {
-                  state: window.openride.app.last.state, distance: window.openride.app.last.distance },
-                  riding: window.openride && window.openride.app.riding, endSent: window.openride && window.openride.app.endSent,
+                state = await b.js("""return JSON.stringify({ last: window.simbici && window.simbici.app.last && {
+                  state: window.simbici.app.last.state, distance: window.simbici.app.last.distance },
+                  riding: window.simbici && window.simbici.app.riding, endSent: window.simbici && window.simbici.app.endSent,
                   summaryHidden: document.querySelector('#summary').classList.contains('hidden'),
                   summary: document.querySelector('#summary').innerText.slice(0, 400),
-                  loading: window.openride && window.openride.world.loading });""")
+                  loading: window.simbici && window.simbici.world.loading });""")
                 print("page state:", state)
                 if shots:
                     await b.shot(shots / "smoke-failure.png")
@@ -503,12 +503,12 @@ async def climb_signs_step(b: Browser, shots: Path | None) -> None:
     """Climb signs on a route with a categorised climb: a sign every km with the grade, the
     summit sign, batched into a few meshes. With --shots, a sign and the rider leaning and
     braking through the sharpest bend (the 3D canvas only)."""
-    was = await b.js("return window.openride.app.routeId;")
+    was = await b.js("return window.simbici.app.routeId;")
     picked = None
-    for rid in await b.js("return window.openride.app.routes.slice().sort((a, b) => /hamilton/i.test(b.name) - /hamilton/i.test(a.name)).map(r => r.id);"):
+    for rid in await b.js("return window.simbici.app.routes.slice().sort((a, b) => /hamilton/i.test(b.name) - /hamilton/i.test(a.name)).map(r => r.id);"):
         await b.js(f"document.querySelector('#route-list .card[data-id=\"{rid}\"]').click();")
-        await b.until(f"window.openride.world.routeId === '{rid}' && window.openride.app.route && window.openride.app.route.id === '{rid}'", 30, f"route {rid}")
-        info = await b.js("""const w = window.openride.world, r = window.openride.app.route;
+        await b.until(f"window.simbici.world.routeId === '{rid}' && window.simbici.app.route && window.simbici.app.route.id === '{rid}'", 30, f"route {rid}")
+        info = await b.js("""const w = window.simbici.world, r = window.simbici.app.route;
           return { name: r.name, cat: (r.climbs || []).filter(c => c.category !== 'Uncategorised').length,
                    chunks: (w.signChunks || []).length, signs: (w.signSpec || []).map(s => [s.kind, s.label]) };""")
         if info["cat"]:
@@ -525,16 +525,16 @@ async def climb_signs_step(b: Browser, shots: Path | None) -> None:
     print(f"  climb signs on {info['name']}: {len(km)} km signs, {len(tops)} summit(s) "
           f"({km[0][1]} … {tops[0][1]}) in {info['chunks']} meshes")
     if shots:
-        grab = """const w = window.openride.world; w.renderer.render(w.scene, w.camera);
+        grab = """const w = window.simbici.world; w.renderer.render(w.scene, w.camera);
           return w.renderer.domElement.toDataURL('image/png').split(',')[1];"""
         # out of the menu's preview: the rider stands 22 m before the third km sign
-        await b.js("""const w = window.openride.world, s = w.signSpec.filter(x => x.kind === 'km')[2] || w.signSpec[0];
+        await b.js("""const w = window.simbici.world, s = w.signSpec.filter(x => x.kind === 'km')[2] || w.signSpec[0];
           w.setPreview(false); w.cameraMode = 0; w.camPos = null; w.speed = 0; w.braking = false;
           w.dist = s.d - 22; w.targetDist = w.dist;""")
         await asyncio.sleep(6)       # terrain around the new place
         (shots / "climb-sign.png").write_bytes(base64.b64decode(await b.js(grab)))
         # the sharpest bend: ride into it at 33 km/h, braking (hands on the drops), leaning
-        apex = await b.js("""const w = window.openride.world, g = w.geo; let best = 0, at = 0;
+        apex = await b.js("""const w = window.simbici.world, g = w.geo; let best = 0, at = 0;
           for (let d = 40; d < g.length - 40; d += 5) {
             const a = g.at(d - 20), p = g.at(d), c = g.at(d + 20);
             const h1 = Math.atan2(p.x - a.x, p.z - a.z), h2 = Math.atan2(c.x - p.x, c.z - p.z);
@@ -544,14 +544,14 @@ async def climb_signs_step(b: Browser, shots: Path | None) -> None:
           w.dist = at - 30; w.targetDist = w.dist; w.lastDir = null; w.camPos = null; w.speed = 0;
           return at;""")
         await asyncio.sleep(5)
-        await b.js("const w = window.openride.world; w.speed = 9.2; w.braking = true; w.cadence = 0;")
-        await b.until(f"window.openride.world.dist >= {apex} - 6", 60, "rider into the bend")
+        await b.js("const w = window.simbici.world; w.speed = 9.2; w.braking = true; w.cadence = 0;")
+        await b.until(f"window.simbici.world.dist >= {apex} - 6", 60, "rider into the bend")
         (shots / "hairpin.png").write_bytes(base64.b64decode(await b.js(grab)))
-        lean = await b.js("return window.openride.world.lastDir.lean;")
+        lean = await b.js("return window.simbici.world.lastDir.lean;")
         print(f"  screenshots: a climb sign, and the sharpest bend at {apex:.0f} m (lean {abs(lean) * 57.3:.0f}°)")
-        await b.js("const w = window.openride.world; w.speed = 0; w.braking = false; w.setPreview(true);")
+        await b.js("const w = window.simbici.world; w.speed = 0; w.braking = false; w.setPreview(true);")
     await b.js(f"document.querySelector('#route-list .card[data-id=\"{was}\"]').click();")
-    await b.until(f"window.openride.world.routeId === '{was}'", 30, "back to the route")
+    await b.until(f"window.simbici.world.routeId === '{was}'", 30, "back to the route")
 
 
 async def workout_editor_step(b: Browser, shots: Path | None) -> None:
@@ -574,7 +574,7 @@ async def workout_editor_step(b: Browser, shots: Path | None) -> None:
       dlg.querySelector('.we-block[data-i="0"] [data-act=dup]').click();
       dlg.querySelector('.we-block[data-i="1"] [data-act=del]').click();  /* and remove the copy again */
       dlg.querySelector('.we-block[data-i="2"] [data-act=up]').click();  /* intervals before the steady block */""")
-    m = await b.js("return window.openride.workoutEditor.model;")
+    m = await b.js("return window.simbici.workoutEditor.model;")
     assert [x["type"] for x in m["blocks"]] == ["warmup", "intervals", "steady", "cooldown"], m["blocks"]
     assert m["blocks"][1]["on_duration"] == 90 and m["blocks"][1]["on_power"] == 1.15, m["blocks"][1]
     summ = await b.js("return document.querySelector('#we-sum').textContent;")
@@ -594,8 +594,8 @@ async def workout_editor_step(b: Browser, shots: Path | None) -> None:
     await b.until("document.querySelector('#workout-editor').classList.contains('hidden')"
                   " && [...document.querySelectorAll('#workout-list .card')].some(c => c.textContent.includes('Smoke intervals'))",
                   15, "the saved workout in the list")
-    wid = await b.js("return window.openride.app.workouts.find(w => w.name === 'Smoke intervals').id;")
-    assert await b.js("return window.openride.app.workoutId;") == wid, "the new workout is not selected"
+    wid = await b.js("return window.simbici.app.workouts.find(w => w.name === 'Smoke intervals').id;")
+    assert await b.js("return window.simbici.app.workoutId;") == wid, "the new workout is not selected"
     # open it again: the editor shows what was saved
     await b.js(f"document.querySelector('#workout-list .card[data-id=\"{wid}\"] [data-wact=edit]').click();")
     await b.until("!document.querySelector('#workout-editor').classList.contains('hidden') && document.querySelectorAll('#we-blocks .we-block').length === 4"
@@ -605,10 +605,10 @@ async def workout_editor_step(b: Browser, shots: Path | None) -> None:
     print("  made a workout in the editor, saved it, reopened it")
     # and ride it
     await b.js("document.querySelector('#btn-ride').click();")
-    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "editor workout ride to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until(f"window.openride.app.last.state === 'riding' && window.openride.app.last.workout && window.openride.app.last.workout.id === '{wid}'"
-                  " && window.openride.app.last.workout.target_w > 0 && /W/.test(document.querySelector('#wk-target').textContent)",
+    await b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "editor workout ride to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until(f"window.simbici.app.last.state === 'riding' && window.simbici.app.last.workout && window.simbici.app.last.workout.id === '{wid}'"
+                  " && window.simbici.app.last.workout.target_w > 0 && /W/.test(document.querySelector('#wk-target').textContent)",
                   30, "the editor workout driving the ride")
     await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
     await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 60, "editor workout summary")
@@ -634,7 +634,7 @@ async def training_step(b: Browser, shots: Path | None) -> None:
                "document.querySelector('.zones-ed [name=max_hr]').value = '190';")
     await b.js(toggle % "true")
     await b.until("!document.querySelector('nav [data-tab=progress]').classList.contains('hidden')", 10, "Progress tab after turning it on")
-    zs = await b.js("return [window.openride.app.settings.power_zones.length, window.openride.app.settings.hr_zones.length, window.openride.app.settings.max_hr];")
+    zs = await b.js("return [window.simbici.app.settings.power_zones.length, window.simbici.app.settings.hr_zones.length, window.simbici.app.settings.max_hr];")
     assert zs == [6, 3, 190], f"zone settings not saved: {zs}"
     await b.js("document.querySelector('nav [data-tab=progress]').click();")
     await b.until("document.querySelector('#tr-curve') && document.querySelector('#tr-pmc') && document.querySelector('.tr-tiles')"
@@ -675,33 +675,33 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
       row.querySelector('[data-f=name]').value = 'Steady';
       row.querySelector('[data-f=value]').value = '200';
       document.querySelector('#pacer-dialog [data-act=done]').click();
-      window.openride.pacers.configure([...JSON.parse(localStorage.getItem('openride.pacers')).list,
+      window.simbici.pacers.configure([...JSON.parse(localStorage.getItem('simbici.pacers')).list,
         { kind: 'ftp', value: 120, name: 'Tempo', mode: 'wait', wait_s: 15, kit: ['#4cc9f0', '#222222'] }]);""")
     await b.until("document.querySelector('#pacer-count').textContent === '2'", 10, "pacers set up")
-    await b.js("window.openride.app.workoutId = null; document.querySelector('#ghost').value = '';"
+    await b.js("window.simbici.app.workoutId = null; document.querySelector('#ghost').value = '';"
                "document.querySelector('#btn-ride').click();")
-    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "pacer ride to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until("window.openride.app.last.state === 'riding' && (window.openride.app.last.pacers || []).length === 2", 30, "pacers in the ride state")
+    await b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "pacer ride to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.simbici.app.last.state === 'riding' && (window.simbici.app.last.pacers || []).length === 2", 30, "pacers in the ride state")
     await b.until("document.querySelectorAll('#pacer-panel .pc').length === 2 && !document.querySelector('#pacer-panel').classList.contains('hidden')",
                   10, "pacers on the HUD")
     first = await b.js("return document.querySelector('#pacer-panel .pc .g').textContent;")
-    await b.until(f"window.openride.app.last.pacers[0].gap_m > 3 && document.querySelector('#pacer-panel .pc .g').textContent !== {json.dumps(first)}",
+    await b.until(f"window.simbici.app.last.pacers[0].gap_m > 3 && document.querySelector('#pacer-panel .pc .g').textContent !== {json.dumps(first)}",
                   40, "the gap to the pacer to change")
-    drawn = await b.js("""const w = window.openride.world; const os = [];
+    drawn = await b.js("""const w = window.simbici.world; const os = [];
       w.scene.traverse(o => { if (o.userData && o.userData.draw) os.push(o); });
       return [os.length, os.filter(t => t.parent && t.parent.visible).length];""")
     assert drawn[0] == 2 and drawn[1] >= 1, f"pacers not drawn: {drawn}"
     # ... and as dots on the elevation profile (redrawn about once a second)
-    await b.js("""const P = window.openride.pacers, f = P.drawOnProfile;
+    await b.js("""const P = window.simbici.pacers, f = P.drawOnProfile;
       P.drawOnProfile = (...a) => (window.__pacerProfileDots = f(...a));""")
     await b.until("window.__pacerProfileDots === 2", 10, "pacer dots on the elevation profile")
     # +5% on the fly, with the key
     await b.js("document.querySelector('#pacer-panel .pc').click();"
                "window.dispatchEvent(new KeyboardEvent('keydown', { key: '.' }));")
-    await b.until("window.openride.app.last.pacers[0].target === '200 W +5%' && /\\+5%/.test(document.querySelector('#pacer-panel').textContent)",
+    await b.until("window.simbici.app.last.pacers[0].target === '200 W +5%' && /\\+5%/.test(document.querySelector('#pacer-panel').textContent)",
                   10, "pacer +5%")
-    print("  rode with pacers:", await b.js("return window.openride.app.last.pacers.map(p => `${p.name} ${p.target} ${p.power} W gap ${p.gap_m} m`).join(' | ');"))
+    print("  rode with pacers:", await b.js("return window.simbici.app.last.pacers.map(p => `${p.name} ${p.target} ${p.power} W gap ${p.gap_m} m`).join(' | ');"))
     # ERG far above what the simulated legs can push: the cadence sinks, ERG eases (HUD hint)
     base = "http://" + await b.js("return location.host;")
     await ws_command(base, {"cmd": "mode", "mode": "erg", "watts": 450})
@@ -710,20 +710,20 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
     print("  ERG eased at low cadence:", await b.js("return document.querySelector('#erg-hint').textContent;"))
     await ws_command(base, {"cmd": "mode", "mode": "sim"})
     await b.until("document.querySelector('#erg-hint').classList.contains('hidden')", 10, "ERG hint gone in sim mode")
-    await b.js("window.openride.world.cameraMode = 0;")
+    await b.js("window.simbici.world.cameraMode = 0;")
     await asyncio.sleep(3)
     if shots:
         await b.shot(shots / "pacer-ride.png")
-        await b.js("window.openride.world.cameraMode = 2;")
+        await b.js("window.simbici.world.cameraMode = 2;")
         await asyncio.sleep(2)
         await b.shot(shots / "pacer-side.png")
-        await b.js("window.openride.world.cameraMode = 0;")
+        await b.js("window.simbici.world.cameraMode = 0;")
     await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
     await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .pacer-res')",
                   60, "pacers in the ride summary")
     if shots:
         await b.shot(shots / "pacer-summary.png")
-    await b.js("document.querySelector('#sum-close').click(); window.openride.pacers.configure([]);")
+    await b.js("document.querySelector('#sum-close').click(); window.simbici.pacers.configure([]);")
     await b.until("!document.querySelector('#menu').classList.contains('hidden') && document.querySelector('#pacer-count').textContent === ''",
                   10, "back to the menu, pacers off")
     print("  pacer drawn, gap updating, +5% and the result in the summary")
@@ -734,26 +734,26 @@ async def track_step(b: Browser, shots: Path | None) -> None:
     rider on the banking, the lap panel, the result in the summary), then the derny following
     a zone 2 workout (the derny in 3D, its panel, the workout panel without ERG), then a 2-lap
     scratch race against 4 bots (the bots and their labels, the race panel, the result)."""
-    grab = """const v = window.openride.track.view, w = window.openride.world; v.frame(0.016);
+    grab = """const v = window.simbici.track.view, w = window.simbici.world; v.frame(0.016);
       return w.renderer.domElement.toDataURL('image/png').split(',')[1];"""
     await b.js("document.querySelector('[data-tab=track]').click();")
-    await b.until("document.querySelector('#track-body [data-ev=f200]') && window.openride.world.override", 30, "the Track tab and the velodrome")
+    await b.until("document.querySelector('#track-body [data-ev=f200]') && window.simbici.world.override", 30, "the Track tab and the velodrome")
     await b.js("document.querySelector('#track-body [data-ev=f200]').click(); document.querySelector('#tk-go').click();")
-    await b.until("window.openride.app.last && window.openride.app.last.track && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "track ride to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 15"
+    await b.until("window.simbici.app.last && window.simbici.app.last.track && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "track ride to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.distance > 15"
                   " && /^[0-9]+\\/[0-9]+$/.test(document.querySelector('#tk-lap').textContent)", 60, "riding the flying 200's wind-up")
-    tr = await b.js("return window.openride.app.last.track;")
+    tr = await b.js("return window.simbici.app.last.track;")
     assert tr["event"] == "f200" and tr["phase"] == "windup" and tr["laps"] == 4, tr      # 2.5 + 0.8 laps
     assert await b.js("return getComputedStyle(document.querySelector('#gear')).display === 'none' && !document.querySelector('#track-panel').classList.contains('hidden');")
     # on the velodrome: the track bike, sprint drops and a rear disc for the flying 200
-    kit = await b.js("return window.openride.track.view.rider.userData.trackKit();")
+    kit = await b.js("return window.simbici.track.view.rider.userData.trackKit();")
     assert kit and kit["event"] == "f200" and kit["bars"] == "drops" and kit["rear"] == "disc" and kit["chainring"] == tr["gear"]["chainring"], kit
-    assert await b.js("return !window.openride.world.rider.userData.trackKit();"), "the road rider on a track bike"
+    assert await b.js("return !window.simbici.world.rider.userData.trackKit();"), "the road rider on a track bike"
     if shots:
         # the chase camera with the rider leaning on the banking of the next bend
-        await b.js("const w = window.openride.world; w.cameraMode = 0; window.openride.track.view.camPos = null;")
-        await b.until("(s => (s > 60 && s < 110) || (s > 185 && s < 235))(window.openride.app.last.track.s)", 90, "the rider in a bend")
+        await b.js("const w = window.simbici.world; w.cameraMode = 0; window.simbici.track.view.camPos = null;")
+        await b.until("(s => (s > 60 && s < 110) || (s > 185 && s < 235))(window.simbici.app.last.track.s)", 90, "the rider in a bend")
         await asyncio.sleep(1.5)
         (shots / "track-banking.png").write_bytes(base64.b64decode(await b.js(grab)))
         await b.shot(shots / "track-hud.png")
@@ -761,26 +761,26 @@ async def track_step(b: Browser, shots: Path | None) -> None:
     await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
     await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .tk-result')", 60, "track summary")
     await b.js("document.querySelector('#sum-close').click();")
-    await b.until("!document.querySelector('#menu').classList.contains('hidden') && window.openride.world.override", 15, "back to the Track tab")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && window.simbici.world.override", 15, "back to the Track tab")
     # the derny, following a zone 2 workout
     await b.js("""document.querySelector('#track-body [data-ev=derny]').click();
       const sel = document.querySelector('#tk-d-target'); sel.value = 'workout'; sel.onchange();""")
     await b.until("document.querySelector('#tk-d-wk')", 10, "the derny's workout picker")
     await b.js("""const wk = document.querySelector('#tk-d-wk'); wk.value = 'builtin-zone2-2h';
       document.querySelector('#tk-go').click();""")
-    await b.until("window.openride.app.last && window.openride.app.last.track && window.openride.app.last.track.event === 'derny'", 30, "derny ride to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.track.derny.power"
-                  " && window.openride.app.last.track.derny.power.target_w > 0 && window.openride.track.view.dernyObj.visible"
+    await b.until("window.simbici.app.last && window.simbici.app.last.track && window.simbici.app.last.track.event === 'derny'", 30, "derny ride to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.track.derny.power"
+                  " && window.simbici.app.last.track.derny.power.target_w > 0 && window.simbici.track.view.dernyObj.visible"
                   " && !document.querySelector('#tk-derny').classList.contains('hidden')"
                   " && !document.querySelector('#workout-panel').classList.contains('hidden')"
                   " && getComputedStyle(document.querySelector('#wk-ergb')).display === 'none'", 60, "the derny pacing a workout")
-    d = await b.js("return window.openride.app.last.track.derny;")
+    d = await b.js("return window.simbici.app.last.track.derny;")
     assert d["target"] == "workout" and window_ok(d), d
-    kit = await b.js("return window.openride.track.view.rider.userData.trackKit();")
-    assert kit["group"] == "bunch" and kit["bars"] == "drops" and await b.js("return window.openride.track.view.dernyObj.userData.derny === true;"), kit
+    kit = await b.js("return window.simbici.track.view.rider.userData.trackKit();")
+    assert kit["group"] == "bunch" and kit["bars"] == "drops" and await b.js("return window.simbici.track.view.dernyObj.userData.derny === true;"), kit
     if shots:     # the infield camera: the derny and you on its wheel, side on
-        await b.js("const w = window.openride.world; w.cameraMode = 2; window.openride.track.view.camPos = null;")
+        await b.js("const w = window.simbici.world; w.cameraMode = 2; window.simbici.track.view.camPos = null;")
         await asyncio.sleep(4)
         (shots / "track-derny.png").write_bytes(base64.b64decode(await b.js(grab)))
         await b.shot(shots / "track-derny-hud.png")
@@ -788,7 +788,7 @@ async def track_step(b: Browser, shots: Path | None) -> None:
     await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
     await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .tk-result')", 60, "derny summary")
     await b.js("document.querySelector('#sum-close').click();")
-    await b.until("!document.querySelector('#menu').classList.contains('hidden') && window.openride.world.override", 15, "back to the Track tab")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && window.simbici.world.override", 15, "back to the Track tab")
     # a 2-lap scratch race against 4 bots (2 laps: shorter than the form offers)
     await b.js("document.querySelector('#track-body [data-ev=scratch]').click();")
     await b.until("document.querySelector('#tk-r-bots') && document.querySelector('#tk-r-laps')", 10, "the race options")
@@ -797,29 +797,29 @@ async def track_step(b: Browser, shots: Path | None) -> None:
         e.value = String(v); e.onchange(); };
       q('#tk-r-bots', 4); q('#tk-r-laps', 2); q('#tk-r-strength', 60);
       document.querySelector('#tk-go').click();""")
-    await b.until("window.openride.app.last && window.openride.app.last.track && window.openride.app.last.track.race", 30, "the race to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.track.race.clock > 2"
-                  " && window.openride.track.view.bots.size === 4"
+    await b.until("window.simbici.app.last && window.simbici.app.last.track && window.simbici.app.last.track.race", 30, "the race to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.track.race.clock > 2"
+                  " && window.simbici.track.view.bots.size === 4"
                   " && !document.querySelector('#tk-race').classList.contains('hidden')"
                   " && document.querySelectorAll('#tk-race table.tk-standings tr').length === 6", 60, "racing the bunch")
-    race = await b.js("return window.openride.app.last.track.race;")
+    race = await b.js("return window.simbici.app.last.track.race;")
     assert race["kind"] == "scratch" and race["laps"] == 2 and len(race["riders"]) == 4 and len(race["standings"]) == 5, race
-    tags = await b.js("return [...window.openride.track.view.bots.values()].filter(x => x.tag && x.tag.parent).length;")
+    tags = await b.js("return [...window.simbici.track.view.bots.values()].filter(x => x.tag && x.tag.parent).length;")
     assert tags == 4, tags
     labels = [r["name"] for r in race["riders"]]
     if shots:
-        await b.js("const w = window.openride.world; w.cameraMode = 0; window.openride.track.view.camPos = null;")
+        await b.js("const w = window.simbici.world; w.cameraMode = 0; window.simbici.track.view.camPos = null;")
         await asyncio.sleep(3)
         await b.shot(shots / "track-race.png")
     print(f"  track race: scratch, {len(race['standings'])} riders, lap {race['lap']}/{race['laps']}, bots {', '.join(labels)}")
-    await b.until("window.openride.app.last.state === 'finished' || !document.querySelector('#summary').classList.contains('hidden')", 240, "the finish")
+    await b.until("window.simbici.app.last.state === 'finished' || !document.querySelector('#summary').classList.contains('hidden')", 240, "the finish")
     await b.js("if (document.querySelector('#summary').classList.contains('hidden')) { window.confirm = () => true; document.querySelector('#btn-end').click(); }")
     await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .tk-result table.iv')", 60, "the race's result")
     rows = await b.js("return document.querySelector('#summary .tk-result table.iv').querySelectorAll('tr').length;")
     assert rows == 6, rows
     await b.js("document.querySelector('#sum-close').click(); document.querySelector('[data-tab=routes]').click();")
-    await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.openride.world.override", 15, "back to the routes")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.simbici.world.override", 15, "back to the routes")
 
 
 def window_ok(d: dict) -> bool:
@@ -838,12 +838,12 @@ async def sim_cmd(b: Browser, cmd: dict) -> None:
 async def ride_assist_step(b: Browser, shots: Path | None) -> None:
     """Auto-pause and resume, a sensor dropout warning, both in the summary; workout cues."""
     await sim_cmd(b, {"cmd": "sim", "pedal": False})           # the virtual rider stops pedalling
-    await b.js("document.querySelector('[data-tab=routes]').click(); window.openride.app.workoutId = null;"
+    await b.js("document.querySelector('[data-tab=routes]').click(); window.simbici.app.workoutId = null;"
                "document.querySelector('#ghost').value = ''; document.querySelector('#btn-ride').click();")
-    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ride to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until("window.openride.app.last.state === 'riding'", 30, "ride to start")
-    await b.until("window.openride.app.last.auto_pause.paused && /Auto-paused/.test(document.querySelector('#ra-pause').textContent)"
+    await b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "ride to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.simbici.app.last.state === 'riding'", 30, "ride to start")
+    await b.until("window.simbici.app.last.auto_pause.paused && /Auto-paused/.test(document.querySelector('#ra-pause').textContent)"
                   " && !document.querySelector('#ra-pause').classList.contains('hidden')", 40, "auto-pause on the HUD")
     t0 = await b.js("return document.querySelector('#m-time').textContent;")
     await sim_cmd(b, {"cmd": "sim", "role": "hr", "dropout_s": 12})   # the HR strap goes quiet
@@ -854,10 +854,10 @@ async def ride_assist_step(b: Browser, shots: Path | None) -> None:
     t1 = await b.js("return document.querySelector('#m-time').textContent;")
     assert t0 == t1, f"the ride clock ran while auto-paused: {t0} -> {t1}"
     print(f"  auto-paused (clock held at {t1}) and warned:", await b.js("return document.querySelector('#ra-warn').textContent;"))
-    await b.until("document.querySelector('#ra-warn').classList.contains('hidden') && !window.openride.app.last.dropouts.length",
+    await b.until("document.querySelector('#ra-warn').classList.contains('hidden') && !window.simbici.app.last.dropouts.length",
                   30, "the HR warning to clear")
     await sim_cmd(b, {"cmd": "sim", "pedal": True})
-    await b.until("!window.openride.app.last.auto_pause.paused && window.openride.app.last.distance > 2"
+    await b.until("!window.simbici.app.last.auto_pause.paused && window.simbici.app.last.distance > 2"
                   " && document.querySelector('#ra-pause').classList.contains('hidden')", 40, "auto-resume when pedalling")
     print("  warning cleared, resumed when pedalling")
     await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
@@ -868,16 +868,16 @@ async def ride_assist_step(b: Browser, shots: Path | None) -> None:
     await b.js("document.querySelector('#sum-close').click();")
     await b.until("!document.querySelector('#menu').classList.contains('hidden')", 10, "back to the menu")
     # workout cues (no audio needed: what would be said is recorded)
-    said = await b.js("""const c = window.openride.rideAssist.cues, keep = { ...c.cfg }, snd = window.openride.sound.enabled;
-      c.cfg.on = true; c.cfg.speech = false; window.openride.sound.enabled = true; c.spoke = [];
+    said = await b.js("""const c = window.simbici.rideAssist.cues, keep = { ...c.cfg }, snd = window.simbici.sound.enabled;
+      c.cfg.on = true; c.cfg.speech = false; window.simbici.sound.enabled = true; c.spoke = [];
       const st = (index, remaining, t, extra = {}) => ({ state: 'riding', workout: { index, remaining, t, duration: 100,
         next: { duration: 180, target_w: 250 }, ...extra } });
       const run = (racing) => { c.reset(); for (const x of [st(0, 12, 38), st(0, 9.5, 40.5), st(0, 2.5, 47.5), st(0, 0.5, 50.5),
         st(2, 30, 70), st(2, 0, 100, { done: true })]) c.onState(x, 3, racing); };
       run(true); const inRace = c.spoke.length;
       run(false); const out = [inRace, ...c.spoke];
-      window.openride.sound.enabled = false; c.spoke = []; run(false); out.push(c.spoke.length);
-      Object.assign(c.cfg, keep); window.openride.sound.enabled = snd;
+      window.simbici.sound.enabled = false; c.spoke = []; run(false); out.push(c.spoke.length);
+      Object.assign(c.cfg, keep); window.simbici.sound.enabled = snd;
       return out;""")
     assert said[0] == 0 and said[-1] == 0, f"cues in a race or with sound off: {said}"
     assert said[1:-1] == ["Next: 3 minutes at 250 watts in 10 seconds", "Halfway", "Last interval", "Workout complete"], said
@@ -887,7 +887,7 @@ async def ride_assist_step(b: Browser, shots: Path | None) -> None:
 async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
     """A road race against ~30 bots on the in-process race server, seen from the browser."""
     # the shortest sample route: the bots must still be racing when we watch
-    rid = await b.js("return [...window.openride.app.routes].sort((a, b) => a.distance_m - b.distance_m)[0].id;")
+    rid = await b.js("return [...window.simbici.app.routes].sort((a, b) => a.distance_m - b.distance_m)[0].id;")
     ev = await b.js(f"""const r = await fetch('/api/race/events', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
       body: JSON.stringify({{ name: 'Smoke race', route_id: '{rid}', start_in_s: 25, bots_per_category: 8, format: 'road' }}) }});
       return [r.status, await r.json()];""")
@@ -926,7 +926,7 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
     if shots:
         await b.shot(shots / "race-calendar.png")
     await b.js(f"document.querySelector('{card} button[data-act=ride]').click();")
-    await b.until("window.openride.app.racing && window.openride.app.last && window.openride.app.last.state === 'ready'"
+    await b.until("window.simbici.app.racing && window.simbici.app.last && window.simbici.app.last.state === 'ready'"
                   " && !document.querySelector('#race-wait').classList.contains('hidden')", 40, "waiting room")
     await b.until("document.querySelectorAll('#race-panel tr[data-id]').length >= 30", 20, "the field in the leaderboard")
     print("  signed up and in the waiting room with",
@@ -934,11 +934,11 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
     if shots:
         await b.shot(shots / "race-waiting.png")
     # the gun: the race clock starts our ride
-    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.race"
-                  " && window.openride.app.last.race.phase === 'racing'", 60, "the ride to start on the gun")
-    await b.until("window.openride.app.last.race.riders.filter(r => r.state === 'racing' && r.distance > 20).length >= 20",
+    await b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.race"
+                  " && window.simbici.app.last.race.phase === 'racing'", 60, "the ride to start on the gun")
+    await b.until("window.simbici.app.last.race.riders.filter(r => r.state === 'racing' && r.distance > 20).length >= 20",
                   60, "bots racing")
-    drawn = await b.js("""const w = window.openride.world, rs = [...w.racers.values()];
+    drawn = await b.js("""const w = window.simbici.world, rs = [...w.racers.values()];
       return [rs.length, rs.filter(o => o.model).length, w.raceInst.count, rs.filter(o => o.tag).length];""")
     assert drawn[0] >= 25 and drawn[1] >= 1 and drawn[1] + drawn[2] >= 25, f"competitors not drawn: {drawn}"
     print(f"  racing: {drawn[0]} competitors drawn ({drawn[1]} full models, {drawn[2]} instanced, {drawn[3]} name tags)")
@@ -951,13 +951,13 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
     # follow a bot from the leaderboard
     bot = await b.js("""const tr = [...document.querySelectorAll('#race-panel tr[data-id]')].find(t => !t.classList.contains('me'));
       tr.click(); return tr.dataset.id;""")
-    await b.until(f"window.openride.world.follow === '{bot}' && window.openride.app.last.race.follow === '{bot}'"
+    await b.until(f"window.simbici.world.follow === '{bot}' && window.simbici.app.last.race.follow === '{bot}'"
                   " && document.querySelector('#race-panel .rp-me')", 20, "camera following a bot")
     await asyncio.sleep(3)
     if shots:
         await b.shot(shots / "race-follow.png")
     await b.js("document.querySelector('#race-panel .rp-me').click();")
-    await b.until("window.openride.world.follow === null", 10, "back to me")
+    await b.until("window.simbici.world.follow === null", 10, "back to me")
     print("  followed", bot, "and came back")
     # abandon: DNF, the ride is saved with its race block
     await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
@@ -979,16 +979,16 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
     # fixed number of riders near the leader: how far the field has spread by now depends on
     # how long the steps before took (a busy machine), so it checks that every rider the race
     # view has near the camera's subject is drawn.
-    spec = """({ spectating: window.openride.app.spectating, spec: !document.querySelector('#race-spec').classList.contains('hidden'),
-      rows: document.querySelectorAll('#race-panel tr[data-id]').length, view: !!window.openride.race.view,
-      phase: window.openride.race.view && window.openride.race.view.phase,
-      racing: window.openride.race.view && window.openride.race.view.riders.filter(r => r.state === 'racing').length,
-      drawn: window.openride.world.racers ? window.openride.world.racers.size : null })"""
-    await b.until("window.openride.app.spectating && !document.querySelector('#race-spec').classList.contains('hidden')",
+    spec = """({ spectating: window.simbici.app.spectating, spec: !document.querySelector('#race-spec').classList.contains('hidden'),
+      rows: document.querySelectorAll('#race-panel tr[data-id]').length, view: !!window.simbici.race.view,
+      phase: window.simbici.race.view && window.simbici.race.view.phase,
+      racing: window.simbici.race.view && window.simbici.race.view.riders.filter(r => r.state === 'racing').length,
+      drawn: window.simbici.world.racers ? window.simbici.world.racers.size : null })"""
+    await b.until("window.simbici.app.spectating && !document.querySelector('#race-spec').classList.contains('hidden')",
                   60, "spectator view", spec)
-    await b.until("window.openride.race.view && window.openride.race.view.role === 'spectator'"
+    await b.until("window.simbici.race.view && window.simbici.race.view.role === 'spectator'"
                   " && document.querySelectorAll('#race-panel tr[data-id]').length >= 30", 30, "the field in the spectator leaderboard", spec)
-    near = """(() => { const v = window.openride.race.view, w = window.openride.world;
+    near = """(() => { const v = window.simbici.race.view, w = window.simbici.world;
       return v.riders.filter(r => (r.state === 'racing' || r.state === 'finished')
         && Math.abs(r.distance - v.subject_distance) < 1500).map(r => [r.id, w.racers && w.racers.has(r.id)]); })()"""
     await b.until(f"(() => {{ const n = {near}; return n.length > 0 && n.every(x => x[1]); }})()", 30,
@@ -999,24 +999,24 @@ async def race_step(b: Browser, route_ids: list, shots: Path | None) -> None:
     if shots:
         await b.shot(shots / "race-spectate.png")
     await b.js("document.querySelector('#race-leave').click();")
-    await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.openride.race.active", 20, "left the race")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.simbici.race.active", 20, "left the race")
     print("  watched the race as a spectator")
 
 
 async def builder_step(b: Browser, shots: Path | None) -> None:
     """Build a route on the map in straight-line mode, save it, ride it; browse the climbs."""
     await b.js("document.querySelector('[data-tab=routes]').click(); document.querySelector('#btn-build').click();")
-    await b.until("window.L && window.openride.builder.map && !document.querySelector('#builder').classList.contains('hidden')",
+    await b.until("window.L && window.simbici.builder.map && !document.querySelector('#builder').classList.contains('hidden')",
                   30, "the builder map")
     # three clicks beside a sample route (its terrain tiles are cached), drawn as straight lines
-    await b.js("""const B = window.openride.builder, r = window.openride.app.route.points;
+    await b.js("""const B = window.simbici.builder, r = window.simbici.app.route.points;
       B.setMode('straight'); B.map.setView([r[0][0], r[0][1]], 14);
       for (const i of [0, 60, 120]) B.map.fire('click', { latlng: L.latLng(r[i][0] + 0.0005, r[i][1]) });""")
-    await b.until("window.openride.builder.state.wps.length === 3 && window.openride.builder.idle()", 40, "the builder's preview")
-    await b.js("window.openride.builder.undo();")
-    await b.until("window.openride.builder.state.wps.length === 2", 10, "undo")
-    await b.js("window.openride.builder.redo();")
-    await b.until("window.openride.builder.state.wps.length === 3 && window.openride.builder.idle()", 30, "redo")
+    await b.until("window.simbici.builder.state.wps.length === 3 && window.simbici.builder.idle()", 40, "the builder's preview")
+    await b.js("window.simbici.builder.undo();")
+    await b.until("window.simbici.builder.state.wps.length === 2", 10, "undo")
+    await b.js("window.simbici.builder.redo();")
+    await b.until("window.simbici.builder.state.wps.length === 3 && window.simbici.builder.idle()", 30, "redo")
     stats = await b.js("return [document.querySelector('#bd-dist').textContent, document.querySelector('#bd-gain').textContent,"
                        " document.querySelectorAll('#bd-map .bd-pt').length, document.querySelectorAll('#bd-map path').length];")
     assert float(stats[0]) > 0.5 and stats[2] == 3 and stats[3] >= 2, f"builder not drawn: {stats}"
@@ -1025,15 +1025,15 @@ async def builder_step(b: Browser, shots: Path | None) -> None:
     if shots:
         await b.shot(shots / "builder.png")
     await b.js("document.querySelector('#bd-name').value = 'Smoke built route'; document.querySelector('#bd-save').click();")
-    await b.until("document.querySelector('#builder').classList.contains('hidden') && window.openride.app.route"
-                  " && window.openride.app.route.name === 'Smoke built route' && window.openride.world.routeId === window.openride.app.route.id"
-                  " && window.openride.world.geo", 60, "the built route saved and selected")
-    built = await b.js("return window.openride.app.route.built.waypoints.length;")
+    await b.until("document.querySelector('#builder').classList.contains('hidden') && window.simbici.app.route"
+                  " && window.simbici.app.route.name === 'Smoke built route' && window.simbici.world.routeId === window.simbici.app.route.id"
+                  " && window.simbici.world.geo", 60, "the built route saved and selected")
+    built = await b.js("return window.simbici.app.route.built.waypoints.length;")
     assert built == 3, f"waypoints not kept: {built}"
-    await b.js("window.openride.app.workoutId = null; document.querySelector('#ghost').value = ''; document.querySelector('#btn-ride').click();")
-    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "built route ride to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 5", 40, "riding the built route")
+    await b.js("window.simbici.app.workoutId = null; document.querySelector('#ghost').value = ''; document.querySelector('#btn-ride').click();")
+    await b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "built route ride to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.distance > 5", 40, "riding the built route")
     await asyncio.sleep(2)
     if shots:
         await b.shot(shots / "builder-ride.png")
@@ -1102,11 +1102,11 @@ async def companion_step(b: Browser, shots: Path | None) -> None:
     await b.js("document.querySelector('[data-tab=settings]').click();")
     await b.until("document.querySelector('#cp-toggle')", 20, "the phone companion panel")
     await b.js("document.querySelector('#cp-toggle').click();")
-    await b.until("window.openride.companion.status.listening && document.querySelector('#cp-pair')", 20, "the companion listening",
-                  diag="window.openride.companion.status")
+    await b.until("window.simbici.companion.status.listening && document.querySelector('#cp-pair')", 20, "the companion listening",
+                  diag="window.simbici.companion.status")
     await b.js("document.querySelector('#cp-pair').click();")
     await b.until("document.querySelector('#companion-panel .cp-qr svg') && document.querySelector('#cp-code')", 20, "the pairing QR code")
-    url = await b.js("return window.openride.companion.status.pairing.urls[0];")
+    url = await b.js("return window.simbici.companion.status.pairing.urls[0];")
     code = await b.js("return document.querySelector('#cp-code').textContent;")
     assert url.endswith("#pair=" + code), f"QR code URL {url} does not carry the code {code}"
     if shots:
@@ -1117,10 +1117,10 @@ async def companion_step(b: Browser, shots: Path | None) -> None:
       const cards = [...document.querySelectorAll('#workout-list .card')];
       (cards.find(c => /sweet spot/i.test(c.textContent)) || cards.find(c => c.dataset.id)).click();
       document.querySelector('#ghost').value = ''; document.querySelector('#btn-ride').click();""")
-    await b.until("window.openride.app.wk", 10, "a workout picked", diag="document.querySelectorAll('#workout-list .card').length")
-    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ride to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 2", 40, "riding")
+    await b.until("window.simbici.app.wk", 10, "a workout picked", diag="document.querySelectorAll('#workout-list .card').length")
+    await b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "ride to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.distance > 2", 40, "riding")
     phone = Tab(b)
     try:
         await phone.start(390, 844)
@@ -1129,21 +1129,21 @@ async def companion_step(b: Browser, shots: Path | None) -> None:
                           " && !document.querySelector('#main').classList.contains('hidden')", 30, "the phone paired and connected",
                           diag="{ pair: document.querySelector('#pair-msg') && document.querySelector('#pair-msg').textContent, c: window.companion && window.companion.connected }")
         assert "#pair=" not in await phone.js("return location.href;"), "the pairing code stays in the address bar"
-        await b.until("(window.openride.companion.refresh(), window.openride.companion.status.devices.some(d => d.connected))", 15, "the phone listed as connected on the computer")
+        await b.until("(window.simbici.companion.refresh(), window.simbici.companion.status.devices.some(d => d.connected))", 15, "the phone listed as connected on the computer")
         await phone.until("document.querySelector('#wk-target').textContent.includes('W') && document.querySelector('#m-power').textContent !== '--'",
                           15, "the workout and power on the phone")
         # shift from the phone: the desktop HUD shows the new gear
-        g = await b.js("return window.openride.app.last.gear;")
+        g = await b.js("return window.simbici.app.last.gear;")
         await phone.js("document.querySelector('#b-up').click();")
         await b.until(f"document.querySelector('#gear').textContent === 'Gear {g + 1}'", 15, "the phone's shift on the desktop HUD")
         await phone.until(f"document.querySelector('#m-gear').textContent === '{g + 1}'", 10, "the gear on the phone")
         # pause and resume from the phone
         await phone.js("document.querySelector('#b-pause').click();")
-        await b.until("window.openride.app.last.state === 'paused' && document.querySelector('#ride-state').textContent === 'Paused'",
+        await b.until("window.simbici.app.last.state === 'paused' && document.querySelector('#ride-state').textContent === 'Paused'",
                       15, "paused from the phone")
         await phone.until("document.querySelector('#b-pause').textContent === 'Resume'", 10, "Resume on the phone")
         await phone.js("document.querySelector('#b-pause').click();")
-        await b.until("window.openride.app.last.state === 'riding'", 15, "resumed from the phone")
+        await b.until("window.simbici.app.last.state === 'riding'", 15, "resumed from the phone")
         await phone.js("document.querySelector('#b-lap').click();")
         await phone.until("window.companion.last.markers === 1", 10, "a lap marker")
         print(f"  phone companion: paired, gear {g} -> {g + 1} and pause / resume from the phone on the desktop HUD")
@@ -1178,7 +1178,7 @@ async def companion_step(b: Browser, shots: Path | None) -> None:
         if shots:
             await phone.shot(shots / "companion-phone-pair.png")
         await b.js("document.querySelector('#cp-toggle').click();")
-        await b.until("!window.openride.companion.status.enabled", 10, "the companion off")
+        await b.until("!window.simbici.companion.status.enabled", 10, "the companion off")
         print("  phone companion: ended the ride from the phone, removed it, turned the companion off")
     finally:
         await phone.close()
@@ -1189,7 +1189,7 @@ def _locale(code: str) -> dict:
     spec = importlib.util.spec_from_file_location("i18n_check", ROOT / "scripts" / "i18n_check.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.flatten(json.loads((ROOT / "openride" / "web" / "locales" / f"{code}.json").read_text(encoding="utf-8")))
+    return mod.flatten(json.loads((ROOT / "simbici" / "web" / "locales" / f"{code}.json").read_text(encoding="utf-8")))
 
 
 async def i18n_step(b: Browser, shots: Path | None) -> None:
@@ -1232,10 +1232,10 @@ async def i18n_step(b: Browser, shots: Path | None) -> None:
     await b.js("document.querySelector('#workout-editor [data-act=cancel]').click();")
     # a short free ride: the HUD in Spanish
     await b.js("""document.querySelector('nav [data-tab=routes]').click();
-      window.openride.app.workoutId = null; document.querySelector('#btn-ride').click();""")
-    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "Spanish ride to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 2", 40, "Spanish ride to move")
+      window.simbici.app.workoutId = null; document.querySelector('#btn-ride').click();""")
+    await b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "Spanish ride to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.distance > 2", 40, "Spanish ride to move")
     await asyncio.sleep(2)
     hud = await b.js("return document.querySelector('#hud').innerText;")
     assert es["hud.metric.cadence"] in hud, f"HUD not in Spanish: {hud[:300]}"
@@ -1298,11 +1298,11 @@ async def hud_text_step(b: Browser, shots: Path | None) -> None:
     await b.js(set_size % "'xlarge'")
     await b.until("getComputedStyle(document.documentElement).getPropertyValue('--hud-scale').trim() === '1.5'", 15, "the HUD scale at 150%")
     assert await b.js("return window.__boot === performance.timeOrigin;"), "the text size reloaded the page"
-    await b.js("document.querySelector('[data-tab=routes]').click(); window.openride.app.workoutId = null;"
+    await b.js("document.querySelector('[data-tab=routes]').click(); window.simbici.app.workoutId = null;"
                "document.querySelector('#ghost').value = ''; document.querySelector('#btn-ride').click();")
-    await b.until("window.openride.app.last && ['ready', 'riding'].includes(window.openride.app.last.state)", 30, "ride to open")
-    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
-    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.distance > 2", 40, "ride to start")
+    await b.until("window.simbici.app.last && ['ready', 'riding'].includes(window.simbici.app.last.state)", 30, "ride to open")
+    await b.js("if (window.simbici.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.simbici.app.last.state === 'riding' && window.simbici.app.last.distance > 2", 40, "ride to start")
     check = """const bar = document.querySelector('.topbar').getBoundingClientRect();
       const ms = [...document.querySelectorAll('.topbar .metric')].filter(m => m.offsetParent);
       const lc = document.querySelector('#left-col').getBoundingClientRect();
@@ -1337,7 +1337,7 @@ async def hud_text_step(b: Browser, shots: Path | None) -> None:
 
 
 async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: int) -> None:
-    """Download a backup in the UI, restore it into a fresh openride, see the rides and routes."""
+    """Download a backup in the UI, restore it into a fresh simbici, see the rides and routes."""
     downloads = workdir / "downloads"
     downloads.mkdir(exist_ok=True)
     try:
@@ -1351,7 +1351,7 @@ async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: 
     await b.js("document.querySelector('#bk-download').click();")
     t0 = time.time()
     while time.time() - t0 < 60:
-        got = [p for p in downloads.glob("openride-backup-*.zip")]
+        got = [p for p in downloads.glob("simbici-backup-*.zip")]
         if got and not list(downloads.glob("*.crdownload")):
             break
         await asyncio.sleep(0.25)
@@ -1359,14 +1359,14 @@ async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: 
         raise AssertionError("no backup downloaded")
     zipf = got[0]
     print(f"  backup downloaded: {zipf.name}, {zipf.stat().st_size // 1024} KB")
-    # a second openride with an empty data folder
+    # a second simbici with an empty data folder
     home2 = workdir / "home2"
     home2.mkdir()
     (home2 / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}), encoding="utf-8")
     port = free_port()
     logf = open(workdir / "server2.log", "w+", encoding="utf-8")
-    srv = _spawn([sys.executable, "-m", "openride", "serve", "--sim", "--no-browser", "--port", str(port)],
-                           env=dict(os.environ, OPENRIDE_HOME=str(home2), OPENRIDE_COMPANION_BIND="127.0.0.1", OPENRIDE_KEEP_AWAKE="off"),
+    srv = _spawn([sys.executable, "-m", "simbici", "serve", "--sim", "--no-browser", "--port", str(port)],
+                           env=dict(os.environ, SIMBICI_HOME=str(home2), SIMBICI_COMPANION_BIND="127.0.0.1", SIMBICI_KEEP_AWAKE="off"),
                            cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, text=True)
     tab = None
     try:
@@ -1375,8 +1375,8 @@ async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: 
         await tab.start(1600, 900)
         await tab.cmd("Emulation.setDeviceMetricsOverride", width=1600, height=900, deviceScaleFactor=1, mobile=False)
         await tab.cmd("Page.navigate", url=f"http://127.0.0.1:{port}/")
-        await tab.until("window.openride && window.openride.backups && document.querySelector('#bk-file')", 60, "the fresh app")
-        assert await tab.js("return window.openride.app.routes.length;") == 0
+        await tab.until("window.simbici && window.simbici.backups && document.querySelector('#bk-file')", 60, "the fresh app")
+        assert await tab.js("return window.simbici.app.routes.length;") == 0
         await tab.js("document.querySelector('[data-tab=settings]').click();")
         doc = await tab.cmd("DOM.getDocument")
         node = await tab.cmd("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector="#bk-file")
@@ -1390,10 +1390,10 @@ async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: 
             await tab.shot(shots / "backup-restore-preview.png")
         await tab.js("document.querySelector('#bk-restore').click();")
         # the page reloads with the restored data
-        await tab.until(f"window.openride && window.openride.app.routes.length === {n_routes}", 60, "the restored routes")
+        await tab.until(f"window.simbici && window.simbici.app.routes.length === {n_routes}", 60, "the restored routes")
         await tab.js("document.querySelector('[data-tab=activities]').click();")
         await tab.until(f"document.querySelectorAll('#activity-list tr[data-id]').length === {n_acts}", 30, "the restored rides")
-        print(f"  restored into a fresh openride: {n_routes} routes, {n_acts} rides, from the Rider tab")
+        print(f"  restored into a fresh simbici: {n_routes} routes, {n_acts} rides, from the Rider tab")
     finally:
         if tab:
             await tab.close()

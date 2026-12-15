@@ -3,12 +3,12 @@
 A route is stored as JSON with points resampled every ``STEP_M`` metres:
 ``{"id", "name", "distance_m", "ascent_m", "loop", "points": [[lat, lon, ele, dist], ...],
    "ele_gpx": [...]|None, "ele_dem": [...]|None, "place": {"country", "region"}}``
-(``place`` is added by :mod:`openride.places`).
+(``place`` is added by :mod:`simbici.places`).
 ``ele`` is the elevation actually used for riding (picked from GPX/DEM by
 the ``elevation_source`` setting); ``ele_dem`` (if available) is what the 3D
 renderer uses so the road sits exactly on the terrain mesh.
 
-Two openrides ride the same road when their routes have the same ``route_fingerprint``
+Two simbicis ride the same road when their routes have the same ``route_fingerprint``
 (races and group rides check it; docs/racing.md, "Same road for everyone").
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
+from . import names
 from .geo import haversine
 from .i18n import CodedError
 
@@ -34,7 +35,7 @@ MAX_GRADE = 30.0
 # How a ride is derived from stored points at load time (Route: grades over GRADE_WINDOW_M,
 # clamped to MAX_GRADE, linear interpolation in ``at``). Bump it whenever that changes in a
 # way that makes the same stored points ride differently: route fingerprints then change,
-# so openrides that would ride a route differently never count as "the same road".
+# so simbicis that would ride a route differently never count as "the same road".
 ROUTE_FORMAT = 1
 ROUTE_HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -307,7 +308,9 @@ def route_fingerprint(data: dict) -> str:
         return int(round(f * scale))
 
     pts = data["points"]
-    head = (f"openride-route/{ROUTE_FORMAT};grade_window={GRADE_WINDOW_M:g};max_grade={MAX_GRADE:g};"
+    # the tag is the project's name before the rename: part of the hash, so every fingerprint
+    # stays the same for older peers and for routes stored with one
+    head = (f"{names.LEGACY_NAME}-route/{ROUTE_FORMAT};grade_window={GRADE_WINDOW_M:g};max_grade={MAX_GRADE:g};"
             f"loop={1 if data.get('loop') else 0};n={len(pts)}\n")
     h = hashlib.sha256(head.encode("ascii"))
     for p in pts:
@@ -316,7 +319,7 @@ def route_fingerprint(data: dict) -> str:
 
 
 def copy_ids(fingerprint: str) -> tuple[str, str]:
-    """The local ids a copy of another openride's route (race or group ride) may have:
+    """The local ids a copy of another simbici's route (race or group ride) may have:
     taken from its fingerprint, so a second copy of the same road finds the first. The
     second is used only when a route of the rider's own already has the first."""
     if not ROUTE_HASH.match(fingerprint or ""):
@@ -558,7 +561,7 @@ class RouteBlobs:
 
 
 def same_road(store: RouteStore, rid: str, fingerprint: str) -> Optional[dict]:
-    """This openride's route for another openride's ``rid`` / ``fingerprint``: our route
+    """This simbici's route for another simbici's ``rid`` / ``fingerprint``: our route
     ``rid`` when it is the same road, else a copy we made earlier, else None."""
     for cand in (rid, *copy_ids(fingerprint)):
         try:
@@ -571,7 +574,7 @@ def same_road(store: RouteStore, rid: str, fingerprint: str) -> Optional[dict]:
 
 
 def save_copy(store: RouteStore, data: dict, fingerprint: str, label: str) -> dict:
-    """Keep ``data`` (another openride's route, already checked to have ``fingerprint``) as
+    """Keep ``data`` (another simbici's route, already checked to have ``fingerprint``) as
     a separate local route: id from the fingerprint, name "<name> (<label>)". The rider's
     own routes are never overwritten; a copy with the same road is reused."""
     if route_fingerprint(data) != fingerprint:
@@ -601,7 +604,7 @@ def save_copy(store: RouteStore, data: dict, fingerprint: str, label: str) -> di
 
 
 def copy_kind(data: dict) -> str:
-    """"race copy" / "group copy" for a copy save_copy made of another openride's route,
+    """"race copy" / "group copy" for a copy save_copy made of another simbici's route,
     "" for the rider's own routes (older copies say which in their name only)."""
     c = data.get("copy_of") if isinstance(data, dict) else None
     if not isinstance(c, dict):

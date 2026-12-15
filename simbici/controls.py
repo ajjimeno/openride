@@ -1,6 +1,6 @@
 """Handlebar controller buttons (Zwift Ride / Play / Click) -> ride actions.
 
-Button names come from openride.ble.protocol (e.g. "shift_up_right", "a",
+Button names come from simbici.ble.protocol (e.g. "shift_up_right", "a",
 "paddle_left", "plus"). Remap any of them in settings.json:
 
     "controller_buttons": {"y": "skip", "z": "erg"}
@@ -91,7 +91,7 @@ class ButtonMapper:
 
 
 async def debug_controller(address: Optional[str], seconds: float = 0) -> int:
-    """`openride controller`: connect to a Zwift controller and print everything it sends."""
+    """`simbici controller`: connect to a Zwift controller and print everything it sends."""
     import asyncio
 
     from bleak import BleakClient, BleakScanner
@@ -156,4 +156,4 @@ async def debug_controller(address: Optional[str], seconds: float = 0) -> int:
 LOCKED_HELP = (
     "The controller hides its Zwift service (firmware {fw}). Zwift locks the Zwift Ride V2 "
     "(firmware 1.3+) and the Zwift Click v2 to its own app until they are unlocked from Zwift; "
-    "openride can't unlock them. Older controllers: update the firmware in Zwift Companion.")
+    "simbici can't unlock them. Older controllers: update the firmware in Zwift Companion.")

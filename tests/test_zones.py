@@ -9,16 +9,16 @@ from pathlib import Path
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import training, zones
-from openride.config import Settings
+import simbici.server as server
+from simbici import training, zones
+from simbici.config import Settings
 
 from test_training import TODAY, save_ride
 
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     return tmp_path
 
 
@@ -154,7 +154,7 @@ def test_browser_zones_agree_with_the_server(tmp_path):
     values = [0, 137.5, 137.6, 200, 262.5, 300, 375, 375.1, 900]
     script = tmp_path / "z.mjs"
     script.write_text(f"""
-      import {{ zoneOf, ZONE_COLORS, POWER_DEFAULT, HR_DEFAULT, configureZones, powerZone, zoneStrip, zonesBlock }} from {json.dumps((root / 'openride/web/zones.js').as_uri())};
+      import {{ zoneOf, ZONE_COLORS, POWER_DEFAULT, HR_DEFAULT, configureZones, powerZone, zoneStrip, zonesBlock }} from {json.dumps((root / 'simbici/web/zones.js').as_uri())};
       configureZones({{ ftp_w: 250 }});
       console.log(JSON.stringify({{ zones: {json.dumps(values)}.map(v => zoneOf(v, {json.dumps(edges)})),
         hud: {json.dumps(values)}.map(powerZone), colours: ZONE_COLORS.length, power: POWER_DEFAULT, hr: HR_DEFAULT,

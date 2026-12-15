@@ -44,7 +44,7 @@ def verify(secret: str, code: str, now: float, last_step: int = 0, drift: int = 
     return found
 
 
-def uri(secret: str, account: str, issuer: str = "openride") -> str:
+def uri(secret: str, account: str, issuer: str = "simbici") -> str:
     """What an authenticator app reads to add the account."""
     return (f"otpauth://totp/{quote(issuer)}:{quote(account)}?secret={secret}&issuer={quote(issuer)}"
             f"&algorithm=SHA1&digits={DIGITS}&period={STEP_S}")
