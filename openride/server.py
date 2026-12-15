@@ -18,7 +18,8 @@ from typing import Optional
 import aiohttp
 from aiohttp import WSMsgType, web
 
-from . import account as accounts
+from . import account as accounts, ride_uploads
+from .accounts import activities
 from . import backup_api
 from . import builder
 from . import companion as companions
@@ -59,6 +60,7 @@ MAX_UPLOAD = 25 * 1024 * 1024
 class App:
     def __init__(self, sim: bool = False):
         self.settings = config.Settings.load()
+        self.ride_uploads = ride_uploads.RideUploads(self.settings)
         self.routes = RouteStore(config.routes_dir())
         self.workouts = WorkoutStore(config.workouts_dir())
         self.training = None    # training_api.TrainingApi, set by make_app
@@ -499,7 +501,45 @@ class App:
             self._race_key = None            # a fresh controller asks the race server again
         raise web.HTTPFound("/?account=connected")
 
+    async def ride_upload(self, request):
+        if not _is_local(request):
+            raise web.HTTPForbidden()
+        queue = self.ride_uploads
+        connection = queue.connection()
+        if not connection:
+            raise web.HTTPForbidden()
+        if request.method == "POST":
+            try:
+                data = await request.json()
+                if not isinstance(data, dict):
+                    raise ValueError
+                aid = data.get("id", "")
+                if data.get("action") == "settings":
+                    if type(data.get("auto")) is not bool or type(data.get("gps")) is not bool:
+                        raise ValueError
+                    queue.preferences(data["auto"], data["gps"])
+                elif not isinstance(aid, str) or not ride_uploads.ID.fullmatch(aid):
+                    raise ValueError
+                elif data.get("action") == "cancel":
+                    queue.cancel(aid)
+                elif data.get("action") == "upload":
+                    if self.session and self.session.activity_id == aid and self.session.state != "finished":
+                        raise web.HTTPConflict()
+                    path = config.activities_dir() / (aid + ".json")
+                    if path.stat().st_size > activities.MAX_UPLOAD:
+                        raise web.HTTPRequestEntityTooLarge(max_size=activities.MAX_UPLOAD, actual_size=path.stat().st_size)
+                    doc = await asyncio.to_thread(lambda: json.loads(path.read_bytes()))
+                    if queue.connection() != connection:
+                        raise web.HTTPConflict()
+                    queue.enqueue(aid, doc["summary"]["start"])
+                else:
+                    raise ValueError
+            except (ValueError, TypeError, KeyError, OSError):
+                raise web.HTTPBadRequest()
+        return web.json_response(queue.status(), headers={"Cache-Control": "no-store"})
+
     async def account_sign_out(self, request):
+        self.ride_uploads.clear()
         await accounts.sign_out()
         return web.json_response(accounts.public(self.settings.accounts_url))
 
@@ -770,6 +810,7 @@ class App:
 
     def _race_ride_done(self, s: RideSession) -> None:
         """A race ride finished (crossed the line or ended): keep it for the results."""
+        self.ride_uploads.finished(s)
         ctl = self.race_ctl
         if not (s.race_event_id and s.activity_id and ctl is not None):
             return
@@ -933,6 +974,7 @@ class App:
         sess = RideSession(route, self.settings, self.devices, config.activities_dir())
         sess.race_event_id = eid
         sess.finish_at = res["event"]["distance_m"] or None
+        self.ride_uploads.bind(sess)
         sess.on_finish = self._race_ride_done
         self.session = sess
         await self.broadcast({"type": "session", "route_id": route.id, "out_and_back": res["out_and_back"],
@@ -1091,6 +1133,7 @@ class App:
         aid = request.match_info["id"]
         if not re.fullmatch(r"[0-9]{8}-[0-9]{6}", aid):
             raise web.HTTPNotFound()
+        self.ride_uploads.cancel(aid)
         for ext in ("json", "tcx"):
             p = config.activities_dir() / f"{aid}.{ext}"
             if p.exists():
@@ -1169,6 +1212,7 @@ class App:
             self.session = RideSession(route, self.settings, self.devices, config.activities_dir(),
                                        mode="sim" if workout else c.get("mode", "sim"), workout=workout,
                                        ghost=ghost)
+            self.ride_uploads.bind(self.session)
             errors = self.add_pacers(self.session, specs)
             return {"type": "session", "route_id": route.id, "out_and_back": bool(route.data.get("out_and_back")),
                     "ghost": ghost.label if ghost else None, "pacer_errors": errors}
@@ -1477,6 +1521,8 @@ def make_app(sim: bool = False) -> web.Application:
     core.training = training_api.add_routes(r, core)     # optional training & progress
     core.motivation = motivation_api.add_routes(r, core)  # goals & achievements (motivation.py)
     r.add_get("/api/account", core.account_status)
+    r.add_get("/api/account/uploads", core.ride_upload)
+    r.add_post("/api/account/uploads", core.ride_upload)
     r.add_post("/api/account/profile", core.account_profile)
     r.add_get("/api/account/connect", core.account_connect)
     r.add_get("/api/account/callback", core.account_callback)
@@ -1508,6 +1554,7 @@ def make_app(sim: bool = False) -> web.Application:
             await asyncio.sleep(0.5)
 
     async def on_start(app):
+        core.upload_worker = asyncio.create_task(core.ride_uploads.run())
         app[TICKER] = asyncio.create_task(core.ticker())
         if log.isEnabledFor(logging.DEBUG):
             app[PROBE] = asyncio.create_task(lag_probe())
@@ -1519,6 +1566,8 @@ def make_app(sim: bool = False) -> web.Application:
                 log.warning("the in-process race server did not start: %s", e or type(e).__name__)
 
     async def on_stop(app):
+        core.upload_worker.cancel()
+        await asyncio.gather(core.upload_worker, return_exceptions=True)
         app[TICKER].cancel()
         core.awake.stop()        # first: whatever fails below, the computer may sleep again
         if PROBE in app:

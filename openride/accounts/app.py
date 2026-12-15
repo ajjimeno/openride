@@ -80,7 +80,7 @@ from aiohttp import web
 
 from .. import config as core_config
 from ..i18n import language_middleware, tr
-from . import activities, pages, profile, passwords, providers as provider_mod, totp
+from . import activities, history, pages, profile, passwords, providers as provider_mod, totp
 from .providers import ProviderError
 from .db import APP_TOKEN_TTL_S, SESSION_TTL_S, Store
 from .mail import MailError, SmtpMailer
@@ -969,8 +969,10 @@ class Accounts:
             note = tr("accounts.notes.profile_saved")
         if "email_updated" in request.query:
             note = tr("accounts.notes.email_updated")
-        return self._page(request, pages.account(self._csrf(request)[0], user, note,
-                                                 await asyncio.to_thread(self.store.app_tokens, user["id"])))
+        apps = await asyncio.to_thread(self.store.app_tokens, user["id"])
+        rows = await asyncio.to_thread(self.store.ride_history, user["id"])
+        overview = history.overview(rows, user["units"] == "imperial")
+        return self._page(request, pages.account(self._csrf(request)[0], user, note, apps, overview))
 
     async def rider_profile(self, request):
         user = self._member(request)
@@ -1596,12 +1598,38 @@ class Accounts:
             return self._json_error(400, "invalid offset")
         return web.json_response(await asyncio.to_thread(self.store.activity_list, uid, int(offset)))
 
+    async def ride_history(self, request):
+        user = self._member(request)
+        rows = await asyncio.to_thread(self.store.ride_history, user["id"])
+        return self._page(request, history.listing(rows, user["units"] == "imperial", self.store.now(), request.query))
+
+    async def ride_detail(self, request):
+        user = self._member(request)
+        doc = await asyncio.to_thread(self.store.activity, user["id"], request.match_info["aid"], True)
+        if not doc:
+            raise web.HTTPNotFound()
+        if request.path.endswith(".tcx"):
+            from ..session import to_tcx
+            r = doc["summary"]
+            try:
+                text = await asyncio.to_thread(to_tcx, doc["samples"], r.get("route_name", ""),
+                                               doc["intervals"], r.get("workout", ""))
+            except (ValueError, OSError, OverflowError):
+                raise web.HTTPUnprocessableEntity()
+            return web.Response(text=text, content_type="application/vnd.garmin.tcx+xml",
+                                headers={"Content-Disposition": f'attachment; filename="openride-{doc["id"]}.tcx"'})
+        page = await asyncio.to_thread(history.detail, doc, user["units"] == "imperial", self._csrf(request)[0])
+        return self._page(request, page)
+
     async def delete_activity(self, request):
         self._member(request)
-        if not self._csrf_ok(request, await request.post()):
+        form = await request.post()
+        if not self._csrf_ok(request, form):
             return self._expired_form(request)
         if not await asyncio.to_thread(self.store.delete_activity, request[SESSION], request.match_info["aid"]):
             return self._json_error(404, "activity unavailable")
+        if form.get("return") == "history":
+            raise web.HTTPSeeOther("/account/activities")
         return web.Response(status=204)
 
     async def api_profile(self, request):
@@ -2197,6 +2225,9 @@ class Accounts:
         r.add_get("/api/activities", self.api_activities)
         r.add_post("/api/activities", self.api_activities)
         r.add_get("/api/activities/{aid}", self.api_activities)
+        r.add_get("/account/activities", self.ride_history)
+        r.add_get("/account/activities/{aid}.tcx", self.ride_detail)
+        r.add_get("/account/activities/{aid}", self.ride_detail)
         r.add_post("/account/activities/{aid}/delete", self.delete_activity)
         r.add_get("/api/profile", self.api_profile)
         r.add_post("/api/profile", self.api_profile)

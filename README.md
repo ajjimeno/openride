@@ -447,7 +447,7 @@ rider can sign up with a name, an email address and a password, confirm the addr
 a link sent by email, log in and out (on one device or all of them), change the password,
 and reset a forgotten one by email. They can also sign in with Google or Microsoft, turn on
 two-step login with an authenticator app, and see their devices and recent activity on a
-security page. Online accounts are optional. Subscriptions and local activity upload controls are still planned.
+security page. Online accounts are optional. Subscriptions are still planned.
 
 **Rider profile.** After login, choose *Edit rider profile* to change your display name,
 age, weight, height, functional threshold power (FTP), maximum heart rate, country, region,
@@ -475,22 +475,42 @@ The permission covers display name, weight, height, FTP, maximum heart rate, uni
 and primary jersey colour. Display name is also used for local group rides. To include
 country and region, enable their sync in *Edit rider profile*. Age, credentials, hardware
 settings and activities are excluded from profile sync. The account does not create a public profile.
+A computer with profile permission can read and update all allowed fields until revoked or expired.
 
-**Private ride storage (API only).** When connecting a computer, you can separately allow
+**Private ride storage.** When connecting a computer, you can separately allow
 it to upload and read rides, including route names, power, weight and heart rate. Existing
 connections have no activity access. GPS access requires a second checkbox and is off by
 default. Without it, the service strips sample coordinates on upload and download. Route
 names may still reveal a place. Review or revoke the connection under *Security → Apps*.
-Granting permission alone uploads nothing. The local uploader and history pages are still
-in development.
+Granting permission alone uploads nothing. Sign out and reconnect to add permissions.
+
+**Upload a ride.** On the computer running openride, open a saved ride under *Activities*
+or use the end-of-ride summary. Choose *Upload to openride* and confirm. Under *Rider*,
+enable automatic uploads for future rides if desired. GPS sharing also needs a local
+checkbox. Changing these switches takes effect immediately. Upload controls require
+HTTPS for remote services and allow HTTP on localhost for testing.
+
+**Offline queue.** The local browser app saves pending ride IDs and retry status in
+`ride-uploads.json` alongside your settings. It reads the original recording for each
+attempt. Keep that file until the upload succeeds. Network and temporary service failures
+retry after 15 seconds, then progressively less often, up to once per hour. Retries resume
+when you restart the app. Review or cancel outstanding uploads under *Rider*. Turning off
+automatic uploads cancels pending automatic jobs. Signing out clears the queue. A request
+already sent may still complete. A new connection never inherits another rider’s queue.
+Uploads are independent of Strava and intervals.icu. The headless ride command does not
+run this queue.
+
+**Online history.** Choose *Activities* on the account dashboard. Review 7-day and
+30-day totals, search by route or workout, filter by UTC date or sort by ride statistics.
+Open a ride to inspect charts, time in zones, workout intervals and the route trace if
+coordinates were shared. The slider follows the same sample across the graphics.
+Download a TCX file or delete just the online copy. GPS-free exports omit positions.
 
 The service accepts rides started within the past 30 days and hides them as soon as that
 window ends. Scheduled cleanup removes expired rows. Account downloads include retained
 rides and deleting the account removes its online activities. Local copies are unaffected.
 Initial limits per rider are 300 recordings, 32 MiB of stored JSON and 60 upload attempts
 per hour. Each request is limited to 8 MiB and 43,200 samples.
-The selected fields control each copy. A computer with permission can read and update
-all allowed fields until revoked or expired.
 
 **Account settings.** Confirm your password before changing your email, downloading your
 account data or deleting your account. With provider-only login, confirm your identity on

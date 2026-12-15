@@ -174,7 +174,7 @@ def login_code(csrf: str, errors: dict | None = None) -> str:
 <p class="foot"><a href="/login">{s("accounts.code.again")}</a></p>""")
 
 
-def account(csrf: str, user, note: str = "", apps=()) -> str:
+def account(csrf: str, user, note: str = "", apps=(), ride_overview="") -> str:
     avatar = tr(f"accounts.profile.avatar.{user['avatar']}").split()[0]
     place = ", ".join(filter(None, (user["region"], user["country"])))
     complete = sum(bool(user[k]) for k in ("display_name", "weight_kg", "ftp_w", "height_cm", "max_hr"))
@@ -191,6 +191,7 @@ def account(csrf: str, user, note: str = "", apps=()) -> str:
 <a class="edit-rider" href="/account/profile">{s("accounts.account.edit_profile")}</a>
 </header>
 {rider_stats(user)}
+{ride_overview}
 <div class="dash">
 <section><h2>{s("accounts.profile.title")}</h2>
 <svg class="jersey" viewBox="0 0 100 90" role="img" aria-label="{s('accounts.dash.jersey')}">
