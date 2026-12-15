@@ -19,7 +19,7 @@ from typing import Optional
 log = logging.getLogger("openride.places")
 
 NOMINATIM = "https://nominatim.openstreetmap.org/reverse"
-USER_AGENT = "openride/0.1 (open-source indoor cycling; route areas)"
+USER_AGENT = "openride/0.1 (source-available indoor cycling; route areas)"
 MIN_INTERVAL_S = 1.1        # Nominatim's usage policy: at most one request a second
 RETRY_FAILED_S = 600        # after a failed lookup, try again this much later
 OTHER = "Other"             # heading for routes with no known country

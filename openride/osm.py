@@ -25,7 +25,7 @@ OVERPASS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
 ]
-USER_AGENT = "openride/0.1 (open-source indoor cycling; route scenery)"
+USER_AGENT = "openride/0.1 (source-available indoor cycling; route scenery)"
 VERSION = 2                 # bump when the cached format changes
 BUILDING_RADIUS = 250       # m either side of the route
 MAX_BUILDINGS = 12000
@@ -113,6 +113,20 @@ def query_text(points: list) -> str:
             f");out tags geom;")
 
 
+def checked(answer) -> dict:
+    """An Overpass answer, or an error if it isn't a complete one. A server can answer 200 with
+    ``{"error": ...}`` (e.g. a client it refuses) or with a ``remark`` saying the query ran out
+    of time or memory, and then the elements are missing or cut short: caching that would leave
+    the route without buildings or guardrails."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("elements"), list):
+        err = answer.get("error") if isinstance(answer, dict) else None
+        raise RuntimeError(f"not an Overpass answer: {str(err or answer)[:160]}")
+    remark = str(answer.get("remark") or "")
+    if "error" in remark.lower():
+        raise RuntimeError(f"incomplete Overpass answer: {remark[:160]}")
+    return answer
+
+
 def overpass(q: str, urls: list[str] = OVERPASS) -> dict:
     data = urllib.parse.urlencode({"data": q}).encode()
     err: Exception = RuntimeError("no Overpass server")
@@ -121,8 +135,8 @@ def overpass(q: str, urls: list[str] = OVERPASS) -> dict:
             req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=150) as r:
                 body = r.read()
-            return json.loads(body)
-        except Exception as e:     # busy, down, or an HTML error page: try the next mirror
+            return checked(json.loads(body))
+        except Exception as e:     # busy, down, refused, an error page or a cut-short answer: next mirror
             log.info("overpass %s failed: %s", url, e)
             err = e
     raise err
