@@ -1,8 +1,8 @@
-# Contributing to openride
+# Contributing to simbici
 
 Thanks for helping! Bug reports, ideas and pull requests are welcome.
 
-openride is released under the [PolyForm Noncommercial License 1.0.0](LICENSE), and commercial
+simbici is released under the [PolyForm Noncommercial License 1.0.0](LICENSE), and commercial
 licenses are offered separately (see [COMMERCIAL.md](COMMERCIAL.md)). To keep that possible, every
 contributor agrees to the Contributor License Agreement below before their first pull request is
 merged.
@@ -12,7 +12,7 @@ merged.
 When you open your first pull request, a bot comments on it with a link to the agreement.
 Agree by replying to the pull request with exactly this sentence:
 
-> I have read and agree to the openride Contributor License Agreement, version 1.0.
+> I have read and agree to the simbici Contributor License Agreement, version 1.0.
 
 You only do this once: the bot remembers it for your later pull requests. Reply `recheck` if
 the check doesn't update.
@@ -34,13 +34,13 @@ contact the maintainers first.
 
 ## Translations
 
-openride's text lives in locale files, one per language, and English (`en.json`) is the source
+simbici's text lives in locale files, one per language, and English (`en.json`) is the source
 of truth:
 
-- `openride/web/locales/<lang>.json`: the browser app (main window, phone companion, workout
-  editor, route builder, races...). Used through `openride/web/i18n.js`.
-- `openride/locales/<lang>.json`: what the servers render: the accounts site and its emails, the
-  race server's pages. Used through `openride/i18n.py`.
+- `simbici/web/locales/<lang>.json`: the browser app (main window, phone companion, workout
+  editor, route builder, races...). Used through `simbici/web/i18n.js`.
+- `simbici/locales/<lang>.json`: what the servers render: the accounts site and its emails, the
+  race server's pages. Used through `simbici/i18n.py`.
 
 Keys are nested and namespaced by area (`routes.build.save`, `hud.metric.cadence`,
 `accounts.login.title`). Placeholders are named, `{name}`; plurals are objects with the forms
@@ -70,10 +70,10 @@ of [Intl.PluralRules](https://developer.mozilla.org/docs/Web/JavaScript/Referenc
      `data-i18n-skip` marks something that is never translated (the logo).
    - A view rendered from JS draws again on `onLanguageChange(() => ...)`, which also runs when
      the units change. A unit label in static HTML is `<small data-unit="speed">km/h</small>`.
-   - Python pages and emails: `from openride.i18n import tr` then `tr("accounts.login.title")`
+   - Python pages and emails: `from simbici.i18n import tr` then `tr("accounts.login.title")`
      (the request's language is picked by `language_middleware`).
    - API errors the browser shows: `api_error("no_file", "No file uploaded")` on the server,
-     `errors.no_file` in `openride/web/locales/*.json`, and `errorText(body)` in the browser.
+     `errors.no_file` in `simbici/web/locales/*.json`, and `errorText(body)` in the browser.
    - Logs, CLI output and data (route, workout, rider names) are not translated.
 3. Run `python scripts/i18n_check.py`. It fails on keys missing from a language, placeholders
    or markup that differ from English, plural forms in one language only, and English text
@@ -82,29 +82,29 @@ of [Intl.PluralRules](https://developer.mozilla.org/docs/Web/JavaScript/Referenc
    `scripts/i18n_allowlist.txt`: `<file glob> :: <exact text>` (or `<text start>*`).
 
 A key missing from a translation falls back to English at run time (and is logged once on the
-console when openride runs on localhost), but the check, and so `pytest`, fails, so a pull
+console when simbici runs on localhost), but the check, and so `pytest`, fails, so a pull
 request can't leave a language behind.
 
 ### Adding a language
 
-1. Copy `openride/web/locales/en.json` and `openride/locales/en.json` to `<code>.json` (an
+1. Copy `simbici/web/locales/en.json` and `simbici/locales/en.json` to `<code>.json` (an
    ISO 639-1 code such as `fr`) and translate every value; keep keys and `{placeholders}`.
-2. Add it to `LANGUAGES` in `openride/web/i18n.js` and `openride/i18n.py` (its own name, like
-   `"fr": "Français"`), and plural rules to `_plural` in `openride/i18n.py` if they differ from
+2. Add it to `LANGUAGES` in `simbici/web/i18n.js` and `simbici/i18n.py` (its own name, like
+   `"fr": "Français"`), and plural rules to `_plural` in `simbici/i18n.py` if they differ from
    English.
 3. Run `python scripts/i18n_check.py` and `python -m pytest tests/test_i18n.py`, then look at
    the app in that language: longer words can overflow buttons.
 
 ---
 
-## openride Contributor License Agreement, version 1.0
+## simbici Contributor License Agreement, version 1.0
 
 This agreement is between you ("You") and Antonio Jimeno Yepes and Maika Vicente Navarro
-(together, "the Maintainers"), the copyright holders of openride. It covers anything You submit to
+(together, "the Maintainers"), the copyright holders of simbici. It covers anything You submit to
 the project, such as code, documentation, assets or data. Each such submission is a "Contribution".
 
 1. **Copyright license.** You grant the Maintainers, jointly and each of them, and anyone the
-   Maintainers license openride to, a perpetual, worldwide, non-exclusive, royalty-free,
+   Maintainers license simbici to, a perpetual, worldwide, non-exclusive, royalty-free,
    irrevocable license to:
    - use, copy, modify, publicly display and distribute Your Contributions;
    - sublicense them, including under the PolyForm Noncommercial License, under commercial
@@ -115,7 +115,7 @@ the project, such as code, documentation, assets or data. Each such submission i
 
 2. **Patent license.** You grant the same parties a perpetual, worldwide, non-exclusive,
    royalty-free, irrevocable license to any patent claims You can license that are necessarily
-   infringed by Your Contribution, alone or combined with openride. This license covers making,
+   infringed by Your Contribution, alone or combined with simbici. This license covers making,
    using, selling, offering for sale, importing and otherwise transferring the Contribution.
 
 3. **Your promises.** You confirm that:
@@ -133,4 +133,4 @@ the project, such as code, documentation, assets or data. Each such submission i
    the promises in section 3.
 
 6. **Successors.** The Maintainers may transfer the rights under this agreement to a successor,
-   for example a company or foundation that takes over openride.
+   for example a company or foundation that takes over simbici.

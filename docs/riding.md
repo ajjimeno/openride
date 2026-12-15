@@ -15,7 +15,7 @@ while you ride: the top bar, the climb, workout and pacer panels, and the elevat
 
 ## The simulator
 
-`openride --sim` (or `./run.sh --sim`): A simulated trainer and HR strap connect automatically. The virtual rider rides the road in your
+`simbici --sim` (or `./run.sh --sim`): A simulated trainer and HR strap connect automatically. The virtual rider rides the road in your
 virtual gear: its cadence follows the road speed and the gear, it holds about 72% of FTP on the
 flat rising to 95% on steep climbs, loses power grinding below ~60 rpm and spins out past
 ~110 rpm, so shift as you would on a bike. The *easier / harder* buttons change its effort
@@ -61,9 +61,9 @@ the trainer's growing resistance until it stalls, as on a real trainer, unless E
   Trainer data isn't keyboard or mouse input, so a long ERG workout would otherwise let the
   screensaver or display sleep start. From the start of a ride to its end (paused included),
   and in a race's waiting room or while watching one, the browser holds a screen wake lock,
-  and openride asks the computer it runs on not to sleep (`caffeinate` on macOS, the
+  and simbici asks the computer it runs on not to sleep (`caffeinate` on macOS, the
   Windows power request, `systemd-inhibit` on Linux where it exists). Both are let go when
-  the ride ends or openride quits. A browser on another device that opens openride over the
+  the ride ends or simbici quits. A browser on another device that opens simbici over the
   network by IP (`http://192.168…`) isn't allowed to keep its own screen on, as that needs
   https or this computer; set that device's screen timeout instead.
 - **Ride sounds**: wind that grows with speed, tyre hum, the freewheel buzzing when you coast,
@@ -121,7 +121,7 @@ are more than half of the allowed gap ahead (20 s by default: the time you need 
 at your speed) and never get further ahead than that. With **Draft behind pacers** on, sitting
 on a pacer's wheel saves the same air drag as in races. The ride summary (and the saved
 activity, under `summary.pacers`) has each pacer's time and yours against it. Pacers run in
-openride itself (the 4 Hz ride loop), not in the browser, so a tablet used as the screen shows
+simbici itself (the 4 Hz ride loop), not in the browser, so a tablet used as the screen shows
 the same; they are not used in races.
 
 ## Your look
@@ -145,7 +145,7 @@ finish and bar tape. The helmet and wheels are chosen per kind of event: **timed
 disc with a tri-spoke front; **bunch** rides (derny, free ride) to your road helmet and a
 spoked pair. Wheels: disc + tri-spoke, disc + deep, a deep pair or a spoked pair. The
 preview shows a pursuit, a flying 200 or a derny ride. A look saved before this has no `track`:
-it gets these defaults, the helmet in your road helmet's colour. An older openride in a group
+it gets these defaults, the helmet in your road helmet's colour. An older simbici in a group
 ride ignores `track` and sees your road look.
 
 Riders far away are drawn with a simpler model, and the *tablet* and *low* graphics presets
@@ -156,7 +156,7 @@ designs, frame finishes and wheels (see [training.md](training.md#goals--achieve
 ### Your own 3D rider model (optional)
 
 You can replace the built-in body with your own rigged model: save it as
-`~/.openride/models/rider.glb` (or `rider.gltf` with its `.bin` and textures next to it) and
+`~/.simbici/models/rider.glb` (or `rider.gltf` with its `.bin` and textures next to it) and
 reload the app. The local server serves only that folder, read-only, at `/models/`. No model
 is bundled or downloaded. The bike, and the IK that keeps the feet on the pedals and the hands
 on the bars, stay the same; the model's bones are turned to follow them. The model needs:

@@ -15,7 +15,7 @@ usb_core = pytest.importorskip("usb.core")
 
 import openant.base.ant as oa_ant  # noqa: E402
 
-from openride.ant import node as anode  # noqa: E402
+from simbici.ant import node as anode  # noqa: E402
 
 
 def frame(mid, data):

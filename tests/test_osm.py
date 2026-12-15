@@ -2,7 +2,7 @@
 import pytest
 import json
 
-from openride import osm
+from simbici import osm
 
 LAT0, LON0 = -37.0, 146.0
 M_LAT = 111_320.0

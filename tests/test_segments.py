@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from openride import segments
-from openride.segments import SegmentTracker, find_climbs, time_segments
+from simbici import segments
+from simbici.segments import SegmentTracker, find_climbs, time_segments
 
 
 def profile(parts, step=20.0):

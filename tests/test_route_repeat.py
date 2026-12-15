@@ -4,12 +4,12 @@ import json
 
 import pytest
 
-from openride import ghost as ghosts
-from openride import segments
-from openride.ble.devices import DeviceManager
-from openride.config import Settings
-from openride.route import MAX_REPEAT, Route, out_and_back, ride_plan
-from openride.session import RideSession
+from simbici import ghost as ghosts
+from simbici import segments
+from simbici.ble.devices import DeviceManager
+from simbici.config import Settings
+from simbici.route import MAX_REPEAT, Route, out_and_back, ride_plan
+from simbici.session import RideSession
 
 
 def road(length=3000.0, climb_to=2000.0, grade=0.05, loop=False):
@@ -140,7 +140,7 @@ def test_until_i_stop_never_finishes(tmp_path):
 
 
 def test_pacers_finish_where_the_ride_does(tmp_path):
-    from openride import pacer as pacers
+    from simbici import pacer as pacers
     s, p = session(tmp_path, road(), out_and_back_=True, repeat=2)
     s.pacers = pacers.PacerGroup(s.route, s.finish_at or (None if s.route.loop else s.route.length))
     assert s.pacers.end_d == pytest.approx(12000)
@@ -197,11 +197,11 @@ def test_a_longer_ride_is_a_ghost_timed_at_this_rides_end(tmp_path):
 # ----------------------------------------------------------- the server ---
 
 def test_repeat_over_websocket(tmp_path, monkeypatch):
-    import openride.server as server
+    import simbici.server as server
     from test_server import ROOT, FakeDem, client, upload
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     monkeypatch.setattr(server, "DemSampler", FakeDem)
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
     gpx = sorted((ROOT / "samples").glob("*.gpx"))[0]
 
     async def go():

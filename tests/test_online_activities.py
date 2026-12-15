@@ -3,13 +3,13 @@ import asyncio
 import json
 from urllib.parse import parse_qs, urlsplit
 
-from openride import account
-from openride.accounts import activities
-from openride.ble.devices import DeviceManager
-from openride.config import Settings
-from openride.route import Route, build_route
-from openride.session import RideSession
-from openride.workout import Workout, parse_zwo
+from simbici import account
+from simbici.accounts import activities
+from simbici.ble.devices import DeviceManager
+from simbici.config import Settings
+from simbici.route import Route, build_route
+from simbici.session import RideSession
+from simbici.workout import Workout, parse_zwo
 from test_accounts import GOOD, run
 from test_accounts_apps import CB, STATE, bearer, connect_url, connected
 from test_core import GPX, ZWO
@@ -34,7 +34,7 @@ async def code(e, gps=False, allow=True, c=None):
     c = c or e.c
     data = {"csrf": await e.csrf(connect_url(), c), "redirect_uri": CB, "state": STATE,
             "decision": "allow", "gps": "yes" if gps else "", "activities": "yes" if allow else ""}
-    r = await c.post("/connect/openride", data=data, allow_redirects=False)
+    r = await c.post("/connect/simbici", data=data, allow_redirects=False)
     return parse_qs(urlsplit(r.headers["Location"]).query)["code"][0]
 
 
@@ -45,7 +45,7 @@ async def grant(e, **kwargs):
 
 
 def test_activity_permission_is_independent(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "app"))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "app"))
 
     async def test(e):
         await e.register()

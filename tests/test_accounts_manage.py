@@ -9,8 +9,8 @@ from urllib.parse import unquote
 
 import pytest
 
-from openride.accounts import db, mail
-from openride.accounts.app import ADMIN_FRESH_S, Config
+from simbici.accounts import db, mail
+from simbici.accounts.app import ADMIN_FRESH_S, Config
 from test_accounts import GOOD, run
 from test_accounts_admin import BOSS, admin_post, kinds, setup
 from test_accounts_apps import connected
@@ -26,7 +26,7 @@ async def mail_post(e, action, c=None, **data):
     return await e.post(f"/admin/mail/{action}", c=c, form_at="/admin/mail", **data)
 
 
-MAIL = dict(host="smtp.example.org", port="587", tls="starttls", user="mailer", sender="openride <no-reply@example.org>")
+MAIL = dict(host="smtp.example.org", port="587", tls="starttls", user="mailer", sender="simbici <no-reply@example.org>")
 
 
 def link(e, path, n=-1):
@@ -124,9 +124,9 @@ def test_mail_settings_are_checked(tmp_path):
 
 def test_mail_headers_refuse_line_breaks_on_every_python():
     """Header injection is refused by our own checks, not only by newer Pythons' email package."""
-    from openride.accounts.app import sender_ok
-    from openride.accounts.mail import MailError, SmtpMailer
-    assert sender_ok("openride <no-reply@example.org>") and sender_ok("no-reply@example.org")
+    from simbici.accounts.app import sender_ok
+    from simbici.accounts.mail import MailError, SmtpMailer
+    assert sender_ok("simbici <no-reply@example.org>") and sender_ok("no-reply@example.org")
     assert sender_ok('"Open, Ride" <no-reply@example.org>')
     for bad in ("a <x@example.org>\r\nBcc: y@example.org", "a <x@example.org>\rBcc: y@example.org",
                 "a <x@example.org>\nBcc: y@example.org", "a <x@example.org> Bcc: y@example.org",
@@ -145,8 +145,8 @@ def test_mail_headers_refuse_line_breaks_on_every_python():
 
 
 def test_environment_seeds_and_saved_settings_win(tmp_path):
-    cfg = Config.from_env({"OPENRIDE_SMTP_HOST": "relay.example.net", "OPENRIDE_SMTP_PORT": "465",
-                           "OPENRIDE_SMTP_PASSWORD": "env-secret-456"})
+    cfg = Config.from_env({"SIMBICI_SMTP_HOST": "relay.example.net", "SIMBICI_SMTP_PORT": "465",
+                           "SIMBICI_SMTP_PASSWORD": "env-secret-456"})
     assert cfg.mail_env == {"smtp_host", "smtp_port", "smtp_password"}
 
     async def test(e):
@@ -154,7 +154,7 @@ def test_environment_seeds_and_saved_settings_win(tmp_path):
         e.acc.cfg.smtp_host, e.acc.cfg.smtp_port, e.acc.cfg.smtp_password = "relay.example.net", 465, "env-secret-456"
         e.acc.cfg.mail_env = cfg.mail_env
         html = await (await e.c.get("/admin/mail")).text()
-        assert "from the environment (OPENRIDE_SMTP_HOST)" in html and "env-secret-456" not in html
+        assert "from the environment (SIMBICI_SMTP_HOST)" in html and "env-secret-456" not in html
         assert "Set. Leave empty to keep it." in html
         # saving only the sender: the rest keeps following the environment
         r = await mail_post(e, "save", host="relay.example.net", port="465", tls="auto", user="",
@@ -192,7 +192,7 @@ def test_a_role_admin_sees_but_cannot_change_the_mail_server(tmp_path):
         rider, uid, _ = await setup(e)
         other, _ = await make_db_admin(e)
         html = await (await other.get("/admin/mail")).text()
-        assert "Only the administrators named in OPENRIDE_ACCOUNTS_ADMINS" in html and 'action="/admin/mail/save"' not in html
+        assert "Only the administrators named in SIMBICI_ACCOUNTS_ADMINS" in html and 'action="/admin/mail/save"' not in html
         r = await mail_post(e, "save", c=other, **MAIL)
         assert r.status == 403 and e.acc.store.settings("mail.") == {}
         r = await mail_post(e, "test", c=other)                                   # a test is fine
@@ -205,7 +205,7 @@ def test_test_email_reports_success_or_the_error(tmp_path):
         await setup(e)
         r = await mail_post(e, "test")
         assert r.status == 200 and f"Test email sent to {BOSS}" in await r.text()
-        assert e.outbox.sent[-1]["to"] == BOSS and e.outbox.sent[-1]["subject"] == "openride test email"
+        assert e.outbox.sent[-1]["to"] == BOSS and e.outbox.sent[-1]["subject"] == "simbici test email"
 
         def down(to, subject, text):
             raise mail.MailError("could not send mail through smtp.example.org:587 (SMTPAuthenticationError)")
@@ -280,7 +280,7 @@ def test_saved_settings_take_effect_without_a_restart(tmp_path):
         r = await mail_post(e, "test")
         assert r.status == 200, await r.text()
         assert server.got and BOSS in server.got[-1]["rcpt"][0] and "club@example.org" in server.got[-1]["from"]
-        assert "Subject: openride test email" in server.got[-1]["data"]
+        assert "Subject: simbici test email" in server.got[-1]["data"]
         server.shutdown()
         server.server_close()
         r = await mail_post(e, "test")                                          # nobody listening now
@@ -292,8 +292,8 @@ def test_saved_settings_take_effect_without_a_restart(tmp_path):
 
 
 def test_bad_saved_settings_fall_back_to_the_environment_at_startup(tmp_path):
-    from openride.accounts.app import Accounts
-    from openride.accounts.db import Store
+    from simbici.accounts.app import Accounts
+    from simbici.accounts.db import Store
     cfg = Config(db_path=str(tmp_path / "a.db"))
     store = Store(cfg.db_path)
     store.save_settings({"mail.host": "smtp.example.org", "mail.tls": "none"})

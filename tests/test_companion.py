@@ -1,4 +1,4 @@
-"""Phone companion (openride/companion.py): pairing, who may reach what from the local
+"""Phone companion (simbici/companion.py): pairing, who may reach what from the local
 network, rate limits, and phone commands driving the ride like the desktop does."""
 import asyncio
 import json
@@ -9,8 +9,8 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.companion as companion
-import openride.server as server
+import simbici.companion as companion
+import simbici.server as server
 
 ROOT = Path(__file__).parent.parent
 ROUTE = ROOT / "samples" / "mt-buffalo.gpx"
@@ -34,8 +34,8 @@ class Clock:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
-    monkeypatch.setenv("OPENRIDE_COMPANION_BIND", "127.0.0.1")
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_COMPANION_BIND", "127.0.0.1")
     monkeypatch.setattr(server, "DemSampler", FakeDem)
     monkeypatch.setattr(server, "_failed", {})
     monkeypatch.setattr(companion, "PAIR_FAIL_DELAY_S", 0)
@@ -49,7 +49,7 @@ def run(coro):
 
 
 async def desktop():
-    """openride's own server (the computer) and its companion."""
+    """simbici's own server (the computer) and its companion."""
     c = TestClient(TestServer(server.make_app(sim=True)))
     await c.start_server()
     return c, c.server.app[server.CORE].companion
@@ -237,7 +237,7 @@ def test_lan_listener_serves_only_the_companion(env):
 
 
 def test_desktop_server_refuses_other_devices_even_with_a_phone_token(env, monkeypatch):
-    """openride's own server: this computer only (loopback), companion on or off; a phone's
+    """simbici's own server: this computer only (loopback), companion on or off; a phone's
     token opens nothing there."""
     async def go():
         d, comp = await desktop()
@@ -296,7 +296,7 @@ def test_listener_starts_and_stops_with_the_setting(env):
     run(go())
 
 
-def test_enabled_companion_starts_with_openride(env, tmp_path):
+def test_enabled_companion_starts_with_simbici(env, tmp_path):
     (tmp_path / "companion.json").write_text(json.dumps({"enabled": True, "port": 0, "devices": []}), encoding="utf-8")
 
     async def go():

@@ -5,9 +5,9 @@
 
 Two sets of locale files are checked, each against the code that uses it:
 
-  * the browser UI: openride/web/locales/<lang>.json, used by t('key'), tOr('key', ...) and
-    data-i18n*="key" attributes in openride/web/**/*.js and *.html;
-  * the servers' pages and emails: openride/locales/<lang>.json, used by tr("key") in Python.
+  * the browser UI: simbici/web/locales/<lang>.json, used by t('key'), tOr('key', ...) and
+    data-i18n*="key" attributes in simbici/web/**/*.js and *.html;
+  * the servers' pages and emails: simbici/locales/<lang>.json, used by tr("key") in Python.
     API errors made with api_error("code", ...) need errors.<code> in the browser's files.
 
 Errors (the exit status and the pytest test fail on them):
@@ -20,7 +20,7 @@ Errors (the exit status and the pytest test fail on them):
   hardcoded      UI code shows English text that does not go through t(): a likely string
                  that was added without a key. Real false positives go in
                  scripts/i18n_allowlist.txt.
-Only the browser UI (openride/web) is scanned for hard-coded text: docs, README, CHANGELOG.md
+Only the browser UI (simbici/web) is scanned for hard-coded text: docs, README, CHANGELOG.md
 and the changes/*.md fragments are English documentation, not UI strings.
 Warnings (reported, not failing):
   unused         a key of en.json no code uses (dynamic keys t(`prefix.${x}`) count their whole
@@ -40,9 +40,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLURAL_FORMS = {"zero", "one", "two", "few", "many", "other"}
 
-WEB = "openride/web"
-WEB_LOCALES = "openride/web/locales"
-SERVER_LOCALES = "openride/locales"
+WEB = "simbici/web"
+WEB_LOCALES = "simbici/web/locales"
+SERVER_LOCALES = "simbici/locales"
 WEB_SKIP = ("vendor/", "locales/", "i18n.js")
 INTERNAL_KEYS = {"errors.unknown"}       # used by i18n.js itself (errorText), which is not scanned
 ALLOWLIST = "scripts/i18n_allowlist.txt"
@@ -51,7 +51,7 @@ ALLOWLIST = "scripts/i18n_allowlist.txt"
 TECH = {
     "w", "kw", "km", "kg", "m", "cm", "mm", "min", "s", "h", "rpm", "bpm", "dbm", "kj", "kcal", "hz", "fps",
     "tss", "np", "if", "ftp", "erg", "hr", "gpx", "tcx", "zwo", "fit", "cda", "crr", "vo2", "max", "wkg",
-    "openride", "strava", "zwift", "intervals", "icu", "mapillary", "google", "bing", "esri", "cesium", "ion",
+    "simbici", "strava", "zwift", "intervals", "icu", "mapillary", "google", "bing", "esri", "cesium", "ion",
     "osm", "openstreetmap", "garmin", "trainingpeaks", "wahoo", "kickr", "tacx", "elite", "saris", "qr",
     "ok", "id", "url", "api", "fw", "ant", "ble", "ftms", "esc", "space", "pgup", "pgdn", "shift", "ctrl", "alt",
     "tab", "enter", "kom", "qom", "gps", "ui", "css", "html", "json", "zip", "xml", "x", "vs",
@@ -133,7 +133,7 @@ ATTR_KEY = re.compile(r"""data-i18n(?:-html|-title|-placeholder|-aria-label)?=(?
 PY_KEY = re.compile(r"""(?<![.\w])(?:tr|h|s)\(\s*f?(['"])([a-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_\-]+)+)\1""")
 PY_PREFIX = re.compile(r"""(?<![.\w])(?:tr|h|s)\(\s*f(['"])([a-z][\w\-]*\.[A-Za-z0-9_.\-]*)\{""")
 # Python calls that carry an API error code (errors.<code> in the browser's locale files), and
-# which positional argument it is (openride/i18n.py: api_error, CodedError and its subclasses;
+# which positional argument it is (simbici/i18n.py: api_error, CodedError and its subclasses;
 # RaceError; workout_editor.validate's err).
 PY_CODE_CALLS = {"api_error": 0, "RaceError": 2, "err": 2, "CodedError": 1, "RouteError": 1, "RoutingError": 1,
                  "BadPoint": 1, "LinkError": 1, "UploadError": 1}
@@ -196,7 +196,7 @@ def web_files(root: Path, kind: str) -> list[Path]:
 
 
 def py_files(root: Path) -> list[Path]:
-    return [p for p in sorted((root / "openride").rglob("*.py")) if p.name != "i18n.py"]
+    return [p for p in sorted((root / "simbici").rglob("*.py")) if p.name != "i18n.py"]
 
 
 def line_of(text: str, pos: int) -> int:

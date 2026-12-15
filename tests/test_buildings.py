@@ -1,6 +1,6 @@
 """Buildings in 3D: OpenStreetMap's Simple 3D Buildings tags normalised on the server (osm.py),
 heights filled from Overture Maps (overture.py, read here from a PMTiles archive built in the
-test), and the roof / facade geometry in openride/web/buildings.js under node."""
+test), and the roof / facade geometry in simbici/web/buildings.js under node."""
 import gzip
 import json
 import shutil
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from openride import osm, overture
+from simbici import osm, overture
 
 ROOT = Path(__file__).resolve().parent.parent
 LAT0, LON0 = 40.0, -0.05

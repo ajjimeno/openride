@@ -1,7 +1,7 @@
 # Workouts, ERG mode and the workout editor
 
 The README has the short version, [Workouts](../README.md#workouts). This page has the
-details: the files openride imports, how ERG mode protects you at low cadence, and the
+details: the files simbici imports, how ERG mode protects you at low cadence, and the
 workout editor.
 
 - [Importing workouts](#importing-workouts)
@@ -12,8 +12,8 @@ workout editor.
 
 - Built-in workouts are original sessions in the standard `.zwo` format.
 - **Your Zwift custom workouts**: Workouts → *Import from my Zwift folder* (it looks in
-  `Documents/Zwift/Workouts`), or `openride workout import-zwift [FOLDER]`.
-- **Any `.zwo` file**: drag and drop it into the app, or `openride workout add file.zwo`.
+  `Documents/Zwift/Workouts`), or `simbici workout import-zwift [FOLDER]`.
+- **Any `.zwo` file**: drag and drop it into the app, or `simbici workout add file.zwo`.
   Free `.zwo` files are easy to find online, and TrainerRoad / intervals.icu / WhatsOnZwift can
   export them.
 - **`.erg` and `.mrc` files** (TrainerRoad, Golden Cheetah, PerfPRO, ...) import the same way.
@@ -25,7 +25,7 @@ workout editor.
   a power target in % FTP or watts, power zones (ridden at the middle of the zone) or a range
   (ridden at its middle), warm-up / cool-down steps and repeats (an on/off repeat becomes an
   intervals block). Steps that end on distance, heart rate, calories or the lap button have no
-  time to ride and are left out; steps without a power target become free rides. openride reads
+  time to ride and are left out; steps without a power target become free rides. simbici reads
   FIT itself (no extra package).
 - Every imported file becomes an ordinary workout: it is checked like one made in the editor
   (clear message on what is wrong, nothing saved), stored as `.zwo`, and can be edited and
@@ -36,7 +36,7 @@ workout editor.
 
 In ERG the trainer holds the watts whatever your cadence, so it brakes harder as your legs slow
 down: at 40 rpm a 250 W target takes twice the torque it does at 80 rpm, the legs slow further and
-you grind to a halt (the "spiral of death"; some trainers also drop out of ERG then). openride
+you grind to a halt (the "spiral of death"; some trainers also drop out of ERG then). simbici
 watches the cadence and eases the target before that happens (Settings, the *ERG* fields next to
 the trainer ones):
 
@@ -75,12 +75,12 @@ read-only: *Duplicate* one to make it yours).
   **Alt+↑ / Alt+↓**. **Ctrl+S** saves, **Esc** closes. Tap the chart to jump to a block.
 - The chart, total time, estimated TSS and IF update as you type; mistakes are marked on the
   field with a message, and the server checks everything again.
-- **Save** writes a standard `.zwo` to `~/.openride/workouts/` (with the parsed copy openride
+- **Save** writes a standard `.zwo` to `~/.simbici/workouts/` (with the parsed copy simbici
   rides from), selects it, and it is ready to ride. **Export .zwo** downloads it for Zwift,
   TrainerRoad, intervals.icu and friends; **.erg** (watts at your FTP) and **.mrc** (% FTP)
   download it for ERG apps and head units. `.erg` / `.mrc` have no free ride or max effort, so
   a workout with those blocks exports as `.zwo` only.
-- Opening and saving a workout keeps everything openride reads from a `.zwo` (name, author,
+- Opening and saving a workout keeps everything simbici reads from a `.zwo` (name, author,
   description, tags, every block's powers and cadences). Text events are not kept.
 - API: `POST /api/workouts` (JSON) creates, `PUT /api/workouts/{id}` updates,
   `GET /api/workouts/{id}/edit` returns the blocks, `GET /api/workouts/{id}.zwo` downloads and

@@ -3,7 +3,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "openride"
+name = "simbici"
 version = "0.1.0"
 description = "Source-available indoor cycling: ride any GPX route in 3D on a smart trainer (FTMS / Zwift Hub) with heart-rate."
 readme = "README.md"
@@ -16,15 +16,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-server = ["argon2-cffi>=23.1", "cryptography>=42"]      # the hosted accounts service (openride accounts)
+server = ["argon2-cffi>=23.1", "cryptography>=42"]      # the hosted accounts service (simbici accounts)
 ant = ["openant>=1.3", "pyusb>=1.2"]                     # ANT+ devices through a USB stick
 dev = ["pytest>=7", "argon2-cffi>=23.1", "cryptography>=42"]
 
 [project.scripts]
-openride = "openride.cli:main"
+simbici = "simbici.cli:main"
+# deprecated: the command's name before the rename (run-windows.bat and habits use it); main()
+# prints a one-line notice when started under it
+openride = "simbici.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["openride*"]
+include = ["simbici*", "openride"]      # openride: the deprecated import shim
 
 [tool.setuptools.package-data]
-openride = ["web/*", "web/**/*", "climbs.json", "workouts/*.zwo", "accounts/static/*", "race/*.txt", "race/static/*", "locales/*.json"]
+simbici = ["web/*", "web/**/*", "climbs.json", "workouts/*.zwo", "accounts/static/*", "race/*.txt", "race/static/*", "locales/*.json"]

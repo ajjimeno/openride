@@ -1,4 +1,4 @@
-"""Runs scripts/smoke_browser.py (headless Chrome) when OPENRIDE_BROWSER_TEST=1.
+"""Runs scripts/smoke_browser.py (headless Chrome) when SIMBICI_BROWSER_TEST=1.
 
 Slow (~1 min) and needs Chrome, so it's opt-in locally; CI runs it on Linux.
 """
@@ -9,12 +9,14 @@ from pathlib import Path
 
 import pytest
 
+from simbici import names
+
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from smoke_browser import find_chrome  # noqa: E402
 
 
-@pytest.mark.skipif(os.environ.get("OPENRIDE_BROWSER_TEST") != "1", reason="set OPENRIDE_BROWSER_TEST=1 to run")
+@pytest.mark.skipif(names.env("BROWSER_TEST") != "1", reason="set SIMBICI_BROWSER_TEST=1 to run")
 def test_browser_smoke():
     if not find_chrome(None):
         pytest.skip("Chrome not found")

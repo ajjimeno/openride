@@ -1,5 +1,5 @@
 """Climb milestones: the setting (off / visual / voice, every 10 or 25 %) saved with the other
-settings, and the milestone logic and texts in openride/web/climb-milestones.js under node."""
+settings, and the milestone logic and texts in simbici/web/climb-milestones.js under node."""
 from __future__ import annotations
 
 import asyncio
@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from openride.config import Settings, SettingsError
+from simbici.config import Settings, SettingsError
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_setting_defaults_and_choices(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     s = Settings()
     assert s.climb_milestones == "visual" and s.climb_milestones_every == 10
     s.update({"climb_milestones": "Voice", "climb_milestones_every": "25"}, strict=True)
@@ -39,10 +39,10 @@ def test_setting_defaults_and_choices(tmp_path, monkeypatch):
 
 
 def test_setting_through_the_api(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     from aiohttp.test_utils import TestClient, TestServer
 
-    import openride.server as server
+    import simbici.server as server
 
     async def go():
         c = TestClient(TestServer(server.make_app(sim=True)))
@@ -65,10 +65,10 @@ def test_setting_through_the_api(tmp_path, monkeypatch):
 
 
 def test_rider_tab_offers_the_setting():
-    app = (ROOT / "openride/web/app.js").read_text(encoding="utf-8")
+    app = (ROOT / "simbici/web/app.js").read_text(encoding="utf-8")
     assert "['climb_milestones', 'select', ['off', 'visual', 'voice']]" in app
     assert "['climb_milestones_every', 'select', ['10', '25']]" in app
-    assert 'href="/static/climb-milestones.css"' in (ROOT / "openride/web/index.html").read_text(encoding="utf-8")
+    assert 'href="/static/climb-milestones.css"' in (ROOT / "simbici/web/index.html").read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")

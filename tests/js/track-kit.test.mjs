@@ -1,11 +1,11 @@
-// The track look and equipment (openride/web/track-kit.js and look.js normalizeLook) under
+// The track look and equipment (simbici/web/track-kit.js and look.js normalizeLook) under
 // node, run by tests/test_look.py: what each event gets, the per-event-type overrides, the
 // defaults an older look gets from its road colours, and strict cleaning. It prints the
 // normalised looks of a few inputs for the Python side to compare with look.py's clean_look.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const web = new URL('../../openride/web/', import.meta.url);
+const web = new URL('../../simbici/web/', import.meta.url);
 const K = await import(new URL('track-kit.js', web));
 const { normalizeLook, DEFAULT_LOOK } = await import(new URL('look.js', web));
 const { trackEquipment, normalizeTrack, defaultTrack, EVENT_KIT, kitKey, sprocketRadius } = K;

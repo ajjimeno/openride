@@ -1,5 +1,5 @@
 """Competitions end to end with the real parts (no fakes): RaceHub + RaceEngine + bots,
-reached through the RaceController as openride does, in-process (LocalRaceClient) and
+reached through the RaceController as simbici does, in-process (LocalRaceClient) and
 over HTTP + websocket (RemoteRaceClient against RaceHub.app()), and the local server's
 /api/race/* with its in-process hub."""
 from __future__ import annotations
@@ -11,11 +11,11 @@ import time
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride.race.client import LocalRaceClient, RaceController, RemoteRaceClient
-from openride.race.hub import RaceError, RaceHub
-from openride.race.profiles import JsonProfileStore, RiderProfile
-from openride.route import RouteStore, route_fingerprint
+import simbici.server as server
+from simbici.race.client import LocalRaceClient, RaceController, RemoteRaceClient
+from simbici.race.hub import RaceError, RaceHub
+from simbici.race.profiles import JsonProfileStore, RiderProfile
+from simbici.route import RouteStore, route_fingerprint
 
 NOW = 1_800_000_000.0
 
@@ -116,7 +116,7 @@ def test_in_process_race_against_bots_to_the_results(tmp_path, fmt):
 
 
 def test_remote_race_server_with_the_real_engine(tmp_path):
-    """openride's RemoteRaceClient against a real race server app (real time, short)."""
+    """simbici's RemoteRaceClient against a real race server app (real time, short)."""
     async def go():
         hub = RaceHub(tmp_path / "srv", JsonProfileStore(tmp_path / "srv-profiles.json"), create_key="k3y")
         srv = TestClient(TestServer(hub.app()))
@@ -155,7 +155,7 @@ def test_remote_race_server_with_the_real_engine(tmp_path):
             assert msg["rider_id"] == me and msg["text"] == "Nice pull!" and msg["name"] == "Ann"
             with pytest.raises(RaceError):
                 await ctl.say("free text")
-            # a private ride: unlisted, joined by its invite code by another openride
+            # a private ride: unlisted, joined by its invite code by another simbici
             priv = await ctl.create_event({"name": "Ride with friends", "route_id": "e2e0abcd01", "start_in_s": 600,
                                            "visibility": "private"})
             code = priv["invite_code"]
@@ -184,13 +184,13 @@ def test_remote_race_server_with_the_real_engine(tmp_path):
     asyncio.run(go())
 
 
-def test_local_openride_with_its_in_process_hub(tmp_path, monkeypatch):
+def test_local_simbici_with_its_in_process_hub(tmp_path, monkeypatch):
     """/api/race/* of the local server against the real in-process RaceHub: the waiting room
     of a race with bots reaches the browser in the ride snapshot."""
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
 
     async def go():
-        from openride import config
+        from simbici import config
         RouteStore(config.routes_dir()).save(road())
         c = TestClient(TestServer(server.make_app(sim=True)))
         await c.start_server()

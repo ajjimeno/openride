@@ -31,7 +31,7 @@ CHANGELOG = ROOT / "CHANGELOG.md"
 TYPES = ["security", "added", "changed", "fixed", "deprecated", "removed"]
 HEADINGS = {t: t.capitalize() for t in TYPES}
 # Paths whose changes need a fragment (anything shipped to riders or operators).
-NEEDS_FRAGMENT = ("openride/", "pyproject.toml", "run-", "LICENSE")
+NEEDS_FRAGMENT = ("simbici/", "pyproject.toml", "run-", "LICENSE")
 FRONT = re.compile(r"\A---\n(.*?)\n---\n(.*)\Z", re.S)
 
 
@@ -146,7 +146,7 @@ def release(version: str) -> None:
     for p in fragments() + skips():
         p.unlink()
     for f, pat in ((ROOT / "pyproject.toml", r'(?m)^version = "[^"]+"'),
-                   (ROOT / "openride" / "__init__.py", r'(?m)^__version__ = "[^"]+"')):
+                   (ROOT / "simbici" / "__init__.py", r'(?m)^__version__ = "[^"]+"')):
         s = f.read_text(encoding="utf-8")
         repl = f'version = "{version}"' if f.name == "pyproject.toml" else f'__version__ = "{version}"'
         f.write_text(re.sub(pat, repl, s, count=1), encoding="utf-8")

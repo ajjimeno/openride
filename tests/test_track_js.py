@@ -1,5 +1,5 @@
-"""Track mode's pure browser helpers (openride/web/track-logic.js), run in node against the
-server's velodrome (openride/track/velodrome.py)."""
+"""Track mode's pure browser helpers (simbici/web/track-logic.js), run in node against the
+server's velodrome (simbici/track/velodrome.py)."""
 from __future__ import annotations
 
 import json
@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from openride.track.gearing import Gear
-from openride.track.velodrome import standard
+from simbici.track.gearing import Gear
+from simbici.track.velodrome import standard
 
-WEB = Path(__file__).resolve().parent.parent / "openride" / "web"
+WEB = Path(__file__).resolve().parent.parent / "simbici" / "web"
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="node not installed")
 

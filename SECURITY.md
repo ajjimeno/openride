@@ -20,14 +20,14 @@ rather we didn't.
 
 ## What is in scope
 
-- **The accounts service** (`openride accounts`): sign-up, sign-in, two-step login,
+- **The accounts service** (`simbici accounts`): sign-up, sign-in, two-step login,
   sessions, app tokens, profile sync, private ride storage and the admin pages.
-- **The race server** (`openride race-server`): its sign-in, admin pages and race data.
-- **The local app** (`openride serve`): its HTTP API and websocket, the phone companion
+- **The race server** (`simbici race-server`): its sign-in, admin pages and race data.
+- **The local app** (`simbici serve`): its HTTP API and websocket, the phone companion
   on the local network, backup and restore, and the handling of saved tokens for Strava,
   intervals.icu, Mapillary, Cesium ion and the accounts service.
 
-Problems in third-party services that openride talks to (map tiles, terrain, Strava and
+Problems in third-party services that simbici talks to (map tiles, terrain, Strava and
 others) should go to those services.
 
 ## Supported versions

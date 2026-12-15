@@ -31,7 +31,7 @@ If a change spans several types, add one file per type: `<branch>-fixed.md`, `<b
 `changes/<branch>.skip` instead. It holds one line saying why.
 
 **Checking:** `python -m pytest` runs the checker (tests/test_changelog.py). On a branch that
-changes `openride/`, `pyproject.toml`, the launch scripts or `LICENSE` without a fragment, the
+changes `simbici/`, `pyproject.toml`, the launch scripts or `LICENSE` without a fragment, the
 checker fails. Run it by hand with `python scripts/changelog.py check`.
 
 **Releasing:** `python scripts/changelog.py release 0.3.0` moves every fragment into

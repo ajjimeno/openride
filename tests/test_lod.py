@@ -1,4 +1,4 @@
-"""Level of detail for the other riders (openride/web/lod.js), run in node."""
+"""Level of detail for the other riders (simbici/web/lod.js), run in node."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-WEB = Path(__file__).resolve().parent.parent / "openride" / "web"
+WEB = Path(__file__).resolve().parent.parent / "simbici" / "web"
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="node not installed")
 
@@ -90,6 +90,7 @@ def test_low_detail_colours_keep_the_unlockables(tmp_path):
     reads as its average colour, chrome / gold frames and the gold helmet keep their colour."""
     shutil.copy(WEB / "look-extras.js", tmp_path / "extras.mjs")
     shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")          # look-extras.js names its badges with t()
+    shutil.copy(WEB / "storage-rename.js", tmp_path / "storage-rename.js")   # i18n.js imports it
     (tmp_path / "t.mjs").write_text("""import { flatColors } from './extras.mjs';
       const L = (pattern, finish, design) => ({ jersey: { pattern, colors: ['#ffffff', '#d7263d', '#111111'] },
         bike: { frame: '#d11f2f', finish }, helmet: { color: '#ffffff', design } });

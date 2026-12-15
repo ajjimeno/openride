@@ -104,7 +104,7 @@ the Rider tab.
   small **badge** next to your name in group rides (first ride, century, Everest, climber,
   podium, winner, 12-week streak, 4 W/kg, around the world). Locked ones are greyed out in the
   editor with what unlocks them. Everything that was in *Your look* before stays free. The
-  extras are optional fields of the look, so a rider on an older openride simply sees the plain
+  extras are optional fields of the look, so a rider on an older simbici simply sees the plain
   version.
 
 It is all kept in `motivation.json` (your goals, what you earned and when, the streak). Delete it

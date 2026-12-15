@@ -3,10 +3,10 @@ import random
 
 import pytest
 
-from openride.race import bots
-from openride.race.bots import BotBrain, BotContext, generate_bots, make_field
-from openride.race.events import Category, Event, default_categories
-from openride.race.profiles import PROFILE_ID, RiderProfile, category_for
+from simbici.race import bots
+from simbici.race.bots import BotBrain, BotContext, generate_bots, make_field
+from simbici.race.events import Category, Event, default_categories
+from simbici.race.profiles import PROFILE_ID, RiderProfile, category_for
 
 NOW = 1_800_000_000.0
 
@@ -166,7 +166,7 @@ def test_same_seed_same_decisions():
 def test_bot_ids_are_valid_for_categories_with_a_plus():
     # "A+" is a valid category id but "+" is not allowed in rider ids: the field and tick
     # validators would drop such bots on every client (invisible riders)
-    from openride.race.protocol import clean_field_entry
+    from simbici.race.protocol import clean_field_entry
     ev = event(categories=[{"id": "A+", "name": "A+", "min_wkg": 4.5, "bots": 5},
                            {"id": "Ap", "name": "Ap", "min_wkg": 0, "max_wkg": 4.5, "bots": 5}])
     field = make_field(ev, [], 7)

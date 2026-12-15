@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CHECKED = [ROOT / "openride", ROOT / "scripts", ROOT / "tests"]
+CHECKED = [ROOT / "simbici", ROOT / "scripts", ROOT / "tests"]
 
 SUBPROCESS = {"run", "Popen", "check_output", "check_call", "call"}
 

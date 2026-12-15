@@ -1,9 +1,9 @@
-// Behaviour of openride/web/i18n.js under node (run by tests/test_i18n.py).
+// Behaviour of simbici/web/i18n.js under node (run by tests/test_i18n.py).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const web = new URL('../../openride/web/', import.meta.url);
+const web = new URL('../../simbici/web/', import.meta.url);
 const i18n = await import(new URL('i18n.js', web));
 const { t, tOr, has, fmt, errorText, browserLanguage, _install, lang } = i18n;
 

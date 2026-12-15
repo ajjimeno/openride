@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to openride. New entries are collected from `changes/` at each release (see
+All notable changes to simbici. New entries are collected from `changes/` at each release (see
 `changes/README.md`); this file is never edited by hand except when releasing.
 
 ## [0.2.0] - 2026-12-12

@@ -1,12 +1,12 @@
-// Units in openride/web/i18n.js under node (run by tests/test_units.py): fmt.distance, fmt.speed...
+// Units in simbici/web/i18n.js under node (run by tests/test_units.py): fmt.distance, fmt.speed...
 // in metric and imperial, the locale default, and form fields that never drift.
 import assert from 'node:assert/strict';
 
-const i18n = await import(new URL('../../openride/web/i18n.js', import.meta.url));
+const i18n = await import(new URL('../../simbici/web/i18n.js', import.meta.url));
 const { fmt, _install, _installUnits, toUnit, fromUnit, unitInput, readUnitInput, localeUnits, resolveUnits, unitSystem,
   M_PER_MI, M_PER_FT, KG_PER_LB } = i18n;
 
-// the exact definitions (the same as openride/units.py)
+// the exact definitions (the same as simbici/units.py)
 assert.equal(M_PER_MI, 1609.344);
 assert.equal(M_PER_FT, 0.3048);
 assert.equal(KG_PER_LB, 0.45359237);

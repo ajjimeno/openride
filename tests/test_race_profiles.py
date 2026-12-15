@@ -5,10 +5,10 @@ import types
 
 import pytest
 
-from openride.config import Settings
-from openride.race import profiles
-from openride.race.events import default_categories
-from openride.race.profiles import (JsonProfileStore, ProfileError, RiderProfile, category_for,
+from simbici.config import Settings
+from simbici.race import profiles
+from simbici.race.events import default_categories
+from simbici.race.profiles import (JsonProfileStore, ProfileError, RiderProfile, category_for,
                                     clean_profile, load_store, profile_from_settings)
 
 
@@ -105,7 +105,7 @@ def test_load_store_specs(tmp_path, monkeypatch):
 
 
 def test_default_home_and_settings_profile(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     assert load_store().path == tmp_path / "profiles.json"
     s = Settings()
     s.rider_name, s.rider_weight_kg, s.ftp_w = "", 500.0, 260      # clamped into range
@@ -116,7 +116,7 @@ def test_default_home_and_settings_profile(tmp_path, monkeypatch):
 
 def test_protocol_profile_patterns_are_shared():
     # the wire validators use the same id rules as profiles
-    from openride.race import protocol
+    from simbici.race import protocol
     assert protocol.clean_field_entry({"id": "db:42", "category": "A"})["id"] == "db:42"
     assert protocol.clean_field_entry({"id": "bad id", "category": "A"}) is None
     assert profiles.PROFILE_ID.match("550e8400-e29b-41d4-a716-446655440000")

@@ -1,4 +1,4 @@
-"""Pacers (openride/pacer.py): physics, the finish-time solver, ghost replay, wait-for-me,
+"""Pacers (simbici/pacer.py): physics, the finish-time solver, ghost replay, wait-for-me,
 validation, the ride session and the websocket commands."""
 import asyncio
 import json
@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from openride import pacer as P
-from openride.config import Settings
-from openride.ghost import Ghost
-from openride.physics import BikeModel
-from openride.race.profiles import RiderProfile
-from openride.route import Route, build_route
-from openride.session import RideSession
+from simbici import pacer as P
+from simbici.config import Settings
+from simbici.ghost import Ghost
+from simbici.physics import BikeModel
+from simbici.race.profiles import RiderProfile
+from simbici.route import Route, build_route
+from simbici.session import RideSession
 
 ROOT = Path(__file__).parent.parent
 DT = 0.25
@@ -318,12 +318,12 @@ def test_session_without_pacers_is_unchanged(tmp_path):
 
 # ----------------------------------------------------------- over the wire --
 def test_pacers_over_websocket(tmp_path, monkeypatch):
-    import openride.server as server
+    import simbici.server as server
     from test_server import FakeDem, client, upload
 
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     monkeypatch.setattr(server, "DemSampler", FakeDem)
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
 
     async def go():
         c = await client(sim=True)
@@ -375,7 +375,7 @@ def test_pacers_over_websocket(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ the UI --
-WEB = ROOT / "openride" / "web"
+WEB = ROOT / "simbici" / "web"
 
 
 def test_pacer_ui_elements_exist():
@@ -399,6 +399,7 @@ def test_pacer_js_parses_and_formats_gaps(tmp_path):
         "import { makeRider } from './rider.js';", "const makeRider = null;")
     (tmp_path / "p.mjs").write_text(src, encoding="utf-8")
     shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")
+    shutil.copy(WEB / "storage-rename.js", tmp_path / "storage-rename.js")   # i18n.js imports it
     (tmp_path / "t.mjs").write_text(
         "import { gapText } from './p.mjs';\n"
         "console.log(JSON.stringify([gapText({gap_m: 85, gap_s: 12.4}), gapText({gap_m: -40.2, gap_s: -6}),"

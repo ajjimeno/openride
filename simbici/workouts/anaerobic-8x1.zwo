@@ -1,0 +1,16 @@
+<workout_file>
+    <author>simbici</author>
+    <name>Anaerobic 8x1</name>
+    <description>Eight 1-minute efforts at 135% FTP with 3 minutes recovery. For punchy climbs and closing gaps.</description>
+    <sportType>bike</sportType>
+    <tags><tag name="Anaerobic"/></tags>
+    <workout>
+        <Warmup Duration="600" PowerLow="0.45" PowerHigh="0.75"/>
+        <SteadyState Duration="60" Power="0.95" Cadence="100"/>
+        <SteadyState Duration="120" Power="0.55"/>
+        <SteadyState Duration="60" Power="1.05" Cadence="100"/>
+        <SteadyState Duration="180" Power="0.55"/>
+        <IntervalsT Repeat="8" OnDuration="60" OffDuration="180" OnPower="1.35" OffPower="0.45"/>
+        <Cooldown Duration="600" PowerLow="0.6" PowerHigh="0.4"/>
+    </workout>
+</workout_file>

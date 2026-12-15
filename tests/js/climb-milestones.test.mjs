@@ -1,10 +1,10 @@
-// Climb milestones (openride/web/climb-milestones.js) under node, run by tests/test_climb_milestones.py:
+// Climb milestones (simbici/web/climb-milestones.js) under node, run by tests/test_climb_milestones.py:
 // the marks, no second firing on jitter or riding back, a new attempt per climb, uncategorised
 // climbs ignored, the top, and the badge and spoken texts in en / es and in both unit systems.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const web = new URL('../../openride/web/', import.meta.url);
+const web = new URL('../../simbici/web/', import.meta.url);
 const M = await import(new URL('climb-milestones.js', web));
 const i18n = await import(new URL('i18n.js', web));
 const { ClimbMilestones, categorised, marks, badge } = M;

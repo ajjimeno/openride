@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-from openride.race.hub import RaceError, RaceHub
-from openride.race.policy import Policy
-from openride.race.profiles import JsonProfileStore
+from simbici.race.hub import RaceError, RaceHub
+from simbici.race.policy import Policy
+from simbici.race.profiles import JsonProfileStore
 
 from test_race_access import ANN, BOB, ORG, err, prof
 from test_race_access import hub  # noqa: F401  (fixture)
@@ -27,7 +27,7 @@ def test_profile_category_cannot_bypass_enforcement(hub):
 
 # ----------------------------------------------------------- late-join teleport --
 def test_late_first_report_starts_at_the_line():
-    from openride.race import protocol as P
+    from simbici.race import protocol as P
     from test_race_engine import engine, rider, road
     eng = engine(road(20000), real=[(rider("me", ftp=250, weight=75.0), None)], drafting=False,
                  bots_per_category=3)
@@ -48,8 +48,8 @@ def _relay_route(i, n=2000):
 
 
 def test_relay_bounds_route_memory(monkeypatch):
-    from openride import group
-    from openride.group import Relay
+    from simbici import group
+    from simbici.group import Relay
     relay = Relay()
     monkeypatch.setattr(Relay, "ROUTE_BYTES_PER_ROOM", 200_000)
     monkeypatch.setattr(Relay, "ROUTE_BYTES_TOTAL", 500_000)
@@ -67,7 +67,7 @@ def test_relay_bounds_route_memory(monkeypatch):
 
 def test_relay_limits_new_rooms_per_address_and_makes_way(monkeypatch):
     from aiohttp.test_utils import TestClient, TestServer
-    from openride.group import CODE_HEADER, Relay
+    from simbici.group import CODE_HEADER, Relay
     monkeypatch.setattr(Relay, "ROOMS_PER_ADDRESS", 3)
     monkeypatch.setattr(Relay, "MAX_ROOMS", 2)
 
@@ -96,8 +96,8 @@ def test_relay_limits_new_rooms_per_address_and_makes_way(monkeypatch):
 # ------------------------------------------------------------- speed for the power --
 def _ride(drafting, honest, clamp=False):
     import math as _m
-    from openride.physics import BikeModel
-    from openride.race import protocol as P
+    from simbici.physics import BikeModel
+    from simbici.race import protocol as P
     from test_race_engine import engine, rider, road
     eng = engine(road(20000, lambda d: 100 + 300 * _m.sin(d / 3000.0)), real=[(rider("me", ftp=250, weight=75.0), None)],
                  drafting=drafting, bots_per_category=0)
@@ -106,7 +106,7 @@ def _ride(drafting, honest, clamp=False):
     v = d = 0.0
     while not eng.done and eng.t < 3600:
         eng.tick(0.5)
-        if honest:                      # openride's own physics at 300 W (full draft all the way)
+        if honest:                      # simbici's own physics at 300 W (full draft all the way)
             g, e = eng._at(min(d, 19999))
             v = bike.step(v, 300, g, 0.5, e)
             d += v * 0.5
@@ -161,7 +161,7 @@ def test_policy_speed_power_action_is_checked():
 
 # -------------------------------------------------------------- the event index --
 def test_event_list_parses_only_changed_files(hub, monkeypatch):
-    from openride.race import events as evmod
+    from simbici.race import events as evmod
     eids = [hub.create_event(body(name=f"Race {i}"), identity=ORG)["event"]["id"] for i in range(3)]
     store = hub.store
     store.list(now=NOW)
@@ -188,7 +188,7 @@ def test_event_list_parses_only_changed_files(hub, monkeypatch):
 
 def test_event_list_gets_are_served_from_the_index(hub, monkeypatch):
     from aiohttp.test_utils import TestClient, TestServer
-    from openride.race import events as evmod
+    from simbici.race import events as evmod
     hub.create_event(body(), identity=ORG)
 
     async def go():
@@ -225,12 +225,12 @@ def test_spectators_cannot_lock_entrants_out(hub, monkeypatch):
 
 # ------------------------------------------------------- the same road for all --
 def test_race_rolling_resistance_ignores_local_surfaces_and_settings(tmp_path):
-    from openride.ble.devices import DeviceManager
-    from openride.config import Settings
-    from openride.route import Route
-    from openride.session import RACE_CRR, RideSession
+    from simbici.ble.devices import DeviceManager
+    from simbici.config import Settings
+    from simbici.route import Route
+    from simbici.session import RACE_CRR, RideSession
     from test_race_engine import road
-    from openride.race.bots import CRR
+    from simbici.race.bots import CRR
     st = Settings()
     st.crr = 0.0025                                     # someone's fast tyres
     s = RideSession(Route(road(2000)), st, DeviceManager(), tmp_path)
@@ -247,9 +247,9 @@ def test_race_rolling_resistance_ignores_local_surfaces_and_settings(tmp_path):
 def test_accounts_hellos_need_a_sign_in_and_a_valid_entry_before_introspection(tmp_path, monkeypatch):
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
-    from openride.race import hub as hubmod
-    from openride.race import protocol as P
-    from openride.race.auth import AccountsAuth
+    from simbici.race import hub as hubmod
+    from simbici.race import protocol as P
+    from simbici.race.auth import AccountsAuth
     from test_race_hub import Clock, FakeEngine, fake_field, flat_route
     monkeypatch.setattr(RaceHub, "engine_factory", staticmethod(FakeEngine))
     monkeypatch.setattr(RaceHub, "field_factory", staticmethod(fake_field))
@@ -311,7 +311,7 @@ def test_accounts_hellos_need_a_sign_in_and_a_valid_entry_before_introspection(t
 
 # ------------------------------------------------------- results after a DQ --
 def test_disqualification_recomputes_gaps_and_category_places():
-    from openride.race.hub import _apply_review
+    from simbici.race.hub import _apply_review
     from test_race_engine import engine, rider, road
     eng = engine(road(5000), real=[(rider("me", ftp=250, weight=75.0), None)], bots_per_category=3, drafting=False)
     while not eng.done:

@@ -1,4 +1,4 @@
-"""Bunch races on the track (openride/track/races.py, bunch.py): drafting in the bunch, laps
+"""Bunch races on the track (simbici/track/races.py, bunch.py): drafting in the bunch, laps
 gained and lost, eliminations, tempo and points scoring, the keirin's derny, the results and
 their tie-breaks, and whole races against seeded bots."""
 from __future__ import annotations
@@ -8,17 +8,17 @@ from pathlib import Path
 
 import pytest
 
-from openride.config import Settings
-from openride.track import api as track_api
-from openride.track import draft
-from openride.track import events as E
-from openride.track import races as R
-from openride.track import records
-from openride.track.bunch import Bunch, SPRINT_LANE, TrackBot
-from openride.track.field import BIKE_M, Rider, shelter_for
-from openride.track.gearing import Gear
-from openride.track.session import TrackSession
-from openride.track.velodrome import standard
+from simbici.config import Settings
+from simbici.track import api as track_api
+from simbici.track import draft
+from simbici.track import events as E
+from simbici.track import races as R
+from simbici.track import records
+from simbici.track.bunch import Bunch, SPRINT_LANE, TrackBot
+from simbici.track.field import BIKE_M, Rider, shelter_for
+from simbici.track.gearing import Gear
+from simbici.track.session import TrackSession
+from simbici.track.velodrome import standard
 
 DT = 0.25
 L = 250.0

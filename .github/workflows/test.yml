@@ -33,8 +33,8 @@ jobs:
       - run: python -m pytest -q
       - name: CLI works
         run: |
-          python -m openride --version
-          python -m openride route add --no-dem samples/mt-buffalo.gpx
-          python -m openride route list
-          python -m openride workout list
+          python -m simbici --version
+          python -m simbici route add --no-dem samples/mt-buffalo.gpx
+          python -m simbici route list
+          python -m simbici workout list
 

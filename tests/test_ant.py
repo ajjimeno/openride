@@ -11,12 +11,12 @@ import sys
 
 import pytest
 
-import openride.ble.devices as bdev
-from openride.ant import devices as adev
-from openride.ant import node as anode
-from openride.ant import profiles as A
-from openride.ant.fake import FakeAntNode
-from openride.ble.devices import DeviceManager
+import simbici.ble.devices as bdev
+from simbici.ant import devices as adev
+from simbici.ant import node as anode
+from simbici.ant import profiles as A
+from simbici.ant.fake import FakeAntNode
+from simbici.ble.devices import DeviceManager
 
 
 def run(coro):
@@ -353,9 +353,9 @@ def test_session_drives_an_fec_trainer():
     from pathlib import Path
     import tempfile
 
-    from openride.config import Settings
-    from openride.route import Route, build_route
-    from openride.session import RideSession
+    from simbici.config import Settings
+    from simbici.route import Route, build_route
+    from simbici.session import RideSession
 
     fake = FakeAntNode()
     gpx = (Path(__file__).parent.parent / "samples" / "mt-buffalo.gpx").read_bytes()
@@ -460,7 +460,7 @@ def test_missing_openant_is_a_clear_message(monkeypatch):
     monkeypatch.setitem(sys.modules, "openant", None)      # import openant -> ImportError
     try:
         ok, msg = anode.openant_status()
-        assert not ok and "openride[ant]" in msg
+        assert not ok and "simbici[ant]" in msg
         with pytest.raises(anode.AntUnavailable):
             anode.OpenAntNode().start(lambda *a: None, lambda *a: None, lambda *a: None)
 
@@ -468,11 +468,11 @@ def test_missing_openant_is_a_clear_message(monkeypatch):
             dm = DeviceManager()                           # the real node factory
             assert dm.ant_status() == {"state": "unavailable", "message": msg, "channels": 0, "channels_used": 0}
             res = await dm.scan(0.05, ble=False)
-            assert res["devices"] == [] and "openride[ant]" in res["ant"]
+            assert res["devices"] == [] and "simbici[ant]" in res["ant"]
             await dm.connect("trainer", "ant:fec:3")
             tr = dm.trainer
             await until(lambda: tr.state == "error")
-            assert "openride[ant]" in tr.error
+            assert "simbici[ant]" in tr.error
             await dm.close()
         run(go())
     finally:
@@ -508,11 +508,11 @@ def test_scan_finds_one_device_per_profile_and_paired_ones():
 
 
 def test_scan_and_pair_over_the_websocket(tmp_path, monkeypatch):
-    import openride.server as server
+    import simbici.server as server
     from aiohttp.test_utils import TestClient, TestServer
-    from openride import config
+    from simbici import config
 
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
 
     async def no_ble(timeout=8.0):
         return []

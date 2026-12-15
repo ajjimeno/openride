@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from openride import ghost as ghosts
-from openride.ghost import Ghost
+from simbici import ghost as ghosts
+from simbici.ghost import Ghost
 
 
 def steady(speed=10.0, secs=100):

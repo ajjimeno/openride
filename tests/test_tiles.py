@@ -2,7 +2,7 @@ import io
 
 from PIL import Image
 
-from openride.tiles import DemSampler
+from simbici.tiles import DemSampler
 
 
 def terrarium_png(height_of) -> bytes:
@@ -46,7 +46,7 @@ def test_empty_tiles_fall_back_to_the_coarser_zoom():
 import os
 import time
 
-from openride.tiles import BING_SOURCE, CesiumBing, TileCache, quadkey
+from simbici.tiles import BING_SOURCE, CesiumBing, TileCache, quadkey
 
 
 def test_quadkey_matches_bings_documented_example():

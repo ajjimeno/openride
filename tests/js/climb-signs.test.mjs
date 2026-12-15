@@ -1,10 +1,10 @@
-// Climb signs (openride/web/climb-signs.js) under node, run by tests/test_cornering.py: where
+// Climb signs (simbici/web/climb-signs.js) under node, run by tests/test_cornering.py: where
 // the km signs stand, the grade and colour band of the next km, the summit sign, miles and feet
 // in imperial units, the out-and-back's way back, and the texts in English and Spanish.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const web = new URL('../../openride/web/', import.meta.url);
+const web = new URL('../../simbici/web/', import.meta.url);
 const S = await import(new URL('climb-signs.js', web));
 const i18n = await import(new URL('i18n.js', web));
 const { signPlan, band, eleAt, baseName, signed } = S;

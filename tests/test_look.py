@@ -10,9 +10,9 @@ import pytest
 
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import config, group
-from openride.look import DEFAULT_LOOK, clean_look
+import simbici.server as server
+from simbici import config, group
+from simbici.look import DEFAULT_LOOK, clean_look
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -58,7 +58,7 @@ def test_clean_look_is_strict():
 
 
 def test_settings_look_is_validated_and_saved(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     s = config.Settings.load()
     assert s.look == {}                      # not set yet: the app migrates the old jersey colours
     s.update({"look": {"jersey": {"colors": ["#00ff00", "javascript:", "#0000ff"]}, "skin": "light", "junk": 1}})
@@ -86,7 +86,7 @@ def test_group_rider_look_is_cleaned():
 
 
 def test_model_file_only_serves_the_models_folder(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "home"))
     models = tmp_path / "home" / "models"
     models.mkdir(parents=True)
     (models / "rider.glb").write_bytes(b"glTF")
@@ -107,7 +107,7 @@ def test_model_file_only_serves_the_models_folder(tmp_path, monkeypatch):
 
 
 def test_models_routes(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
 
     async def go():
         c = TestClient(TestServer(server.make_app(sim=True)))
@@ -136,7 +136,7 @@ def test_models_routes(tmp_path, monkeypatch):
 
 
 def test_me_shares_the_look(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
 
     async def go():      # the app makes asyncio objects: on Python 3.9 they need a running loop
         core = server.App(sim=True)
@@ -172,8 +172,8 @@ def test_track_look_is_validated():
 
 def test_track_look_in_settings_and_group_rides(tmp_path, monkeypatch):
     """Saved in settings.json and shared in group rides and races, cleaned like the rest; an
-    older openride (its clean_look keeps known keys only) simply drops ``track``."""
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    older simbici (its clean_look keeps known keys only) simply drops ``track``."""
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     s = config.Settings.load()
     s.update({"look": {"skin": "tan", "track": {"suit": "long", "overshoes": "white", "visor": "<x>"}}})
     assert s.look["track"]["suit"] == "long" and s.look["track"]["visor"] is False
@@ -190,7 +190,7 @@ def test_track_look_in_settings_and_group_rides(tmp_path, monkeypatch):
 
 def test_track_look_keeps_unlockables(tmp_path, monkeypatch):
     """The unlockables (ultradeep wheels and the rest) work as before with a track look."""
-    from openride import motivation
+    from simbici import motivation
     L = clean_look({"bike": {"wheels": "ultradeep", "finish": "chrome"}, "badge": "podium", "track": {"suit": "long"}})
     assert L["bike"]["wheels"] == "ultradeep" and L["bike"]["finish"] == "chrome" and L["badge"] == "podium"
     locked = motivation.enforce_look(L, clean_look({}), earned=[])

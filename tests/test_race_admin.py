@@ -1,5 +1,5 @@
-"""The race server's admin pages (openride/race/admin.py, docs/racing.md "Admin pages"):
-signing in (admin key; openride accounts through the connect flow), every action and its
+"""The race server's admin pages (simbici/race/admin.py, docs/racing.md "Admin pages"):
+signing in (admin key; simbici accounts through the connect flow), every action and its
 moderation log line, authorisation (no session, no CSRF token), the session's expiry, and
 that no secret shows on an admin page."""
 import asyncio
@@ -11,15 +11,16 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from aiohttp.test_utils import TestClient, TestServer, unused_port
 
-from openride.accounts import mail, passwords
-from openride.accounts.app import Accounts, Config
-from openride.accounts.db import Store
-from openride.race import admin as adminmod
-from openride.race.admin import RaceAdmin
-from openride.race.auth import AccountsAuth
-from openride.race.hub import RaceError, RaceHub
-from openride.race.policy import Policy
-from openride.race.profiles import JsonProfileStore
+from simbici import names
+from simbici.accounts import mail, passwords
+from simbici.accounts.app import Accounts, Config
+from simbici.accounts.db import Store
+from simbici.race import admin as adminmod
+from simbici.race.admin import RaceAdmin
+from simbici.race.auth import AccountsAuth
+from simbici.race.hub import RaceError, RaceHub
+from simbici.race.policy import Policy
+from simbici.race.profiles import JsonProfileStore
 
 from test_accounts import FAST, GOOD, Clock as AccClock, turn_on_two_step
 from test_race_access import ANN, BOB, ORG, prof
@@ -99,7 +100,7 @@ def test_sign_in_with_the_admin_key(hub):
         r = await a.sign_in()
         assert r.status == 303 and r.headers["Location"] == "/admin"
         cookie = r.headers["Set-Cookie"]
-        assert "openride_race_admin=" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie
+        assert "simbici_race_admin=" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie
         assert "Max-Age=1800" in cookie
         r = await a.c.get("/admin")
         html = await r.text()
@@ -112,10 +113,10 @@ def test_sign_in_with_the_admin_key(hub):
         assert [x["action"] for x in log] == ["admin_login_failed", "admin_login"]
         assert log[1]["by"] == "admin admin-key" and KEY not in json.dumps(log)
         # signing out ends the session here, not just the cookie
-        token = a.c.session.cookie_jar.filter_cookies(a.c.make_url("/admin"))["openride_race_admin"].value
+        token = a.c.session.cookie_jar.filter_cookies(a.c.make_url("/admin"))["simbici_race_admin"].value
         r = await a.post("/admin/logout")
         assert r.status == 303 and (await a.c.get("/admin", allow_redirects=False)).status == 303
-        a.c.session.cookie_jar.update_cookies({"openride_race_admin": token})
+        a.c.session.cookie_jar.update_cookies({"simbici_race_admin": token})
         assert (await a.c.get("/admin", allow_redirects=False)).status == 303
     run(hub, test)
 
@@ -398,8 +399,8 @@ def test_hostile_text_is_escaped_and_no_secret_is_shown(hub):
     run(hub, test)
 
 
-# ------------------------------------------------------------- openride accounts --
-def test_admins_sign_in_with_openride_accounts(tmp_path, monkeypatch):
+# ------------------------------------------------------------- simbici accounts --
+def test_admins_sign_in_with_simbici_accounts(tmp_path, monkeypatch):
     """The whole round trip: race server -> accounts approval -> code -> race server session.
     Only listed accounts with two-step login get in; no app token is made."""
     monkeypatch.setattr(RaceHub, "engine_factory", staticmethod(FakeEngine))
@@ -432,19 +433,19 @@ def test_admins_sign_in_with_openride_accounts(tmp_path, monkeypatch):
             async def trip(browser):
                 """Press Sign in on the race server; returns the accounts page's response."""
                 page = await race.get("/admin/login")
-                assert "Sign in with openride accounts" in await page.text()
+                assert "Sign in with simbici accounts" in await page.text()
                 csrf = re.search(r'name="csrf" value="([^"]+)"', await page.text()).group(1)
                 r = await race.post("/admin/login/start", data={"csrf": csrf}, allow_redirects=False)
                 assert r.status == 303 and acc_url in r.headers["Content-Security-Policy"]
                 loc = r.headers["Location"]
-                assert loc.startswith(acc_url + "/connect/openride?")
+                assert loc.startswith(acc_url + names.wire("/connect/simbici") + "?")
                 return await browser.get(loc[len(acc_url):], allow_redirects=False), loc
 
             async def approve(browser, loc):
                 q = parse_qs(urlsplit(loc).query)
                 page = await browser.get(loc[len(acc_url):])
                 csrf = re.search(r'name="csrf" value="([^"]+)"', await page.text()).group(1)
-                r = await browser.post("/connect/openride", data={"csrf": csrf, "redirect_uri": q["redirect_uri"][0],
+                r = await browser.post("/connect/simbici", data={"csrf": csrf, "redirect_uri": q["redirect_uri"][0],
                                                                   "state": q["state"][0], "decision": "allow"},
                                        allow_redirects=False)
                 assert r.status == 303 and r.headers["Location"].startswith(race_url + "/admin/callback?")
@@ -515,16 +516,16 @@ def test_accounts_admins_need_a_public_url(tmp_path):
     assert RaceAdmin(h, admins=["acct-1"], public_url="https://race.example").mode == "accounts"
 
 
-# ------------------------------------------------------- the organiser, in openride --
+# ------------------------------------------------------- the organiser, in simbici --
 def test_organiser_removes_or_bans_from_the_events_tab(tmp_path, monkeypatch):
     """The Events tab's Riders list calls POST /api/race/events/{id}/ban with ban true/false;
     over HTTP the same goes to the race server's bans endpoint."""
-    import openride.server as server
-    from openride import config
-    from openride.race.client import RaceController, RemoteRaceClient
-    from openride.route import RouteStore
+    import simbici.server as server
+    from simbici import config
+    from simbici.race.client import RaceController, RemoteRaceClient
+    from simbici.route import RouteStore
     from test_race_client import ME, make_route
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
 
     async def go():
         route = make_route()
@@ -590,8 +591,8 @@ def test_sessions_survive_a_restart(hub, tmp_path):
         if sys.platform != "win32":  # POSIX file modes: Windows has none
             assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
         raw = path.read_text(encoding="utf-8")
-        assert cookies["openride_race_admin"] not in raw and KEY not in raw
-        assert adminmod._sha(cookies["openride_race_admin"]) in raw
+        assert cookies["simbici_race_admin"] not in raw and KEY not in raw
+        assert adminmod._sha(cookies["simbici_race_admin"]) in raw
 
         async def page(h):
             async with Admin(h) as b:

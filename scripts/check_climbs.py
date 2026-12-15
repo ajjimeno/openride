@@ -1,4 +1,4 @@
-"""Check the famous-climb library (openride/climbs.json) against the road.
+"""Check the famous-climb library (simbici/climbs.json) against the road.
 
   python scripts/check_climbs.py [--cache DIR] [--only ID ...] [--tolerance 0.15]
 
@@ -22,16 +22,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from openride import climbs as library  # noqa: E402
-from openride import config  # noqa: E402
-from openride.route import build_route  # noqa: E402
-from openride.routing import DEFAULT_PROFILE, DEFAULT_URL, Router, RoutingError, track_gpx  # noqa: E402
-from openride.tiles import DemSampler, TileCache  # noqa: E402
+from simbici import climbs as library  # noqa: E402
+from simbici import config  # noqa: E402
+from simbici.route import build_route  # noqa: E402
+from simbici.routing import DEFAULT_PROFILE, DEFAULT_URL, Router, RoutingError, track_gpx  # noqa: E402
+from simbici.tiles import DemSampler, TileCache  # noqa: E402
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cache", default=str(Path(tempfile.gettempdir()) / "openride-climb-check"))
+    ap.add_argument("--cache", default=str(Path(tempfile.gettempdir()) / "simbici-climb-check"))
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--tolerance", type=float, default=0.15)
     ap.add_argument("--url", default=DEFAULT_URL)

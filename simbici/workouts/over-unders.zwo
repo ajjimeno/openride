@@ -1,0 +1,20 @@
+<workout_file>
+    <author>simbici</author>
+    <name>Over-Unders 3x11</name>
+    <description>Three 11-minute blocks: 2 min at 95% FTP, 1 min surge at 108%, repeated, finishing with 2 min at 95%. Teaches you to clear lactate at threshold.</description>
+    <sportType>bike</sportType>
+    <tags><tag name="Threshold"/></tags>
+    <workout>
+        <Warmup Duration="600" PowerLow="0.45" PowerHigh="0.8"/>
+        <IntervalsT Repeat="3" OnDuration="120" OffDuration="60" OnPower="0.95" OffPower="1.08"/>
+        <SteadyState Duration="120" Power="0.95"/>
+        <SteadyState Duration="300" Power="0.5"/>
+        <IntervalsT Repeat="3" OnDuration="120" OffDuration="60" OnPower="0.95" OffPower="1.08"/>
+        <SteadyState Duration="120" Power="0.95"/>
+        <SteadyState Duration="300" Power="0.5"/>
+        <IntervalsT Repeat="3" OnDuration="120" OffDuration="60" OnPower="0.95" OffPower="1.08"/>
+        <SteadyState Duration="120" Power="0.95"/>
+        <SteadyState Duration="300" Power="0.5"/>
+        <Cooldown Duration="420" PowerLow="0.6" PowerHigh="0.4"/>
+    </workout>
+</workout_file>

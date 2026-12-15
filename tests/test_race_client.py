@@ -1,4 +1,4 @@
-"""openride talking to a race server (docs/racing.md, "Client"): the in-process and remote
+"""simbici talking to a race server (docs/racing.md, "Client"): the in-process and remote
 clients, the controller (tokens, joining, the RaceView, drafting, results), the local
 server's /api/race/* endpoints and a race ride.
 
@@ -17,15 +17,16 @@ import pytest
 from aiohttp import WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride.race import client as rc
-from openride.race.client import (LocalRaceClient, RaceController, RaceError, RemoteRaceClient, clean_event,
+from simbici import names
+import simbici.server as server
+from simbici.race import client as rc
+from simbici.race.client import (LocalRaceClient, RaceController, RaceError, RemoteRaceClient, clean_event,
                                   make_client, race_url)
-from openride.race.events import Event, EventError, check_token
-from openride.race.profiles import RiderProfile, clean_profile
-from openride.race.protocol import (ADMIN_HEADER, CREATE_HEADER, ENTRY_HEADER, PROTO, WS_BAD_TOKEN, clean_hello,
+from simbici.race.events import Event, EventError, check_token
+from simbici.race.profiles import RiderProfile, clean_profile
+from simbici.race.protocol import (ADMIN_HEADER, CREATE_HEADER, ENTRY_HEADER, PROTO, WS_BAD_TOKEN, clean_hello,
                                     clean_rider_state)
-from openride.session import RideSession, update_race_summary
+from simbici.session import RideSession, update_race_summary
 
 
 def run(coro):
@@ -183,17 +184,17 @@ class FakeHub:
         async def create(request):
             body = await request.json()
             route = body.pop("route", None)
-            return web.json_response(self.create_event(body, route, request.headers.get(CREATE_HEADER, "")), status=201)
+            return web.json_response(self.create_event(body, route, names.first(request.headers, CREATE_HEADER, "")), status=201)
 
         async def get(request):
             return web.json_response(self.get_event(request.match_info["id"]))
 
         async def patch(request):
             return web.json_response(self.update_event(request.match_info["id"], await request.json(),
-                                                       request.headers.get(ADMIN_HEADER, "")))
+                                                       names.first(request.headers, ADMIN_HEADER, "")))
 
         async def delete(request):
-            self.cancel_event(request.match_info["id"], request.headers.get(ADMIN_HEADER, ""))
+            self.cancel_event(request.match_info["id"], names.first(request.headers, ADMIN_HEADER, ""))
             return web.Response(status=204)
 
         async def entries(request):
@@ -201,7 +202,7 @@ class FakeHub:
             return web.json_response(self.signup(request.match_info["id"], body.get("profile"), body.get("category")), status=201)
 
         async def unenter(request):
-            self.withdraw(request.match_info["id"], request.match_info["rid"], request.headers.get(ENTRY_HEADER, ""))
+            self.withdraw(request.match_info["id"], request.match_info["rid"], names.first(request.headers, ENTRY_HEADER, ""))
             return web.Response(status=204)
 
         async def info(request):
@@ -532,9 +533,9 @@ class SteadyDevices:
 
 
 def test_session_finishes_at_the_race_distance_and_rewrites_its_summary(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
-    from openride.config import Settings
-    from openride.route import Route
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
+    from simbici.config import Settings
+    from simbici.route import Route
     route = Route(make_route(n=101, loop=True))              # a 1 km loop
     s = RideSession(route, Settings(), SteadyDevices(), tmp_path)
     s.finish_at, s.race_event_id = 2500.0, "0123456789ab"   # 2.5 laps
@@ -558,17 +559,17 @@ def test_session_finishes_at_the_race_distance_and_rewrites_its_summary(tmp_path
 # --------------------------------------------------------------- local server --
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     monkeypatch.setattr(server, "RaceHub", FakeHub)
     return tmp_path
 
 
 def test_browser_api_and_a_race_ride(env, monkeypatch):
-    monkeypatch.setattr("openride.session.TICK_S", 0.02)
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
 
     async def go():
-        from openride.route import RouteStore
-        from openride import config
+        from simbici.route import RouteStore
+        from simbici import config
         route = make_route()
         RouteStore(config.routes_dir()).save(route)
         c = TestClient(TestServer(server.make_app(sim=True)))
@@ -680,7 +681,7 @@ def test_browser_api_and_a_race_ride(env, monkeypatch):
 
 def test_remote_server_unreachable_is_503(env):
     async def go():
-        from openride import config
+        from simbici import config
         s = config.Settings.load()
         s.race_server_url = "http://127.0.0.1:9"
         s.save()
@@ -697,7 +698,7 @@ def test_remote_server_unreachable_is_503(env):
     run(go())
 
 
-def test_a_broken_in_process_hub_does_not_break_openride(env, monkeypatch):
+def test_a_broken_in_process_hub_does_not_break_simbici(env, monkeypatch):
     class Stub:
         def __init__(self, *a, **k):
             raise NotImplementedError
@@ -718,8 +719,8 @@ def test_a_broken_in_process_hub_does_not_break_openride(env, monkeypatch):
 
 
 def test_profile_store_is_the_source_of_the_rider(env):
-    from openride import config
-    from openride.race.profiles import JsonProfileStore
+    from simbici import config
+    from simbici.race.profiles import JsonProfileStore
     JsonProfileStore(env / "profiles.json").save(RiderProfile(id="club-7", name="Bea", weight_kg=60, ftp_w=270, country="AU"))
     s = config.Settings.load()
     s.profile_id = "club-7"
@@ -803,6 +804,6 @@ def test_rider_hello_carries_our_sign_in():
         await srv.close()
     asyncio.run(go())
     assert hellos[0]["auth"] == "acct-token-0123456789" and clean_hello(hellos[0])["auth"] == "acct-token-0123456789"
-    from openride import __version__
+    from simbici import __version__
     assert hellos[0]["client"] == __version__ and clean_hello(hellos[1])["client"] == __version__
     assert "auth" not in hellos[1]

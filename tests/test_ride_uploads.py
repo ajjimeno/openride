@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from openride import account, config, ride_uploads, server
+from simbici import account, config, ride_uploads, server
 from test_accounts import run
 from test_accounts_apps import CB
 from test_online_activities import code, ride
@@ -38,7 +38,7 @@ async def wait_status(c, aid, status):
 
 
 def test_manual_offline_retry_survives_restart(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "home"))
 
     async def test(e):
         settings, acc, session = await setup(e)
@@ -72,7 +72,7 @@ def test_manual_offline_retry_survives_restart(tmp_path, monkeypatch):
 
 
 def test_automatic_permissions_cancel_and_account_isolation(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "home"))
 
     async def test(e):
         settings, acc, session = await setup(e)
@@ -98,7 +98,7 @@ def test_automatic_permissions_cancel_and_account_isolation(tmp_path, monkeypatc
 
 def test_auto_upload_only_after_ride_ends(tmp_path, monkeypatch):
     from test_core import GPX, build_route
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "home"))
 
     async def test(e):
         await setup(e)

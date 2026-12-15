@@ -1,13 +1,21 @@
 import os
+import tempfile
 
 import pytest
 
-from openride import overture, places
-from openride.accounts import passwords
+from simbici import names, overture, places
+from simbici.accounts import passwords
 
 # Never keep the developer's computer awake (no caffeinate, no SetThreadExecutionState), in
 # this process or in the servers the tests start; tests of keep_awake.py inject fakes.
-os.environ["OPENRIDE_KEEP_AWAKE"] = "off"
+os.environ["SIMBICI_KEEP_AWAKE"] = "off"
+
+# Never touch the real data folder (~/.simbici, or the one from before the rename): a test that doesn't set
+# its own home gets a throw-away one, and the old-name variables of the developer's shell don't
+# leak in (tests/test_rename.py sets them on purpose).
+for _k in [k for k in os.environ if k.startswith(names.LEGACY_ENV_PREFIX)]:
+    del os.environ[_k]
+os.environ["SIMBICI_HOME"] = tempfile.mkdtemp(prefix="simbici-tests-home-")
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +55,7 @@ def signing_key():
 @pytest.fixture
 def provider_keys(signing_key, monkeypatch):
     import base64
-    from openride.accounts.providers import Provider
+    from simbici.accounts.providers import Provider
 
     def encode(number):
         raw = number.to_bytes((number.bit_length() + 7) // 8, "big")

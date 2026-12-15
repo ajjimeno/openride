@@ -1,0 +1,2476 @@
+{
+  "online": {
+    "grant": "To upload rides, sign out and reconnect with activity access.",
+    "auto": "Automatically upload new rides to simbici",
+    "gps": "Include GPS coordinates in ride uploads",
+    "note": "Changes apply immediately. Turning off automatic uploads cancels pending automatic jobs.",
+    "cancel": "Cancel upload",
+    "queued": "Queued",
+    "sending": "Uploading…",
+    "retry": "Waiting to retry",
+    "uploaded": "Uploaded to simbici",
+    "failed": "Check the recording and its date (last 30 days only).",
+    "revoked": "Reconnect your account.",
+    "limit": "Upload or storage limit reached.",
+    "conflict": "A different ride already has this ID.",
+    "confirmAuto": "Upload future rides, including route names, weight and heart rate, to this account?",
+    "confirmGps": "Include coordinates in future manual and automatic uploads?",
+    "confirm": "Upload this ride including route name, weight and heart rate without GPS coordinates?",
+    "confirmWithGps": "Upload this ride including GPS, weight and heart rate?",
+    "error": "Could not update uploads. Check the account on the local computer."
+  },
+  "common": {
+    "save": "Save",
+    "saved": "Saved",
+    "delete": "Delete",
+    "close": "Close",
+    "edit": "Edit",
+    "duplicate": "Duplicate"
+  },
+  "settings": {
+    "sync": {
+      "compare": "Compare profiles",
+      "last": "Last sync · {when}",
+      "grant": "To sync, sign out and sign in again with profile access.",
+      "local": "This computer",
+      "online": "Online",
+      "field": "Rider detail",
+      "hint": "This computer and your online profile differ in these details. An empty or unsupported value cannot replace the other side.",
+      "confirm": "Replace the selected values on this computer? Save any unsaved edits first.",
+      "upload": "Replace the selected values in your online profile?",
+      "same": "Saved profiles match.",
+      "conflict": "Profile changed. Compare again.",
+      "failed": "Could not sync. Check your connection and try again.",
+      "display_name": "Display name",
+      "weight_kg": "Weight (kg)",
+      "ftp_w": "Threshold power (W)",
+      "max_hr": "Max heart rate (bpm)",
+      "units": "Units",
+      "height_cm": "Height (cm)",
+      "avatar": "Rider icon",
+      "country": "Country",
+      "region": "Region",
+      "jersey_color": "Jersey colour",
+      "pull_n": {
+        "one": "← Copy {count} value to this computer",
+        "other": "← Copy {count} values to this computer"
+      },
+      "push_n": {
+        "one": "Upload {count} value to my profile →",
+        "other": "Upload {count} values to my profile →"
+      },
+      "skip_pull": {
+        "one": "{count} ticked value can only be uploaded: copying here leaves it as it is.",
+        "other": "{count} ticked values can only be uploaded: copying here leaves them as they are."
+      },
+      "skip_push": {
+        "one": "{count} ticked value can only be copied here: uploading leaves it as it is.",
+        "other": "{count} ticked values can only be copied here: uploading leaves them as they are."
+      },
+      "tick": "Tick the details to copy. The arrow shows which way each one can go.",
+      "dir": {
+        "both": "Can go either way",
+        "up": "Can only be uploaded to your profile",
+        "down": "Can only be copied to this computer",
+        "none": "Empty or not supported on one side: cannot be copied"
+      }
+    },
+    "language": {
+      "label": "Language",
+      "auto": "Automatic (from the browser)"
+    },
+    "keep_awake": {
+      "label": "Keep the screen awake while riding",
+      "insecure": "Opened over the network, this browser can't keep its own screen on (that needs https or this computer). The computer running simbici still stays awake during rides."
+    },
+    "hud_text_size": {
+      "label": "Ride screen text size",
+      "normal": "Normal",
+      "large": "Large",
+      "xlarge": "Extra large"
+    },
+    "units": {
+      "label": "Units",
+      "auto": "Automatic (from your language and region)",
+      "metric": "Metric (km, m, km/h, kg, °C)",
+      "imperial": "Imperial (mi, ft, mph, lb, °F)"
+    },
+    "field": {
+      "rider_weight_kg": "Rider weight ({unit})",
+      "bike_weight_kg": "Bike weight ({unit})",
+      "ftp_w": "FTP (W)",
+      "trainer_difficulty": "Trainer difficulty (0–1, share of real grade)",
+      "max_trainer_grade": "Max grade sent to trainer (%)",
+      "min_trainer_grade": "Min grade sent to trainer (%)",
+      "cda_m2": "CdA (m²)",
+      "crr": "Rolling resistance Crr",
+      "physical_chainring": "Real gear for virtual shifting: chainring (teeth)",
+      "physical_cog": "Real gear for virtual shifting: cog (teeth)",
+      "virtual_shifting": "Virtual shifting on the trainer",
+      "elevation_source": "Route elevation",
+      "imagery_provider": "Aerial imagery on the terrain",
+      "cesium_ion_token": "Cesium ion access token (for Bing imagery)",
+      "street_provider": "Street-level photos",
+      "mapillary_token": "Mapillary client token",
+      "google_maps_key": "Google Maps API key (Street View)",
+      "strava_client_id": "Strava API client ID",
+      "strava_client_secret": "Strava API client secret",
+      "intervals_api_key": "intervals.icu API key",
+      "auto_upload_strava": "Upload every ride to Strava",
+      "auto_upload_intervals": "Upload every ride to intervals.icu",
+      "scenery_from_osm": "Buildings, guardrails, bridges and road widths (OpenStreetMap)",
+      "building_heights_overture": "Fill missing building heights from Overture Maps",
+      "accounts_url": "simbici accounts address (empty: no online account)",
+      "training_enabled": "Training & progress: Progress tab, FTP estimates and training plans",
+      "motivation_enabled": "Goals & achievements: weekly / monthly goals, achievements and the looks they unlock",
+      "power_source": "Recorded power (with a power meter)",
+      "erg_ease": "ERG: ease the target when cadence drops (no stall)",
+      "erg_low_cadence_rpm": "ERG: low cadence below (rpm)",
+      "erg_ramp_s": "ERG: ramp back to the target over (s)",
+      "erg_step_ramp_s": "ERG: spread workout step-ups over (s, 0 = at once)",
+      "auto_pause": "Auto-pause: stop the ride clock when you stop pedalling (never in races or group rides)",
+      "auto_pause_s": "Auto-pause after stopped for (s)",
+      "dropout_warn_s": "Warn when a sensor sends nothing for (s)",
+      "climb_milestones": "Climb milestones on categorised climbs (every 10% or 25% and the top)",
+      "climb_milestones_every": "Climb milestone every",
+      "corner_braking": "Brake for corners on descents: slow down before tight bends (never in races)"
+    },
+    "option": {
+      "virtual_shifting": {
+        "equivalent_grade": "equivalent_grade",
+        "scaled": "scaled"
+      },
+      "elevation_source": {
+        "auto": "auto",
+        "gpx": "gpx (from the file)",
+        "dem": "dem (terrain data)"
+      },
+      "imagery_provider": {
+        "esri": "esri",
+        "bing": "bing"
+      },
+      "street_provider": {
+        "off": "off",
+        "mapillary": "mapillary",
+        "google": "google"
+      },
+      "power_source": {
+        "auto": "auto",
+        "power": "power (the power meter)",
+        "trainer": "trainer"
+      },
+      "climb_milestones": {
+        "off": "Off",
+        "visual": "On (visual)",
+        "voice": "On with voice (while Sound is on, never in races)"
+      },
+      "climb_milestones_every": {
+        "10": "10% of the climb",
+        "25": "25% of the climb"
+      }
+    },
+    "quality": {
+      "label": "Graphics quality",
+      "tablet": "tablet",
+      "low": "low",
+      "medium": "medium",
+      "high": "high"
+    },
+    "hint": {
+      "trainer": "Difficulty 0.5 means a 10% climb feels like 5% on the trainer (like Zwift's default). Virtual gears (+/−): 24 gears with the same ratios as Zwift's virtual shifting (0.75 to 5.49). Leave the chain in one real gear and enter it under \"Real gear for virtual shifting\"; gear 12 then feels like 36×15. Virtual shifting <b>equivalent_grade</b> sends the whole force of the virtual gear as one grade, so harder gears feel harder on every trainer; <b>scaled</b> is the old model (grade, rolling resistance and air drag scaled by the gear; many trainers ignore the last two). Difficulty only scales the route's grade, never the gear. \"Route elevation\" applies to newly imported routes: auto uses the file's elevation if present, otherwise terrain data.",
+      "imagery": "Aerial imagery: <b>esri</b> needs nothing. <b>bing</b> needs a free Cesium ion access token (ion.cesium.com → Access Tokens; non-commercial use) and is often sharper, but some places were photographed in low sun with long shadows. Changing it reloads the page.",
+      "street": "Street-level photos follow you along the route next to the 3D view. Mapillary is open and free (token from mapillary.com/dashboard/developers). Google uses your own Maps JavaScript API key; Google bills Street View loads beyond its free monthly quota. Coverage on remote roads varies.",
+      "graphics": "Graphics: <b>tablet</b> for Amazon Fire and other budget tablets, <b>low</b> for older laptops (no shadows, smaller area, fewer trees), <b>medium</b> for recent integrated graphics, <b>high</b> for gaming GPUs / Apple M-series (sharper imagery, larger shadows). Changing it reloads the page.",
+      "uploads": "Uploads: for Strava, create your own API application at strava.com/settings/api (any name and website; callback domain <code>localhost</code>), paste its client ID and secret above, save, then press Connect. For intervals.icu, copy the API key from intervals.icu → Settings → Developer. Rides are uploaded as TCX with power, cadence, HR and climbs.",
+      "account": "A simbici account lets race servers that use simbici accounts know it is you. Enter the accounts address above, save, then press Sign in: your browser opens the accounts site to approve this simbici. simbici keeps only an app token for it on this computer; Sign out revokes it.",
+      "erg": "ERG at low cadence: when your cadence stays under the threshold for 2 s (or falls fast while the watts fall short), simbici lowers the ERG target so the trainer stops dragging your legs down, then ramps back to the full target once you spin up. Stop pedalling and the resistance is released. Rides record when ERG was eased."
+    },
+    "account": {
+      "title": "simbici account",
+      "signed_in_as": "Signed in as {name}",
+      "not_signed_in": "not signed in",
+      "not_configured": "add the accounts address, then Save",
+      "sign_in": "Sign in",
+      "sign_out": "Sign out",
+      "return": {
+        "connected": "Signed in to your simbici account",
+        "denied": "Sign-in was cancelled",
+        "failed": "Signing in failed: check the accounts address and try again"
+      }
+    },
+    "strava": {
+      "connected": "connected",
+      "connected_as": "connected as {name}",
+      "not_connected": "not connected",
+      "not_configured": "add your API client ID and secret, then Save",
+      "connect": "Connect Strava",
+      "return": {
+        "connected": "Strava connected",
+        "denied": "Strava access was not granted",
+        "noscope": "Strava: allow \"upload activities\" to connect",
+        "failed": "Strava sign-in failed; check the client ID and secret"
+      }
+    },
+    "range": "{label}: enter a number from {min} to {max}",
+    "not_saved": "Not saved: {why}"
+  },
+  "errors": {
+    "unknown": "Something went wrong",
+    "companion_too_many": "Too many tries: wait a few minutes and make a new code",
+    "companion_wrong_code": "Wrong code",
+    "companion_no_code": "No pairing code is active: press Pair a phone in simbici's Settings",
+    "companion_full": "{max} phones are paired already: remove one in simbici's Settings",
+    "companion_off": "Turn the phone companion on first",
+    "no_file": "No file uploaded",
+    "service_unreachable": "Couldn't reach {service}: {detail}",
+    "group_join_missing": "Enter the host's address and the group code",
+    "group_relay_missing": "Enter the relay's address",
+    "group_route_mismatch": "The route the host sent is not the one that rider is on",
+    "group_route_copy_failed": "Could not copy the route from the host",
+    "link_missing": "Paste a link first",
+    "link_file_bad": "The link's file: {detail}",
+    "link_no_address": "{host} has no address",
+    "link_local": "Links to this computer or your local network can't be imported",
+    "link_invalid": "That isn't a valid link",
+    "link_scheme": "Only http:// and https:// links can be imported",
+    "link_credentials": "Links with a user name or password can't be imported",
+    "link_timeout": "The site took too long to answer",
+    "link_unreachable": "Couldn't reach the site (offline?)",
+    "link_redirects": "Too many redirects",
+    "link_too_big": "The file is larger than {size}",
+    "link_strava_app": "That's a Strava app share link: open it, then copy the strava.com/routes/... or strava.com/activities/... address from the browser",
+    "link_komoot_private": "Komoot didn't share this tour's track: open it on komoot.com, choose Download → GPX file, and import the file",
+    "link_rwgps_private": "RideWithGPS doesn't share this route publicly: make it public (or use its privacy link), or export the GPX on ridewithgps.com and import the file",
+    "link_rwgps_status": "RideWithGPS answered {status}",
+    "link_strava_connect": "Connect Strava first (Rider tab → Connect Strava) to import Strava routes and rides",
+    "link_strava_no_gpx": "Strava didn't send a GPX for this route",
+    "link_strava_denied_route": "Strava didn't allow reading this route: press Connect Strava again (Rider tab) and allow reading your routes and activities",
+    "link_strava_denied_activity": "Strava didn't allow reading this activity: press Connect Strava again (Rider tab) and allow reading your routes and activities",
+    "link_strava_missing_route": "Strava couldn't find this route, or it's private to someone else",
+    "link_strava_missing_activity": "Strava couldn't find this activity, or it's private to someone else",
+    "link_strava_rate": "Strava's rate limit was reached: try again in 15 minutes",
+    "link_strava_status": "Strava answered {status}",
+    "climb_needs_routing": "{detail} (adding climbs needs the routing service, so a connection)",
+    "route_file_invalid": "Not a valid GPX/TCX file: {detail}",
+    "route_file_type": "Unsupported file type <{kind}>; use GPX or TCX",
+    "route_few_points": "The file has fewer than two track points",
+    "route_too_short": "The route is too short",
+    "route_two_points": "A route needs at least two points",
+    "route_too_long": "Routes longer than {km} km aren't supported",
+    "routing_bad_point": "A point is [lat, lon]",
+    "routing_off_map": "A point is outside the map",
+    "routing_bad_answer": "The routing service sent an answer simbici doesn't understand",
+    "routing_no_route": "No route between those points",
+    "routing_unreachable": "The routing service is unreachable",
+    "routing_too_large": "The routing service's answer is too large",
+    "routing_leg_too_long": "Legs longer than {km} km can't be routed: add a point in between",
+    "upload_strava_not_connected": "Strava isn't connected: Rider → Connect Strava",
+    "upload_strava_expired": "Strava sign-in expired: connect Strava again",
+    "upload_strava_processing": "Strava is still processing the ride; check strava.com in a minute",
+    "upload_intervals_key": "Add your intervals.icu API key under Rider",
+    "upload_intervals_rejected": "intervals.icu rejected the API key",
+    "upload_intervals_failed": "intervals.icu upload failed ({status})",
+    "upload_unknown_ride": "Unknown ride",
+    "workout_expected_object": "Expected a workout object",
+    "workout_expected_json": "Expected a JSON workout",
+    "workout_too_large": "Workout too large (at most {kb} KB)",
+    "workout_name_missing": "Give the workout a name",
+    "workout_name_too_long": "The name is too long (at most {max} characters)",
+    "workout_author_too_long": "The author is too long (at most {max} characters)",
+    "workout_description_too_long": "The description is too long (at most {max} characters)",
+    "workout_no_blocks": "Add at least one block",
+    "workout_too_many_blocks": "Too many blocks (at most {max})",
+    "workout_too_long": "The workout is too long ({total}; at most {max})",
+    "workout_too_many_intervals": "Too many intervals ({count} segments; at most {max})",
+    "workout_builtin_read_only": "Built-in workouts are read-only: duplicate it to make your own",
+    "workout_name_taken": "You already have a workout called “{name}”",
+    "race_no_event": "No such event",
+    "race_unknown_route": "Unknown route: import it first",
+    "race_route_copy_failed": "The event's route could not be copied",
+    "race_say_preset": "Only the preset messages can be sent",
+    "race_spectator_say": "Spectators can't send messages",
+    "race_not_connected": "Not connected to the race server",
+    "race_server_unexpected": "The race server sent something unexpected",
+    "race_server_broken": "The race server sent a broken answer",
+    "race_invite_format": "An invite code is 8 letters and digits",
+    "race_no_rider": "No such rider",
+    "race_not_signed_up": "You are not signed up",
+    "race_no_route": "No such route",
+    "race_not_in_race": "Not in a race",
+    "race_only_creator": "Only the event's creator can change it",
+    "race_sign_up_first": "Sign up for the event first",
+    "race_event_finished": "The event has finished",
+    "race_event_cancelled": "The event was cancelled",
+    "race_unreachable": "Couldn't reach the race server: {detail}",
+    "race_other_accounts": "This race server signs riders in with {where}: set that accounts address in Settings and sign in again",
+    "race_need_sign_in": "This race server uses simbici accounts ({where}): sign in under Settings first",
+    "race_server_route_mismatch": "The race server's copy of the route is not the race's route (its fingerprint does not match): not riding it",
+    "race_route_invalid": "The route is not valid",
+    "race_sign_in_again": "Your sign-in is not valid on this race server: sign in again",
+    "race_unknown_key": "This race server does not know your rider key",
+    "race_banned": "You are banned from this race server",
+    "race_use_accounts": "This race server uses simbici accounts: sign in instead",
+    "race_full": "This race server has too many riders: ask its operator",
+    "race_sign_in_first": "Sign in (or sign up for a race) first",
+    "race_invite_unknown": "No ride with that invite code (it may have finished)",
+    "race_too_many_races": "This race server already has {n} races at that time: choose another start time",
+    "race_too_many_bots_total": "This race server would have more than {n} bots racing at that time: choose another start time or fewer bots",
+    "race_max_bots": "At most {n} bots in an event",
+    "race_max_bots_private": "At most {n} bots in a private ride",
+    "race_too_far_ahead": "The start can be at most {days} days ahead",
+    "race_wrong_create_key": "Wrong create key",
+    "race_only_organisers": "Only this race server's organisers can add events to the public calendar: create a private ride (invite only) instead",
+    "race_sign_in_private": "Sign in (or sign up for a race) to create a private ride",
+    "race_calendar_full": "The calendar is full: try again later",
+    "race_too_many_mine": "You already have {count} private rides coming up: at most {max}",
+    "race_too_many_private": "Too many private rides created from this address today",
+    "race_event_over": "That event is over already",
+    "race_rider_not_in_event": "That rider is not in this event",
+    "race_id_taken": "That rider id belongs to a profile on this race server: sign in to race as it",
+    "race_need_account": "Sign in with your simbici account (Settings) to race on this server",
+    "race_private_need_invite": "This is a private ride: you need its invite code",
+    "race_no_shows": "You signed up and didn't start {count} times recently: you can sign up again from {until}",
+    "race_over": "The race is over",
+    "race_no_results": "No results yet",
+    "race_cant_race": "You can't race in this event",
+    "race_route_mismatch": "Your copy of the route differs from the race's; re-join to download it",
+    "race_update_simbici": "This race server needs a newer simbici (one that checks the race's route): update simbici and join again",
+    "race_say_too_often": "One message every {s} s",
+    "race_only_riders_say": "Only riders in the event can send messages",
+    "race_too_many_riders_ip": "Too many riders made from this address today",
+    "race_too_many_invites": "Too many invite codes tried from this address: try again later",
+    "race_too_many_events": "Too many events created from this address: try again later",
+    "race_too_many_signups": "Too many sign-ups from this address: try again later",
+    "race_too_many_spectators": "too many spectators on this event",
+    "upload_failed": "Upload to {service} failed: {detail}",
+    "upload_strava_no_id": "Strava didn't say where the upload went; check strava.com in a minute"
+  },
+  "progress": {
+    "reading": "Reading your rides…",
+    "off": "Training & progress is off.",
+    "form": {
+      "fresh": "fresh",
+      "tired": "tired: rest soon",
+      "hard": "training hard",
+      "balanced": "balanced"
+    },
+    "tiles": {
+      "ctl": "Fitness (CTL)",
+      "ctl_sub": "42-day load",
+      "atl": "Fatigue (ATL)",
+      "atl_sub": "7-day load",
+      "tsb": "Form (TSB)"
+    },
+    "curve": {
+      "title": "Power curve",
+      "watts": "Watts",
+      "all_time": "All time",
+      "last_weeks": {
+        "one": "Last week",
+        "other": "Last {count} weeks"
+      },
+      "last_6_weeks": "Last 6 weeks",
+      "empty": "No rides with power yet",
+      "tip_all": "all time {v}",
+      "tip_recent": "6 weeks {v}"
+    },
+    "pmc": {
+      "title": "Fitness, fatigue and form",
+      "range": {
+        "weeks6": "6 weeks",
+        "months4": "4 months",
+        "year1": "1 year"
+      },
+      "daily_tss": "Daily TSS",
+      "hint": "Fitness and fatigue are 42- and 7-day weighted averages of each day's training stress (TSS); form is fitness minus fatigue going into the day.",
+      "empty": "No rides yet",
+      "tip_ctl": "fitness {v}",
+      "tip_atl": "fatigue {v}",
+      "tip_tsb": "form {v}"
+    },
+    "weeks": {
+      "title": "Weekly totals",
+      "week_of": "Week of {date}",
+      "tip_rides": {
+        "one": "{count} ride, {time} h",
+        "other": "{count} rides, {time} h"
+      },
+      "tip_dist": "{dist}, {climb} up",
+      "col_week": "Week of",
+      "col_rides": "Rides",
+      "col_time": "Time",
+      "col_distance": "Distance",
+      "col_climbing": "Climbing"
+    },
+    "ftp_history": {
+      "title": "FTP history",
+      "date": "Date",
+      "from": "From"
+    },
+    "footer": {
+      "one": "{count} ride · computed in {ms} ms",
+      "other": "{count} rides · computed in {ms} ms"
+    },
+    "footer_read": "({n} read)",
+    "method": {
+      "min20": "95% of best 20 min",
+      "cp": "critical power fit",
+      "test": "FTP test",
+      "manual": "set by hand"
+    },
+    "estimate": {
+      "ramp": "Ramp test: 75% of the best minute ({w} W)",
+      "ftp_test": "FTP test: 95% of the 20 min ({w} W)",
+      "min20": "95% of your best 20 min ({w} W)",
+      "cp": "Critical power fit of your 3–20 min bests (CP {cp} W, W′ {wkj} kJ)"
+    },
+    "ftp": {
+      "other": "Other estimates",
+      "estimates": "Estimates from the last 6 weeks",
+      "no_change": "No change to suggest.",
+      "no_efforts": "No hard efforts in the last 6 weeks to estimate FTP from (a 20 min effort near FTP, 3–20 min efforts, or an FTP test workout).",
+      "suggest": "Your rides suggest an FTP of <b class=\"big-num\">{w} W</b>",
+      "now": "(now {w} W, {diff} W)",
+      "use": "Use {w} W",
+      "ignore": "Ignore",
+      "from": "{label}, from {rides}. Workout targets follow FTP.",
+      "set": "FTP set to {w} W",
+      "ignored": "Ignored: it is suggested again only if it changes"
+    },
+    "zones": {
+      "title": "Time in zone by week",
+      "week_of": "Week of",
+      "hint": "Hover a bar for the time in each zone. Zones are those you had when each ride was saved."
+    }
+  },
+  "plans": {
+    "title": "Training plan",
+    "intro": "A plan schedules workouts from the library on a calendar and adapts: missed weeks are repeated, \"how hard was it\" after each ride sets the intensity, and accepting a new FTP rescales every target.",
+    "weeks": {
+      "one": "{count} week",
+      "other": "{count} weeks"
+    },
+    "per_week": "Rides a week",
+    "start": "Start plan today",
+    "status": {
+      "paused": "paused since {date}",
+      "done": "finished",
+      "active": "active"
+    },
+    "rides_a_week": {
+      "one": "{count} ride a week",
+      "other": "{count} rides a week"
+    },
+    "intensity": "intensity {pct}%",
+    "pause": "Pause",
+    "resume": "Resume",
+    "close": "Close",
+    "quit": "Quit plan",
+    "quit_confirm": "Quit this plan? Your rides stay; the plan's calendar goes.",
+    "started": "Plan started: today's workout is on the Workouts tab",
+    "cal": {
+      "swapped": "swapped",
+      "again": "(again)",
+      "week_short": "W{n}",
+      "done": "done",
+      "missed": "missed",
+      "skipped": "skipped",
+      "planned": "planned"
+    },
+    "feel": {
+      "easy": "easy",
+      "right": "about right",
+      "hard": "hard",
+      "easy_button": "Easy",
+      "right_button": "About right",
+      "hard_button": "Hard",
+      "question": "How hard was it?",
+      "hint": "Your plan adapts the next workouts.",
+      "thanks": "Thanks: next workouts at {pct}% intensity."
+    },
+    "today": {
+      "none": "No training plan. Pick one on the <a href=\"#\" data-goto=\"progress\">Progress</a> tab.",
+      "paused": "{name} is paused.",
+      "resume": "Resume it",
+      "finished": "{name} is finished. Well ridden!",
+      "label": "Today's workout · week {week} of {name}",
+      "at": "at {pct}%",
+      "ride": "Ride it",
+      "ride_on": "Ride it on {route}",
+      "import_route": "Import a route first.",
+      "done": "Today's workout <b>{name}</b> is done ✓",
+      "next": "Next: {date}, {name}",
+      "next_long": "Next: {date}, <b>{name}</b> ({min} min)",
+      "rest": "Rest day."
+    },
+    "templates": {
+      "ftp6": {
+        "name": "FTP builder, 6 weeks",
+        "description": "Sweet spot and threshold blocks with a VO2 max session each week, an easy fourth week and an FTP test at the end."
+      },
+      "base8": {
+        "name": "Base, 8 weeks",
+        "description": "Mostly endurance with growing long rides, tempo and a little sweet spot; easier weeks 4 and 8."
+      },
+      "climb6": {
+        "name": "Climbing, 6 weeks",
+        "description": "Long efforts at low cadence, climbing repeats and over-unders for going uphill; an easy fourth week."
+      }
+    },
+    "week_kinds": {
+      "build": "Build",
+      "base": "Base",
+      "recovery": "Recovery",
+      "test": "Test"
+    },
+    "log": {
+      "started": {
+        "one": "Started {name}, {count} session a week",
+        "other": "Started {name}, {count} sessions a week"
+      },
+      "finished": "Plan finished",
+      "repeat_week": "Week {week} was mostly missed: repeating it before going on",
+      "felt": "Felt {feel}: the next workouts at {pct}% intensity",
+      "swapped": "Two hard sessions in a row: {date} becomes an endurance ride",
+      "ftp": "FTP {old} → {new} W: workout targets follow it",
+      "ftp_scaled": "FTP {old} → {new} W: workout targets follow it, intensity {from_pct}% → {to_pct}%",
+      "paused": "Paused",
+      "resumed": {
+        "one": "Resumed after {count} day: the rest of the plan moved on as much",
+        "other": "Resumed after {count} days: the rest of the plan moved on as much"
+      },
+      "skipped": "Skipped the session of {date}"
+    }
+  },
+  "goals": {
+    "title": "Goals & achievements",
+    "this_week": "This week",
+    "this_month": "This month",
+    "streak": {
+      "one": "Weekly goal streak: <b>{count} week</b>",
+      "other": "Weekly goal streak: <b>{count} weeks</b>"
+    },
+    "streak_best": "best {n}",
+    "rest_used": "rest week this month: used",
+    "rest_available": "rest week this month: available",
+    "rest_title": "One missed week a month doesn't break the streak",
+    "rest_hint": "(one rest week a month keeps the streak going)",
+    "each_week": "Each week (Monday to Sunday)",
+    "each_month": "Each month",
+    "save": "Save goals",
+    "cancel": "Cancel",
+    "empty_hint": "Leave a box empty for no target.",
+    "none": "No goals set. Weekly or monthly targets (distance, time, climbing, rides or TSS) show as rings here and after each ride.",
+    "edit": "Edit goals",
+    "set": "Set goals",
+    "saved": "Goals saved",
+    "week_goal": "This week's goal",
+    "streak_short": "streak {n} wk",
+    "metric": {
+      "distance_km": "Distance",
+      "hours": "Time",
+      "climb_m": "Climbing",
+      "rides": "Rides",
+      "tss": "TSS"
+    },
+    "unlock_kind": {
+      "jersey_pattern": "jersey pattern",
+      "helmet_design": "helmet design",
+      "bike_finish": "frame finish",
+      "bike_wheels": "wheels",
+      "badge": "name badge"
+    }
+  },
+  "achievements": {
+    "count": "{n} of {total} achievements",
+    "intro": {
+      "one": "You already earned <b>{count}</b> achievement with your past rides.",
+      "other": "You already earned <b>{count}</b> achievements with your past rides."
+    },
+    "ok": "OK",
+    "all": "All achievements",
+    "looks": "Looks they unlock",
+    "unlocked": "unlocked",
+    "earned_ride": "Earned on this ride",
+    "unlocked_look": "Unlocked for your look: {list} (Rider → Your look).",
+    "toast": "Achievement: <b>{name}</b>",
+    "tier": {
+      "bronze": "Bronze",
+      "silver": "Silver",
+      "gold": "Gold"
+    },
+    "group": {
+      "rides": "Rides",
+      "distance": "Distance",
+      "climbing": "Climbing",
+      "time": "Time",
+      "famous_climbs": "Famous climbs",
+      "power": "Power",
+      "consistency": "Consistency",
+      "workouts": "Workouts",
+      "racing": "Racing",
+      "habits": "Habits"
+    },
+    "list": {
+      "first-ride": {
+        "name": "First pedal strokes",
+        "desc": "Finish your first ride"
+      },
+      "rides-10": {
+        "name": "Regular",
+        "desc": "10 rides"
+      },
+      "rides-50": {
+        "name": "Committed",
+        "desc": "50 rides"
+      },
+      "rides-250": {
+        "name": "Lifer",
+        "desc": "250 rides"
+      },
+      "dist-100": {
+        "name": "First {dist}",
+        "desc": "Ride {dist} in total"
+      },
+      "dist-1000": {
+        "name": "{dist}",
+        "desc": "Ride {dist} in total"
+      },
+      "dist-5000": {
+        "name": "{dist}",
+        "desc": "Ride {dist} in total"
+      },
+      "dist-10000": {
+        "name": "{dist}",
+        "desc": "Ride {dist} in total"
+      },
+      "dist-40075": {
+        "name": "Around the world",
+        "desc": "Ride the length of the equator, {dist}, in total"
+      },
+      "ride-50k": {
+        "name": "Half century",
+        "desc": "{dist} in one ride"
+      },
+      "century": {
+        "name": "Century",
+        "desc": "{dist} in one ride"
+      },
+      "ride-200k": {
+        "name": "Double century",
+        "desc": "{dist} in one ride"
+      },
+      "climb-1k": {
+        "name": "First {height}",
+        "desc": "Climb {height} in total"
+      },
+      "climb-10k": {
+        "name": "Climber",
+        "desc": "Climb {height} in total"
+      },
+      "climb-100k": {
+        "name": "Mountain goat",
+        "desc": "Climb {height} in total"
+      },
+      "ride-climb-1000": {
+        "name": "Big climbing day",
+        "desc": "{height} of climbing in one ride"
+      },
+      "ride-climb-2500": {
+        "name": "Alpine day",
+        "desc": "{height} of climbing in one ride"
+      },
+      "everesting": {
+        "name": "Everesting",
+        "desc": "Climb {height}, the height of Everest, in one ride"
+      },
+      "hours-10": {
+        "name": "10 hours",
+        "desc": "10 hours of riding"
+      },
+      "hours-100": {
+        "name": "100 hours",
+        "desc": "100 hours of riding"
+      },
+      "ride-3h": {
+        "name": "Long ride",
+        "desc": "3 hours in one ride"
+      },
+      "epic-tss": {
+        "name": "Epic day",
+        "desc": "A ride of 250 TSS or more"
+      },
+      "famous-climb": {
+        "name": "Famous climb",
+        "desc": "Ride a climb from the famous-climb library to the top"
+      },
+      "famous-climbs-5": {
+        "name": "Climb collector",
+        "desc": "5 different famous climbs"
+      },
+      "famous-climbs-15": {
+        "name": "Grand tour",
+        "desc": "15 different famous climbs"
+      },
+      "alpe-dhuez": {
+        "name": "21 hairpins",
+        "desc": "Alpe d'Huez"
+      },
+      "ventoux": {
+        "name": "Giant of Provence",
+        "desc": "Mont Ventoux, any side"
+      },
+      "ventoux-3": {
+        "name": "Cinglé",
+        "desc": "All three sides of Mont Ventoux"
+      },
+      "stelvio": {
+        "name": "Stelvio",
+        "desc": "Passo dello Stelvio, either side"
+      },
+      "sprint-1000": {
+        "name": "1,000 W sprint",
+        "desc": "1,000 W for 5 seconds"
+      },
+      "wkg20-3": {
+        "name": "3 W/kg for 20 min",
+        "desc": "Hold 3 W/kg for 20 minutes"
+      },
+      "wkg20-4": {
+        "name": "4 W/kg for 20 min",
+        "desc": "Hold 4 W/kg for 20 minutes"
+      },
+      "wkg20-5": {
+        "name": "5 W/kg for 20 min",
+        "desc": "Hold 5 W/kg for 20 minutes"
+      },
+      "ftp-test": {
+        "name": "Know your numbers",
+        "desc": "Complete an FTP test workout"
+      },
+      "weeks-4": {
+        "name": "Four weeks running",
+        "desc": "Ride in 4 weeks in a row (one rest week a month allowed)"
+      },
+      "weeks-12": {
+        "name": "Season",
+        "desc": "Ride in 12 weeks in a row (one rest week a month allowed)"
+      },
+      "weeks-52": {
+        "name": "Year-round",
+        "desc": "Ride in 52 weeks in a row (one rest week a month allowed)"
+      },
+      "goal-week": {
+        "name": "Goal met",
+        "desc": "Meet your weekly goal"
+      },
+      "goal-streak-4": {
+        "name": "On a roll",
+        "desc": "Meet your weekly goal 4 weeks in a row"
+      },
+      "goal-streak-12": {
+        "name": "Unstoppable",
+        "desc": "Meet your weekly goal 12 weeks in a row"
+      },
+      "goal-month": {
+        "name": "Month done",
+        "desc": "Meet your monthly goal"
+      },
+      "workout-1": {
+        "name": "First workout",
+        "desc": "Complete a workout"
+      },
+      "workouts-10": {
+        "name": "Structured",
+        "desc": "Complete 10 workouts"
+      },
+      "workouts-50": {
+        "name": "Disciplined",
+        "desc": "Complete 50 workouts"
+      },
+      "race-1": {
+        "name": "Race finisher",
+        "desc": "Finish a race"
+      },
+      "races-10": {
+        "name": "Racer",
+        "desc": "Finish 10 races"
+      },
+      "race-podium": {
+        "name": "Podium",
+        "desc": "Finish in the top 3 of a race of 3 or more"
+      },
+      "race-win": {
+        "name": "Winner",
+        "desc": "Win a race against at least one other rider"
+      },
+      "pacer": {
+        "name": "Group work",
+        "desc": "Ride with a pacer"
+      },
+      "pacer-beat": {
+        "name": "Dropped the pacer",
+        "desc": "End a ride ahead of a pacer"
+      },
+      "early-bird": {
+        "name": "Early bird",
+        "desc": "Start a ride before 7:00"
+      },
+      "night-owl": {
+        "name": "Night owl",
+        "desc": "Start a ride at 21:00 or later"
+      }
+    }
+  },
+  "look": {
+    "title": "Your look",
+    "jersey": "Jersey",
+    "colours": "Colours",
+    "number": "Number",
+    "number_none": "none",
+    "name_on_back": "Name on back",
+    "shorts": "Shorts",
+    "helmet": "Helmet",
+    "glasses": "Glasses",
+    "socks": "Socks",
+    "shoes": "Shoes",
+    "skin": "Skin",
+    "ponytail": "Ponytail",
+    "height": "Height ({unit})",
+    "build": "Build",
+    "frame": "Frame",
+    "wheels": "Wheels",
+    "bar_tape": "Bar tape",
+    "helmet_design": "Helmet design",
+    "frame_finish": "Frame finish",
+    "name_badge": "Name badge",
+    "none": "none",
+    "unlock": "Unlock: {why}",
+    "more_locked": {
+      "one": "{count} more look unlocks with achievements (Rider tab → Goals & achievements).",
+      "other": "{count} more looks unlock with achievements (Rider tab → Goals & achievements)."
+    },
+    "values": {
+      "jersey_pattern": {
+        "plain": "plain",
+        "sash": "sash",
+        "hoops": "hoops",
+        "chevron": "chevron",
+        "panels": "panels",
+        "gradient": "gradient",
+        "polka": "polka dots",
+        "pinstripe": "pinstripe",
+        "split": "split",
+        "stars": "stars",
+        "rainbow": "rainbow bands"
+      },
+      "shorts": {
+        "black": "black",
+        "matched": "matching",
+        "bib": "bib"
+      },
+      "helmet_shape": {
+        "road": "road",
+        "aero": "aero"
+      },
+      "glasses": {
+        "dark": "dark",
+        "mirror": "mirror",
+        "gold": "gold",
+        "clear": "clear",
+        "none": "none"
+      },
+      "socks_height": {
+        "low": "low",
+        "mid": "mid",
+        "high": "high"
+      },
+      "skin": {
+        "light": "light",
+        "fair": "fair",
+        "medium": "medium",
+        "tan": "tan",
+        "brown": "brown",
+        "dark": "dark"
+      },
+      "body_build": {
+        "slim": "slim",
+        "regular": "regular",
+        "strong": "strong"
+      },
+      "bike_wheels": {
+        "shallow": "shallow",
+        "deep": "deep",
+        "disc": "disc",
+        "ultradeep": "ultra-deep"
+      },
+      "helmet_design": {
+        "classic": "classic",
+        "stripe": "stripe",
+        "checker": "checkered",
+        "dots": "dots",
+        "gold": "gold"
+      },
+      "bike_finish": {
+        "gloss": "gloss",
+        "matte": "matte",
+        "pearl": "pearl",
+        "chrome": "chrome",
+        "gold": "gold"
+      },
+      "badge": {
+        "none": "none",
+        "first": "1st",
+        "century": "century",
+        "everest": "Everest",
+        "climber": "climber",
+        "podium": "podium",
+        "winner": "winner",
+        "streak": "streak",
+        "power": "power",
+        "globe": "globe"
+      },
+      "track_suit": {
+        "short": "short sleeves",
+        "long": "long sleeves"
+      },
+      "track_overshoes": {
+        "none": "none",
+        "matched": "matching",
+        "white": "white",
+        "black": "black"
+      },
+      "track_helmet": {
+        "aero": "aero (long tail)",
+        "road": "road"
+      },
+      "track_wheels": {
+        "disc": "disc + tri-spoke",
+        "disc_deep": "disc + deep",
+        "deep": "deep pair",
+        "spoked": "spoked pair"
+      }
+    },
+    "badges": {
+      "first": "First pedal strokes",
+      "century": "Century: {dist} in one ride",
+      "everest": "Everesting",
+      "climber": "Climb collector: 5 famous climbs",
+      "podium": "Race podium",
+      "winner": "Race winner",
+      "streak": "Rode 12 weeks in a row",
+      "power": "4 W/kg for 20 minutes",
+      "globe": "Around the world: {dist}"
+    },
+    "mode": {
+      "road": "Road",
+      "track": "Track"
+    },
+    "track": {
+      "suit": "Skinsuit",
+      "helmet_color": "Helmet colour",
+      "visor": "Visor on the aero helmet",
+      "overshoes": "Overshoes",
+      "timed": "Timed events",
+      "timed_events": "pursuit, kilo, hour, flying 200, 500 m",
+      "bunch": "Bunch",
+      "bunch_events": "derny, free ride",
+      "preview": "Preview",
+      "hint": "The skinsuit uses your jersey's colours and design; the track bike, your frame colour, finish and bar tape. The bars come with the event: aero extensions for the pursuits, the kilo and the hour; sprint drops for the flying 200, the 500 m, the derny and free rides."
+    }
+  },
+  "race": {
+    "cancel": "Cancel",
+    "close": "Close",
+    "remove": "Remove",
+    "you": "you",
+    "overall": "Overall",
+    "points": "Points",
+    "mountains": "Mountains",
+    "ordinal": {
+      "st": "{n}st",
+      "nd": "{n}nd",
+      "rd": "{n}rd",
+      "th": "{n}th"
+    },
+    "format": {
+      "road": "Road race",
+      "tt": "Time trial"
+    },
+    "phase": {
+      "waiting": "waiting room",
+      "racing": "racing",
+      "finished": "finished"
+    },
+    "state": {
+      "waiting": "waiting",
+      "racing": "racing",
+      "finished": "finished",
+      "dnf": "DNF",
+      "dns": "DNS"
+    },
+    "tp": {
+      "sprint": "sprint",
+      "kom": "KOM",
+      "split": "split"
+    },
+    "gap": {
+      "start_offset": "start +{offset}",
+      "waiting": "waiting"
+    },
+    "review": {
+      "implausible": "Implausible {what}",
+      "numbers": "numbers",
+      "power_5s": "power over 5 s",
+      "power_20min": "power over 20 min",
+      "speed": "speed",
+      "distance": "distance jump"
+    },
+    "card": {
+      "bots": {
+        "one": "+{count} bot",
+        "other": "+{count} bots"
+      },
+      "ride": "Ride",
+      "signup": "Sign up",
+      "withdraw": "Withdraw",
+      "watch": "Watch",
+      "results": "Results",
+      "riders": "Riders",
+      "edit": "Edit",
+      "cancel": "Cancel event",
+      "delete": "Delete",
+      "private": "Private",
+      "private_title": "Not on the calendar: riders join with the invite code",
+      "invite": "Invite code: {code}",
+      "invite_hint": "share it with the riders you want",
+      "laps": {
+        "one": "{count} lap",
+        "other": "{count} laps"
+      },
+      "up_and_back": "up and back",
+      "no_drafting": "no drafting",
+      "cancelled": "cancelled",
+      "youre_in": "you're in",
+      "youre_in_cat": "you're in {cat}",
+      "starts_in": "starts in {when}",
+      "days_hours": "{d} d {h} h",
+      "started": "started"
+    },
+    "server": {
+      "label": "Race server: {server}",
+      "local": "this computer (you and bots)",
+      "racing_as": "racing as {name} ({wkg})",
+      "racing_as_cat": "racing as {name} ({wkg}, category {cat})",
+      "signin": "sign-in: simbici accounts",
+      "signin_needed": "sign in under Settings to race here",
+      "organiser": "organiser"
+    },
+    "list": {
+      "live": "Live",
+      "live_empty": "No race is on right now.",
+      "upcoming": "Upcoming",
+      "upcoming_empty": "Nothing planned. Create an event to race the bots or your friends.",
+      "finished": "Finished",
+      "finished_empty": "No finished races yet."
+    },
+    "confirm": {
+      "cancel": "Cancel \"{name}\"? Everyone signed up loses their place.",
+      "delete": "Delete this event and its results?"
+    },
+    "toast": {
+      "withdrawn": "Withdrawn",
+      "cancelled": "Event cancelled",
+      "signed_up": "Signed up for {name}",
+      "saved": "Event saved",
+      "created": "Event created: {name}",
+      "private_created": "Private ride created: invite code {code}",
+      "settings_saved": "Saved",
+      "results_in": "The race is over: results are in",
+      "results_not_in": "Results are not in yet: the race is still on",
+      "pick_route": "Pick a route first"
+    },
+    "signup": {
+      "title": "Sign up: {name}",
+      "no_category": "No category of this event is open to you",
+      "own_or_harder": "You can race your own category (from your W/kg) or a harder one.",
+      "any": "Pick any category.",
+      "category": "Category"
+    },
+    "entrants": {
+      "title": "Riders: {name}",
+      "hint": "Remove takes a rider out of this event (they may sign up again). Ban also keeps them out of it.",
+      "remove": "Remove",
+      "ban": "Ban",
+      "none": "Nobody has signed up.",
+      "confirm_ban": "Remove {who} and ban them from this event?",
+      "confirm_remove": "Remove {who} from this event?",
+      "banned": "{who} is banned from this event",
+      "removed": "{who} was removed"
+    },
+    "invite": {
+      "bad_code": "An invite code is 8 letters and digits",
+      "already_in": "You're already in {name}"
+    },
+    "col": {
+      "rider": "Rider",
+      "cat": "Cat",
+      "time": "Time",
+      "gap": "Gap",
+      "avg_w": "Avg W",
+      "pts": "Pts"
+    },
+    "form": {
+      "create_title": "Create an event",
+      "edit_title": "Edit event",
+      "name": "Name",
+      "name_placeholder": "Tuesday hill race",
+      "route": "Route",
+      "loop": "loop",
+      "out_and_back": "Up and back down",
+      "format": "Format",
+      "format_road": "Road race (mass start)",
+      "start": "Start",
+      "laps": "Laps",
+      "difficulty": "Bot difficulty",
+      "diff_easy": "easy",
+      "diff_normal": "normal",
+      "diff_hard": "hard",
+      "drafting": "Drafting",
+      "tt_interval": "Start interval (s)",
+      "enforce": "Riders race their own category or harder",
+      "private": "Private ride (invite only)",
+      "private_title": "Not on the calendar: riders join with an invite code (up to 20 riders and 50 bots on a race server)",
+      "description": "Description",
+      "categories": "Categories",
+      "cat_id": "Id",
+      "wkg_from": "W/kg from",
+      "wkg_to": "to",
+      "bots": "Bots",
+      "start_offset": "Start +s",
+      "colour": "Colour",
+      "no_max": "none",
+      "add_category": "Add category",
+      "timing_points": "Timing points",
+      "tp_auto": "Automatic (road: a KOM on each climb and a sprint half-way; time trial: two splits)",
+      "tp_kind": "Kind",
+      "kom_category": "KOM category",
+      "add_tp": "Add timing point",
+      "save": "Save changes",
+      "create": "Create event",
+      "bots_hint": "Bots ride in every category; real riders sign up from the calendar.",
+      "foreign_route": "{name} (not on this computer)",
+      "its_route": "Its route"
+    },
+    "join": {
+      "no_route": "This event's route could not be loaded",
+      "connecting": "Connecting to {name}…"
+    },
+    "panel": {
+      "finished": "finished",
+      "back_to_me": "Back to me",
+      "mute": "mute",
+      "mute_title": "Mute {name}",
+      "real_rider": "real rider"
+    },
+    "wait": {
+      "more": "+{count} more",
+      "until_start": "until the start",
+      "until_your_start": "until your start",
+      "gun_offset": "(gun +{offset})",
+      "category": "category {cat}",
+      "warm_up": "warm up, the race starts on its own"
+    },
+    "hud": {
+      "to_go": "{dist} to go",
+      "draft": "draft {pct}%",
+      "watching": "Watching",
+      "watching_rider": "Watching {name} · {pos}",
+      "start_in": "Start in {clock}",
+      "starting": "Starting…",
+      "pos_in_cat": "{pos} in {cat}"
+    },
+    "results": {
+      "bot": "bot",
+      "under_review": "under review",
+      "nobody_scored": "Nobody scored.",
+      "lap": "lap {n}",
+      "provisional": "provisional",
+      "review_note": "results marked \"under review\" had implausible numbers: the organiser will look at them"
+    },
+    "summary": {
+      "of": "of {n}",
+      "pts": {
+        "one": "{count} pt",
+        "other": "{count} pts"
+      }
+    }
+  },
+  "pacer": {
+    "kind": {
+      "watts": "Power",
+      "ftp": "% of my FTP",
+      "wkg": "W/kg",
+      "speed": "Speed",
+      "finish": "Finish time",
+      "workout": "Current workout",
+      "profile": "Rider profile",
+      "activity": "My earlier ride"
+    },
+    "unit": {
+      "hms": "h:mm:ss",
+      "pct_speed": "% speed"
+    },
+    "panel": {
+      "waits": "waits",
+      "draft": "draft",
+      "done": "done",
+      "easier": "5% easier (key ,)",
+      "harder": "5% harder (key .)",
+      "remove": "Remove this pacer",
+      "add_title": "Add a pacer (key P)",
+      "add": "+ Pacer"
+    },
+    "dialog": {
+      "title": "Pacers",
+      "title_add": "Add a pacer",
+      "intro": "Computer riders on your ride holding a target for you to follow, on your own bike's physics.",
+      "up_to_max": "Up to {max}; none means no pacers.",
+      "none": "No pacers.",
+      "add_row": "+ Add pacer",
+      "draft": "Draft behind pacers",
+      "cancel": "Cancel",
+      "add": "Add",
+      "done": "Done",
+      "constant": "constant power",
+      "variable": "harder on climbs",
+      "bot": "(bot)",
+      "no_profiles": "No rider profiles yet (profiles.json)",
+      "my_best": "My best on this route",
+      "name_placeholder": "Name (optional)",
+      "mode_title": "Wait for me: it eases off when it gets too far ahead",
+      "strict": "strict",
+      "waits": "waits for me",
+      "up_to": "up to",
+      "kit": "Kit colours",
+      "remove": "Remove"
+    },
+    "toast": {
+      "at_most": {
+        "one": "At most {count} pacer",
+        "other": "At most {count} pacers"
+      }
+    },
+    "summary": {
+      "pacer": "Pacer",
+      "target": "Target",
+      "at_end": "Pacer at the end",
+      "you": "You",
+      "km_ahead": "{dist} ahead",
+      "km_behind": "{dist} behind",
+      "slower": "{time} slower",
+      "faster": "{time} faster"
+    }
+  },
+  "builder": {
+    "build": "Build a route",
+    "build_title": "Draw a route on a map, following roads",
+    "leaflet_failed": "the map library did not load",
+    "link": {
+      "button": "Import from link",
+      "button_title": "RideWithGPS, Strava, Komoot, or a link to a GPX / TCX file",
+      "url_placeholder": "https://ridewithgps.com/routes/…, strava.com/routes/…, komoot.com/tour/…, or …/file.gpx",
+      "name_placeholder": "Name (optional)",
+      "import": "Import",
+      "hint": "Fetched by simbici on this computer. Strava needs Connect Strava (Rider tab).",
+      "importing": "Importing the link… (fetching the route and terrain elevation)",
+      "imported": "Route imported: {name} — {dist}, {gain} climbing"
+    },
+    "title": "Build a route",
+    "name_placeholder": "Route name",
+    "max": "max",
+    "follow_roads": "Follow roads",
+    "follow_roads_off": "(off: straight lines)",
+    "undo": "Undo",
+    "undo_title": "Undo (Ctrl+Z)",
+    "redo": "Redo",
+    "redo_title": "Redo (Ctrl+Shift+Z)",
+    "reverse": "Reverse",
+    "out_back": "Out and back",
+    "out_back_title": "Back to the start the same way",
+    "loop": "Close loop",
+    "loop_title": "Back to the start by road",
+    "fit": "Zoom to route",
+    "clear": "Clear",
+    "clear_confirm": "Remove every point?",
+    "help": "Click the map to add a point · drag a point to move it · click the line to add a point there · right-click (or long-press) a point to remove it.",
+    "cfg": {
+      "title": "Routing service",
+      "url": "Service URL",
+      "url_placeholder": "empty: straight lines only",
+      "profile": "Profile (BRouter)",
+      "save": "Save",
+      "hint": "Only the two ends of each leg are sent; answers are kept on this computer. Default: brouter.de with the <code>fastbike</code> profile. An OSRM URL (with <code>/route/v1/</code>) works too.",
+      "save_failed": "Could not save the routing settings",
+      "saved": "Routing service saved"
+    },
+    "close": "Close",
+    "close_confirm": "Close the builder? The route is not saved.",
+    "save": "Save route",
+    "saving": "Saving the route… (terrain elevation)",
+    "saved": "Route saved: {name} — {dist}, {gain} climbing",
+    "routing_failed": {
+      "one": "Routing failed for {count} leg, drawn straight: {error}",
+      "other": "Routing failed for {count} legs, drawn straight: {error}"
+    },
+    "no_elevation": "No terrain elevation here yet (offline?): the profile is flat until it loads.",
+    "climbs": {
+      "button": "Famous climbs",
+      "button_title": "Alpe d'Huez, Ventoux, Stelvio and more",
+      "title": "Famous climbs",
+      "search": "Search climbs",
+      "all_countries": "All countries",
+      "sort": {
+        "country": "By country",
+        "name": "By name",
+        "length": "Longest",
+        "gain": "Most climbing",
+        "grade": "Steepest"
+      },
+      "col": {
+        "climb": "Climb",
+        "from": "From",
+        "country": "Country",
+        "length": "Length",
+        "gain": "Climbing",
+        "avg": "Avg"
+      },
+      "hint": "Published length and climbing. The road is routed from OpenStreetMap by the routing service when you add a climb (that needs a connection), then it is a route like any other. Short, steep walls ride a little gentler than published: terrain data smooths them.",
+      "select": "Select",
+      "add": "Add",
+      "adding": "Adding…",
+      "none": "No climb matches.",
+      "load_failed": "Could not load the climbs",
+      "building": "Building {name} from {from}… (routing the road and fetching terrain)",
+      "added": "Added {name} — {dist}, {gain} climbing"
+    }
+  },
+  "editor": {
+    "type": {
+      "warmup": "Warm-up",
+      "steady": "Steady",
+      "ramp": "Ramp",
+      "intervals": "Intervals",
+      "cooldown": "Cool-down",
+      "free": "Free ride",
+      "max": "Max effort"
+    },
+    "what": {
+      "duration": "duration",
+      "on_time": "on time",
+      "off_time": "off time",
+      "power": "power",
+      "on_power": "on power",
+      "off_power": "off power",
+      "start_power": "start power",
+      "end_power": "end power",
+      "cadence": "cadence",
+      "on_cadence": "on cadence",
+      "off_cadence": "off cadence"
+    },
+    "err": {
+      "name_long": "Name is too long (at most {max} characters)",
+      "author_long": "Author is too long (at most {max} characters)",
+      "description_long": "Description is too long (at most {max} characters)",
+      "name_control": "Name contains control characters",
+      "author_control": "Author contains control characters",
+      "description_control": "Description contains control characters",
+      "name_missing": "Give the workout a name",
+      "tags": "Tags must be text of at most {max} characters",
+      "no_blocks": "Add at least one block",
+      "too_many_blocks": "Too many blocks (at most {max})",
+      "block": "Block {n} ({type}): {message}",
+      "duration": "{what} must be between {min} and {max}",
+      "power": "{what} must be between 0 and {max}% FTP",
+      "cadence": "{what} must be {min}–{max} rpm, or empty",
+      "repeats": "repeats must be a whole number from 1 to {max}",
+      "too_long": "The workout is too long ({total}; at most {max})",
+      "too_many_segments": "Too many intervals ({n} segments; at most {max})"
+    },
+    "open_failed": "Could not open that workout",
+    "copy": "copy",
+    "discard": "Discard the changes to this workout?",
+    "title": {
+      "edit": "Edit workout",
+      "duplicate": "Duplicate workout",
+      "new": "New workout"
+    },
+    "name": "Name",
+    "category": "Category",
+    "author": "Author",
+    "optional": "optional",
+    "description": "Description",
+    "description_placeholder": "What the session is for, how to ride it",
+    "chart_label": "Workout profile",
+    "add_label": "Add a block",
+    "add": "Add a {type} block",
+    "add_after": "Add a {type} block after the selected one",
+    "blocks_label": "Blocks",
+    "keys": "Durations as m:ss (or 5m, 30s, 1h). Drag ⠿ or Alt+↑/↓ to reorder · Ctrl+S saves · Esc closes. Watts for your FTP of {ftp} W.",
+    "export": "Export .zwo",
+    "export_title": "Download this workout as a .zwo file",
+    "cancel": "Cancel",
+    "save": "Save",
+    "save_new": "Save workout",
+    "field_label": "Block {n} {field}",
+    "dur_placeholder": "m:ss",
+    "any": "any",
+    "cad_label": "{label} (rpm, optional)",
+    "f": {
+      "repeats": "Repeats",
+      "on": "On",
+      "on_power": "On power",
+      "off": "Off",
+      "off_power": "Off power",
+      "on_rpm": "On rpm",
+      "off_rpm": "Off rpm",
+      "duration": "Duration",
+      "from": "From",
+      "to": "To",
+      "power": "Power",
+      "cadence": "Cadence"
+    },
+    "note": {
+      "free": "Trainer follows the road (no ERG)",
+      "max": "All out, no ERG"
+    },
+    "drag": "Drag to reorder",
+    "type_label": "Block {n} type",
+    "up": "Move up (Alt+↑)",
+    "up_label": "Move block {n} up",
+    "down": "Move down (Alt+↓)",
+    "down_label": "Move block {n} down",
+    "dup": "Duplicate",
+    "dup_label": "Duplicate block {n}",
+    "del": "Remove",
+    "del_label": "Remove block {n}",
+    "empty": "No blocks yet: add one above.",
+    "sum": {
+      "total": "{time} total",
+      "blocks": {
+        "one": "{n} block",
+        "other": "{n} blocks"
+      },
+      "est": "est. at FTP {ftp} W"
+    },
+    "save_failed": "Save failed ({status})",
+    "export_failed": "Export failed",
+    "saved": "Workout saved: {name}",
+    "export_erg_title": "Download as .erg (watts at your FTP)",
+    "export_mrc_title": "Download as .mrc (% of FTP)"
+  },
+  "companion": {
+    "page_title": "simbici · phone",
+    "connection": "connection",
+    "pair": {
+      "intro": "Pair this phone with simbici on your computer: open <b>Rider → Phone companion</b>, press <b>Pair a phone</b> and scan the QR code, or type the 6-digit code here.",
+      "code_label": "Pairing code",
+      "button": "Pair",
+      "privacy": "Your phone talks straight to your computer over your own Wi-Fi. Nothing goes through the internet.",
+      "pairing": "Pairing…",
+      "unreachable": "Cannot reach simbici: is this phone on the same Wi-Fi?",
+      "failed": "Pairing failed ({status})",
+      "paired": "Paired as {name}",
+      "six_digits": "The code has 6 digits",
+      "removed": "This phone was removed in simbici. Pair it again to use it.",
+      "again": "Pair this phone again to use it."
+    },
+    "tab": {
+      "ride": "Ride",
+      "screen": "Screen"
+    },
+    "idle": "No ride yet: start one on your computer.",
+    "metric": {
+      "watts": "watts",
+      "grade": "% grade",
+      "time": "time"
+    },
+    "gear": {
+      "easier": "easier",
+      "harder": "harder",
+      "easier_label": "Easier gear",
+      "harder_label": "Harder gear",
+      "label": "gear"
+    },
+    "easier": "Easier",
+    "harder": "Harder",
+    "erg_on": "ERG on",
+    "erg_off": "ERG off",
+    "start": "Start",
+    "pause": "Pause",
+    "resume": "Resume",
+    "lap": "Lap",
+    "skip": "Skip step",
+    "skip_again": "Tap again to skip",
+    "end": "End ride",
+    "cancel": "Cancel",
+    "reconnecting": "Not connected: reconnecting…",
+    "not_done": "Not done",
+    "awake_hint": "This browser can only keep the screen on for https pages: set Auto-Lock / Screen timeout longer while you ride. (Tap to hide)",
+    "confirm": {
+      "end": "End this ride and save it?",
+      "leave_race": "Leave the race (DNF unless you finished) and save the ride?"
+    },
+    "workout": {
+      "complete": "Workout complete",
+      "free": "Free ride",
+      "ramp": "Ramp",
+      "steady": "Steady",
+      "step": "step {n}",
+      "by_feel": "by feel",
+      "next": "Next: {label}{target} for {time}"
+    },
+    "screen": {
+      "elevation": "Elevation",
+      "map": "Map",
+      "riders": "Riders",
+      "group": "Group ride",
+      "you": "You",
+      "alone": "Riding alone: races and group rides show the riders here.",
+      "no_ride": "No ride yet.",
+      "profile_label": "{lo}–{hi} · {dist} to go"
+    },
+    "race": {
+      "race": "Race",
+      "starts_in": "starts in {time}",
+      "you_name": "{name} (you)",
+      "of_riders": {
+        "one": "{count} rider",
+        "other": "{count} riders"
+      },
+      "phase": {
+        "waiting": "waiting",
+        "racing": "racing",
+        "finished": "finished"
+      }
+    },
+    "settings": {
+      "title": "Phone companion",
+      "intro": "Use your phone as a remote and second screen while you ride: gears, ERG and workout intensity, pause, laps, and your numbers, the elevation profile, the map and the race around you. <b>It uses your local network only</b>: the phone talks straight to this computer over your Wi-Fi, nothing goes through the internet or any cloud service. The connection is plain HTTP on that network, so only turn it on at home or on a network you trust.",
+      "turn_on": "Turn on",
+      "turn_off": "Turn off",
+      "on_listening": "On · phones on your Wi-Fi can open {url}",
+      "port": "port {port}",
+      "on_not_listening": "On, but not listening",
+      "off": "Off · simbici is only reachable from this computer",
+      "new_code": "New code",
+      "pair": "Pair a phone",
+      "no_network": "No local network found: connect this computer to Wi-Fi or Ethernet.",
+      "scan": "Scan with the phone's camera, or open {url} on the phone and enter",
+      "expires": "The code works once and expires in {seconds} s. Phone and computer must be on the same Wi-Fi.",
+      "phones": "Paired phones",
+      "paired": "Paired",
+      "last_seen": "Last seen",
+      "connected": "connected",
+      "remove": "Remove",
+      "help": "Removing a phone signs it out at once. If the phone can't connect: both on the same Wi-Fi (not a guest network), and allow simbici / Python when macOS or Windows asks about incoming connections.",
+      "remove_confirm": "Remove {name}? It has to be paired again to use it.",
+      "this_phone": "this phone",
+      "error": "Phone companion: {message}",
+      "paired_toast": "Paired: {name}",
+      "never": "never",
+      "just_now": "just now",
+      "min_ago": {
+        "one": "{count} min ago",
+        "other": "{count} min ago"
+      },
+      "hours_ago": {
+        "one": "{count} h ago",
+        "other": "{count} h ago"
+      },
+      "days_ago": {
+        "one": "{count} day ago",
+        "other": "{count} days ago"
+      }
+    },
+    "auto_paused": "Auto-paused",
+    "no_signal": "No signal: {sensors}"
+  },
+  "street": {
+    "need_mapillary": "Add a Mapillary token in Rider settings",
+    "need_google": "Add a Google Maps API key in Rider settings",
+    "mapillary_http": "Mapillary: HTTP {status}",
+    "mapillary_token": "Mapillary: HTTP {status} (check the token)",
+    "no_mapillary": "No Mapillary photos here",
+    "google_load": "Could not load Google Maps (check the key / network)",
+    "no_google": "No Street View here"
+  },
+  "menu": {
+    "routes": "Routes",
+    "workouts": "Workouts",
+    "devices": "Devices",
+    "rider": "Rider",
+    "activities": "Activities",
+    "progress": "Progress",
+    "group": "Group ride",
+    "events": "Events",
+    "track": "Track"
+  },
+  "misc": {
+    "loading_terrain": "Loading terrain…",
+    "drop": "Drop GPX, TCX or ZWO files",
+    "no3d": "No 3D view: this browser has WebGL turned off or unsupported (turn on hardware acceleration in its settings). Everything else works.",
+    "reconnecting": "Lost the connection to simbici: reconnecting…"
+  },
+  "routes": {
+    "empty": "No routes yet — import a GPX file to get started.",
+    "copies": "Race and group copies",
+    "other_country": "Other",
+    "copy_tag_title": "Downloaded to ride the same road as a race or group ride",
+    "loop": "loop",
+    "remove_copies": "Remove copies",
+    "remove_copies_title": "Delete these copies (not your own routes, nor a race you joined that is still to come)",
+    "remove_copies_confirm": "Remove the race and group copies of routes? Your own routes are kept, and so is the road of a race you joined that is still to come.",
+    "copies_removed": {
+      "one": "Removed {count} route copy",
+      "other": "Removed {count} route copies"
+    },
+    "delete_confirm": "Delete route \"{name}\"?",
+    "osm_attribution": "Buildings and roads © OpenStreetMap contributors",
+    "overture_attribution": "Building heights © Overture Maps Foundation",
+    "import": {
+      "button": "Import GPX / TCX",
+      "hint": "…or drop files anywhere. Elevation comes from terrain data when the file has none.",
+      "importing": "Importing {name}…",
+      "importing_route": "Importing {name}… (fetching terrain elevation)",
+      "done": "Route imported: {name} — {dist}, {ascent} climbing",
+      "failed": "could not be imported",
+      "no_answer": "no answer from simbici",
+      "too_large": "file too large"
+    },
+    "gone": "That route no longer exists",
+    "load_failed": "Could not load the route"
+  },
+  "ride": {
+    "selection": {
+      "none": "No route selected",
+      "one_climb": "{category} climb {dist} @ {grade}%",
+      "climbs": {
+        "one": "{count} climb",
+        "other": "{count} climbs"
+      },
+      "up_and_back": "(up and back down)",
+      "workout": "workout <b>{name}</b>",
+      "free_ride": "free ride",
+      "pick_route": "Pick a route",
+      "pick_route_for": "Pick a route for workout <b>{name}</b>",
+      "repeats": {
+        "one": "(up and back down)",
+        "other": "(up and back down {count} times)"
+      },
+      "repeats_top": "(up {count} times, ending at the top)",
+      "until_stop": "per lap, until you stop"
+    },
+    "pacers": "Pacers",
+    "pacers_title": "Computer riders holding a target for you to follow (off unless you add one)",
+    "ghost": {
+      "label": "Ghost",
+      "title": "Race an earlier ride on this route: it rides beside you as a ghost",
+      "none": "No ghost",
+      "best": "Best: {label}"
+    },
+    "ride": "Ride",
+    "no_trainer": "No trainer connected: power and speed stay at 0. Connect one (or the simulator) on the Devices tab.",
+    "gone": "This ride is no longer running in simbici (was it restarted?). Back to the menu.",
+    "end_failed_confirm": "simbici did not end this ride (the ride may not be saved). Go back to the menu anyway?",
+    "repeat": {
+      "label": "Repeat",
+      "title": "How many times to ride the route: once, up and back down, or lap after lap",
+      "once": "Once",
+      "out_and_back": "Out and back",
+      "out_and_back_n": "Out and back ×{n}",
+      "laps": {
+        "one": "{count} lap",
+        "other": "{count} laps"
+      },
+      "until_stop": "Until I stop",
+      "end_at_top": "End at the top",
+      "end_at_top_title": "Hill repeats: leave out the last way down, so the ride ends at the top"
+    }
+  },
+  "workouts": {
+    "new": "New workout",
+    "import_zwift": "Import from my Zwift folder",
+    "hint": "Pick a workout, then a route. Leave none selected for a free ride.",
+    "filter": {
+      "all": "All",
+      "mine": "My workouts"
+    },
+    "free_ride": "Free ride",
+    "free_ride_meta": "Trainer follows the route gradient",
+    "mine": "mine",
+    "imported_tag": "imported",
+    "delete_confirm": "Delete workout \"{name}\"?",
+    "imported": "Workout imported: {names}",
+    "zwift_none": "No new .zwo files found in Documents/Zwift/Workouts. You can also drop .zwo files here.",
+    "zwift_imported": {
+      "one": "Imported {count} workout from your Zwift folder",
+      "other": "Imported {count} workouts from your Zwift folder"
+    },
+    "category": {
+      "recovery": "Recovery",
+      "endurance": "Endurance",
+      "tempo": "Tempo",
+      "sweet_spot": "Sweet spot",
+      "threshold": "Threshold",
+      "vo2_max": "VO2 max",
+      "anaerobic": "Anaerobic",
+      "sprint": "Sprint",
+      "climbing": "Climbing",
+      "technique": "Technique",
+      "test": "Test"
+    },
+    "segment": {
+      "warmup": "Warm up",
+      "cooldown": "Cool down",
+      "ramp": "Ramp",
+      "recover": "Recover",
+      "free": "Free ride",
+      "max": "Max effort",
+      "steady": "Steady",
+      "interval_n": "Interval {i}/{n}",
+      "surge_n": "Surge {i}/{n}"
+    },
+    "import_title": ".zwo, .erg, .mrc or FIT workout files",
+    "import_workout": "Import workout"
+  },
+  "devices": {
+    "scan": "Scan for devices",
+    "scan_hint": "Wake your trainer (pedal a few strokes) and close Zwift or any other app connected to it.",
+    "scanning": "Scanning…",
+    "scan_pick": "Pick a role for each device.",
+    "scan_none": "Nothing found. Wake the trainer by pedalling and make sure Zwift/other apps are closed.",
+    "role": {
+      "trainer": {
+        "title": "Smart trainer",
+        "hint": "FTMS trainers: Zwift Hub, Wahoo KICKR, Tacx, Elite, Saris…"
+      },
+      "hr": {
+        "title": "Heart rate",
+        "hint": "Any Bluetooth HR strap or watch broadcasting HR"
+      },
+      "power": {
+        "title": "Power meter",
+        "hint": "Optional: overrides trainer power"
+      },
+      "controls": {
+        "title": "Controller",
+        "hint": "Zwift Ride, Zwift Play or Zwift Click buttons: shift, pause, ERG…"
+      },
+      "controls2": {
+        "title": "Second controller"
+      },
+      "cadence": {
+        "title": "Speed / cadence"
+      }
+    },
+    "state": {
+      "disconnected": "disconnected",
+      "connecting": "connecting",
+      "connected": "connected",
+      "error": "error"
+    },
+    "battery": "battery {pct}%",
+    "controllable": "(controllable)",
+    "read_only": "(read-only)",
+    "press_button": "Press a button to test it",
+    "disconnect": "Disconnect",
+    "forget": "Forget",
+    "use_sim": "Use simulator",
+    "use_as": {
+      "trainer": "Use as trainer",
+      "power": "Use as power meter",
+      "hr": "Use as heart rate",
+      "controls": "Use as controller",
+      "cadence": "Use as speed / cadence"
+    },
+    "connecting": "Connecting {name}…",
+    "not_mapped": "not mapped",
+    "ant": {
+      "in_use": "ANT+ stick: {used}/{total} channels in use",
+      "install_hint": "ANT+ needs the optional extra: pip install \"simbici[ant]\""
+    },
+    "trainer_not_connected": "trainer: not connected"
+  },
+  "activities": {
+    "delete_confirm": {
+      "one": "Delete this ride? This cannot be undone.",
+      "other": "Delete {count} rides? This cannot be undone."
+    },
+    "delete_failed": {
+      "one": "Could not delete {count} ride",
+      "other": "Could not delete {count} rides"
+    },
+    "delete_selected": "Delete selected",
+    "delete_selected_n": "Delete selected ({count})",
+    "select_all": "Select all",
+    "col": {
+      "date": "Date",
+      "route": "Route / workout",
+      "distance": "Distance",
+      "time": "Time",
+      "avg_w": "Avg W",
+      "avg_hr": "Avg HR",
+      "zones": "Zones"
+    },
+    "delete_ride": "Delete ride",
+    "hint": "Click a ride for charts and interval details. Upload the TCX to Strava, intervals.icu, TrainingPeaks or Garmin Connect (workout intervals become laps).",
+    "empty": "No rides yet."
+  },
+  "activity": {
+    "intervals": {
+      "title": "Intervals",
+      "segment": "Segment",
+      "target": "Target",
+      "max_w": "Max W",
+      "cad": "Cad",
+      "free": "free"
+    },
+    "climbs": {
+      "title": "Climbs",
+      "climb": "Climb",
+      "length": "Length",
+      "best_before": "Best before",
+      "pr": "PR",
+      "first_time": "first time",
+      "cat": "Cat {n}",
+      "uncategorised": "Uncategorised",
+      "efforts": {
+        "one": "ridden once",
+        "other": "ridden {count} times, best shown"
+      }
+    },
+    "stats": {
+      "distance": "Distance",
+      "time": "Time",
+      "avg_power": "Avg power",
+      "np": "Normalized power",
+      "max_power": "Max power",
+      "hr": "Avg / max HR",
+      "cadence": "Avg cadence",
+      "climbed": "Climbed",
+      "energy": "Energy"
+    },
+    "chart": {
+      "target": "target",
+      "gear": "gear",
+      "hr": "HR",
+      "elevation": "elevation",
+      "power_zones": "power (zones)"
+    },
+    "at_scale": "at {pct}%",
+    "download_tcx": "Download TCX",
+    "download_json": "Download JSON",
+    "upload": {
+      "to": "Upload to {service}",
+      "uploading": "Uploading to {service}…",
+      "no_answer": "no answer",
+      "failed": "Upload failed",
+      "already": "Already on {service}",
+      "done": "Uploaded to {service}"
+    }
+  },
+  "hud": {
+    "metric": {
+      "hr": "heart rate",
+      "cadence": "cadence",
+      "speed": "speed"
+    },
+    "to_go_empty": "-- to go",
+    "to_go": "{dist} to go",
+    "avg_empty": "avg 0 W",
+    "avg": "avg {watts} W · {climbed} ↑",
+    "trainer_empty": "trainer 0%",
+    "trainer_grade": "trainer {grade}%",
+    "gear_initial": "Gear 0",
+    "gear": "Gear {gear}",
+    "gear_title": "Virtual gear {gear} of {gears}: ratio {ratio}, {factor}× your real gear",
+    "gear_effort_harder": "at this cadence and grade {effort}× the watts (harder)",
+    "gear_effort_easier": "at this cadence and grade {effort}× the watts (easier)",
+    "ghost": {
+      "vs": "vs ghost",
+      "done": "done",
+      "beaten": "ghost beaten · ride on",
+      "ahead": "ghost {dist} ahead",
+      "behind": "ghost {dist} behind"
+    },
+    "state": {
+      "idle": "Ready",
+      "ready": "Ready — pedal or press Start",
+      "riding": "Riding",
+      "paused": "Paused",
+      "finished": "Finished",
+      "auto_paused": "Auto-paused"
+    },
+    "workout": {
+      "complete": "Workout complete 🎉",
+      "by_feel": "ride by feel",
+      "next": "Next: {label} {target} for {time}",
+      "cadence": "cadence {rpm} rpm",
+      "easier": "Easier workout (key [)",
+      "harder": "Harder workout (key ])",
+      "skip": "Skip",
+      "skip_title": "Skip this segment (key S)",
+      "erg_title": "ERG on/off (key E)"
+    },
+    "on": "on",
+    "off": "off",
+    "climb": {
+      "starts_in": "starts in {dist}",
+      "to_top": "{dist} to the top",
+      "best": "best {time}",
+      "name_one": "The climb",
+      "name_n": "Climb {n}",
+      "mark": "{pct} · {dist} to go",
+      "vs_best": "{gap} vs best",
+      "summit": "Summit! {time}",
+      "summit_pb": "(PB {gap})"
+    },
+    "street_tools": "<kbd>V</kbd> hide · <kbd>F</kbd> or tap to enlarge",
+    "street_off": "Choose Mapillary or Google under Rider → Street-level photos",
+    "sound_on": "Sound on",
+    "sound_off": "Sound off",
+    "sim_effort_title": "Simulated rider effort: about {watts} W on the flat, more on climbs (100% = 72% of FTP)",
+    "message_not_sent": "Message not sent",
+    "erg_hint": {
+      "low": "Cadence low: easing ERG",
+      "stopped": "Spin up",
+      "ramp": "ERG back to"
+    },
+    "lap": "Lap {n}/{of}",
+    "lap_open": "Lap {n}"
+  },
+  "controls": {
+    "start": "Start",
+    "pause": "Pause",
+    "resume": "Resume",
+    "space_key": "Space",
+    "end": "End ride",
+    "end_confirm": "End this ride and save it?",
+    "abandon_confirm": "Abandon the race (you will be DNF) and save the ride?",
+    "follow_title": "Follow a rider (← →, Esc: the leader)",
+    "leave": "Leave",
+    "gear_down": "Easier (virtual gear)",
+    "gear_up": "Harder (virtual gear)",
+    "erg_title": "Toggle ERG mode",
+    "pacer": "Pacer",
+    "pacer_title": "Add a pacer to ride with",
+    "camera": "Camera",
+    "street": "Street",
+    "street_title": "Street-level photos",
+    "sound": "Sound",
+    "sound_title": "Wind, tyres and freewheel sounds",
+    "sim_rider": "Sim rider",
+    "easier": "easier",
+    "harder": "harder"
+  },
+  "summary": {
+    "race_complete": "Race complete",
+    "ride_complete": "Ride complete",
+    "saved": "Saved.",
+    "charts": "Charts",
+    "nothing": "Nothing was recorded.",
+    "back": "Back to menu"
+  },
+  "group": {
+    "you": "You",
+    "you_tag": "(you)",
+    "draft_title": "Air drag saved by riding behind others",
+    "draft": "Sheltered: −{pct}% air drag",
+    "online": {
+      "title": "Your online ride",
+      "join_with": "Other riders join with the relay {relay} and the code {code}"
+    },
+    "host": {
+      "title": "You are hosting",
+      "join_with": "Other riders join with {addresses} and the code {code}",
+      "or": "or",
+      "this_computer": "this computer's address",
+      "how": "To host a group ride on your network, start simbici with <code>simbici serve --lan</code>."
+    },
+    "status": {
+      "joined": "Joined {host}",
+      "connecting": "Connecting to {host}…"
+    },
+    "nobody": "Nobody here yet.",
+    "paused": "paused",
+    "in_menu": "in the menu",
+    "ride_with": "Ride with {name}",
+    "route_failed": "Could not get that route",
+    "route_selected": "{route} selected: press Ride to join {name}",
+    "join_failed": "Could not join",
+    "start_failed": "Could not start the ride",
+    "name_label": "Your name on the road",
+    "name_placeholder": "Rider",
+    "internet": {
+      "title": "Ride over the internet",
+      "hint": "Start a ride on a relay (a server running <code>simbici relay</code>) and send the others its address and the code you get.",
+      "relay_placeholder": "Relay, e.g. relay.example.org",
+      "start": "Start online ride"
+    },
+    "join": {
+      "title": "Join a group ride",
+      "hint": "Every rider runs simbici on their own computer with their own trainer. Enter the address and code the host gave you: a computer on your network, or a relay for a ride over the internet.",
+      "addr_placeholder": "Host or relay, e.g. 192.168.1.20:8765",
+      "code_placeholder": "Code",
+      "join": "Join"
+    },
+    "riders": "Riders"
+  },
+  "events": {
+    "create": "Create event",
+    "refresh": "Refresh",
+    "server_btn": "Race server…",
+    "server_btn_title": "Race bots on this computer, or races hosted on a central race server",
+    "invite_placeholder": "Invite code",
+    "invite_title": "Join a private ride with the code its organiser gave you",
+    "invite_join": "Join ride",
+    "cfg": {
+      "server": "Race server",
+      "server_placeholder": "empty: this computer (you and bots)",
+      "key": "Create key",
+      "key_placeholder": "only if the server has one",
+      "category": "Preferred category",
+      "category_placeholder": "empty: from your W/kg",
+      "hint": "A race server (<code>simbici race-server</code>) hosts events for many riders: enter its address, like <code>races.example.org</code>. Leave it empty to race bots on this computer, with no network. On a race server only its organisers add events to the calendar; anyone can create a private ride and share its invite code. Servers that use simbici accounts need you signed in (Settings)."
+    },
+    "loading": "Loading the event calendar…"
+  },
+  "backup": {
+    "title": "Backup &amp; restore",
+    "intro": "One .zip file with your settings, rides, routes, workouts, training plan, goals and look. Map and terrain caches are left out: simbici downloads them again.",
+    "download": "Download backup",
+    "include_secrets": "Include API keys and tokens",
+    "secrets_warning": "Anyone with this file can use your Strava, intervals.icu, Mapillary and Cesium keys and your sign-ins. Keep it private.",
+    "count": {
+      "activities": {
+        "one": "{count} activity",
+        "other": "{count} activities"
+      },
+      "routes": {
+        "one": "{count} route",
+        "other": "{count} routes"
+      },
+      "workouts": {
+        "one": "{count} workout",
+        "other": "{count} workouts"
+      }
+    },
+    "part": {
+      "models": "your rider model",
+      "settings": "settings",
+      "plan": "training plan",
+      "goals": "goals & achievements",
+      "ftp_history": "FTP history",
+      "profiles": "rider profiles",
+      "tokens": "API keys and tokens"
+    },
+    "nothing": "nothing",
+    "restore": {
+      "title": "Restore",
+      "finish_ride": "Finish your ride first.",
+      "of": "Backup of {date}:",
+      "here_now": "Here now: {what}",
+      "merge": "Merge: keep what is here and add what is new ({new} new, {conflicts} different here)",
+      "replace": "Replace: your current data is first moved to a dated folder, nothing is deleted",
+      "keep_newer": "Different on both sides: keep the newer",
+      "keep_both": "Different on both sides: keep both",
+      "button": "Restore",
+      "cancel": "Cancel",
+      "confirm_replace": "Replace your data with the backup? The current data is moved to a dated folder in the simbici folder.",
+      "done": "Restored. Reloading…"
+    },
+    "auto": {
+      "title": "Automatic backups",
+      "intro": "Once a week, into a folder of your choice (another disk or a synced folder). Never with API keys.",
+      "dir_placeholder": "Full path of a folder (empty = off)",
+      "keep": "Keep",
+      "last": "Last: {when}",
+      "none_yet": "none yet"
+    },
+    "failed": "Backup: {error}"
+  },
+  "zones": {
+    "time_power": "Time in power zones",
+    "time_hr": "Time in heart-rate zones",
+    "power": "Power",
+    "hr": "Heart rate",
+    "up_to": "Z{n} up to",
+    "title": "Training zones",
+    "power_zones": "Power zones",
+    "pct_ftp": "% of FTP",
+    "add": "+ zone",
+    "remove": "− zone",
+    "coggan": "Coggan 7 zones",
+    "hr_zones": "Heart-rate zones",
+    "based_on": "Based on",
+    "basis_max": "max HR",
+    "basis_lthr": "threshold HR (LTHR)",
+    "max_hr": "Max HR (bpm)",
+    "lthr": "Threshold HR (bpm)",
+    "default_hr": "Default 5 zones",
+    "hint": "Each number is the top of that zone; the last zone has no top. Zone colours are the same on the ride screen, workouts and activity charts.",
+    "err_range": "{label}: every boundary must be between {lo} and {hi} %",
+    "err_order": "{label}: each boundary must be higher than the one before"
+  },
+  "assist": {
+    "sensor": {
+      "power": "Power",
+      "cadence": "Cadence",
+      "hr": "Heart rate",
+      "trainer": "Trainer"
+    },
+    "no_data": "{name}: no signal",
+    "disconnected": "{name} disconnected, reconnecting…",
+    "auto_paused": "Auto-paused: pedal to resume",
+    "no_auto_pause": {
+      "race": "No auto-pause in races",
+      "group": "No auto-pause in group rides"
+    },
+    "moving": "Moving time",
+    "auto_pauses": "auto-paused {count}× ({time})",
+    "dropouts_title": "Sensor dropouts",
+    "dropout": {
+      "disconnected": "{name} disconnected at {at} for {duration}",
+      "no_data": "{name} sent no data at {at} for {duration}"
+    },
+    "cues": {
+      "title": "Workout audio cues",
+      "on": "Speak workout cues (next interval, 3-2-1 countdown, halfway, last interval)",
+      "style": "Cue style",
+      "voice_beeps": "Voice and beeps",
+      "beeps_only": "Beeps only",
+      "voice": "Voice",
+      "voice_default": "Default for your language ({lang})",
+      "volume": "Cue volume",
+      "test": "Test",
+      "hint": "Cues play only while Sound is on (M key on the ride screen) and never in races. They are kept in this browser.",
+      "next": "Next: {duration} at {watts} watts in 10 seconds",
+      "next_free": "Next: {duration} free ride in 10 seconds",
+      "halfway": "Halfway",
+      "last": "Last interval",
+      "done": "Workout complete",
+      "test_line": "Next: 3 minutes at 250 watts in 10 seconds",
+      "minutes": {
+        "one": "{count} minute",
+        "other": "{count} minutes"
+      },
+      "seconds": {
+        "one": "{count} second",
+        "other": "{count} seconds"
+      }
+    },
+    "climb": {
+      "mark": "{pct} percent. {dist} to go.",
+      "summit": "Summit! {time}.",
+      "faster": "{duration} faster than your best.",
+      "slower": "{duration} slower than your best.",
+      "same": "Equal to your best.",
+      "kilometres": {
+        "one": "{n} kilometre",
+        "other": "{n} kilometres"
+      },
+      "metres": {
+        "one": "{n} metre",
+        "other": "{n} metres"
+      },
+      "miles": {
+        "one": "{n} mile",
+        "other": "{n} miles"
+      },
+      "feet": {
+        "one": "{n} foot",
+        "other": "{n} feet"
+      }
+    }
+  },
+  "climb_signs": {
+    "km": "{n} {unit} · {grade} %",
+    "to_top": "to the top",
+    "summit": "Summit",
+    "climb_n": "Climb {n}",
+    "road_paint": "KOM"
+  },
+  "track": {
+    "loading": "Loading the velodrome…",
+    "load_failed": "Couldn't load the velodrome. Is simbici still running?",
+    "ride": "Ride on the track",
+    "keys": "On the track: ← → down / up the track, C camera, A attack (derny drill)",
+    "vs_pb": "Race my best (live gap and ghost)",
+    "unit": {
+      "m": "{m} m"
+    },
+    "event": {
+      "f200": "Flying 200 m",
+      "500": "500 m",
+      "kilo": "Kilo",
+      "ip3000": "Pursuit 3 km",
+      "ip4000": "Pursuit 4 km",
+      "hour": "Hour",
+      "derny": "Derny (tras moto)",
+      "free": "Free ride / workout",
+      "scratch": "Scratch race",
+      "elimination": "Elimination",
+      "tempo": "Tempo race",
+      "points": "Points race",
+      "keirin": "Keirin"
+    },
+    "desc": {
+      "f200": "Wind up for a few laps, dive off the banking and go flat out: the clock runs over the last 200 m, from the 200 m line to the finish.",
+      "500": "Standing start on the finish line, two laps against the clock.",
+      "kilo": "Standing start on the finish line, four laps flat out: the kilometre time trial.",
+      "ip3000": "Standing start on the pursuit line, 12 laps. Pace it: the first lap is the slowest, then hold your lap time.",
+      "ip4000": "Standing start on the pursuit line, 16 laps. Pace it: the first lap is the slowest, then hold your lap time.",
+      "hour": "Standing start, then as far as you can until the clock runs out.",
+      "derny": "Ride behind a derny that holds a set speed: on its wheel you save up to 60% of your air drag. It winds up every few laps and pulls up for a sprint lap now and then.",
+      "free": "Ride laps with no clock, for as long as you like, with a workout from your library if you want one (ERG or by feel, as on the road). Zone 2 on the boards.",
+      "scratch": "A bunch race over a number of laps: first over the line wins. Gain a lap on the bunch and you beat everyone who didn't.",
+      "elimination": "The Devil: every few laps the last rider over the finish line is out, until the last two sprint for the win.",
+      "tempo": "After the first few laps, every lap is a sprint: 1 point to the first rider over the line. Gaining a lap is worth 4 points.",
+      "points": "A sprint every 10 laps for 5, 3, 2 and 1 points, double in the final sprint. Gain a lap on the bunch for 20 points; lose one and you lose 20.",
+      "keirin": "A derny leads the field for 3 laps, from 30 up to 50 km/h, and pulls off with 2.5 laps to go: then it's a sprint. Your place behind the derny is drawn, and nobody may pass the derny before it pulls off."
+    },
+    "gear": {
+      "label": "Gear",
+      "chainring": "Chainring",
+      "sprocket": "Sprocket",
+      "info": "{dev} m per pedal turn · {inches} gear inches",
+      "at": "{rpm} rpm: {speed}",
+      "dev": "{dev} m"
+    },
+    "opt": {
+      "windup": "Wind-up",
+      "laps_n": "{n} laps",
+      "duration": "Length",
+      "minutes_n": "{n} min",
+      "until_stop": "Until I stop"
+    },
+    "derny": {
+      "start": "Start at",
+      "step": "Then",
+      "every": "faster every",
+      "laps": "laps",
+      "max": "Up to",
+      "sprint": "A sprint every",
+      "length": "Session",
+      "or": "or",
+      "minutes": "minutes (0: until I stop)",
+      "gain": "Gain a lap",
+      "gain_off": "Off",
+      "gain_half": "Half a lap",
+      "gain_full": "A whole lap",
+      "hint": "The sprint: on a sprint lap the derny pulls up the track, you go past and sprint the lap on your own, then it comes back round and paces you back on. Gain a lap: press Attack (A) on the derny's wheel; the derny carries on at the pace as the head of the bunch, and the orange marker shows where the bunch is. Get half a lap ahead of it, or a whole lap and onto the derny's wheel again. No bunch riders are drawn.",
+      "gap": "Gap",
+      "ahead": "ahead",
+      "shelter": "Shelter",
+      "pace": "Pace",
+      "next_step": {
+        "one": "faster next lap",
+        "other": "faster in {n} laps"
+      },
+      "next_sprint": {
+        "one": "sprint next lap",
+        "other": "sprint in {n} laps"
+      },
+      "sprint_lap": "sprint lap",
+      "gained": "{m} m of {of} m on the bunch",
+      "mode": {
+        "pickup": "The derny picks you up",
+        "pace": "On the derny",
+        "pull_up": "The derny pulls up: go!",
+        "sprint": "Sprint!",
+        "rejoin": "The derny comes round to pick you up",
+        "attack": "Gain a lap: ride away from the bunch"
+      },
+      "pace_by": "Pace by",
+      "by_speed": "A set speed",
+      "by_power": "A power (zone 2 or % FTP)",
+      "by_workout": "A workout",
+      "power": "Power",
+      "zone2": "Zone 2 ({w} W)",
+      "pct_ftp": "% of FTP",
+      "cruise": "Cruise control: the driver adjusts his speed, slowly, to hold your power",
+      "power_hint": "The derny rides at the speed at which holding its wheel takes this power. With cruise control on, it corrects by your real power, at most 0.5 km/h a lap. ERG is off: your power comes from following the wheel.",
+      "workout_hint": "Every step of the workout sets the derny's speed: on its wheel you ride at the step's power. It warns you a few seconds before each change. ERG is off: your power comes from following the wheel, and the workout panel shows target and actual.",
+      "pick_workout": "Choose a workout for the derny to follow",
+      "power_now": "Target {w} W",
+      "you_avg": "you {w} W",
+      "next_in": "next in {s} s: {w} W"
+    },
+    "bike": {
+      "title": "Track bike",
+      "cda": "CdA (m²)",
+      "crr": "Rolling resistance (Crr)",
+      "inertia": "Inertia felt (0 to 1)",
+      "bike_kg": "Bike weight (kg)",
+      "hint": "A track position and a track bike on wooden boards, in still indoor air. Inertia: how much of your and the bike's mass the trainer adds while you speed up (a standing start); 0 leaves it all to the trainer's flywheel.",
+      "not_saved": "The track bike was not saved"
+    },
+    "pb": {
+      "title": "Your bests",
+      "none": "No bests yet: ride an event to set one.",
+      "event": "Event",
+      "best": "Best",
+      "speed": "Speed",
+      "date": "Date",
+      "yours": "your best {best}",
+      "new": "New best!",
+      "first": "First time: your best"
+    },
+    "hud": {
+      "lap": "Lap",
+      "to_go": "To go",
+      "lap_time": "This lap",
+      "last_lap": "Last lap",
+      "vs_pb": "vs best",
+      "cadence": "Cadence",
+      "laps_n": {
+        "one": "{n} lap",
+        "other": "{n} laps"
+      },
+      "black_line": "On the black line",
+      "lane": "{m} m up the track",
+      "down_title": "Down the track (←)",
+      "up_title": "Up the track (→)",
+      "attack": "Attack",
+      "erg": "ERG"
+    },
+    "phase": {
+      "countdown": "In the start gate",
+      "windup": "Wind up: {laps} laps to the 200 m line",
+      "timed": "On the clock",
+      "hour": "{left} left",
+      "done": "Finished"
+    },
+    "cue": {
+      "go": "Go!",
+      "finish": "Finish!",
+      "sprint": "Sprint!",
+      "sprint_done": "Back on the derny",
+      "gained": "Lap gained!",
+      "gain_failed": "Caught by the bunch",
+      "derny_up": "Derny up",
+      "derny_up_step": "Derny up: {label}",
+      "derny_down": "Derny easing",
+      "derny_down_step": "Derny easing: {label}",
+      "points": {
+        "one": "+{n} point",
+        "other": "+{n} points"
+      },
+      "finished": "Finished: {n}.",
+      "you_out": "You're out!",
+      "out": "{name} is out",
+      "final": "The last two: final sprint!",
+      "lap_gained": "Lap gained! +{n}",
+      "they_gained": "{name} gained a lap",
+      "lap_lost": "Lap lost: −{n}",
+      "they_lost": "{name} lost a lap",
+      "relegated": "Relegated: you passed the derny",
+      "chase": "The bunch is chasing you",
+      "let_go": "The bunch lets you go",
+      "derny_off": "Derny off: race!",
+      "bell": "Bell!"
+    },
+    "result": {
+      "avg_speed": "Average speed",
+      "max_power": "Max power",
+      "avg_power": "Average power",
+      "max_speed": "Top speed",
+      "best_before": "Best before",
+      "at": "At",
+      "time": "Time",
+      "split": "Split",
+      "vs_pb": "vs best",
+      "unfinished": "Not finished: no time.",
+      "laps": "Laps",
+      "sprints": "Sprint laps",
+      "gains": "Gain a lap",
+      "target": "Target",
+      "gained": "Gained",
+      "missed": "Missed",
+      "lap_times": "Lap times"
+    },
+    "free": {
+      "no_workout": "No workout",
+      "workout": "Workout",
+      "erg": "ERG (the trainer holds the workout's power)",
+      "hint": "In ERG the trainer holds the power whatever your legs do, so the fixed gear can't tie your cadence to your speed: the cadence shown is your real one and the speed comes from your power. With ERG off you ride the workout by feel on the fixed gear."
+    },
+    "kit_hint": "Your track bike and kit (skinsuit, helmet, wheels) come with the event: change them in the Rider tab → Your look → Track.",
+    "race": {
+      "title": "Bunch races",
+      "bots": "Riders",
+      "strength": "Their strength",
+      "strength_n": "{pct}% of your FTP ({w} W)",
+      "laps": "Laps",
+      "every": "One out every",
+      "elim_laps": "{n} laps ({d}) with this field",
+      "sprint_every": "A sprint every",
+      "hint": {
+        "scratch": "The bunch rides on wheels and pulls through; some attack to gain a lap and the bunch chases them, or lets them go. ← → move you up and down the track: sit on a wheel to save up to 30% of your air drag.",
+        "elimination": "Stay out of the last places when the line comes up. The bots fight not to be last.",
+        "tempo": "Be first over the line on any lap for a point; or get away and gain a lap on the bunch.",
+        "points": "Catch the back of the bunch from behind and you've gained a lap (+20). Get caught by it and you've lost one (−20). Ties go to the final sprint.",
+        "keirin": "Hold your place behind the derny; when it pulls off up the track, the race is on. Passing the derny before then gets you relegated."
+      },
+      "stats": "Your races",
+      "stats_none": "No races yet: ride one against the bots.",
+      "raced": "Races",
+      "wins": "Wins",
+      "podiums": "Podiums",
+      "best": "Best",
+      "place_n": "{n}.",
+      "place_of": "{n} of {of}",
+      "place": "Place",
+      "on_the_line": "On the start line: place {slot}",
+      "you": "You",
+      "rider": "Rider",
+      "pts": "Pts",
+      "laps_col": "Laps",
+      "status": {
+        "out": "out",
+        "rel": "relegated",
+        "dnf": "Did not finish"
+      },
+      "out_at": "out on lap {n}",
+      "on_bunch": "{m} m clear of the bunch · {left} m to its last wheel",
+      "out_list": "Out: {names}",
+      "last_sprint": "Sprint, lap {n}: {names}",
+      "sprints": "The sprints",
+      "field": {
+        "one": "{n} rider",
+        "other": "{n} riders"
+      },
+      "banner": {
+        "done": "Race over",
+        "out": "You're out",
+        "derny": "Behind the derny: it pulls off in {m} m",
+        "bell": "Bell: last lap!",
+        "bell_double": "Bell: final sprint, double points!",
+        "final_sprint": "Final sprint next: double points",
+        "sprint_lap": "Sprint this lap!",
+        "sprint_in": {
+          "one": "Sprint next lap",
+          "other": "Sprint in {n} laps"
+        },
+        "tempo_point": "A point on this lap",
+        "elim": "Elimination this lap: don't be last!",
+        "final": "The final: first over the line wins",
+        "laps": {
+          "one": "{n} lap to go",
+          "other": "{n} laps to go"
+        }
+      }
+    }
+  }
+}

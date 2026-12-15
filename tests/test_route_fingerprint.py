@@ -1,10 +1,11 @@
-"""route.route_fingerprint and the local copies of other openrides' routes."""
+"""route.route_fingerprint and the local copies of other simbicis' routes."""
 import hashlib
 import json
 
 import pytest
 
-from openride.route import (ROUTE_HASH, RouteBlobs, RouteStore, copy_ids, route_fingerprint, same_road,
+from simbici import names
+from simbici.route import (ROUTE_HASH, RouteBlobs, RouteStore, copy_ids, route_fingerprint, same_road,
                             save_copy)
 
 ROUTE = {"id": "abc123", "name": "A", "loop": False,
@@ -12,12 +13,12 @@ ROUTE = {"id": "abc123", "name": "A", "loop": False,
 
 
 def test_fixed_vectors():
-    # pinned: the same on every platform and every openride that rides a route the same way
+    # pinned: the same on every platform and every simbici that rides a route the same way
     assert route_fingerprint(ROUTE) == "sha256:e53287be0f16f0b70cf574d763d2609d829e6e2ab0043803cec339b296d2d051"
     assert route_fingerprint({**ROUTE, "loop": True}) == \
         "sha256:fa0110cc465320ba31b9e267338ac95d321af7bc879a4f350bee6f1e2938c06d"
     # ... and it is exactly this encoding
-    text = ("openride-route/1;grade_window=60;max_grade=30;loop=0;n=3\n"
+    text = (f"{names.LEGACY_NAME}-route/1;grade_window=60;max_grade=30;loop=0;n=3\n"
             "45000000,7000000,10000,0\n45000100,7000100,10150,1360\n45000200,7000200,10325,2720\n")
     assert route_fingerprint(ROUTE) == "sha256:" + hashlib.sha256(text.encode()).hexdigest()
 
@@ -42,7 +43,7 @@ def test_only_the_road_counts():
 
 
 def test_format_version_is_in_the_hash(monkeypatch):
-    import openride.route as R
+    import simbici.route as R
     fp = route_fingerprint(ROUTE)
     monkeypatch.setattr(R, "ROUTE_FORMAT", 2)
     assert route_fingerprint(ROUTE) != fp

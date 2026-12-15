@@ -18,16 +18,16 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.builder as builder
-import openride.server as server
-from openride import climbs, linkimport, routing
-from openride.geo import haversine
-from openride.linkimport import Fetcher, LinkError, check_url, classify, fetch_track, is_public
-from openride.route import build_route, parse_track, route_fingerprint
-from openride.routing import Router, RoutingError, track_gpx
+import simbici.builder as builder
+import simbici.server as server
+from simbici import climbs, linkimport, routing
+from simbici.geo import haversine
+from simbici.linkimport import Fetcher, LinkError, check_url, classify, fetch_track, is_public
+from simbici.route import build_route, parse_track, route_fingerprint
+from simbici.routing import Router, RoutingError, track_gpx
 
 ROOT = Path(__file__).parent.parent
-WEB = ROOT / "openride" / "web"
+WEB = ROOT / "simbici" / "web"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(not NODE, reason="node not installed")
 
@@ -164,7 +164,7 @@ def test_a_built_route_is_processed_like_an_imported_gpx():
 
 @pytest.fixture
 def env(tmp_path, monkeypatch, fast):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     monkeypatch.setattr(server, "DemSampler", FakeDem)
     monkeypatch.setattr(builder, "DemSampler", FakeDem)
     svc = FakeService()
@@ -228,6 +228,7 @@ def test_builder_endpoints_save_a_normal_route(env):
 def run_node(tmp_path, script: str):
     shutil.copy(WEB / "builder.js", tmp_path / "builder.mjs")
     shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")      # builder.js imports it
+    shutil.copy(WEB / "storage-rename.js", tmp_path / "storage-rename.js")   # i18n.js imports it
     (tmp_path / "t.mjs").write_text("import * as B from './builder.mjs';\n" + script, encoding="utf-8")
     r = subprocess.run([NODE, str(tmp_path / "t.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
@@ -238,6 +239,7 @@ def run_node(tmp_path, script: str):
 def test_builder_js_parses(tmp_path):
     shutil.copy(WEB / "builder.js", tmp_path / "builder.mjs")
     shutil.copy(WEB / "i18n.js", tmp_path / "i18n.js")
+    shutil.copy(WEB / "storage-rename.js", tmp_path / "storage-rename.js")   # i18n.js imports it
     r = subprocess.run([NODE, "--check", str(tmp_path / "builder.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
 

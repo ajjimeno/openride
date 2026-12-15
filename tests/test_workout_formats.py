@@ -11,13 +11,13 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import openride.server as server
-from openride import workout_editor as we
-from openride import workout_formats as wf
-from openride.workout import WorkoutError, parse_zwo
+import simbici.server as server
+from simbici import workout_editor as we
+from simbici import workout_formats as wf
+from simbici.workout import WorkoutError, parse_zwo
 
 ROOT = Path(__file__).parent.parent
-BUILTIN = sorted((ROOT / "openride" / "workouts").glob("*.zwo"))
+BUILTIN = sorted((ROOT / "simbici" / "workouts").glob("*.zwo"))
 
 MODEL = {
     "name": "Formats test", "description": "Two lines\nof text", "author": "", "tags": [],
@@ -317,7 +317,7 @@ def test_fit_garbage_never_crashes():
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENRIDE_HOME", str(tmp_path))
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     return tmp_path
 
 
