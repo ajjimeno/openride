@@ -354,7 +354,7 @@ def test_kilo_500_and_hour(tmp_path):
     assert hour["time_s"] == 600.0 and 6500 < hour["distance_m"] < 8000
     assert E.make("hour", {"minutes": 45}).key in ("hour-30", "hour-60")
     with pytest.raises(ValueError):
-        E.make("keirin")
+        E.make("madison")       # not (yet) an event
 
 
 # ---------------------------------------------------------- saved & PBs --

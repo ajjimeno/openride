@@ -3,7 +3,8 @@
 A track ride is saved like any other ride (session.py), with ``summary.activity_type`` set to
 "track" and the result in ``summary.track``: the event key (``kilo``, ``f200``, ``hour-60``...),
 the time or distance, the splits and a trace of the effort (seconds, metres) that the next
-ride's live comparison and ghost use.
+ride's live comparison and ghost use. A bunch race keeps its result in ``summary.track.race``
+(bunch.py Bunch.result): your place of how many, and everyone's; race_stats counts them.
 """
 from __future__ import annotations
 
@@ -61,3 +62,32 @@ def personal_bests(activities_dir: Path, exclude: str = "", with_trace: bool = F
 def best_for(activities_dir: Path, key: str) -> Optional[dict]:
     """The best result for one event key, with its trace (for the live comparison)."""
     return personal_bests(activities_dir, with_trace=True).get(key)
+
+
+def race_stats(activities_dir: Path) -> dict:
+    """{race kind: {"races", "wins", "podiums", "best" (place), "last" (date)}} from the saved
+    bunch races (an abandoned race counts as raced, not placed)."""
+    out: dict[str, dict] = {}
+    for p in activities_dir.glob("*.json"):
+        try:
+            text = p.read_text(encoding="utf-8")
+            if MARK not in text:
+                continue
+            s = json.loads(text)["summary"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        tr = s.get("track") if isinstance(s, dict) else None
+        race = tr.get("race") if isinstance(tr, dict) else None
+        if not isinstance(race, dict) or not isinstance(race.get("kind"), str):
+            continue
+        st = out.setdefault(race["kind"], {"races": 0, "wins": 0, "podiums": 0, "best": None, "last": None})
+        st["races"] += 1
+        place = race.get("place")
+        if race.get("status") in ("fin", "out", "rel") and isinstance(place, int):
+            st["wins"] += place == 1
+            st["podiums"] += place <= 3
+            st["best"] = place if st["best"] is None else min(st["best"], place)
+        start = s.get("start")
+        if isinstance(start, (int, float)) and (st["last"] is None or start > st["last"]):
+            st["last"] = start
+    return out

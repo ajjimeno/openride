@@ -11,8 +11,8 @@
 //   bunch: { helmet: 'road', wheels: 'spoked' }   behind the derny, free rides
 //
 // The bars and the position come with the event, not the look: aero extensions for the
-// pursuits, the kilo and the hour; sprint drops for the flying 200, the 500 m, the derny and
-// free rides.
+// pursuits, the kilo and the hour; sprint drops for the flying 200, the 500 m, the derny,
+// free rides and the bunch races.
 
 export const TRACK_SUITS = ['short', 'long'];
 export const OVERSHOES = ['none', 'matched', 'white', 'black'];
@@ -28,6 +28,9 @@ export const GROUP_DEFAULTS = Object.freeze({ timed: { helmet: 'aero', wheels: '
 export const EVENT_KIT = Object.freeze({
   f200: ['timed', 'sprint'], 500: ['timed', 'sprint'], kilo: ['timed', 'aero'], ip3000: ['timed', 'aero'],
   ip4000: ['timed', 'aero'], hour: ['timed', 'aero'], derny: ['bunch', 'bunch'], free: ['bunch', 'bunch'],
+  // bunch races (openride/track/races.py): in the drops; the keirin a sprinter's
+  scratch: ['bunch', 'sprint'], elimination: ['bunch', 'sprint'], tempo: ['bunch', 'sprint'],
+  points: ['bunch', 'sprint'], keirin: ['bunch', 'sprint'],
 });
 const OVERSHOE_COLORS = { white: '#f2f3f5', black: '#16171a' };
 

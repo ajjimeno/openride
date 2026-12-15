@@ -10,6 +10,9 @@
   derny    derny pacing: no clock, the derny's session (derny.py)
   free     free ride: laps with no clock, for as long as you like (or 30 to 120 minutes),
            optionally with a workout from the library (as on the road, ERG or not)
+  scratch, elimination, tempo, points, keirin
+           bunch races against computer riders (races.py, bunch.py): a standing start in
+           the bunch after the countdown, no clock of their own
 
 Positions are metres along the black line from where the ride starts ("pos"); a standing
 start is held for a countdown, and the clock starts at the end of it whether you are moving
@@ -28,9 +31,12 @@ COUNTDOWN_S = 5.0
 WINDUPS = (1.5, 2.0, 2.5, 3.0, 3.5)
 HOUR_MINUTES = (10, 20, 30, 60)
 SESSION_MINUTES = (0, 30, 45, 60, 90, 120)     # free rides and derny sessions (0: until you stop)
-EVENT_IDS = ("f200", "500", "kilo", "ip3000", "ip4000", "hour", "derny", "free")
+RACE_IDS = ("scratch", "elimination", "tempo", "points", "keirin")     # races.py
+EVENT_IDS = ("f200", "500", "kilo", "ip3000", "ip4000", "hour", "derny", "free") + RACE_IDS
 NAMES = {"f200": "Flying 200 m", "500": "500 m", "kilo": "Kilo", "ip3000": "Pursuit 3 km",
-         "ip4000": "Pursuit 4 km", "hour": "Hour", "derny": "Derny", "free": "Free ride"}
+         "ip4000": "Pursuit 4 km", "hour": "Hour", "derny": "Derny", "free": "Free ride",
+         "scratch": "Scratch race", "elimination": "Elimination", "tempo": "Tempo race",
+         "points": "Points race", "keirin": "Keirin"}
 
 
 @dataclass
@@ -52,6 +58,11 @@ class EventSpec:
         return self.id
 
     @property
+    def race(self) -> bool:
+        """A bunch race (races.py)."""
+        return self.id in RACE_IDS
+
+    @property
     def timed(self) -> bool:
         return self.timed_m is not None or self.duration_s is not None
 
@@ -59,6 +70,8 @@ class EventSpec:
         """Where on the track (s from the finish line) the ride starts."""
         if self.id == "f200":         # wind-up laps before the 200 m line
             return (velo.marks["200m"] - self.windup_m) % velo.length
+        if self.race:                 # the race's laps back from the finish (a keirin's 5.5)
+            return (velo.marks["finish"] - float(self.options.get("laps", 0)) * velo.length) % velo.length
         return velo.marks[self.start_mark]
 
     @property
@@ -102,6 +115,10 @@ def make(event_id: str, options: Optional[dict] = None) -> EventSpec:
             m = 0
         m = min(SESSION_MINUTES, key=lambda x: abs(x - m))
         return EventSpec("free", standing=False, split_m=250.0, options={"minutes": m})
+    if event_id in RACE_IDS:
+        from .races import RaceSpec
+        spec = RaceSpec.clean(event_id, o)
+        return EventSpec(event_id, standing=True, split_m=250.0, options={**spec.options(), "seed": spec.seed})
     raise ValueError(f"unknown track event {event_id!r}")
 
 
@@ -144,10 +161,10 @@ class EventTimer:
         return self.t_end is not None
 
     def phase(self, t: float) -> str:
-        if not self.spec.timed:
-            return "open"
         if self.holding(t):
             return "countdown"
+        if not self.spec.timed:
+            return "open"
         if self.finished:
             return "done"
         if self.running:
