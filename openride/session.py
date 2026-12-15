@@ -787,8 +787,10 @@ def _iso(t: float) -> str:
 
 def _trackpoint(s: dict) -> str:
     hr = f"<HeartRateBpm><Value>{s['hr']}</Value></HeartRateBpm>" if s["hr"] else ""
+    position = (f"<Position><LatitudeDegrees>{s['lat']}</LatitudeDegrees><LongitudeDegrees>{s['lon']}</LongitudeDegrees></Position>"
+                if "lat" in s and "lon" in s else "")
     return (f"<Trackpoint><Time>{_iso(s['t'])}</Time>"
-            f"<Position><LatitudeDegrees>{s['lat']}</LatitudeDegrees><LongitudeDegrees>{s['lon']}</LongitudeDegrees></Position>"
+            f"{position}"
             f"<AltitudeMeters>{s['ele']}</AltitudeMeters><DistanceMeters>{s['dist']}</DistanceMeters>{hr}"
             f"<Cadence>{min(254, s['cadence'])}</Cadence>"
             f"<Extensions><TPX xmlns=\"http://www.garmin.com/xmlschemas/ActivityExtension/v2\">"

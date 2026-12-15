@@ -704,6 +704,7 @@ async function loadSettings() {
      <p class="hint full">${t('settings.hint.uploads')}</p>
      <div class="full uploads"><b>${t('settings.account.title')}</b> <span id="acct-state" class="hint">…</span> <span id="acct-btns"></span></div>
      <div class="full" id="profile-sync"></div>
+     <div class="full" id="online-uploads"></div>
      <p class="hint full">${t('settings.hint.account')}</p>
      <div class="full"><button class="primary" type="submit">${t('common.save')}</button></div>`;
   bindZonesEditor($('#settings-form'));
@@ -828,6 +829,8 @@ async function refreshAccount() {
   b.innerHTML = st.signed_in ? `<button type="button" id="acct-off">${t('settings.account.sign_out')}</button>`
     : st.configured ? `<a class="upload primary" href="/api/account/connect">${t('settings.account.sign_in')}</a>` : '';
   if (st.signed_in) $('#acct-off').onclick = async () => { await fetch('/api/account', { method: 'DELETE' }); refreshAccount(); };
+  rideAccess = st;
+  onlineUploads();
   const panel = $('#profile-sync');
   panel.replaceChildren();
   if (!st.signed_in) return;
@@ -899,10 +902,64 @@ async function syncProfile(action, preview, fields) {
   } catch { panel.textContent = t('settings.sync.failed'); }
 }
 
+// A connection must explicitly allow rides. These preferences are independent of profile sync.
+let rideAccess = null, uploadTimer;
+async function onlineUploads(action, values = {}) {
+  clearTimeout(uploadTimer);
+  const panel = $('#online-uploads');
+  if (!panel) return;
+  const access = rideAccess;
+  panel.replaceChildren();
+  if (!access?.can_upload_activities) {
+    if (access?.signed_in) panel.textContent = t('online.grant');
+    $$('[data-online-ride]').forEach(el => el.replaceChildren());
+    return;
+  }
+  try {
+    const r = await fetch('/api/account/uploads', action ? {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action, ...values})} : {cache:'no-store'});
+    if (!r.ok) throw new Error();
+    const state = await r.json();
+    if (access !== rideAccess) return;
+    const jobs = Object.entries(state.jobs);
+    const pending = jobs.filter(([,status]) => status !== 'uploaded');
+    panel.innerHTML = `<label class="check"><input type="checkbox" id="online-auto" ${state.auto ? 'checked' : ''}> ${t('online.auto')}</label>
+      ${access.gps_allowed ? `<label class="check"><input type="checkbox" id="online-gps" ${state.gps ? 'checked' : ''}> ${t('online.gps')}</label>` : ''}
+      <p class="hint">${t('online.note')}</p>
+      ${pending.map(([id,status]) => `<div>${esc(id)} · ${t(`online.${status}`)}
+        <button type="button" data-cancel-job="${esc(id)}">${t('online.cancel')}</button></div>`).join('')}`;
+    panel.querySelectorAll('input').forEach(input => input.onchange = () => {
+      const auto = $('#online-auto').checked, gps = !!$('#online-gps')?.checked;
+      if (input.checked && !confirm(t(input.id === 'online-auto' ? 'online.confirmAuto' : 'online.confirmGps'))) {
+        input.checked = false; return;
+      }
+      onlineUploads('settings', {auto, gps});
+    });
+    panel.querySelectorAll('[data-cancel-job]').forEach(btn => btn.onclick = () => onlineUploads('cancel', {id:btn.dataset.cancelJob}));
+    $$('[data-online-ride]').forEach(el => {
+      const id = el.dataset.onlineRide, status = state.jobs[id];
+      const busy = ['queued','sending','retry'].includes(status);
+      el.innerHTML = `${status ? esc(t(`online.${status}`)) : ''} ${busy || status === 'uploaded' ? '' :
+        `<button type="button">${t('activity.upload.to',{service:'openride'})}</button>`}`;
+      const button = el.querySelector('button');
+      if (button) button.onclick = () => {
+        if (confirm(t(state.gps ? 'online.confirmWithGps' : 'online.confirm'))) {
+          button.disabled = true;
+          onlineUploads('upload', {id});
+        }
+      };
+    });
+    if (pending.some(([,s]) => ['queued','sending','retry'].includes(s))) uploadTimer = setTimeout(() => onlineUploads(), 4000);
+  } catch {
+    panel.textContent = t('online.error');
+    $$('[data-online-ride]').forEach(el => { el.textContent = t('online.error'); });
+  }
+}
+
 const SERVICES = { strava: 'Strava', intervals: 'intervals.icu' };
 function uploadButtons(id, s) {
   const up = s.uploads || {};
-  return Object.entries(SERVICES).map(([k, label]) => up[k]
+  return `<span data-online-ride="${esc(id)}"></span> ` + Object.entries(SERVICES).map(([k, label]) => up[k]
     ? `<a class="upload" href="${esc(up[k].url)}" target="_blank" rel="noopener">${label} ↗</a>`
     : `<button type="button" data-upload="${k}" data-id="${esc(id)}">${t('activity.upload.to', { service: label })}</button>`).join(' ');
 }
@@ -1076,6 +1133,7 @@ async function showActivity(id) {
     ${intervalTable(a.intervals)}
     <div class="row"><a class="upload primary" href="/api/activities/${id}.tcx">${t('activity.download_tcx')}</a><a class="upload" href="/api/activities/${id}.json">${t('activity.download_json')}</a> ${uploadButtons(id, s)}
     <span class="sep" style="flex:1"></span><button id="act-del" class="danger">${t('common.delete')}</button><button id="act-close">${t('common.close')}</button></div></div>`;
+  onlineUploads();
   drawActivityChart($('#act-chart'), a.samples, s.zones?.power?.edges);
   $('#act-close').onclick = () => m.classList.add('hidden');
   $('#act-del').onclick = async () => { if (await deleteActivities([id])) m.classList.add('hidden'); };
@@ -1472,6 +1530,7 @@ function showSummary(m) {
     ${intervalTable(m.intervals)}
     <div class="row">${m.activity_id ? `<span class="hint">${t('summary.saved')}</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">${t('activity.download_tcx')}</a> <button id="sum-detail">${t('summary.charts')}</button> ${uploadButtons(m.activity_id, s)}` : `<p class="hint">${t('summary.nothing')}</p>`}
     <button id="sum-close">${t('summary.back')}</button></div></div>`;
+  onlineUploads();
   const backToMenu = leaveHud;
   // the charts open over the menu, so closing them doesn't leave an empty screen
   if (m.activity_id) $('#sum-detail').onclick = () => { backToMenu(); showActivity(m.activity_id); };

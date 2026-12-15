@@ -30,3 +30,23 @@
     });
   });
 })();
+
+// Move the route marker and all five chart cursors to the same recorded sample.
+document.querySelectorAll(".ride-charts").forEach(function (section) {
+  const slider = section.querySelector("[data-times]");
+  const times = slider.dataset.times.split(" ");
+  const series = Array.from(section.querySelectorAll("[data-values]"), el => [el, el.dataset.values.split(" ")]);
+  const plots = Array.from(section.querySelectorAll("svg"), svg => [svg.querySelector("circle"), svg.querySelector("polyline").points]);
+  function update() {
+    const i = slider.valueAsNumber;
+    slider.setAttribute("aria-valuetext", times[i]);
+    section.querySelector("output").textContent = times[i];
+    for (const [el, values] of series) el.textContent = values[i];
+    for (const [dot, points] of plots) {
+      dot.setAttribute("cx", points[i].x);
+      dot.setAttribute("cy", points[i].y);
+    }
+  }
+  slider.addEventListener("input", update);
+  update();
+});

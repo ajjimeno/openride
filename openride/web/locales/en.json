@@ -1,4 +1,24 @@
 {
+  "online": {
+    "grant": "To upload rides, sign out and reconnect with activity access.",
+    "auto": "Automatically upload new rides to openride",
+    "gps": "Include GPS coordinates in ride uploads",
+    "note": "Changes apply immediately. Turning off automatic uploads cancels pending automatic jobs.",
+    "cancel": "Cancel upload",
+    "queued": "Queued",
+    "sending": "Uploading…",
+    "retry": "Waiting to retry",
+    "uploaded": "Uploaded to openride",
+    "failed": "Check the recording and its date (last 30 days only).",
+    "revoked": "Reconnect your account.",
+    "limit": "Upload or storage limit reached.",
+    "conflict": "A different ride already has this ID.",
+    "confirmAuto": "Upload future rides, including route names, weight and heart rate, to this account?",
+    "confirmGps": "Include coordinates in future manual and automatic uploads?",
+    "confirm": "Upload this ride including route name, weight and heart rate without GPS coordinates?",
+    "confirmWithGps": "Upload this ride including GPS, weight and heart rate?",
+    "error": "Could not update uploads. Check the account on the local computer."
+  },
   "common": {
     "save": "Save",
     "saved": "Saved",

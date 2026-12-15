@@ -171,3 +171,41 @@ def test_activity_history_pagination_and_quota(tmp_path, monkeypatch):
         assert second["next_offset"] is None and second["activities"][0]["summary"]["id"].endswith("0")
         assert (await e.c.get(API + "?offset=-1", headers=h)).status == 400
     run(test, tmp_path)
+
+
+def test_private_history_detail_filters_and_tcx(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    async def test(e):
+        await e.register()
+        await e.register("other@example.com")
+        await e.login()
+        b = await e.browser()
+        await e.login("other@example.com", c=b)
+        h = bearer((await grant(e, gps=True))["activity_token"])
+        base = "/account/activities"
+        assert (await (await e.browser()).get(base, allow_redirects=False)).status == 303
+        doc = ride(e, 40)
+        doc["summary"]["route_name"] = "<script>Hill</script>"
+        doc["summary"]["workout"] = "Tempo"
+        for gps in (True, False):
+            doc["include_gps"] = gps
+            doc["summary"]["id"] = f"20261214-10000{int(gps)}"
+            aid = (await (await e.c.post(API, headers=h, json=doc)).json())["id"]
+            detail = base + "/" + aid
+            assert (await b.get(detail)).status == (await b.get(detail + ".tcx")).status == 404
+            html = await (await e.c.get(detail)).text()
+            assert "&lt;script&gt;Hill" in html and "Workout intervals" in html and "Time in zones" in html
+            assert ('class="ride-plot route"' in html) == gps
+            assert html.count("data-values=") == 5
+            tcx = await e.c.get(detail + ".tcx")
+            assert tcx.status == 200 and "attachment" in tcx.headers["Content-Disposition"]
+            root = ET.fromstring(await tcx.read())
+            assert any(n.tag.endswith("Position") for n in root.iter()) == gps
+        assert "Hill" in await (await e.c.get("/account")).text()
+        assert "Hill" not in await (await b.get(base)).text()
+        assert "Hill" in await (await e.c.get(base + "?q=hill&workout=tempo&sort=distance_m")).text()
+        assert "Hill" not in await (await e.c.get(base + "?date=2000-01-01")).text()
+        assert (await e.post(detail + "/delete", form_at=detail, **{"return": "history"})).status == 303
+        assert (await e.c.get(detail)).status == 404
+    run(test, tmp_path)

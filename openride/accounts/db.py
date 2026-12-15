@@ -883,6 +883,14 @@ class Store:
                             (aid, uid, summary["id"], summary["start"], now, summary.get("route_id"), head, body, digest, size))
             return 201, aid
 
+    def ride_history(self, uid):
+        """Read only summaries for the bounded 30-day history."""
+        with self._lock:
+            rows = self.db.execute("SELECT id, summary FROM activities WHERE user_id=? AND started_at>? "
+                                   "ORDER BY started_at DESC, id DESC LIMIT ?",
+                                   (uid, self.now() - activities.WINDOW, activities.MAX_RIDES)).fetchall()
+        return [{"id": row["id"], "summary": json.loads(row["summary"])} for row in rows]
+
     def activity_list(self, uid, offset):
         with self._lock:
             rows = self.db.execute("SELECT id, summary FROM activities WHERE user_id=? AND started_at>? "

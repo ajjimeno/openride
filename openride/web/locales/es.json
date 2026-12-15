@@ -1,4 +1,24 @@
 {
+  "online": {
+    "grant": "Para subir recorridos, cierra la sesión y vuelve a conectarte con acceso a recorridos.",
+    "auto": "Subir automáticamente los nuevos recorridos a openride",
+    "gps": "Incluir coordenadas GPS al subir recorridos",
+    "note": "Los cambios se aplican de inmediato. Desactivar las subidas automáticas cancela las automáticas pendientes.",
+    "cancel": "Cancelar subida",
+    "queued": "En cola",
+    "sending": "Subiendo…",
+    "retry": "Esperando para reintentar",
+    "uploaded": "Subido a openride",
+    "failed": "Revisa el archivo y su fecha (solo los últimos 30 días).",
+    "revoked": "Vuelve a conectar tu cuenta.",
+    "limit": "Límite de subida o almacenamiento alcanzado.",
+    "conflict": "Otro recorrido ya tiene este identificador.",
+    "confirmAuto": "¿Subir los próximos recorridos con nombres de rutas, peso y frecuencia cardíaca a esta cuenta?",
+    "confirmGps": "¿Incluir coordenadas en las próximas subidas manuales y automáticas?",
+    "confirm": "¿Subir este recorrido con nombre de ruta, peso y frecuencia cardíaca sin coordenadas GPS?",
+    "confirmWithGps": "¿Subir este recorrido con GPS, peso y frecuencia cardíaca?",
+    "error": "No se pudieron actualizar las subidas. Revisa la cuenta en el equipo local."
+  },
   "common": {
     "save": "Guardar",
     "saved": "Guardado",

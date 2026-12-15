@@ -605,7 +605,7 @@ rider can sign up with a name, an email address and a password, confirm the addr
 a link sent by email, log in and out (on one device or all of them), change the password,
 and reset a forgotten one by email. They can also sign in with Google or Microsoft, turn on
 two-step login with an authenticator app, and see their devices and recent activity on a
-security page. Online accounts are optional. Subscriptions and local activity upload controls are still planned.
+security page. Online accounts are optional. Subscriptions are still planned.
 
 - **Connect openride**: save the accounts address under *Settings → openride accounts address*
   and choose *Sign in*; the accounts site opens to approve this computer.
