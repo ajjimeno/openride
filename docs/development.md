@@ -115,7 +115,9 @@ The pictures in the README are made by `scripts/readme_shots.py`: it starts `ope
 1600×900 on the *high* graphics preset with a fixed look and settings, waits for the terrain,
 imagery and scenery to finish loading before each shot, and saves them as JPEG in
 `docs/readme/`. The routes need terrain and imagery tiles and OpenStreetMap scenery from the
-network.
+network. Tiles and scenery are kept between runs in a cache folder (`--cache`, by default
+`openride-readme-shots-cache` in the system's temporary folder), and the scenery is downloaded
+from each Overpass server in turn, so a busy server doesn't stop a run.
 
 ```bash
 .venv/bin/python scripts/readme_shots.py                 # all of them

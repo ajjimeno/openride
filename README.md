@@ -609,10 +609,8 @@ security page. Online accounts are optional. Subscriptions and local activity up
 
 - **Connect openride**: save the accounts address under *Settings → openride accounts address*
   and choose *Sign in*; the accounts site opens to approve this computer.
-- **Rider profile**: display name, weight, height, FTP, maximum heart rate, country, units,
-  avatar and jersey colour, edited on the accounts site.
-- **Sync rider settings** (manual and optional): *Compare profiles*, then use the online or the
-  local values, field by field.
+- **Rider profile** and **sync** (manual and optional): edit your profile on the accounts
+  site, then *Compare profiles* and keep the online or the local values, field by field.
 - **Passwords** need at least 15 characters; passwords that appear in a known data breach are
   refused.
 
@@ -730,18 +728,11 @@ openride backup [PATH] [--include-secrets]
 openride restore PATH [--mode merge|replace] [--conflicts newer|both] [--yes]
 openride relay [--port 8766] [--behind-proxy]
                                   run a relay for group rides over the internet (on a server)
-openride race-server [--port 8768] [--data DIR] [--create-key KEY] [--profile-store SPEC] [--behind-proxy]
-                    [--auth rider-key|accounts] [--accounts-url URL] [--organiser ID] [--config policy.json]
-                    [--admin-key KEY | --admin ACCOUNT_ID --public-url URL]
-                    [--require-route-hash]
-                                  host competitions for many riders (on a server; admin pages at /admin)
-openride race-server ban|unban|hide|unhide TARGET [--reason TEXT] [--data DIR]
-                                  moderate: a rider id, an address or network, or an event id
-openride accounts [--port 8767] [--behind-proxy]
-                                  run the online accounts service (on a server; in development)
+openride race-server ...          host competitions for many riders (on a server; admin pages at /admin)
+openride accounts ...             run the online accounts service (on a server; in development)
 ```
 
-The servers are described in [docs/race-server.md](docs/race-server.md) and
+The servers, with all their options, are described in [docs/race-server.md](docs/race-server.md) and
 [docs/accounts-server.md](docs/accounts-server.md); developing and testing openride in
 [docs/development.md](docs/development.md).
 
