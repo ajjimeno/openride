@@ -73,6 +73,9 @@ class Gear:
 DEFAULT_GEARS = {
     "f200": Gear(64, 14), "500": Gear(60, 14), "kilo": Gear(62, 14), "ip3000": Gear(58, 14),
     "ip4000": Gear(60, 14), "hour": Gear(58, 14), "derny": Gear(54, 14), "free": Gear(48, 16),
+    # bunch races: a gear that spins up for the sprints; the keirin a sprinter's
+    "scratch": Gear(54, 14), "elimination": Gear(54, 14), "tempo": Gear(54, 14), "points": Gear(54, 14),
+    "keirin": Gear(60, 14),
 }
 
 

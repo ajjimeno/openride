@@ -60,11 +60,78 @@ lights): no map tiles, no spectators.
   lap ("SPRINT"), then comes round and paces you back on. The session is a number of laps or
   minutes (45, 60, 90, 120 presets). *Gain a lap* is a drill: press A on the derny's wheel and
   ride away from it; it carries on at the pace as the head of a bunch, shown as a marker on
-  the track (there are no bunch riders), and you gain half a lap, or a whole lap and come up
-  behind the derny again.
+  the track, and you gain half a lap, or a whole lap and come up behind the derny again. (For
+  a real bunch to gain a lap on, ride a points race: *Bunch races* below.)
+- **Bunch races** against computer riders (below).
 - **Free ride / workout**: laps with no clock, for as long as you like or 30 to 120 minutes,
   with any workout if you want one, ERG or by feel as on the road. In ERG the trainer holds the
   power whatever your legs do, so the fixed gear can't tie your cadence to the speed: the
   cadence shown is the sensor's and the speed comes from your power.
 - Track rides are saved with your activities (type *track*, no GPS positions in the TCX), with
   the result, lap times and gear.
+
+## Bunch races
+
+Five races against computer riders, on your own computer: no network. Choose how many riders
+(2 to 20; up to 8 in the keirin) and how strong they are (60% to 130% of your FTP: their FTPs
+spread from 88% to 112% of that). They are the road races' riders (names, countries, kits),
+drawn with the same rider model on track bikes, with their names over them. You start on your
+drawn place in the bunch after a 5 second countdown.
+
+- **Scratch**: a number of laps (5 to 60); first over the line wins. A rider who has gained a
+  lap beats everyone who hasn't; one who has lost a lap comes after them.
+- **Elimination** (the Devil): every 1, 2 or 3 laps the last rider over the finish line is out,
+  until the last two sprint for the win on the next one. The race's length comes from the
+  field: (riders − 1) × the laps between eliminations. A rider lapped by the bunch is pulled
+  out. Once you are out, the bots race on to the end (instantly) for the result.
+- **Tempo race**: after 4 laps, 1 point every lap to the first rider over the line; 4 points for
+  gaining a lap (and 4 off for losing one). Ties go to the placing on the last lap.
+- **Points race**: a sprint every 10 laps (or 5) for 5, 3, 2 and 1 points, double in the final
+  sprint; +20 for gaining a lap, −20 for losing one. Ties go to the placing in the final sprint.
+- **Keirin**: 5.5 laps, starting half a lap before the finish line. Your place behind the derny
+  is drawn; it leads for 3 laps, speeding up from 30 to 50 km/h, and pulls up the track and off
+  with 2.5 laps (625 m) to go. Then it's a sprint. Nobody may pass the derny before it pulls
+  off: if you do, you are relegated to last.
+
+**Laps gained and lost.** The bunch is the biggest group on the track (riders less than 12 m
+apart, three at least). A rider ahead of it who comes all the way round and catches the back
+of the bunch from behind (within a metre of its last wheel) has gained a lap; a rider the
+front of the bunch catches from behind has lost one. From then on that rider rides with the
+bunch's laps: laps to go, the lines and the sprints are the bunch's for everybody. It works the
+same for you and for the bots; the race panel shows how far clear of the bunch you are and how
+far you still have to its last wheel (the derny's gain-a-lap drill, for real).
+
+**The bunch.** The riders draft each other by gap *and* lane (the same shelter as behind
+another rider on the road, only straight behind a wheel: none from a metre beside it). They
+ride on the black line in a queue, pull at the front for a while and swing up the track to let
+the line come through, move up the track to come past and back down only where that cuts
+nobody up, and nobody rides through the wheel in front. On the last lap the sprinters ride up
+the banking to watch and swoop down into their sprint; in the last 200 m nobody moves down,
+and a rider below the sprinter's line keeps it. Riders attack from the front of the bunch to
+try to gain a lap (more in the points race); the bunch decides once per move whether to chase
+(one or two strong riders lead the chase, more often near the end and when the attacker is
+high in the points) or to let it go (then nobody chases or bridges across until the move is
+caught or gone). After an intermediate sprint the sprinters sit up for a few seconds and the
+bunch comes back together. In the elimination the riders at the back fight not to be last
+when a line comes up. Each bot's legs are the road races' ([racing](racing.md), the bots): its
+power from what it sees, with its anaerobic reserve.
+
+**You in the bunch.** ← and → move you up and down the track. Sit straight behind a wheel for
+up to about 30% less air drag, behind any rider. The rules for you are simple: you are never
+moved and never crash, but in the keirin passing the derny before it pulls off relegates you.
+
+**The trainer.** Still flat, with the draft in the equivalent grade, as behind the derny. In a
+bunch the shelter changes every time you move in or out of a wheel, so the trainer's air drag
+follows it over a couple of seconds and the resistance eases in and out instead of jerking.
+
+**The race panel.** Your place, the standings (points, laps gained or lost, who is out), laps to
+go, the next line (a sprint in N laps, the sprint lap, the final sprint with double points, a
+tempo point, an elimination), the bell on the last lap, and cues for points, laps gained or
+lost and eliminations. The summary shows the full result; the race is saved with your
+activities as a track ride, and the Track tab lists your races, wins, podiums and best place
+per race. Ending the ride early is a DNF (the bots race it out for the others' places).
+
+**Name labels.** On the track and in road races a rider's name label keeps a readable size on
+screen (it no longer grows to fill the screen when a rider is right in front of the camera),
+fades out within a few metres of the camera, and where labels would overlap only the nearest
+one (or the rider you follow) is shown.

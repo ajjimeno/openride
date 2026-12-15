@@ -88,3 +88,86 @@ def test_race_times_cues_and_following(tmp_path):
     assert all(b > a for a, b in zip(seq, seq[1:]))         # always moving forward, smoothly
     assert seq[-1] == pytest.approx(104 + 16 * 0.25, abs=1.5)
     assert out["jump"] == 400 and out["inside"] and out["ease"] == 5
+
+
+# ------------------------------------------------------------ name labels --
+def run_labels(tmp_path, script: str):
+    shutil.copy(WEB / "labels.js", tmp_path / "labels.mjs")
+    (tmp_path / "l.mjs").write_text("import * as Lb from './labels.mjs';\n" + script, encoding="utf-8")
+    r = subprocess.run([NODE, str(tmp_path / "l.mjs")], capture_output=True, text=True, timeout=60, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_name_labels_are_clamped_faded_and_never_piled_up(tmp_path):
+    """The road race's huge labels (riders right in front of the camera) and the bunch's
+    overlapping ones: world.js placeLabels lays them out with labels.js."""
+    out = run_labels(tmp_path, """
+      const view = { width: 1280, height: 720, fov: 60 };
+      const one = (dist, extra = {}) => Lb.layoutLabels([{ id: 'a', x: 640, y: 300, dist, front: true, ...extra }], view).get('a');
+      const res = {
+        near: one(2), close: one(6), mid: one(15), far: one(120), behind: one(20, { front: false }),
+        offscreen: one(20, { x: -500 }),
+        px: [3, 6, 10, 20, 40, 80, 200].map(d => one(d).px),
+        natural: Lb.pxPerMetre(720, 60, 10) * Lb.LABEL.worldH,
+        big: Lb.layoutLabels([{ id: 'a', x: 640, y: 300, dist: 8, front: true }], { ...view, scale: 1.5 }).get('a').px,
+      };
+      // a bunch: three riders' labels nearly on top of each other, one followed further back
+      const pile = Lb.layoutLabels([
+        { id: 'near', x: 600, y: 300, dist: 12, front: true },
+        { id: 'next', x: 610, y: 304, dist: 14, front: true },
+        { id: 'follow', x: 620, y: 302, dist: 30, front: true, prio: 0 },
+        { id: 'apart', x: 900, y: 300, dist: 25, front: true, prio: 1 },
+      ].map(x => ({ prio: 1, ...x })), view);
+      res.pile = Object.fromEntries([...pile].map(([k, v]) => [k, v.show]));
+      console.log(JSON.stringify(res));""")
+    L = {"minPx": 12, "maxPx": 22, "near": 4, "fade": 9}
+    # within a few metres of the camera: hidden; fading in up to 9 m; fully shown beyond
+    assert not out["near"]["show"] and out["near"]["opacity"] == 0
+    assert out["close"]["show"] and 0 < out["close"]["opacity"] < 1
+    assert out["mid"]["opacity"] == 1 and out["far"]["show"]
+    # the size on screen is clamped: near riders' labels shrink, far ones stay readable
+    assert all(L["minPx"] - 1e-6 <= p <= L["maxPx"] + 1e-6 for p in out["px"])
+    assert out["px"][0] == pytest.approx(L["maxPx"]) and out["px"][-1] == pytest.approx(L["minPx"])
+    assert out["near"]["scale"] < 0.2                     # a 3 m label is drawn at a fraction of its size
+    assert out["natural"] > L["minPx"]
+    assert out["big"] == pytest.approx(L["maxPx"] * 1.5)     # the HUD's text size scales them
+    # behind the camera or off screen: not drawn
+    assert not out["behind"]["show"] and not out["offscreen"]["show"]
+    # overlapping: the followed rider first, then the nearest; the others hidden
+    assert out["pile"] == {"follow": True, "near": False, "next": False, "apart": True}
+
+
+def test_race_panel_helpers(tmp_path):
+    out = run_node(tmp_path, """
+      const race = (o) => ({ kind: 'points', laps: 40, laps_to_go: 12, me: { slot: 3 }, next_line: null, ...o });
+      const b = (o) => T.raceBanner(race(o));
+      const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ place: n, id: 'b' + n, me: n === 10 }));
+      console.log(JSON.stringify({
+        sprintIn: b({ sprint_in: 4 }), sprintLap: b({ sprint_in: 1 }), finalSprint: b({ sprint_in: 1, final_sprint: true }),
+        bellPts: b({ bell: true }), bellScratch: b({ kind: 'scratch', bell: true }),
+        tempo: b({ kind: 'tempo', next_line: 'sprint' }), elim: b({ kind: 'elimination', next_line: 'elim' }),
+        final: b({ kind: 'elimination', next_line: 'finish' }), laps: b({ kind: 'scratch' }),
+        derny: b({ kind: 'keirin', derny: { mode: 'lead', pull_in_m: 312.4 } }),
+        out: b({ kind: 'elimination', me: { out: true } }), done: b({ over: true }),
+        rows: T.standingsRows(rows, 5).map(r => [r.place, !!r.gap]), all: T.standingsRows(rows.slice(0, 4), 5).length,
+        lapsTxt: [T.lapsText(1), T.lapsText(-2), T.lapsText(0)],
+        cues: ['points', 'out', 'lap_gained', 'relegated', 'derny_off', 'final'].map(k => T.cueOf({ kind: k, me: k !== 'out', name: 'Ana', points: 20, place: 1 })),
+        races: T.RACES }));""")
+    assert out["sprintIn"] == {"key": "track.race.banner.sprint_in", "params": {"n": 4, "count": 4}}
+    assert out["sprintLap"]["key"] == "track.race.banner.sprint_lap" and out["sprintLap"]["sprint"]
+    assert out["finalSprint"]["key"] == "track.race.banner.final_sprint"
+    assert out["bellPts"]["key"] == "track.race.banner.bell_double" and out["bellPts"]["bell"]
+    assert out["bellScratch"]["key"] == "track.race.banner.bell"
+    assert out["tempo"]["key"] == "track.race.banner.tempo_point" and out["elim"]["key"] == "track.race.banner.elim"
+    assert out["final"]["key"] == "track.race.banner.final"
+    assert out["laps"] == {"key": "track.race.banner.laps", "params": {"n": 12, "count": 12}}
+    assert out["derny"] == {"key": "track.race.banner.derny", "params": {"m": 312}}
+    assert out["out"]["key"] == "track.race.banner.out" and out["done"]["key"] == "track.race.banner.done"
+    assert out["rows"] == [[1, False], [2, False], [3, False], [4, False], [5, False], [10, True]]
+    assert out["all"] == 4
+    assert out["lapsTxt"] == ["+1", "−2", ""]
+    assert [c["key"] for c in out["cues"]] == ["track.cue.points", "track.cue.out", "track.cue.lap_gained",
+                                               "track.cue.relegated", "track.cue.derny_off", "track.cue.final"]
+    assert out["cues"][1]["params"] == {"name": "Ana"} and out["cues"][2]["params"] == {"n": 20}
+    assert out["races"] == ["scratch", "elimination", "tempo", "points", "keirin"]

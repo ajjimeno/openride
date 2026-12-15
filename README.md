@@ -62,7 +62,7 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 - **Heart rate, power meters, ANT+ and handlebar controllers.** See [Hardware](#hardware).
 - **Workouts**: 27 built-in sessions, a workout editor, and `.zwo`, `.erg`, `.mrc` and FIT
   imports. See [Workouts](#workouts).
-- **Track mode**: a 250 m velodrome, a fixed gear, timed events and derny pacing. See
+- **Track mode**: a 250 m velodrome, a fixed gear, timed events, derny pacing and bunch races. See
   [Track mode](#track-mode).
 - **Race your ghost and pacers** that hold a target for you to follow. See [Pacers and ghosts](#pacers-and-ghosts).
 - **Your look**: kit, bike and a separate track look; or your own 3D model. See [Your look](#your-look).
@@ -429,6 +429,8 @@ your track look, and the trainer resists as on a flat track.
 - **Derny pacing**: a derny paces you round, by speed, at your zone 2 or following a workout;
   on its wheel you save up to about 60% of your air drag.
 - **Free laps** with any workout, ERG or by feel.
+- **Bunch races** against 2 to 20 computer riders: scratch, elimination, tempo, points race and
+  keirin, with drafting in the bunch, laps gained and lost, and your record per race.
 
 Everything about the track, the bike, the trainer and each event is in
 [docs/track.md](docs/track.md).

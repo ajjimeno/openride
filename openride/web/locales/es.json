@@ -2198,7 +2198,12 @@
       "ip4000": "Persecución 4 km",
       "hour": "Hora",
       "derny": "Tras moto (derny)",
-      "free": "Rodar libre / entrenamiento"
+      "free": "Rodar libre / entrenamiento",
+      "scratch": "Scratch",
+      "elimination": "Eliminación",
+      "tempo": "Carrera por tiempos",
+      "points": "Puntuación",
+      "keirin": "Keirin"
     },
     "desc": {
       "f200": "Lanza unas vueltas, baja del peralte y a tope: el crono corre en los últimos 200 m, de la línea de 200 m a la meta.",
@@ -2208,7 +2213,12 @@
       "ip4000": "Salida parada en la línea de persecución, 16 vueltas. Regúlate: la primera vuelta es la más lenta, luego mantén el tiempo por vuelta.",
       "hour": "Salida parada y lo más lejos posible hasta que se acabe el tiempo.",
       "derny": "Rueda detrás de una moto (derny) a una velocidad fija: a su rueda ahorras hasta un 60 % de la resistencia del aire. Acelera cada pocas vueltas y de vez en cuando se aparta para una vuelta de esprint.",
-      "free": "Vueltas sin crono, el tiempo que quieras, con un entrenamiento de tu biblioteca si lo quieres (con ERG o a sensaciones, como en carretera). Zona 2 sobre la madera."
+      "free": "Vueltas sin crono, el tiempo que quieras, con un entrenamiento de tu biblioteca si lo quieres (con ERG o a sensaciones, como en carretera). Zona 2 sobre la madera.",
+      "scratch": "Una carrera en grupo a un número de vueltas: gana el primero en cruzar la meta. Si le sacas una vuelta al pelotón, ganas a todos los que no lo hicieron.",
+      "elimination": "La eliminación: cada pocas vueltas queda fuera el último en cruzar la línea, hasta que los dos últimos esprintan por la victoria.",
+      "tempo": "Tras las primeras vueltas, cada vuelta es un sprint: 1 punto para el primero en la línea. Ganar una vuelta vale 4 puntos.",
+      "points": "Un sprint cada 10 vueltas por 5, 3, 2 y 1 puntos, dobles en el sprint final. Ganar una vuelta al pelotón da 20 puntos; perderla quita 20.",
+      "keirin": "Una derny lleva al grupo 3 vueltas, de 30 a 50 km/h, y se retira a falta de 2,5 vueltas: entonces es un sprint. Tu puesto tras la derny se sortea y nadie puede adelantarla antes de que se retire."
     },
     "gear": {
       "label": "Desarrollo",
@@ -2332,7 +2342,24 @@
       "derny_up": "La moto acelera",
       "derny_up_step": "La moto acelera: {label}",
       "derny_down": "La moto afloja",
-      "derny_down_step": "La moto afloja: {label}"
+      "derny_down_step": "La moto afloja: {label}",
+      "points": {
+        "one": "+{n} punto",
+        "other": "+{n} puntos"
+      },
+      "finished": "Meta: {n}.º",
+      "you_out": "¡Estás fuera!",
+      "out": "{name} queda fuera",
+      "final": "Los dos últimos: ¡sprint final!",
+      "lap_gained": "¡Vuelta ganada! +{n}",
+      "they_gained": "{name} gana una vuelta",
+      "lap_lost": "Vuelta perdida: −{n}",
+      "they_lost": "{name} pierde una vuelta",
+      "relegated": "Descalificado: adelantaste a la derny",
+      "chase": "El pelotón te persigue",
+      "let_go": "El pelotón te deja ir",
+      "derny_off": "Se retira la derny: ¡carrera!",
+      "bell": "¡Campana!"
     },
     "result": {
       "avg_speed": "Velocidad media",
@@ -2359,6 +2386,71 @@
       "erg": "ERG (el rodillo mantiene la potencia del entrenamiento)",
       "hint": "En ERG el rodillo mantiene la potencia hagan lo que hagan tus piernas, así que el piñón fijo no puede atar tu cadencia a la velocidad: la cadencia que ves es la real y la velocidad sale de tu potencia. Sin ERG haces el entrenamiento a sensaciones con el piñón fijo."
     },
-    "kit_hint": "Tu bici y equipación de pista (mono, casco, ruedas) van con la prueba: cámbialas en la pestaña Ciclista → Tu aspecto → Pista."
+    "kit_hint": "Tu bici y equipación de pista (mono, casco, ruedas) van con la prueba: cámbialas en la pestaña Ciclista → Tu aspecto → Pista.",
+    "race": {
+      "title": "Carreras en grupo",
+      "bots": "Corredores",
+      "strength": "Su nivel",
+      "strength_n": "{pct} % de tu FTP ({w} W)",
+      "laps": "Vueltas",
+      "every": "Uno fuera cada",
+      "elim_laps": "{n} vueltas ({d}) con este grupo",
+      "sprint_every": "Un sprint cada",
+      "hint": {
+        "scratch": "El pelotón va a rueda y da relevos; algunos atacan para ganar una vuelta y el pelotón los persigue o los deja ir. ← → te suben y bajan por la pista: a rueda ahorras hasta un 30 % del aire.",
+        "elimination": "No te quedes en los últimos puestos cuando llega la línea. Los bots pelean por no ser el último.",
+        "tempo": "Sé el primero en la línea en cualquier vuelta para sumar un punto; o escápate y gana una vuelta al pelotón.",
+        "points": "Si alcanzas la cola del pelotón por detrás, has ganado una vuelta (+20). Si te alcanza él, la has perdido (−20). Los empates los decide el sprint final.",
+        "keirin": "Guarda tu puesto tras la derny; cuando se aparta pista arriba, empieza la carrera. Adelantar a la derny antes te cuesta la descalificación al último puesto."
+      },
+      "stats": "Tus carreras",
+      "stats_none": "Aún no hay carreras: corre una contra los bots.",
+      "raced": "Carreras",
+      "wins": "Victorias",
+      "podiums": "Podios",
+      "best": "Mejor",
+      "place_n": "{n}.º",
+      "place_of": "{n}.º de {of}",
+      "place": "Puesto",
+      "on_the_line": "En la salida: puesto {slot}",
+      "you": "Tú",
+      "rider": "Corredor",
+      "pts": "Pts",
+      "laps_col": "Vueltas",
+      "status": {
+        "out": "fuera",
+        "rel": "descalificado",
+        "dnf": "No terminó"
+      },
+      "out_at": "fuera en la vuelta {n}",
+      "on_bunch": "{m} m por delante del pelotón · {left} m hasta su última rueda",
+      "out_list": "Fuera: {names}",
+      "last_sprint": "Sprint, vuelta {n}: {names}",
+      "sprints": "Los sprints",
+      "field": {
+        "one": "{n} corredor",
+        "other": "{n} corredores"
+      },
+      "banner": {
+        "done": "Carrera terminada",
+        "out": "Estás fuera",
+        "derny": "Tras la derny: se retira en {m} m",
+        "bell": "Campana: ¡última vuelta!",
+        "bell_double": "Campana: sprint final, ¡puntos dobles!",
+        "final_sprint": "Próximo, el sprint final: puntos dobles",
+        "sprint_lap": "¡Sprint en esta vuelta!",
+        "sprint_in": {
+          "one": "Sprint en la próxima vuelta",
+          "other": "Sprint en {n} vueltas"
+        },
+        "tempo_point": "Un punto en esta vuelta",
+        "elim": "Eliminación en esta vuelta: ¡no seas el último!",
+        "final": "La final: gana el primero en la línea",
+        "laps": {
+          "one": "Falta {n} vuelta",
+          "other": "Faltan {n} vueltas"
+        }
+      }
+    }
   }
 }

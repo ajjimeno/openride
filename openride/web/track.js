@@ -4,11 +4,18 @@
 //
 // Keys on the track: ← / → down / up the track (the black line is the bottom), A attack (the
 // derny's gain-a-lap drill), C camera (chase, trackside, infield, stands).
+//
+// Bunch races (scratch, elimination, tempo, points, keirin) against computer riders: the
+// options in the tab, the standings panel on the ride (points, laps gained or lost, who is
+// out, laps to go, the bell and the sprints), the result in the summary, your record per race.
 import { t, fmt, fromUnit, unitInput, onLanguageChange } from './i18n.js';
 import { TrackView } from './track-view.js';
-import { makeTrack, gearInfo, fmtRaceTime, fmtDelta, cueOf, newCues, mapPoints, trackS, lapText } from './track-logic.js';
+import { makeTrack, gearInfo, fmtRaceTime, fmtDelta, cueOf, newCues, mapPoints, trackS, lapText,
+  RACES, raceBanner, standingsRows, lapsText } from './track-logic.js';
 
-const EVENTS = ['f200', '500', 'kilo', 'ip3000', 'ip4000', 'hour', 'derny', 'free'];
+const SOLO = ['f200', '500', 'kilo', 'ip3000', 'ip4000', 'hour', 'derny', 'free'];
+const EVENTS = [...SOLO, ...RACES];
+const isRace = (e) => RACES.includes(e);
 const TIMED_BY_DISTANCE = new Set(['f200', '500', 'kilo', 'ip3000', 'ip4000']);
 const metres = (m, digits = 0) => t('track.unit.m', { m: fmt.num(m, digits) });
 // a session clock with no event clock (free rides, the derny): 5:07, 1:02:03
@@ -40,7 +47,8 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
     for (const e of EVENTS) {
       const g = (st.gears || {})[e] || info.gears.defaults[e];
       pick.gears[e] = [g.chainring, g.sprocket];
-      pick.options[e] = { ...(info.derny_defaults && e === 'derny' ? info.derny_defaults : {}), ...((st.options || {})[e] || {}) };
+      const base = e === 'derny' ? info.derny_defaults : isRace(e) && info.races ? info.races.defaults[e] : null;
+      pick.options[e] = { ...(base || {}), ...((st.options || {})[e] || {}) };
     }
     if (typeof (st.options?.[pick.event] || {}).vs_pb === 'boolean') pick.vsPb = st.options[pick.event].vs_pb;
     return true;
@@ -59,6 +67,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
     if (e === 'f200') return ((m['200m'] - (pick.options.f200.windup_laps || 2.5) * 250) % 250 + 250) % 250;
     if (e === 'ip3000' || e === 'ip4000') return m.pursuit_home;
     if (e === 'derny') return m.pursuit_back;     // a free ride starts rolling over the finish line
+    if (e === 'keirin') return ((m.finish - 5.5 * 250) % 250 + 250) % 250;
     return m.finish;
   }
 
@@ -120,6 +129,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
     }
     const minutesChips = (cur) => `<div class="chips tk-mins">${info.session_minutes.map(x => `<button type="button" class="chip${Number(cur || 0) === x ? ' on' : ''}" data-min="${x}">${x ? t('track.opt.minutes_n', { n: x }) : t('track.opt.until_stop')}</button>`).join('')}</div>`;
     const workoutSel = (id, cur) => `<select id="${id}"><option value="">${t('track.free.no_workout')}</option>${(app.workouts || []).map(w => `<option value="${esc(w.id)}"${w.id === cur ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>`;
+    if (isRace(e)) return raceOptions(e, o, sel);
     if (e === 'free') {
       return `<div class="tk-derny"><label class="full">${t('track.opt.duration')} ${minutesChips(o.minutes)}</label>
         <label>${t('track.free.workout')} ${workoutSel('tk-f-wk', o.workout_id)}</label>
@@ -155,6 +165,35 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
       <p class="hint full">${t('track.derny.hint')}</p></div>`;
   }
 
+  // a bunch race: how many bots and how strong, the laps, and the race's own options
+  function raceOptions(e, o, sel) {
+    const R = info.races, n = (lo, hi, step = 1) => { const a = []; for (let x = lo; x <= hi; x += step) a.push(x); return a; };
+    const maxBots = e === 'keirin' ? 8 : R.bots[1];
+    const bots = Math.min(maxBots, o.bots ?? 10);
+    const strength = o.strength ?? 95;
+    const laps = e === 'elimination' ? (o.every || 2) * bots : e === 'keirin' ? 5.5 : (o.laps ?? R.defaults[e].laps);
+    const lapList = R.laps[e] ? [...new Set([...R.laps[e], laps])].sort((a, b) => a - b) : null;
+    const rows = [
+      `<label>${t('track.race.bots')} ${sel('tk-r-bots', n(R.bots[0], maxBots), bots)}</label>`,
+      `<label>${t('track.race.strength')} ${sel('tk-r-strength', n(60, 130, 5), strength, (x) => t('track.race.strength_n', { pct: x, w: Math.round(x / 100 * info.ftp_w) }))}</label>`,
+    ];
+    if (lapList) rows.push(`<label>${t('track.race.laps')} ${sel('tk-r-laps', lapList, laps, (x) => t('track.opt.laps_n', { n: x }))}
+      <span class="hint">${fmt.distance(laps * 250, 2)}</span></label>`);
+    if (e === 'elimination') rows.push(`<label>${t('track.race.every')} ${sel('tk-r-every', [1, 2, 3], o.every || 2, (x) => t('track.opt.laps_n', { n: x }))}</label>
+      <span class="hint">${t('track.race.elim_laps', { n: laps, d: fmt.distance(laps * 250, 2) })}</span>`);
+    if (e === 'points') rows.push(`<label>${t('track.race.sprint_every')} ${sel('tk-r-sprint', [5, 10], o.sprint_every || 10, (x) => t('track.opt.laps_n', { n: x }))}</label>`);
+    return `<div class="tk-derny">${rows.join('')}<p class="hint full">${t(`track.race.hint.${e}`)}</p></div>`;
+  }
+
+  function raceStats() {
+    const st = info.race_stats || {};
+    const rows = RACES.filter(e => st[e]);
+    if (!rows.length) return `<p class="hint">${t('track.race.stats_none')}</p>`;
+    return `<table class="iv tk-pbs"><tr><th>${t('track.pb.event')}</th><th>${t('track.race.raced')}</th><th>${t('track.race.wins')}</th><th>${t('track.race.podiums')}</th><th>${t('track.race.best')}</th><th>${t('track.pb.date')}</th></tr>
+      ${rows.map(e => { const x = st[e]; return `<tr><td>${esc(t(`track.event.${e}`))}</td><td>${x.races}</td><td><b>${x.wins}</b></td><td>${x.podiums}</td>
+        <td>${x.best ? t('track.race.place_n', { n: x.best }) : '--'}</td><td>${x.last ? fmt.date(x.last * 1000) : '--'}</td></tr>`; }).join('')}</table>`;
+  }
+
   function bikeForm() {
     const b = (info.settings && info.settings.bike) || info.bike_defaults;
     const f = (k, step) => `<label>${t(`track.bike.${k}`)} <input id="tk-b-${k}" type="number" step="${step}" min="${info.bike_ranges[k][0]}" max="${info.bike_ranges[k][1]}" value="${b[k]}"></label>`;
@@ -177,19 +216,22 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
   function render() {
     if (!info) return;
     const e = pick.event;
-    body.innerHTML = `<div class="chips tk-events">${EVENTS.map(x => `<button type="button" data-ev="${x}" class="chip${x === e ? ' on' : ''}">${t(`track.event.${x}`)}</button>`).join('')}</div>
+    const chip = (x) => `<button type="button" data-ev="${x}" class="chip${x === e ? ' on' : ''}">${t(`track.event.${x}`)}</button>`;
+    body.innerHTML = `<div class="chips tk-events">${SOLO.map(chip).join('')}</div>
+      <div class="chips tk-events tk-races"><span class="hint">${t('track.race.title')}</span>${RACES.map(chip).join('')}</div>
       <div class="group-box tk-setup">
         <h3>${t(`track.event.${e}`)}${pbText(keyOf(e)) ? ` <small class="hint">${t('track.pb.yours', { best: pbText(keyOf(e)) })}</small>` : ''}</h3>
         <p class="hint">${t(`track.desc.${e}`)}</p>
         ${gearRow(e)}
         <p class="hint">${t('track.kit_hint')}</p>
         <div class="tk-opts">${optionsRow(e)}</div>
-        ${e !== 'derny' ? `<label class="check"><input type="checkbox" id="tk-vspb"${pick.vsPb ? ' checked' : ''}> ${t('track.vs_pb')}</label>` : ''}
+        ${e !== 'derny' && !isRace(e) ? `<label class="check"><input type="checkbox" id="tk-vspb"${pick.vsPb ? ' checked' : ''}> ${t('track.vs_pb')}</label>` : ''}
         <div class="row"><button type="button" id="tk-go" class="primary big">${t('track.ride')}</button>
           <span class="hint">${t('track.keys')}</span></div>
       </div>
       ${bikeForm()}
-      <h3>${t('track.pb.title')}</h3>${pbTable()}`;
+      <h3>${t('track.pb.title')}</h3>${pbTable()}
+      <h3>${t('track.race.stats')}</h3>${raceStats()}`;
     body.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => {
       readForm(); pick.event = b.dataset.ev; render();
       if (view && !riding) view.setPreview(true, startS(pick.event));
@@ -203,7 +245,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
       if (pick.event === 'derny') o.laps = 0;
       render();
     });
-    for (const id of ['#tk-d-target', '#tk-d-pmode']) if ($(id)) $(id).onchange = () => { readForm(); render(); };
+    for (const id of ['#tk-d-target', '#tk-d-pmode', '#tk-r-bots', '#tk-r-strength', '#tk-r-laps', '#tk-r-every', '#tk-r-sprint']) if ($(id)) $(id).onchange = () => { readForm(); render(); };
     $('#tk-go').onclick = start;
     $('#tk-b-save').onclick = saveBike;
     previewKit();
@@ -217,6 +259,12 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
     if ($('#tk-windup')) o.windup_laps = Number($('#tk-windup').value);
     if ($('#tk-minutes')) o.minutes = Number($('#tk-minutes').value);
     if ($('#tk-vspb')) pick.vsPb = $('#tk-vspb').checked;
+    if (isRace(e)) {
+      const n = (id) => ($(id) ? Number($(id).value) : undefined);
+      for (const [k, id] of [['bots', '#tk-r-bots'], ['strength', '#tk-r-strength'], ['laps', '#tk-r-laps'], ['every', '#tk-r-every'], ['sprint_every', '#tk-r-sprint']]) {
+        const v = n(id); if (v != null && Number.isFinite(v)) o[k] = v;
+      }
+    }
     if (e === 'free') {
       o.workout_id = $('#tk-f-wk').value;
       o.erg = $('#tk-f-erg').checked;
@@ -271,12 +319,13 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
       else if (o.target === 'workout') { toast(t('track.derny.pick_workout')); return; }
     }
     send(msg);
-    riding = true; lastCue = 0; lastBeep = null;
+    riding = true; lastCue = 0; lastBeep = null; lastBell = false;
     world.setGhost(false);
     enterHud(rideRoute(e), { workout: wid ? (app.workouts || []).find(w => w.id === wid) || null : null });
     $('#hud').classList.add('track');
     $('#hud').classList.toggle('derny-wk', !!wid && e === 'derny');
     $('#hud').classList.toggle('tk-free', e === 'free');
+    $('#hud').classList.toggle('tk-race', isRace(e));
     $('#m-ghost-box').classList.add('hidden');
     mountPanel();
     if (ensureView()) {
@@ -309,6 +358,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
         <div><small>${t('track.hud.cadence')}</small><b id="tk-cad">--</b></div>
       </div>
       <div id="tk-derny" class="hidden"></div>
+      <div id="tk-race" class="hidden"></div>
       <div id="tk-splits"></div>
       <canvas id="tk-map" width="220" height="120"></canvas>
       <div class="tk-lane"><button type="button" id="tk-down" title="${esc(t('track.hud.down_title'))}">◀</button>
@@ -340,6 +390,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
   }
 
   function phaseText(tr) {
+    if (tr.race) return tr.countdown != null ? t('track.race.on_the_line', { slot: tr.race.me.slot }) : '';
     switch (tr.phase) {
       case 'countdown': return t('track.phase.countdown');
       case 'windup': {
@@ -370,9 +421,15 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
       : tr.derny ? (tr.laps_to_go != null ? t('track.hud.laps_n', { n: tr.laps_to_go }) : '--')
       : tr.to_go_m != null ? metres(tr.phase === 'timed' ? tr.timed_to_go_m : tr.to_go_m) : '--');
     set('#tk-laptime', fmtRaceTime(tr.lap_time, 1));
+    raceHud(tr);
     set('#tk-last', tr.last_lap != null ? fmtRaceTime(tr.last_lap, 2) : '--');
     const vs = $('#tk-vspb');
-    if (vs) {
+    if (vs && tr.race) {          // a race: your place in it instead of the gap to your best
+      const mine = (tr.race.standings || []).find(r => r.me);
+      vs.textContent = mine ? t('track.race.place_of', { n: mine.place, of: tr.race.standings.length }) : '--';
+      vs.className = '';
+      vs.previousElementSibling.textContent = t('track.race.place');
+    } else if (vs) {
       if (tr.vs_pb != null) { vs.textContent = fmtDelta(tr.vs_pb); vs.className = tr.vs_pb > 0.005 ? 'behind' : 'ahead'; }
       else if (tr.pb_ahead_m != null && tr.event === 'hour') { vs.textContent = `${tr.pb_ahead_m >= 0 ? '+' : '−'}${metres(Math.abs(tr.pb_ahead_m))}`; vs.className = tr.pb_ahead_m >= 0 ? 'ahead' : 'behind'; }
       else { vs.textContent = '--'; vs.className = ''; }
@@ -433,6 +490,8 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
       g.strokeStyle = col; g.lineWidth = 1.5 * sc; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
     }
     if (tr.ghost_pos != null) dot(trackS(tr.start_s, tr.ghost_pos), 'rgba(143,216,255,.9)', 3.5);
+    for (const r of (tr.race && tr.race.riders) || []) if (!r.out) dot(trackS(tr.start_s, r.pos), (r.kit && r.kit[0]) || '#999', 3);
+    if (tr.race && tr.race.derny) dot(trackS(tr.start_s, tr.race.derny.pos), '#d62828', 4);
     if (tr.derny) {
       dot(trackS(tr.start_s, tr.derny.pos), '#d62828', 4);
       if (tr.derny.bunch_pos != null) dot(trackS(tr.start_s, tr.derny.bunch_pos), '#ff8c1a', 4);
@@ -443,7 +502,7 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
   function leave() {
     if (!riding) return;
     riding = false;
-    $('#hud').classList.remove('track', 'derny-wk', 'tk-free');
+    $('#hud').classList.remove('track', 'derny-wk', 'tk-free', 'tk-race');
     const p = $('#track-panel'); if (p) p.classList.add('hidden');
     // back in the menu: the velodrome stays behind the Track tab, else the route comes back
     const onTab = !$('#tab-track').classList.contains('hidden');
@@ -462,10 +521,54 @@ export function initTrack({ world, send, toast, app, enterHud, esc, hudScale }) 
     else if (k === 'a') send({ cmd: 'track', op: 'attack' });
   });
 
+  // ------------------------------------------------- the race panel ---
+  let lastBell = false;
+  function raceHud(tr) {
+    const el = $('#tk-race'), race = tr.race;
+    if (!el) return;
+    el.classList.toggle('hidden', !race);
+    if (!race) return;
+    const b = raceBanner(race);
+    if (b && b.bell && !lastBell) { beep(true); showCue(t('track.cue.bell'), true, 1800); }
+    lastBell = !!(b && b.bell);
+    const showPts = race.kind === 'points' || race.kind === 'tempo';
+    const showLaps = race.kind !== 'keirin' && race.kind !== 'elimination';
+    const rows = standingsRows(race.standings, 8).map(r => `<tr class="${r.me ? 'me' : ''}${r.gap ? ' gap' : ''}${r.status === 'out' ? ' out' : ''}">
+      <td>${r.place}</td><td>${esc(r.me ? t('track.race.you') : r.name)}</td>
+      ${showPts ? `<td><b>${r.points}</b></td>` : ''}${showLaps ? `<td>${lapsText(r.laps)}</td>` : ''}
+      <td>${r.status === 'out' ? t('track.race.status.out') : r.status === 'rel' ? t('track.race.status.rel') : r.status === 'fin' ? '🏁' : ''}</td></tr>`).join('');
+    const bunch = race.on_bunch ? `<div class="full tk-gain"><span>${t('track.race.on_bunch', { m: fmt.num(Math.max(0, race.on_bunch.gained_m), 0), left: fmt.num(Math.max(0, race.on_bunch.to_catch_m), 0) })}</span>
+      <div class="bar"><i style="width:${Math.max(0, Math.min(100, race.on_bunch.gained_m / 250 * 100)).toFixed(1)}%"></i></div></div>` : '';
+    const last = race.last_sprint && race.last_sprint[0];
+    el.innerHTML = `<div class="tk-banner${b && b.bell ? ' bell' : ''}${b && b.sprint ? ' sprint' : ''}">${b ? t(b.key, b.params) : ''}</div>
+      ${bunch}
+      <table class="tk-standings"><tr><th>#</th><th></th>${showPts ? `<th>${t('track.race.pts')}</th>` : ''}${showLaps ? `<th>${t('track.race.laps_col')}</th>` : ''}<th></th></tr>${rows}</table>
+      ${race.eliminated && race.eliminated.length ? `<div class="hint">${t('track.race.out_list', { names: race.eliminated.slice(-6).map(esc).join(', ') })}</div>` : ''}
+      ${last && race.kind === 'points' ? `<div class="hint">${t('track.race.last_sprint', { n: last.line, names: last.names.map(esc).join(', ') })}</div>` : ''}`;
+  }
+
+  function raceSummary(r) {
+    const showPts = r.kind === 'points' || r.kind === 'tempo';
+    const status = (x) => x.status === 'out' ? t('track.race.out_at', { n: x.out_at }) : x.status === 'rel' ? t('track.race.status.rel')
+      : x.status === 'dnf' ? t('track.race.status.dnf') : '';
+    let out = `<div class="tk-big">${r.status === 'dnf' ? t('track.race.status.dnf') : t('track.race.place_of', { n: r.place, of: r.of })}${r.place === 1 && r.status !== 'dnf' ? ' <span class="pr">🏆</span>' : ''}</div>
+      <table class="iv"><tr><th>#</th><th>${t('track.race.rider')}</th>${showPts ? `<th>${t('track.race.pts')}</th>` : ''}<th>${t('track.race.laps_col')}</th><th></th></tr>
+      ${r.results.map(x => `<tr class="${x.me ? 'me' : ''}"><td>${x.place}</td><td>${esc(x.me ? t('track.race.you') : x.name)}</td>${showPts ? `<td>${x.points}</td>` : ''}
+        <td>${lapsText(x.laps)}</td><td>${status(x)}</td></tr>`).join('')}</table>`;
+    if (r.sprints && r.sprints.length && r.kind === 'points') {
+      out += `<h3>${t('track.race.sprints')}</h3><table class="iv">${r.sprints.map(x => `<tr><td>${t('track.hud.lap')} ${x.line}</td><td>${x.names.map(esc).join(', ')}</td></tr>`).join('')}</table>`;
+    }
+    return out;
+  }
+
   // ------------------------------------------------------ the summary ---
   function summaryBlock(s) {
     const tr = s && s.activity_type === 'track' ? s.track : null;
     if (!tr) return '';
+    if (tr.race) {
+      return `<div class="tk-result"><h3>${t(`track.event.${tr.event}`)} <small class="hint">${t('track.race.field', { n: tr.race.of, count: tr.race.of })} · ${esc(tr.gear ? `${tr.gear.chainring}×${tr.gear.sprocket}` : '')}</small></h3>
+        ${raceSummary(tr.race)}</div>`;
+    }
     const r = tr.result;
     const g = tr.gear ? `${tr.gear.chainring}×${tr.gear.sprocket} (${t('track.gear.dev', { dev: fmt.num(tr.gear.development_m, 2) })})` : '';
     let out = `<div class="tk-result"><h3>${t(`track.event.${tr.event}`)}${tr.options && tr.options.minutes && tr.event === 'hour' ? ` · ${t('track.opt.minutes_n', { n: tr.options.minutes })}` : ''} <small class="hint">${esc(g)}</small></h3>`;

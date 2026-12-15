@@ -59,3 +59,22 @@ body.on-track #attrib { display: none; }
 .tk-result .tk-big { font-size: 2.2rem; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .tk-result .pr { font-size: 1rem; color: #ffd60a; }
 .tk-result td.good { color: #7be495; } .tk-result td.bad { color: #ff9b8f; }
+
+/* bunch races: the standings panel */
+#tab-track .tk-races { align-items: center; margin-top: 6px; }
+#tab-track .tk-races > .hint { margin-right: 6px; }
+#track-panel #tk-race { border-top: 1px solid rgba(255,255,255,.12); padding-top: 6px; margin-top: 6px; }
+#track-panel #tk-race.hidden { display: none; }
+#track-panel #tk-race .tk-banner { font-weight: 700; font-size: calc(1rem * var(--hud-scale)); margin-bottom: 4px; }
+#track-panel #tk-race .tk-banner.sprint { color: #ffd60a; }
+#track-panel #tk-race .tk-banner.bell { color: #ffd60a; animation: tk-bell 0.8s ease-in-out infinite alternate; }
+@keyframes tk-bell { from { opacity: 1; } to { opacity: .55; } }
+#track-panel .tk-standings { width: 100%; border-collapse: collapse; font-size: calc(.85rem * var(--hud-scale)); }
+#track-panel .tk-standings th { color: var(--dim); font-weight: 400; text-align: left; font-size: calc(.75rem * var(--hud-scale)); }
+#track-panel .tk-standings td { padding: 1px 4px 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 9em; }
+#track-panel .tk-standings b { font-size: inherit; }
+#track-panel .tk-standings tr.me td { color: #ffb36b; font-weight: 700; }
+#track-panel .tk-standings tr.gap td { border-top: 1px dashed rgba(255,255,255,.25); }
+#track-panel .tk-standings tr.out td { opacity: .5; }
+#track-panel #tk-race .hint { font-size: calc(.78rem * var(--hud-scale)); margin-top: 3px; }
+.tk-result tr.me td { color: #ff6a13; font-weight: 700; }

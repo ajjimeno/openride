@@ -4,6 +4,7 @@
   PUT /api/track/settings    the track bike (CdA, Crr, inertia, weight)
   ws {"cmd": "start_track", "event": "kilo", "options": {...}, "gear": [62, 14], "derny": {...},
        "workout_id": "...", "erg": true}   (a workout: free rides; the derny's is in "derny")
+       bunch races: "event": "points", "options": {"bots": 12, "strength": 95, "laps": 40, ...}
   ws {"cmd": "track", "op": "lane", "delta": 0.5} | {"cmd": "track", "op": "attack"}
 """
 from __future__ import annotations
@@ -16,7 +17,7 @@ from aiohttp import web
 from .. import config
 from . import derny as dernies
 from . import events as track_events
-from . import gearing, power_pace, records
+from . import gearing, power_pace, races, records
 from .gearing import DEFAULT_GEARS, Gear
 from .session import DEFAULTS, RANGES, TrackSession, clean_settings
 from .velodrome import standard
@@ -64,6 +65,7 @@ class TrackApi:
     async def info(self, request):
         s = self.core.settings
         pbs = await asyncio.to_thread(records.personal_bests, config.activities_dir())
+        stats = await asyncio.to_thread(records.race_stats, config.activities_dir())
         return web.json_response({
             "geometry": standard().sample(), "events": list(track_events.EVENT_IDS),
             "windups": list(track_events.WINDUPS), "hour_minutes": list(track_events.HOUR_MINUTES),
@@ -71,7 +73,10 @@ class TrackApi:
             "session_minutes": list(track_events.SESSION_MINUTES), "ftp_w": s.ftp_w,
             "zone2_pct": round(power_pace.zone2_fraction(s) * 100, 1),
             "bike_defaults": DEFAULTS, "bike_ranges": RANGES, "derny_defaults": dernies.DernyPlan().__dict__,
-            "settings": stored(s), "pbs": pbs})
+            "settings": stored(s), "pbs": pbs, "race_stats": stats,
+            "races": {"ids": list(races.RACE_IDS), "bots": list(races.BOT_COUNTS), "strength": list(races.STRENGTHS),
+                      "laps": races.LAP_CHOICES, "defaults": {k: races.RaceSpec.clean(k, {"seed": 0}).options()
+                                                               for k in races.RACE_IDS}}})
 
     async def put_settings(self, request):
         try:
@@ -119,6 +124,7 @@ def make_session(core, c: dict) -> TrackSession:
     session = TrackSession(s, core.devices, acts, spec, gear, stored(s)["bike"], derny_plan=plan, pb=pb,
                            workout=workout, erg=c.get("erg", True) is not False)
     kept = dict(spec.options)
+    kept.pop("seed", None)               # a new draw next time
     if plan is not None:
         kept = plan.__dict__.copy()
     kept["vs_pb"] = bool(c.get("vs_pb", True))

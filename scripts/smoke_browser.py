@@ -32,7 +32,9 @@ sample GPX and workout through the HTTP API, then in Chrome:
     3D, sends a preset message, follows a bot, abandons, then watches the race as a
     spectator and leaves
   * track mode: the velodrome behind the Track tab, the rider on the track bike (sprint drops
-    and a rear disc for a flying 200), then the derny pacing a workout with the rider behind it
+    and a rear disc for a flying 200), then the derny pacing a workout with the rider behind it,
+    then a 2-lap scratch race against 4 bots: the bots in 3D with their name labels, the race
+    panel's standings and the result in the summary
   * route builder: draws a route with three points (straight lines: no routing service is
     contacted), undo / redo, saves it, rides it; then browses the famous-climb library
   * languages: switches to Español in the Rider tab (no reload), opens every tab, the workout
@@ -730,7 +732,8 @@ async def pacer_step(b: Browser, shots: Path | None) -> None:
 async def track_step(b: Browser, shots: Path | None) -> None:
     """Track mode: the velodrome behind the Track tab, a few seconds of a flying 200 (the
     rider on the banking, the lap panel, the result in the summary), then the derny following
-    a zone 2 workout (the derny in 3D, its panel, the workout panel without ERG)."""
+    a zone 2 workout (the derny in 3D, its panel, the workout panel without ERG), then a 2-lap
+    scratch race against 4 bots (the bots and their labels, the race panel, the result)."""
     grab = """const v = window.openride.track.view, w = window.openride.world; v.frame(0.016);
       return w.renderer.domElement.toDataURL('image/png').split(',')[1];"""
     await b.js("document.querySelector('[data-tab=track]').click();")
@@ -784,6 +787,37 @@ async def track_step(b: Browser, shots: Path | None) -> None:
     print(f"  derny: {d['mode']}, pace {d['target_kmh']} km/h for {d['power']['target_w']} W, gap {d['gap_m']} m")
     await b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
     await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .tk-result')", 60, "derny summary")
+    await b.js("document.querySelector('#sum-close').click();")
+    await b.until("!document.querySelector('#menu').classList.contains('hidden') && window.openride.world.override", 15, "back to the Track tab")
+    # a 2-lap scratch race against 4 bots (2 laps: shorter than the form offers)
+    await b.js("document.querySelector('#track-body [data-ev=scratch]').click();")
+    await b.until("document.querySelector('#tk-r-bots') && document.querySelector('#tk-r-laps')", 10, "the race options")
+    await b.js("""const q = (id, v) => { const e = document.querySelector(id);
+        if (![...e.options].some(o => o.value === String(v))) e.add(new Option(String(v), String(v)));
+        e.value = String(v); e.onchange(); };
+      q('#tk-r-bots', 4); q('#tk-r-laps', 2); q('#tk-r-strength', 60);
+      document.querySelector('#tk-go').click();""")
+    await b.until("window.openride.app.last && window.openride.app.last.track && window.openride.app.last.track.race", 30, "the race to open")
+    await b.js("if (window.openride.app.last.state === 'ready') document.querySelector('#btn-go').click();")
+    await b.until("window.openride.app.last.state === 'riding' && window.openride.app.last.track.race.clock > 2"
+                  " && window.openride.track.view.bots.size === 4"
+                  " && !document.querySelector('#tk-race').classList.contains('hidden')"
+                  " && document.querySelectorAll('#tk-race table.tk-standings tr').length === 6", 60, "racing the bunch")
+    race = await b.js("return window.openride.app.last.track.race;")
+    assert race["kind"] == "scratch" and race["laps"] == 2 and len(race["riders"]) == 4 and len(race["standings"]) == 5, race
+    tags = await b.js("return [...window.openride.track.view.bots.values()].filter(x => x.tag && x.tag.parent).length;")
+    assert tags == 4, tags
+    labels = [r["name"] for r in race["riders"]]
+    if shots:
+        await b.js("const w = window.openride.world; w.cameraMode = 0; window.openride.track.view.camPos = null;")
+        await asyncio.sleep(3)
+        await b.shot(shots / "track-race.png")
+    print(f"  track race: scratch, {len(race['standings'])} riders, lap {race['lap']}/{race['laps']}, bots {', '.join(labels)}")
+    await b.until("window.openride.app.last.state === 'finished' || !document.querySelector('#summary').classList.contains('hidden')", 240, "the finish")
+    await b.js("if (document.querySelector('#summary').classList.contains('hidden')) { window.confirm = () => true; document.querySelector('#btn-end').click(); }")
+    await b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#summary .tk-result table.iv')", 60, "the race's result")
+    rows = await b.js("return document.querySelector('#summary .tk-result table.iv').querySelectorAll('tr').length;")
+    assert rows == 6, rows
     await b.js("document.querySelector('#sum-close').click(); document.querySelector('[data-tab=routes]').click();")
     await b.until("!document.querySelector('#menu').classList.contains('hidden') && !window.openride.world.override", 15, "back to the routes")
 

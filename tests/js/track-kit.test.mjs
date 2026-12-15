@@ -39,7 +39,12 @@ for (const ev of ['derny', 'free']) {
   assert.equal(e.visor, false, ev);
 }
 assert.equal(eq('nonsense').event, 'free');
-assert.deepEqual(Object.keys(EVENT_KIT).sort(), ['500', 'derny', 'f200', 'free', 'hour', 'ip3000', 'ip4000', 'kilo']);
+assert.deepEqual(Object.keys(EVENT_KIT).sort(), ['500', 'derny', 'elimination', 'f200', 'free', 'hour', 'ip3000', 'ip4000', 'keirin', 'kilo',
+  'points', 'scratch', 'tempo']);
+for (const ev of ['scratch', 'elimination', 'tempo', 'points', 'keirin']) {
+  const e = eq(ev);
+  assert.equal(e.group, 'bunch', ev); assert.equal(e.bars, 'drops', ev); assert.equal(e.helmet, 'road', ev);
+}
 
 // --- the rider's overrides per event type, and the kit
 const mine = normalizeLook({ ...road, track: { suit: 'long', visor: true, overshoes: 'matched', helmet_color: '#ABCDEF',

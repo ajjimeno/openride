@@ -105,6 +105,17 @@ export function cueOf(c) {
     // a workout on the derny: a step coming (params: its name and watts)
     case 'derny_up': return { key: c.label ? 'track.cue.derny_up_step' : 'track.cue.derny_up', big: true, params: { label: c.label, watts: c.target_w } };
     case 'derny_down': return { key: c.label ? 'track.cue.derny_down_step' : 'track.cue.derny_down', params: { label: c.label, watts: c.target_w } };
+    // bunch races (openride/track/races.py, bunch.py): yours, and everyone's eliminations and laps
+    case 'points': return { key: 'track.cue.points', big: c.place === 1, params: { n: c.points, count: c.points } };
+    case 'finished': return { key: 'track.cue.finished', big: true, params: { n: c.place } };
+    case 'out': return c.me ? { key: 'track.cue.you_out', big: true } : { key: 'track.cue.out', params: { name: c.name } };
+    case 'final': return { key: 'track.cue.final', big: true };
+    case 'lap_gained': return c.me ? { key: 'track.cue.lap_gained', big: true, params: { n: c.points } } : { key: 'track.cue.they_gained', params: { name: c.name } };
+    case 'lap_lost': return c.me ? { key: 'track.cue.lap_lost', big: true, params: { n: -c.points } } : { key: 'track.cue.they_lost', params: { name: c.name } };
+    case 'relegated': return { key: 'track.cue.relegated', big: true };
+    case 'chase': return { key: 'track.cue.chase' };
+    case 'let_go': return { key: 'track.cue.let_go' };
+    case 'derny_off': return { key: 'track.cue.derny_off', big: true };
     default: return null;
   }
 }
@@ -137,3 +148,38 @@ export function mapPoints(track, w, h, pad = 8, y = 0.2) {
   return { pts: pts.map(([x, yy]) => xy(x, yy)), xy, sc };
 }
 
+
+// ------------------------------------------------------------ bunch races ---
+export const RACES = ['scratch', 'elimination', 'tempo', 'points', 'keirin'];
+
+/** What the race panel's banner says about the next line (a locale key and its values), from
+ *  the snapshot's track.race: the bell, a sprint coming, an elimination, the derny. */
+export function raceBanner(race) {
+  if (!race) return null;
+  if (race.over || race.me?.finish) return { key: 'track.race.banner.done' };
+  if (race.me?.out) return { key: 'track.race.banner.out' };
+  if (race.derny && race.derny.mode === 'lead') return { key: 'track.race.banner.derny', params: { m: Math.round(race.derny.pull_in_m) } };
+  const next = race.next_line;
+  if (race.bell) return { key: race.kind === 'points' ? 'track.race.banner.bell_double' : 'track.race.banner.bell', bell: true };
+  if (race.kind === 'points' && race.sprint_in != null) {
+    if (race.sprint_in <= 1) return { key: race.final_sprint ? 'track.race.banner.final_sprint' : 'track.race.banner.sprint_lap', sprint: true };
+    return { key: 'track.race.banner.sprint_in', params: { n: race.sprint_in, count: race.sprint_in } };
+  }
+  if (race.kind === 'tempo' && next === 'sprint') return { key: 'track.race.banner.tempo_point', sprint: true };
+  if (race.kind === 'elimination' && next === 'elim') return { key: 'track.race.banner.elim', sprint: true };
+  if (race.kind === 'elimination' && next === 'finish') return { key: 'track.race.banner.final' };
+  return { key: 'track.race.banner.laps', params: { n: race.laps_to_go, count: race.laps_to_go } };
+}
+
+/** The standings to show: the first `max` and you (if you are further down), each with a
+ *  separator flag when there is a gap in places. */
+export function standingsRows(rows, max = 8) {
+  const all = rows || [];
+  const top = all.slice(0, max);
+  const me = all.find(r => r.me);
+  if (me && !top.includes(me)) top.push({ ...me, gap: true });
+  return top;
+}
+
+/** Laps gained or lost as shown: +1, -2 ("" for none). */
+export const lapsText = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '');

@@ -2198,7 +2198,12 @@
       "ip4000": "Pursuit 4 km",
       "hour": "Hour",
       "derny": "Derny (tras moto)",
-      "free": "Free ride / workout"
+      "free": "Free ride / workout",
+      "scratch": "Scratch race",
+      "elimination": "Elimination",
+      "tempo": "Tempo race",
+      "points": "Points race",
+      "keirin": "Keirin"
     },
     "desc": {
       "f200": "Wind up for a few laps, dive off the banking and go flat out: the clock runs over the last 200 m, from the 200 m line to the finish.",
@@ -2208,7 +2213,12 @@
       "ip4000": "Standing start on the pursuit line, 16 laps. Pace it: the first lap is the slowest, then hold your lap time.",
       "hour": "Standing start, then as far as you can until the clock runs out.",
       "derny": "Ride behind a derny that holds a set speed: on its wheel you save up to 60% of your air drag. It winds up every few laps and pulls up for a sprint lap now and then.",
-      "free": "Ride laps with no clock, for as long as you like, with a workout from your library if you want one (ERG or by feel, as on the road). Zone 2 on the boards."
+      "free": "Ride laps with no clock, for as long as you like, with a workout from your library if you want one (ERG or by feel, as on the road). Zone 2 on the boards.",
+      "scratch": "A bunch race over a number of laps: first over the line wins. Gain a lap on the bunch and you beat everyone who didn't.",
+      "elimination": "The Devil: every few laps the last rider over the finish line is out, until the last two sprint for the win.",
+      "tempo": "After the first few laps, every lap is a sprint: 1 point to the first rider over the line. Gaining a lap is worth 4 points.",
+      "points": "A sprint every 10 laps for 5, 3, 2 and 1 points, double in the final sprint. Gain a lap on the bunch for 20 points; lose one and you lose 20.",
+      "keirin": "A derny leads the field for 3 laps, from 30 up to 50 km/h, and pulls off with 2.5 laps to go: then it's a sprint. Your place behind the derny is drawn, and nobody may pass the derny before it pulls off."
     },
     "gear": {
       "label": "Gear",
@@ -2332,7 +2342,24 @@
       "derny_up": "Derny up",
       "derny_up_step": "Derny up: {label}",
       "derny_down": "Derny easing",
-      "derny_down_step": "Derny easing: {label}"
+      "derny_down_step": "Derny easing: {label}",
+      "points": {
+        "one": "+{n} point",
+        "other": "+{n} points"
+      },
+      "finished": "Finished: {n}.",
+      "you_out": "You're out!",
+      "out": "{name} is out",
+      "final": "The last two: final sprint!",
+      "lap_gained": "Lap gained! +{n}",
+      "they_gained": "{name} gained a lap",
+      "lap_lost": "Lap lost: −{n}",
+      "they_lost": "{name} lost a lap",
+      "relegated": "Relegated: you passed the derny",
+      "chase": "The bunch is chasing you",
+      "let_go": "The bunch lets you go",
+      "derny_off": "Derny off: race!",
+      "bell": "Bell!"
     },
     "result": {
       "avg_speed": "Average speed",
@@ -2359,6 +2386,71 @@
       "erg": "ERG (the trainer holds the workout's power)",
       "hint": "In ERG the trainer holds the power whatever your legs do, so the fixed gear can't tie your cadence to your speed: the cadence shown is your real one and the speed comes from your power. With ERG off you ride the workout by feel on the fixed gear."
     },
-    "kit_hint": "Your track bike and kit (skinsuit, helmet, wheels) come with the event: change them in the Rider tab → Your look → Track."
+    "kit_hint": "Your track bike and kit (skinsuit, helmet, wheels) come with the event: change them in the Rider tab → Your look → Track.",
+    "race": {
+      "title": "Bunch races",
+      "bots": "Riders",
+      "strength": "Their strength",
+      "strength_n": "{pct}% of your FTP ({w} W)",
+      "laps": "Laps",
+      "every": "One out every",
+      "elim_laps": "{n} laps ({d}) with this field",
+      "sprint_every": "A sprint every",
+      "hint": {
+        "scratch": "The bunch rides on wheels and pulls through; some attack to gain a lap and the bunch chases them, or lets them go. ← → move you up and down the track: sit on a wheel to save up to 30% of your air drag.",
+        "elimination": "Stay out of the last places when the line comes up. The bots fight not to be last.",
+        "tempo": "Be first over the line on any lap for a point; or get away and gain a lap on the bunch.",
+        "points": "Catch the back of the bunch from behind and you've gained a lap (+20). Get caught by it and you've lost one (−20). Ties go to the final sprint.",
+        "keirin": "Hold your place behind the derny; when it pulls off up the track, the race is on. Passing the derny before then gets you relegated."
+      },
+      "stats": "Your races",
+      "stats_none": "No races yet: ride one against the bots.",
+      "raced": "Races",
+      "wins": "Wins",
+      "podiums": "Podiums",
+      "best": "Best",
+      "place_n": "{n}.",
+      "place_of": "{n} of {of}",
+      "place": "Place",
+      "on_the_line": "On the start line: place {slot}",
+      "you": "You",
+      "rider": "Rider",
+      "pts": "Pts",
+      "laps_col": "Laps",
+      "status": {
+        "out": "out",
+        "rel": "relegated",
+        "dnf": "Did not finish"
+      },
+      "out_at": "out on lap {n}",
+      "on_bunch": "{m} m clear of the bunch · {left} m to its last wheel",
+      "out_list": "Out: {names}",
+      "last_sprint": "Sprint, lap {n}: {names}",
+      "sprints": "The sprints",
+      "field": {
+        "one": "{n} rider",
+        "other": "{n} riders"
+      },
+      "banner": {
+        "done": "Race over",
+        "out": "You're out",
+        "derny": "Behind the derny: it pulls off in {m} m",
+        "bell": "Bell: last lap!",
+        "bell_double": "Bell: final sprint, double points!",
+        "final_sprint": "Final sprint next: double points",
+        "sprint_lap": "Sprint this lap!",
+        "sprint_in": {
+          "one": "Sprint next lap",
+          "other": "Sprint in {n} laps"
+        },
+        "tempo_point": "A point on this lap",
+        "elim": "Elimination this lap: don't be last!",
+        "final": "The final: first over the line wins",
+        "laps": {
+          "one": "{n} lap to go",
+          "other": "{n} laps to go"
+        }
+      }
+    }
   }
 }
