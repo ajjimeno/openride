@@ -1308,8 +1308,8 @@ function buildLow(L, D) {
 
 // --------------------------------------------------------- glTF rider body --
 // If ~/.openride/models/rider.glb (or .gltf) exists, the local server lists it at /api/models and
-// serves it under /models/. It must be a rigged humanoid with Mixamo-style bone names (see the
-// README); it is scaled to the look's leg length and posed by the same IK as the built-in body.
+// serves it under /models/. It must be a rigged humanoid with Mixamo-style bone names (see
+// docs/riding.md); it is scaled to the look's leg length and posed by the same IK as the built-in body.
 let MODEL = null;
 export function riderModel() {
   if (MODEL) return MODEL;

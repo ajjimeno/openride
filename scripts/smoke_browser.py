@@ -143,10 +143,15 @@ def upload(base: str, kind: str, path: Path) -> dict:
 
 
 class Browser:
-    def __init__(self, chrome: str, workdir: Path, size: str = "1600,900"):
+    """A headless Chrome driven over the DevTools protocol (also used by readme_shots.py).
+    ``gl``: "swiftshader" renders WebGL in software (the same everywhere, CI included); "gpu"
+    uses this computer's graphics card (much faster, for screenshots)."""
+
+    def __init__(self, chrome: str, workdir: Path, size: str = "1600,900", gl: str = "swiftshader"):
         self.port = free_port()
+        angle = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if gl == "swiftshader" else ["--enable-gpu"]
         self.proc = _spawn([chrome, "--headless=new", f"--remote-debugging-port={self.port}", "--no-sandbox",
-                                      "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
+                                      *angle, "--ignore-gpu-blocklist",
                                       # don't wait for a desktop keyring over D-Bus: with a session bus but no
                                       # keyring answering, Chrome's network service hangs and no page ever loads
                                       "--password-store=basic", "--use-mock-keychain",
