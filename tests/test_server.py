@@ -19,6 +19,7 @@ from simbici.session import RideSession
 
 ROOT = Path(__file__).parent.parent
 SAMPLES = sorted((ROOT / "samples").glob("*.gpx"))
+CLIMB = ROOT / "samples" / "carson-pass.gpx"   # a point-to-point climb (not a loop) for the server tests
 WORKOUTS = sorted((ROOT / "simbici" / "workouts").glob("*.zwo"))
 
 
@@ -293,7 +294,7 @@ def test_race_a_ghost_over_websocket(env, monkeypatch):
     async def go():
         c = await client(sim=True)
         try:
-            body = await (await upload(c, "/api/routes", SAMPLES[0])).json()
+            body = await (await upload(c, "/api/routes", CLIMB)).json()
             assert await (await c.get(f"/api/ghosts?route_id={body['id']}")).json() == []
             ws = await c.ws_connect("/ws")
             _, first, done = await ride(ws, body["id"])
@@ -323,7 +324,7 @@ def test_routes_carry_climbs_and_rides_report_them(env, monkeypatch):
     async def go():
         c = await client(sim=True)
         try:
-            body = await (await upload(c, "/api/routes", SAMPLES[0])).json()
+            body = await (await upload(c, "/api/routes", CLIMB)).json()
             route = await (await c.get(f"/api/routes/{body['id']}")).json()
             assert route["climbs"], "the synthetic terrain climbs steadily"
             cl = route["climbs"][0]
@@ -411,7 +412,7 @@ def test_group_ride_between_two_simbicis(env, monkeypatch, tmp_path):
             server.ensure_pin(hc.settings)
             hc.lan, hc.port = True, host.port
             hc.settings.rider_name = "Host"
-            rid = (await (await upload(host, "/api/routes", SAMPLES[0])).json())["id"]
+            rid = (await (await upload(host, "/api/routes", CLIMB)).json())["id"]
             assert (await joiner.get(f"/api/routes/{rid}")).status == 404
 
             # a wrong code is refused, and the group code opens nothing but the group ride
@@ -539,7 +540,7 @@ def test_group_ride_over_a_relay(env, monkeypatch, tmp_path):
         try:
             ac, bc = a.server.app[server.CORE], b.server.app[server.CORE]
             monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "a"))
-            rid = (await (await upload(a, "/api/routes", SAMPLES[0])).json())["id"]
+            rid = (await (await upload(a, "/api/routes", CLIMB)).json())["id"]
             info = await (await a.post("/api/group/online", json={"relay": relay_addr, "name": "Ann"})).json()
             code = info["joined"]["online_code"]
             assert len(code) == 11 and info["relay"] == relay_addr and ac.settings.relay_url == relay_addr
@@ -601,7 +602,7 @@ def test_route_scenery_endpoint_and_gravel(env, monkeypatch):
     async def go():
         c = await client()
         try:
-            rid = (await (await upload(c, "/api/routes", SAMPLES[0])).json())["id"]
+            rid = (await (await upload(c, "/api/routes", CLIMB)).json())["id"]
             a = await (await c.get(f"/api/routes/{rid}/scenery")).json()
             b = await (await c.get(f"/api/routes/{rid}/scenery")).json()
             assert a["version"] == osm.VERSION and a == b and len(calls) == 1

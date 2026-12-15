@@ -202,7 +202,7 @@ def test_repeat_over_websocket(tmp_path, monkeypatch):
     monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
     monkeypatch.setattr(server, "DemSampler", FakeDem)
     monkeypatch.setattr("simbici.session.TICK_S", 0.02)
-    gpx = sorted((ROOT / "samples").glob("*.gpx"))[0]
+    gpx = ROOT / "samples" / "carson-pass.gpx"   # a climb, not a loop: end_at_top applies
 
     async def go():
         c = await client(sim=True)

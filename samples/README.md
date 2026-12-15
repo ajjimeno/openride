@@ -113,6 +113,14 @@ East Bay:
 | `mt-diablo-south.gpx` | Mt Diablo from Diablo (Diablo Rd), Mt Diablo Scenic Blvd, South Gate Rd, Summit Rd | 18.2 km | 962 m | 180 → 1,142 m |
 | `mt-diablo-north.gpx` | Mt Diablo from Walnut Creek (Oak Grove Rd), North Gate Rd, Summit Rd | 19.8 km | 1,082 m | 59 → 1,143 m |
 
+And a loop over the Berkeley Hills, `berkeley-hills-loop.gpx`: from College Ave in Rockridge
+(Oakland) up Claremont Ave and Tunnel Rd to Skyline Blvd, north along Grizzly Peak Blvd, down
+Centennial Dr into Berkeley and back along College Ave. 23.1 km and 486 m of climbing, from
+62 m to 505 m on Grizzly Peak Blvd; simbici sees one long Cat 2 climb (14.5 km, 443 m, 3.1%),
+with the flatter Grizzly Peak stretch in it, then the Centennial Dr descent. It keeps to the
+old Tunnel Rd above the Caldecott Tunnel, not CA 24 or CA 13, and returns through the UC
+Berkeley campus edge (Stadium Rim Way, Prospect St, Channing Way, Piedmont Ave).
+
 Mt Tamalpais tops out at 752 m on East Ridgecrest Blvd, then drops to the East Peak parking
 lot. Mt Hamilton has two short descents, Mt Umunhum one (Hicks Rd down to the Guadalupe
 Reservoir).
