@@ -165,6 +165,11 @@
       "back_short": "Back to account"
     },
     "actions": {
+      "erase": {
+        "title": "Erase online progress",
+        "text": "Permanently erase online goals, awards, FTP history and historical summaries. Progress access ends on all devices. Your account, detailed rides and local files remain. Reconnecting and enabling sync can import local history again.",
+        "submit": "Erase my progress"
+      },
       "email": {
         "title": "Change email address",
         "text": "Open the link in the new inbox using this browser. Other devices will be logged out.",

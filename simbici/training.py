@@ -31,7 +31,8 @@ from . import config
 # the durations of the power curve, in seconds
 CURVE_DURATIONS = [1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600,
                    900, 1200, 1800, 2400, 3600]
-INDEX_VERSION = 5          # 5: route finish and average power
+INDEX_VERSION = 6          # 6: persistent recording identity
+                           # 5: route finish and average power
                            # 2: route, race, pacer and workout-completion fields (motivation.py)
                            # 3: time in zone; 4: base_workout_id (the library workout a plan
                            # session is), ramp tests done
@@ -130,6 +131,7 @@ def ride_record(aid: str, doc: dict) -> dict:
         "tss": round(ride_tss(s, secs), 1), "np": s.get("np"), "ftp": s.get("ftp"),
         "weight_kg": float(s.get("weight_kg") or 0) or None,
         "curve": best_efforts(powers),
+        "recording_id": s.get("recording_id"),
         "legacy_course": "finish_m" not in s and not s.get("repeat") and not s.get("race"),
         "out_and_back": bool(s.get("out_and_back")),
         "finish_m": s.get("finish_m"), "elapsed_s": s.get("elapsed_s"), "avg_power": s.get("avg_power"),

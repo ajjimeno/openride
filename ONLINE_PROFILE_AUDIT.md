@@ -4,39 +4,41 @@
 
 **Release recommendation** — Keep testing with isolated rider data. Resolve shared-computer isolation, silent data loss and the draft privacy and terms pages before opening long-term sync to the public. Existing activity permission alone does not enable progress sync.
 
+Source paths below follow the subsequent package rename. Findings refer to the audited revision.
+
 ## Findings in priority order
 
 ### 1. High · Imported progress can pass between riders on a shared computer
 
 Reproduced with a temporary home. Restored an account containing one award, two goals and an FTP change, cleared the account credentials, then built the next initial sync payload. It still contained the award, both goals and the FTP change, despite an empty rides directory. The local index also scans all rides in that home. This requires a second account to grant access and enable sync. The test inspected the outgoing data locally and did not send it to a second service.
 
-The connection guard protects pending uploads but restored data is written into shared local files. See openride/progress_sync.py lines 124–174 and openride/server.py lines 550–553. Use separate OPENRIDE_HOME directories per rider until fixed. Keep imported data scoped to service URL and stable account ID, and explicitly select which unassigned local history to import. Test A → sign out → B → A with an offline restart. B should receive no A records and A should recover its history.
+The connection guard protects pending uploads but restored data is written into shared local files. See simbici/progress_sync.py lines 124–174 and simbici/server.py lines 550–553. Use separate SIMBICI_HOME directories per rider until fixed. Keep imported data scoped to service URL and stable account ID, and explicitly select which unassigned local history to import. Test A → sign out → B → A with an offline restart. B should receive no A records and A should recover its history.
 
 ### 2. High · Concurrent goal changes can be silently lost
 
 Reproduced with progress_sync.merge. Two devices began with 2 weekly and 10 monthly rides. One changed weekly to 3, the other monthly to 15. The archive ended at 3 and 10. A stale base causes the entire online goal object to win, even for independent edits. Restore can then replace the local change and report success. This is documented behavior, but unlike profile sync it offers no conflict review.
 
-Merge changed metrics separately using the saved base. Preserve both independent edits. If the same metric changed twice, keep the unsent edit until the rider resolves it. Test offline edits, explicit clearing, retries and edits made during a request. See openride/progress_sync.py lines 106–117, 159–165 and openride/server.py lines 555–602.
+Merge changed metrics separately using the saved base. Preserve both independent edits. If the same metric changed twice, keep the unsent edit until the rider resolves it. Test offline edits, explicit clearing, retries and edits made during a request. See simbici/progress_sync.py lines 106–117, 159–165 and simbici/server.py lines 555–602.
 
 ### 3. High impact, uncommon · Duplicate IDs overwrite historical rides
 
-Reproduced by merging 10 km and 20 km summaries with the same local ID. The second replaced the first, leaving one ride of 20 km. IDs derive from local clock time. This can corrupt totals and records across devices or restored histories. The detailed activity API already distinguishes conflicting uploads. See openride/session.py line 706 and openride/progress_sync.py lines 114–117.
+Reproduced by merging 10 km and 20 km summaries with the same local ID. The second replaced the first, leaving one ride of 20 km. IDs derive from local clock time. This can corrupt totals and records across devices or restored histories. The detailed activity API already distinguishes conflicting uploads. See simbici/session.py line 706 and simbici/progress_sync.py lines 114–117.
 
 Use stable recording IDs preserved through backups. For legacy IDs, compare recording identity before merging, preserve conflicts and deduplicate identical retries. Test that two distinct rides survive in both sync orders.
 
 ### 4. Public launch blocker · Consent and retention controls
 
-The terms and privacy pages display a draft notice (openride/accounts/pages.py lines 495–497). Detailed activities expire after 30 days. Progress summaries, including route names, weight and power, remain until account deletion. Deleting a detailed activity only removes its activities row. This separation is documented and intentional. There is no independent archive erase control. The progress confirmation mentions retention but should explicitly include the FTP history, goals and awards left on the computer after sign-out.
+The terms and privacy pages display a draft notice (simbici/accounts/pages.py lines 495–497). Detailed activities expire after 30 days. Progress summaries, including route names, weight and power, remain until account deletion. Deleting a detailed activity only removes its activities row. This separation is documented and intentional. There is no independent archive erase control. The progress confirmation mentions retention but should explicitly include the FTP history, goals and awards left on the computer after sign-out.
 
 Publish reviewed terms and privacy text. Explain both retention periods at deletion. Add an option to erase historical summaries and prevent offline devices from silently recreating them. Preserve earned badges separately according to the rider's choice.
 
 ### 5. Medium · Upload and progress status can become misleading
 
-Static review of openride/web/app.js lines 925–963, openride/ride_uploads.py and openride/accounts/db.py line 944. The local uploaded flag suppresses manual upload even after the online copy is deleted. Progress retries run in the background, but the panel polls progress only while queued unless a ride is pending. It can continue showing a retry after success. Reconcile the remote state on demand, offer explicit re-upload, and show last successful sync and next retry. Verify remote deletion and network recovery without refreshing the page.
+Static review of simbici/web/app.js lines 925–963, simbici/ride_uploads.py and simbici/accounts/db.py line 944. The local uploaded flag suppresses manual upload even after the online copy is deleted. Progress retries run in the background, but the panel polls progress only while queued unless a ride is pending. It can continue showing a retry after success. Reconcile the remote state on demand, offer explicit re-upload, and show last successful sync and next retry. Verify remote deletion and network recovery without refreshing the page.
 
 ### 6. Medium · Full history exchange has a hard ceiling
 
-Every progress sync builds a full snapshot. The server merges and serializes the archive while holding the shared database lock. An 8 MiB cap applies to both requests and stored results. The archive grows independently of detailed activity expiry. This is a design risk, not a measured performance failure. Test near-limit accounts, simultaneous logins, and changes after reaching the cap. Prefer incremental updates, bounded pages and a visible recovery path. See openride/progress_sync.py lines 208–255 and openride/accounts/db.py lines 874–891.
+Every progress sync builds a full snapshot. The server merges and serializes the archive while holding the shared database lock. An 8 MiB cap applies to both requests and stored results. The archive grows independently of detailed activity expiry. This is a design risk, not a measured performance failure. Test near-limit accounts, simultaneous logins, and changes after reaching the cap. Prefer incremental updates, bounded pages and a visible recovery path. See simbici/progress_sync.py lines 208–255 and simbici/accounts/db.py lines 874–891.
 
 ## Coverage
 

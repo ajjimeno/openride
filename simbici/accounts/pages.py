@@ -209,6 +209,7 @@ def account(csrf: str, user, note: str = "", apps=(), ride_overview="") -> str:
 <p><a href="/account/email">{s("accounts.actions.email.title")}</a></p>
 <p><a href="/account/security">{s("accounts.account.security_link")}</a></p>
 <p><a href="/account/export">{s("accounts.actions.export.title")}</a></p>
+<p><a class="danger" href="/account/erase">{s("accounts.actions.erase.title")}</a></p>
 <a class="danger" href="/account/delete">{s("accounts.actions.delete.title")}</a></section>
 <section><h2>{s("accounts.dash.sessions")}</h2>
 {_post("/logout", csrf, tr("accounts.account.log_out"))}
@@ -657,7 +658,7 @@ def account_action(csrf, user, action, error=""):
     fields = ""
     if action == "email":
         fields = _field("email", tr("accounts.actions.email.field"), "email", "", {}, attrs='maxlength="254"')
-    elif action == "delete":
+    elif action in ("delete", "erase"):
         fields = _field("confirm", tr("accounts.actions.delete.field"), "text", "", {}, attrs='autocomplete="off"')
     proof = _password_field(user, {}) or f'<p>{tr("accounts.actions.confirm_provider")}</p>'
     return layout(title, f"""<h1>{esc(title)}</h1><p>{s(f"accounts.actions.{action}.text")}</p>

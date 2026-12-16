@@ -137,3 +137,92 @@ def test_legacy_route_finish_and_checkpoint(tmp_path, monkeypatch):
     rides = progress_sync.snapshot(None, "20260101-123002")["rides"]
     assert [r["finish_m"] for r in rides] == [1000, 0]
     assert progress_sync.snapshot(None, None)["rides"][-1]["finish_m"] == 2000
+
+
+def test_same_second_and_copied_recordings():
+    today = date.today()
+    r = dict(id="20261215-123456", date=str(today), distance_m=10000,
+             curve=[None] * len(training.CURVE_DURATIONS))
+    for first, second in [(r, dict(r, distance_m=20000)),
+                          (dict(r, recording_id="a"*32), dict(r, recording_id="b"*32))]:
+        one = progress_sync.merge(None, dict(archive(), rides=[first]), today)
+        two = progress_sync.merge(one, dict(archive(), rides=[second]), today)
+        retry = progress_sync.merge(two, dict(archive(), rides=[first, second]), today)
+        assert len(retry["rides"]) == 2
+        assert sum(x["distance_m"] for x in retry["rides"]) == first["distance_m"] + second["distance_m"]
+
+
+def test_erase_only_progress_and_block_stale_devices(tmp_path):
+    async def test(e):
+        await e.register()
+        await e.login()
+        h = bearer((await grant(e, progress=True))["activity_token"])
+        pending = await code(e, progress=True)
+        store = e.acc.store
+        in_flight = store.take_app_code_row(await code(e, progress=True), CB)
+        assert (await e.c.post("/api/activities", headers=h, json=ride(e))).status == 201
+        assert (await e.c.post(API, headers=h, json=archive())).status == 200
+        path = "/account/erase"
+        assert (await e.c.post(path, data={"current": GOOD, "confirm": "DELETE"})).status == 403
+        assert (await e.post(path, current=GOOD)).status == 400
+        assert (await e.post(path, current="wrong", confirm="DELETE")).status == 400
+        assert e.count("rider_progress") == 1
+        assert (await e.post(path, current=GOOD, confirm="DELETE")).status == 303
+        assert e.count("rider_progress") == 0 and e.count("activities") == 1
+        assert (await e.c.post(API, headers=h, json=archive())).status == 403
+        assert (await e.c.get("/api/activities", headers=h)).status == 200
+        exchanged = await e.c.post("/api/connect/token", json={"code": pending, "redirect_uri": CB})
+        assert not (await exchanged.json()).get("progress_allowed")
+        assert store.create_app_token(in_flight["user_id"], "simbici", activity_token="unused",
+                                      progress=True, code_hash=in_flight["code_hash"]) is None
+        assert (await e.c.get("/account", allow_redirects=False)).status == 200
+    run(test, tmp_path)
+
+
+def test_conflict_resolution_and_home_binding(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "shared"))
+
+    async def test(e):
+        e.clock.t = int(time.time())
+        await e.register()
+        await e.login()
+        url = str(e.c.make_url("")).rstrip("/")
+        config.Settings(accounts_url=url).save()
+        acc = await account.exchange(url, await code(e, progress=True), CB)
+        h = bearer(acc["activity_token"])
+        base = dict(week={"rides": 2}, month={"rides": 10}, since=str(date.today()))
+        payload = dict(archive(), goals=base)
+        assert (await e.c.post(API, headers=h, json=payload)).status == 200
+        enable = {"action": "progress", "enabled": True}
+        async with TestClient(TestServer(server.make_app(sim=True))) as c:
+            await c.post(ENDPOINT, json=enable)
+            await wait(c, "synced")
+            remote = dict(base, week={"rides": 3})
+            assert (await e.c.post(API, headers=h, json=dict(payload, base=base, goals=remote))).status == 200
+            m = motivation.Motivation()
+            m.set_goals(dict(base, month={"rides": 15}), date.today())
+            m.save()
+            await c.post(ENDPOINT, json=enable)
+            await wait(c, "synced")
+            merged = motivation.Motivation().data["goals"]
+            assert merged == dict(remote, month={"rides": 15})
+            remote = dict(merged, week={"rides": 4})
+            await e.c.post(API, headers=h, json=dict(payload, base=merged, goals=remote))
+            m = motivation.Motivation()
+            m.set_goals(dict(merged, week={"rides": 5}), date.today())
+            m.save()
+            await c.post(ENDPOINT, json=enable)
+            await wait(c, "goalConflict")
+            diff = (await (await c.get(ENDPOINT)).json())["goal_conflict"]
+            assert diff == {"week": {"rides": {"here": 5, "online": 4}}}
+            choice = dict(action="resolveGoals", choice="online", conflict=diff)
+            assert (await c.post(ENDPOINT, json=choice)).status == 200
+            await wait(c, "synced")
+            assert motivation.Motivation().data["goals"] == remote
+            account.clear()
+            account.save(dict(acc, id="acct-99"))
+            assert (await (await c.get(ENDPOINT)).json())["owner_mismatch"]
+            assert (await c.post(ENDPOINT, json=enable)).status == 400
+            account.save(acc)
+            assert (await c.post(ENDPOINT, json=enable)).status == 200
+    run(test, tmp_path)

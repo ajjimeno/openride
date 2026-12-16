@@ -90,7 +90,11 @@ per hour. Each request is limited to 8 MiB and 43,200 samples.
 1. Enable *Goals & achievements* in the Rider tab. Connect your account and tick both
    activity access and long-term progress access. Sign out and reconnect to add permissions.
 2. In Rider settings, enable *Sync achievements, goals and training history* and confirm.
-   Do this only on computers whose entire local history belongs to you.
+   Only enable this in a data folder whose entire history belongs to you. The first
+   progress sync binds that folder to the service URL and rider ID. Signing out does
+   not release the binding. Use separate SIMBICI_HOME folders on shared computers.
+   This guard applies to progress sync. Anyone with access to that folder can still
+   open local files and manually upload individual rides.
 3. Open *Achievements & training* from your private account dashboard. Use *Sync now*
    after a ride or a goal change, or leave the browser app running. It checks every ten
    minutes, retries connection failures after a minute and syncs on restart.
@@ -100,11 +104,14 @@ summaries, even old rides, with dates, route IDs and names, distance, time, elev
 weight, power bests, training stress, race results, workout completion and pacer results.
 The progress archive excludes coordinates and raw sensor samples. Detailed rides still
 expire after 30 days. Summary records, goals, earned awards and FTP history stay until
-account deletion, even after deleting individual rides. They are included in the account
+you erase progress or delete the account, even after deleting individual rides. They are included in the account
 download. The progress archive and each sync request are limited to 8 MiB.
 
-Computers combine summaries by ride ID and keep the earliest earned date for each award.
-On first connection or conflicting goal edits, the online goals win. FTP changes merge
+New recordings carry a unique ID that stays with the file across copies. Legacy summaries
+use the local ride ID and performance data. Identical legacy recordings cannot be distinguished.
+The earliest award date is kept. On first connection the online goals win. Later edits to
+different targets merge. When both computers change the same target, choose which values
+to keep in Rider settings. FTP changes merge
 by timestamp and never change your current FTP setting. The weekly view uses Mondays
 and the account page uses the current UTC date. Route records compare completed rides
 with a known finish and the same route ID and planned distance.
@@ -112,6 +119,12 @@ with a known finish and the same route ID and planned distance.
 Turn off the sync switch to stop exchanging progress. Turning off goals pauses sync.
 Signing out clears the local sync preference. Imported awards, goals and FTP history
 remain on the computer. Revoking the connected app stops its access.
+
+Choose *Erase online progress* on the account dashboard to remove the entire progress
+archive, including awards, goals, FTP history and summaries. Confirm your identity and
+type DELETE. This disables progress access for connected apps and pending connections.
+Detailed rides, profile settings and local files stay intact. Reconnecting and enabling
+progress sync can restore the local history.
 
 ## Account settings
 

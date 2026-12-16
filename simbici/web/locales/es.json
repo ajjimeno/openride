@@ -1,5 +1,9 @@
 {
   "online": {
+    "ownerMismatch": "El progreso de esta carpeta pertenece a otro ciclista. Usa un SIMBICI_HOME distinto para cada uno.",
+    "goalConflict": "Los objetivos cambiaron en ambos dispositivos. Elige qué valores conservar (este equipo / en línea).",
+    "keepHere": "Conservar locales",
+    "keepOnline": "Conservar en línea",
     "progress": "Sincronizar logros, objetivos e historial de entrenamiento",
     "now": "Sincronizar ahora",
     "synced": "Progreso sincronizado",

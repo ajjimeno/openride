@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
@@ -98,6 +99,7 @@ class RideSession:
         self.markers: list[dict] = []     # lap / marker presses (phone companion), in the summary
         self.started_at: Optional[float] = None
         self.activity_id: Optional[str] = None
+        self.recording_id = uuid.uuid4().hex
         self.save_error: Optional[str] = None    # why the last attempt to save the ride failed
         self.on_finish: Callable[["RideSession"], None] = lambda s: None
         # races (docs/racing.md): the event this ride is in, where its finish line is (a loop
@@ -745,6 +747,7 @@ class RideSession:
         except Exception:
             log.exception("ride summary failed; saving the samples with a minimal summary")
             intervals, summary = [], self._minimal_summary(aid)
+        summary["recording_id"] = self.recording_id
         doc = {"summary": summary, "intervals": intervals, "samples": self.samples,
                "workout": self.workout.data if self.workout else None}
         tmp = base.with_suffix(".json.part")

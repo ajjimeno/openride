@@ -518,7 +518,11 @@ class App:
                 if not isinstance(data, dict):
                     raise ValueError
                 aid = data.get("id", "")
-                if data.get("action") == "progress":
+                if queue.connection() != connection:
+                    raise web.HTTPConflict()
+                if data.get("action") == "resolveGoals":
+                    self.progress_sync.resolve(data.get("choice"), data.get("conflict"))
+                elif data.get("action") == "progress":
                     self.progress_sync.configure(data.get("enabled"))
                 elif data.get("action") == "settings":
                     if type(data.get("auto")) is not bool or type(data.get("gps")) is not bool:
@@ -543,7 +547,9 @@ class App:
             except (ValueError, TypeError, KeyError, OSError):
                 raise web.HTTPBadRequest()
         status = queue.status()
-        status.update(progress_allowed=bool(connection.get("progress_allowed")), motivation=self.motivation.on,
+        status.update(owner_mismatch=not self.progress_sync.owns_home(),
+                      goal_conflict=queue.state.get("goal_conflict"),
+                      progress_allowed=bool(connection.get("progress_allowed")), motivation=self.motivation.on,
                       progress=self.progress_sync.enabled(), progress_status=queue.state.get("progress_status"))
         return web.json_response(status, headers={"Cache-Control": "no-store"})
 
