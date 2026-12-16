@@ -747,8 +747,8 @@ simbici used to be called **openride**. An existing install keeps working:
   fails, simbici keeps using `~/.openride`. Nothing is deleted.
 - **Environment variables:** every `SIMBICI_X` setting can still be given as `OPENRIDE_X`
   (`OPENRIDE_HOME`, `OPENRIDE_KEEP_AWAKE`, ...); when both are set, `SIMBICI_X` wins.
-- **Command:** `openride` still starts the app (with a one-line notice), and so does
-  `python -m openride`. Use `simbici`.
+- **Command:** the old `openride` command is gone: use `simbici` (`run.sh` and
+  `run-windows.bat` already do).
 - **Backups:** `openride-backup-*.zip` files restore as before; new ones are `simbici-backup-*.zip`.
 - **Riding with others:** simbici and older openride versions ride, race and relay together.
 - **Browser settings** (quality, sound, language, ...) are copied to their new names.

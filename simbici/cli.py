@@ -448,21 +448,7 @@ def cmd_restore(a) -> None:
     print("restart simbici if it is running")
 
 
-def invoked_as_legacy(argv0: str) -> bool:
-    """Started through the old command name (the deprecated console script, ``python -m`` of
-    the old package)? ``.venv/bin/<old>``, ``<old>.exe``, ``<old>-script.py`` all count."""
-    stem = Path(argv0 or "").name.lower()
-    return stem == names.LEGACY_NAME or stem.startswith(names.LEGACY_NAME + ".") or stem.startswith(names.LEGACY_NAME + "-")
-
-
-def legacy_notice() -> None:
-    print(f"note: '{names.LEGACY_NAME}' is now called '{names.NAME}'; the '{names.LEGACY_NAME}' command "
-          f"still works for now, but please use '{names.NAME}'", file=sys.stderr)
-
-
 def main(argv=None) -> None:
-    if invoked_as_legacy(sys.argv[0] if sys.argv else ""):
-        legacy_notice()
     # A Windows console or pipe may use a code page (cp1252) that has no letter for a route or
     # workout name in another script: print a stand-in for it rather than fail the command.
     for stream in (sys.stdout, sys.stderr):
