@@ -645,6 +645,7 @@ Every step, the two-step login, the security page and your account data are in
 
 Training works offline. Optional [progress sync](docs/accounts.md#sync-training-progress) shares
 ride summaries, goals, awards and FTP history with your private account.
+Use a separate SIMBICI_HOME per rider. You can erase online progress from your account dashboard.
 How FTP is estimated, how plans adapt and every achievement's rule
 are in [docs/training.md](docs/training.md).
 

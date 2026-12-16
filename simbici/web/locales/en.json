@@ -1,5 +1,9 @@
 {
   "online": {
+    "ownerMismatch": "Another rider owns the progress in this data folder. Use a separate SIMBICI_HOME for each rider.",
+    "goalConflict": "Goals changed on both devices. Choose which conflicting targets to keep (this computer / online).",
+    "keepHere": "Keep local targets",
+    "keepOnline": "Keep online targets",
     "progress": "Sync achievements, goals and training history",
     "now": "Sync now",
     "synced": "Progress synced",

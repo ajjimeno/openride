@@ -871,6 +871,18 @@ class Store:
         with self._lock:
             return self._archive(uid)
 
+    def erase_progress(self, session):
+        # Revoke only progress access, including codes not exchanged yet.
+        with self._lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute("SELECT user_id FROM sessions WHERE token_hash=?", (token_hash(session),)).fetchone()
+            if not row:
+                return False
+            self.db.execute("UPDATE app_tokens SET progress_allowed=0 WHERE user_id=?", (row[0],))
+            self.db.execute("UPDATE app_codes SET progress_allowed=0 WHERE user_id=?", (row[0],))
+            self.db.execute("DELETE FROM rider_progress WHERE user_id=?", (row[0],))
+            return True
+
     def sync_progress(self, uid, app_id, raw):
         from datetime import datetime, timezone
         from .. import progress_sync
@@ -1000,9 +1012,15 @@ class Store:
         return row if row["redirect_uri"] == redirect_uri else None
 
     def create_app_token(self, user_id: int, app: str, label: str = "", sync_token=None,
-                         activity_token=None, gps=False, progress=False) -> str:
+                         activity_token=None, gps=False, progress=False, code_hash=None) -> Optional[str]:
         now, token = int(self.now()), secrets.token_urlsafe(32)
-        with self._lock:
+        with self._lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            # Erasure may have revoked the grant since the code was consumed.
+            if code_hash and progress and not self.db.execute(
+                    "SELECT 1 FROM app_codes WHERE code_hash=? AND user_id=? AND progress_allowed=1",
+                    (code_hash, user_id)).fetchone():
+                return None
             self.db.execute("INSERT INTO app_tokens (user_id, token_hash, app, label, created_at, expires_at, sync_hash, "
                             "activity_hash, gps_allowed, progress_allowed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (user_id, token_hash(token), app[:40], label[:120], now, now + APP_TOKEN_TTL_S,

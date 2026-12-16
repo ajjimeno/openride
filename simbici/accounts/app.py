@@ -1008,7 +1008,7 @@ class Accounts:
         form = await request.post()
         if not self._csrf_ok(request, form):
             return self._expired_form(request)
-        if action == "delete" and form.get("confirm") != "DELETE":
+        if action in ("delete", "erase") and form.get("confirm") != "DELETE":
             return page(tr("accounts.msg.type_delete"))
         if action == "email":
             email = clean_email(str(form.get("email", "")))
@@ -1018,6 +1018,10 @@ class Accounts:
         if wrong:
             return page(wrong)
         session = request[SESSION]
+        if action == "erase":
+            if not await asyncio.to_thread(self.store.erase_progress, session):
+                raise web.HTTPSeeOther("/login")
+            raise web.HTTPSeeOther("/account/achievements")
         if action == "export":
             data = await asyncio.to_thread(self.store.export_account, session)
             if data is None:
@@ -1538,7 +1542,10 @@ class Accounts:
         sync_token = secrets.token_urlsafe(32) if row["sync_allowed"] else None
         activity_token = secrets.token_urlsafe(32) if row["activities_allowed"] else None
         token = await asyncio.to_thread(self.store.create_app_token, user["id"], "simbici", row["label"],
-                                        sync_token, activity_token, row["gps_allowed"], row["progress_allowed"])
+                                        sync_token, activity_token, row["gps_allowed"], row["progress_allowed"],
+                                        row["code_hash"])
+        if token is None:
+            return self._json_error(400, "access changed during sign-in, reconnect")
         data = {"token": token, "id": app_id(user), "name": user["display_name"],
                 "expires_at": int(self.store.now()) + APP_TOKEN_TTL_S}
         if sync_token:
@@ -1587,6 +1594,8 @@ class Accounts:
                 return self._json_error(413, "archive too large")
         try:
             result = await asyncio.to_thread(self.store.sync_progress, user["id"], user["app_id"], raw)
+        except progress_sync.GoalConflict as conflict:
+            return web.json_response({"goals": conflict.args[0]}, status=409)
         except OverflowError:
             return self._json_error(413, "archive too large")
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
@@ -2243,7 +2252,7 @@ class Accounts:
         r.add_post("/logout/everywhere", self.logout)
         r.add_get("/account", self.account)
         for path, handler in (("/account/profile", self.rider_profile),
-                              ("/account/{action:email|export|delete}", self.account_action),
+                              ("/account/{action:email|export|delete|erase}", self.account_action),
                               ("/account/email/confirm", self.confirm_email)):
             r.add_get(path, handler)
             r.add_post(path, handler)

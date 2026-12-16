@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date
+import hashlib
 import json
 import re
 
@@ -47,6 +48,8 @@ def record(r):
     result = dict(id=identifier(r["id"]), date=day(r["date"]), name=label(r.get("name", "")),
                   route_id=label(r.get("route_id") or ""), workout_done=bool(r.get("workout_done")),
                   workout_id=training.ftp_test_id(r), pacers=None)
+    if r.get("recording_id"):
+        result["recording_id"] = identifier(r["recording_id"])
     for key in ("seconds", "distance_m", "climbed_m", "tss", "weight_kg", "elapsed_s",
                 "finish_m", "avg_power", "np", "ftp"):
         result[key] = number(r.get(key) or 0)
@@ -103,18 +106,53 @@ def evaluate(data, today):
     return goals.evaluate(data["rides"], data["goals"], climbs, today)
 
 
+class GoalConflict(Exception):
+    """The same target changed on both devices since their common baseline."""
+
+
+def merge_goals(remote, local, base):
+    if base is None:
+        return remote
+    base = targets(base)
+    merged = {"week": {}, "month": {}}
+    for period, values in merged.items():
+        for key in goals.GOAL_METRICS:
+            before = base[period].get(key)
+            here, there = local[period].get(key), remote[period].get(key)
+            if here != before and there != before and here != there:
+                raise GoalConflict(remote)
+            target = there if here == before else here
+            if target is not None:
+                values[key] = target
+    dates = [g["since"] for g in (remote, local) if g.get("since")]
+    merged["since"] = min(dates, default=None) if any(merged.values()) else None
+    return merged
+
+
+def identity(ride):
+    if ride.get("recording_id"):
+        return "uuid", ride["recording_id"]
+    # Old recordings have only local wall-clock IDs. Include stable ride
+    # measurements to distinguish different efforts started in the same second.
+    return ("legacy", ride["id"], ride.get("route_id"), ride.get("seconds"),
+            ride.get("distance_m"), ride.get("elapsed_s"), tuple(ride.get("curve") or ()))
+
+
+def union(previous, incoming):
+    rides = {identity(r): r for r in previous}
+    for r in incoming:
+        rides[identity(r)] = r
+    return sorted(rides.values(), key=lambda r: (r["date"], r["id"], r.get("recording_id", "")))
+
+
 def merge(old, incoming, today):
     data = clean(incoming)
     if old:
-        # A stale or newly connected computer adopts the account goals.
-        if incoming.get("base") != old["goals"]:
-            data["goals"] = old["goals"]
+        data["goals"] = merge_goals(old["goals"], data["goals"], incoming.get("base"))
         combine(data["earned"], old["earned"])
         data["best"] = max(old["best"], data["best"])
         data["ftp"] = changes(old["ftp"], data["ftp"])
-    by_id = {r["id"]: r for r in (old or {}).get("rides", [])}
-    by_id.update({r["id"]: r for r in data["rides"]})
-    data["rides"] = sorted(by_id.values(), key=lambda r: (r["date"], r["id"]))
+    data["rides"] = union((old or {}).get("rides", []), data["rides"])
     ev = evaluate(data, today)
     combine(data["earned"], ev["earned"])
     data["best"] = max(data["best"], ev["goal_streak"]["best"])
@@ -179,15 +217,37 @@ class ProgressSync:
         self.wake = asyncio.Event()
         self.cache = None
 
+    def owns_home(self, claim=False):
+        """A shared local history belongs to one service and rider, across sign-outs."""
+        acc = self.queue.connection()
+        if not acc:
+            return False
+        owner = hashlib.sha256(json.dumps([acc["url"], acc["id"]]).encode()).hexdigest()
+        path = config.home() / "progress-owner"
+        try:
+            if claim:
+                try:
+                    with path.open("x", encoding="utf-8") as f:
+                        f.write(owner)
+                except FileExistsError:
+                    pass
+            return path.read_text(encoding="utf-8") == owner
+        except FileNotFoundError:
+            return not claim
+        except OSError:
+            return False
+
     def enabled(self):
         acc = self.queue.connection()
         return bool(acc and acc.get("progress_allowed") and self.queue.state.get("progress")
-                    and self.core.motivation.on)
+                    and self.core.motivation.on and self.owns_home(claim=True))
 
     def configure(self, enabled):
         if type(enabled) is not bool:
             raise ValueError
         if enabled and (not (self.queue.connection() or {}).get("progress_allowed") or not self.core.motivation.on):
+            raise ValueError
+        if enabled and not self.owns_home(claim=True):
             raise ValueError
         self.queue.state.update(progress=enabled, progress_status="queued" if enabled else "")
         self.queue.persist()
@@ -195,15 +255,32 @@ class ProgressSync:
             self.cache = None
         self.wake.set()
 
+    def resolve(self, choice, expected):
+        state = self.queue.state
+        conflict = state.get("goal_conflict")
+        if not self.enabled() or not conflict or conflict != expected or choice not in ("here", "online"):
+            raise ValueError
+        base = targets(state["goal_base"])
+        # For disputed metrics only, mark the rejected value as the baseline.
+        # A subsequent change on either side is still checked by the next sync.
+        for period, metrics in conflict.items():
+            for metric, pair in metrics.items():
+                target = pair["online" if choice == "here" else "here"]
+                if target is None:
+                    base[period].pop(metric, None)
+                else:
+                    base[period][metric] = target
+        state["goal_base"] = base
+        state.pop("goal_conflict")
+        self.configure(True)
+
     def index(self):
         if self.cache and self.enabled() and self.cache[0] is self.queue.state:
             return self
         return None
 
     def update(self):
-        rides = {r["id"]: r for r in self.cache[1]} if self.cache else {}
-        rides.update({r["id"]: r for r in training.TrainingIndex().update()})
-        return sorted(rides.values(), key=lambda r: (r["date"], r["id"]))
+        return union(self.cache[1] if self.cache else [], training.TrainingIndex().update())
 
     async def sync(self):
         state = self.queue.state
@@ -223,6 +300,20 @@ class ProgressSync:
         async with aiohttp.ClientSession(timeout=account.TIMEOUT) as http:
             async with http.post(acc["url"] + "/api/progress", data=body, allow_redirects=False,
                                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + acc["activity_token"]}) as res:
+                if res.status == 409:
+                    remote = targets((await res.json())["goals"])
+                    if state is self.queue.state and self.enabled():
+                        conflict = {}
+                        for period in ("week", "month"):
+                            for key in goals.GOAL_METRICS:
+                                before = sent["base"][period].get(key)
+                                here = sent["goals"][period].get(key)
+                                there = remote[period].get(key)
+                                if here != before and there != before and here != there:
+                                    conflict.setdefault(period, {})[key] = dict(here=here, online=there)
+                        state.update(progress_status="goalConflict", goal_conflict=conflict)
+                        self.queue.persist()
+                    return
                 if res.status != 200:
                     state["progress_status"] = {401: "revoked", 403: "revoked", 413: "limit"}.get(res.status, "retry")
                     return
@@ -237,6 +328,7 @@ class ProgressSync:
                 return
             await asyncio.to_thread(restore, data, sent)
             self.cache = state, data["rides"]
+            state.pop("goal_conflict", None)
             state.update(goal_base=data["goals"], progress_status="synced")
             self.queue.persist()
 

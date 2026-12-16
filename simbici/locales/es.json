@@ -165,6 +165,11 @@
       "back_short": "Volver a la cuenta"
     },
     "actions": {
+      "erase": {
+        "title": "Borrar el progreso en línea",
+        "text": "Borra los objetivos, logros, historial de FTP y resúmenes en línea. Se anula el acceso al progreso en todos los dispositivos. La cuenta, las actividades detalladas y los archivos locales se conservan. Al volver a conectar y activar la sincronización se puede importar de nuevo el historial local.",
+        "submit": "Borrar mi progreso"
+      },
       "email": {
         "title": "Cambiar el correo electrónico",
         "text": "Abre el enlace del correo nuevo con este navegador. Se cerrará la sesión en los demás dispositivos.",
