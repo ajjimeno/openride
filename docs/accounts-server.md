@@ -30,8 +30,8 @@ To try it on one computer, run a catch-all inbox such as [Mailpit](https://mailp
 next to it (`mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025`): every email the service
 sends shows up at <http://127.0.0.1:8025> and nothing leaves the machine.
 
-On a server, put it behind an HTTPS proxy (as for the relay, port 8767; see
-[race-server.md](race-server.md#running-a-relay)) and start it with
+On a server, put it behind an HTTPS proxy (port 8767; step by step, with Caddy or nginx and
+systemd, in [race-server.md](race-server.md#setting-up-https)) and start it with
 `simbici accounts --behind-proxy`. It refuses to start that way without its public address.
 
 ```text

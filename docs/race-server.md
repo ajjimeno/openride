@@ -8,6 +8,7 @@ between its parts, the protocol and the decisions made while building it) is in
 
 - [Running a relay](#running-a-relay)
 - [Running a race server](#running-a-race-server)
+- [Setting up HTTPS](#setting-up-https)
 - [Who is who](#who-is-who)
 - [Public events and private rides](#public-events-and-private-rides)
 - [Keeping it friendly](#keeping-it-friendly)
@@ -30,7 +31,7 @@ relay.example.org {
 ```
 
 and start the relay with `.venv/bin/simbici relay --host 127.0.0.1 --behind-proxy` (as a systemd service
-to keep it running). Riders then enter just `relay.example.org`. Limits: 60 riders a room, 16
+to keep it running; [Setting up HTTPS](#setting-up-https) has the whole setup). Riders then enter just `relay.example.org`. Limits: 60 riders a room, 16
 connections from one address, 2,000 rooms.
 
 A relay keeps rooms in memory only and forgets them 15 minutes after the last
@@ -67,6 +68,171 @@ simbici race-server [--port 8768] [--data DIR] [--create-key KEY] [--profile-sto
 simbici race-server ban|unban|hide|unhide TARGET [--reason TEXT] [--data DIR]
                                   moderate: a rider id, an address or network, or an event id
 ```
+
+## Setting up HTTPS
+
+HTTPS is recommended but not required. Without it, everything a rider's simbici sends (rider
+keys, the create key, positions and W/kg) crosses the internet readable by anyone on the
+way. For a club's Sunday race that may be fine; HTTPS costs nothing with
+[Caddy](https://caddyserver.com/) and takes about 15 minutes, so it is worth doing.
+The one exception is the accounts service, which carries passwords: it refuses to run for
+other machines without an `https://` address (see [accounts-server.md](accounts-server.md)).
+
+simbici's servers speak plain HTTP; a proxy in front of them on the same machine does HTTPS
+and gets the certificate. Riders type just the name (`races.example.org`) and simbici uses
+`https://` and `wss://` by itself.
+
+**Plain HTTP instead.** Start the server without `--host 127.0.0.1` (it then listens on every
+address) and open its port in the firewall. Riders enter the address with the port,
+`203.0.113.5:8768` or `races.example.org:8768` (`:8766` for a relay): an IP address or a name
+with a port means plain http, a bare internet name means https.
+
+### What you need
+
+- A server with a public IP address (any small Linux VPS) with Python 3.10 or newer.
+- A domain name, with a DNS **A** record (and **AAAA** for IPv6) for each service pointing at
+  the server, for example `races.example.org`, `relay.example.org` and
+  `accounts.example.org`. A free name from a dynamic DNS service works too.
+- Ports **80** and **443** open in the server's firewall (and the hosting provider's).
+  Caddy uses port 80 to prove to Let's Encrypt that it owns the name. simbici's own ports
+  (8766-8768) stay closed: only the proxy talks to them.
+
+### 1. Install simbici
+
+```bash
+sudo useradd --system --create-home --home-dir /opt/simbici simbici
+sudo -u simbici git clone https://github.com/ajjimeno/simbici.git /opt/simbici/app
+cd /opt/simbici/app
+sudo -u simbici python3 -m venv .venv
+sudo -u simbici .venv/bin/pip install .
+```
+
+The race server keeps its data in `/opt/simbici/.simbici/race-server` (the `simbici` user's
+home); `--data DIR` puts it elsewhere.
+
+### 2. Run each service with systemd
+
+One unit per service, listening on `127.0.0.1` only, with `--behind-proxy` so the per-address
+limits see the rider's address rather than the proxy's. Secrets go in a file only root can read:
+
+```bash
+sudo install -m 600 /dev/null /etc/simbici.env
+python3 -c 'import secrets; print("SIMBICI_RACE_CREATE_KEY=" + secrets.token_urlsafe(24))' | sudo tee -a /etc/simbici.env
+```
+
+```ini
+# /etc/systemd/system/simbici-race.service
+[Unit]
+Description=simbici race server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=simbici
+WorkingDirectory=/opt/simbici/app
+EnvironmentFile=/etc/simbici.env
+ExecStart=/opt/simbici/app/.venv/bin/simbici race-server --host 127.0.0.1 --behind-proxy
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+For a relay, copy it as `simbici-relay.service` with
+`ExecStart=/opt/simbici/app/.venv/bin/simbici relay --host 127.0.0.1 --behind-proxy`; for
+the accounts service, `simbici-accounts.service` with `simbici accounts --behind-proxy` and
+its settings (`SIMBICI_ACCOUNTS_URL=https://accounts.example.org` and the rest from
+[accounts-server.md](accounts-server.md)) in the environment file. Then:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now simbici-race simbici-relay   # and simbici-accounts
+journalctl -u simbici-race -f                            # its log
+```
+
+### 3. Put Caddy in front
+
+Install Caddy from your distribution or [caddyserver.com](https://caddyserver.com/docs/install)
+and list the services you run:
+
+```text
+# /etc/caddy/Caddyfile
+races.example.org {
+    reverse_proxy 127.0.0.1:8768
+}
+relay.example.org {
+    reverse_proxy 127.0.0.1:8766
+}
+accounts.example.org {
+    reverse_proxy 127.0.0.1:8767
+}
+```
+
+```bash
+sudo systemctl reload caddy
+```
+
+Caddy gets a Let's Encrypt certificate for each name on the first request and renews it by
+itself; it passes the live race and group ride connections (WebSockets) through and adds the
+`X-Forwarded-For` and `X-Forwarded-Proto` headers simbici reads. Nothing else to configure.
+
+### Or nginx
+
+If the server already runs nginx, get a certificate with
+[certbot](https://certbot.eff.org/) (`sudo certbot --nginx -d races.example.org`) and proxy
+like this. The `Upgrade` and `Connection` lines matter: without them the pages load but races
+and group rides never connect.
+
+```nginx
+# in the http { } block, once
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    server_name races.example.org;
+    # ssl_certificate lines: certbot adds them
+
+    location / {
+        proxy_pass http://127.0.0.1:8768;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+Use one proxy only: with `--behind-proxy` simbici trusts the last `X-Forwarded-For` entry, so
+a CDN or second proxy in front would make every rider look like the same address (see
+[accounts-server.md](accounts-server.md#running-behind-a-proxy)).
+
+### 4. Check it
+
+```bash
+curl -sS https://races.example.org/api/race/info     # the race server answers in JSON
+curl -sSI https://relay.example.org/                 # HTTP/2 200
+curl -sS https://accounts.example.org/healthz
+```
+
+Then in simbici: Events → *Race server…* → `races.example.org`; the events list loads, and a
+test race shows the field moving. For a relay: Group ride → *Ride over the internet* → `relay.example.org` → *Start online ride*.
+
+If it fails:
+
+- **The certificate never arrives:** the DNS record doesn't point at the server yet
+  (`dig +short races.example.org`), or port 80 is blocked. `journalctl -u caddy` says which.
+- **502 Bad Gateway:** the simbici service isn't running (`systemctl status simbici-race`) or
+  listens on another port.
+- **Pages load, races don't connect:** the proxy isn't passing WebSockets (nginx: the
+  `Upgrade` lines above).
+- **Everyone hits the per-address limits together:** `--behind-proxy` is missing, so every
+  rider has the proxy's address.
 
 ## Who is who
 
