@@ -60,7 +60,7 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
 - [Your data](#your-data):
   [Strava and intervals.icu](#strava-and-intervalsicu) · [Backup & restore](#backup--restore) ·
   [Where things are stored](#where-things-are-stored) · [Renamed from openride](#renamed-from-openride) · [Command line](#command-line)
-- [Map data and terms](#map-data-and-terms) · [License](#license)
+- [Map data and terms](#map-data-and-terms) · [Trademarks](#trademarks) · [License](#license)
 - More in [`docs/`](docs): [troubleshooting](docs/troubleshooting.md),
   [running a race server or relay](docs/race-server.md),
   [running the accounts service](docs/accounts-server.md), [security](docs/security.md),
@@ -809,6 +809,19 @@ The servers, with all their options, are described in [docs/race-server.md](docs
   (© OpenStreetMap contributors, ODbL); the road map is Esri's World Topographic Map (same terms
   as Esri's imagery). See [Services contacted, and when](docs/routes.md#services-contacted-and-when)
   for what is sent when.
+
+## Trademarks
+
+simbici is an independent project. It is not affiliated with, endorsed by or sponsored by
+Zwift, Inc. or any other company named here. Zwift, Zwift Hub, Zwift Cog, Zwift Ride, Zwift
+Play and Zwift Click are trademarks of Zwift, Inc. Wahoo and KICKR are trademarks of Wahoo
+Fitness. Tacx and Garmin are trademarks of Garmin Ltd. or its subsidiaries. Elite, Saris,
+Stages, Wattbike, TrainerRoad, Strava, intervals.icu, Mapillary, Google Street View, Bing,
+Esri, Cesium and ANT+ belong to their respective owners. These names appear only to say
+which hardware, file formats and services simbici works with. simbici uses no Zwift code,
+artwork, worlds or routes. The `.zwo` workout format is read for compatibility, and none of
+Zwift's own workouts are bundled. simbici doesn't get around the locks some devices put on
+other apps.
 
 ## License
 

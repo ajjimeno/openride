@@ -84,7 +84,8 @@ export class StreetView {
       if (score < bestScore) { bestScore = score; best = im; }
     }
     if (!best) { this.say(t('street.no_mapillary')); return; }
-    await this.show(best.thumb_2048_url, `Mapillary · ${new Date(best.captured_at).getFullYear()}`);
+    // Mapillary imagery is CC BY-SA 4.0: credit the source and the licence
+    await this.show(best.thumb_2048_url, `© Mapillary, CC BY-SA 4.0 · ${new Date(best.captured_at).getFullYear()}`);
   }
 
   show(src, credit) {
