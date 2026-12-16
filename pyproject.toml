@@ -22,12 +22,9 @@ dev = ["pytest>=7", "argon2-cffi>=23.1", "cryptography>=42"]
 
 [project.scripts]
 simbici = "simbici.cli:main"
-# deprecated: the command's name before the rename (run-windows.bat and habits use it); main()
-# prints a one-line notice when started under it
-openride = "simbici.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["simbici*", "openride"]      # openride: the deprecated import shim
+include = ["simbici*"]
 
 [tool.setuptools.package-data]
 simbici = ["web/*", "web/**/*", "climbs.json", "workouts/*.zwo", "accounts/static/*", "race/*.txt", "race/static/*", "locales/*.json"]

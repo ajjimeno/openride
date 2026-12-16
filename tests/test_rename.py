@@ -194,47 +194,11 @@ def test_the_package_reads_its_variables_through_names_env():
 
 # ------------------------------------------------------------------- the command line --
 
-def test_legacy_invocation_is_recognised():
-    for argv0 in (f"/x/.venv/bin/{OLD}", f"C:\\x\\Scripts\\{OLD}.exe", f"{OLD}-script.py", OLD):
-        assert cli.invoked_as_legacy(argv0.replace("\\", "/")), argv0
-    for argv0 in (f"/x/bin/{NEW}", "", "-c", "/x/__main__.py", f"{OLD}x"):
-        assert not cli.invoked_as_legacy(argv0), argv0
-
-
-def _env(tmp_path):
-    return dict(os.environ, **{f"{NEW.upper()}_HOME": str(tmp_path / "h"), f"{NEW.upper()}_KEEP_AWAKE": "off",
-                               "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")})
-
-
-def test_python_dash_m_old_name_still_works(tmp_path):
-    r = subprocess.run([sys.executable, "-m", OLD, "--version"], capture_output=True, text=True, encoding="utf-8", env=_env(tmp_path), timeout=60)
-    assert r.returncode == 0 and r.stdout.strip() == __version__, r.stderr
-    assert f"'{OLD}' is now called '{NEW}'" in r.stderr and len(r.stderr.strip().splitlines()) == 1
-    r = subprocess.run([sys.executable, "-m", NEW, "--version"], capture_output=True, text=True, encoding="utf-8", env=_env(tmp_path), timeout=60)
-    assert r.returncode == 0 and r.stdout.strip() == __version__ and r.stderr == ""
-
-
-def test_the_old_console_script_still_works(tmp_path):
-    exe = Path(sys.executable).parent / (OLD + (".exe" if os.name == "nt" else ""))
-    if not exe.exists():
-        pytest.skip("the package is not installed with its console scripts here")
-    r = subprocess.run([str(exe), "--version"], capture_output=True, text=True, encoding="utf-8", env=_env(tmp_path), timeout=60)
-    assert r.returncode == 0 and r.stdout.strip() == __version__
-    assert f"'{OLD}' is now called '{NEW}'" in r.stderr
-
-
-def test_both_console_scripts_are_declared():
+def test_the_old_command_and_package_are_gone():
+    """Only one user ever had the old name, so its command and import shim were removed."""
+    assert not (ROOT / OLD).exists()
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert re.search(rf'^{NEW} = "{NEW}\.cli:main"$', text, re.M)
-    assert re.search(rf'^{OLD} = "{NEW}\.cli:main"$', text, re.M)
-
-
-def test_the_old_import_name_is_the_same_modules():
-    code = (f"import warnings; warnings.simplefilter('ignore')\n"
-            f"import {OLD}.config, {NEW}.config, {OLD}.race.protocol as a, {NEW}.race.protocol as b\n"
-            f"assert {OLD}.config is {NEW}.config and a is b\nprint('same')")
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", env=_env(Path(os.environ[f"{NEW.upper()}_HOME"])), timeout=60)
-    assert r.stdout.strip() == "same", r.stderr
+    assert re.search(rf'^{NEW} = "{NEW}\.cli:main"$', text, re.M) and OLD not in text
 
 
 # ------------------------------------------------------------------------- backups --
@@ -456,10 +420,6 @@ ALLOWED = {
     f"{NEW}/names.py": "the one constant for the old name, and the compatibility helpers",
     f"{NEW}/config.py": "the data folder migration from ~/.<old name> (docstrings)",
     f"{NEW}/web/storage-rename.js": "the browser's localStorage migration (the old key prefix)",
-    f"{OLD}/__init__.py": "the deprecated import shim package",
-    f"{OLD}/__main__.py": "python -m <old name>",
-    "pyproject.toml": "the deprecated console script and the shim package",
-    "run-windows.bat": "the Windows launcher, kept as it was: it runs the deprecated console script",
     "README.md": "'Renamed from openride': what happens to an existing install",
     "docs/accounts-server.md": "upgrading an accounts service from before the rename",
     "docs/race-server.md": "upgrading a relay or race server from before the rename",
