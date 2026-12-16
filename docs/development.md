@@ -108,6 +108,16 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 Real Bluetooth hardware can't be tested in CI. After changing `simbici/ble/`, check with a
 real trainer: `simbici scan`, then a short ride.
 
+### Secret scanning
+
+The **secret scan** workflow (`.github/workflows/secrets.yml`) runs
+[gitleaks](https://github.com/gitleaks/gitleaks) over the whole git history on every pull
+request and push to main, and fails if it finds an API key, token, private key or password.
+Run the same check locally before pushing with `gitleaks git --config .gitleaks.toml .`
+(install gitleaks from its releases page). Test fixtures that look like secrets are
+allowlisted by their exact value in `.gitleaks.toml`. If it finds a real secret, **revoke or
+rotate it at the provider first**: deleting it from git doesn't help once it has been pushed.
+
 ### The name, and the old one
 
 The project was called openride. `simbici/names.py` holds both names and the helpers that keep

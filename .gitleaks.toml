@@ -1,0 +1,14 @@
+# gitleaks configuration for the secret-scanning CI job (.github/workflows/secrets.yml).
+# Uses gitleaks' default rules; the allowlist below holds only known fake values from tests.
+# If a finding is a real secret: revoke or rotate it at the provider first, then remove it.
+# If it is a test value, add that exact value here (never a whole folder).
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake credentials used by the tests"
+regexTarget = "secret"
+regexes = [
+  '''^ik-secret-0123456789$''',
+]
