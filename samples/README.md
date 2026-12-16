@@ -17,12 +17,22 @@ Mountain, see those sections).
 | `mt-baw-baw.gpx` | The Gantry (above Tanjil Bren) → Mt Baw Baw village (Mt Baw Baw Tourist Rd) | 6.6 km | 718 m | 741 → 1,460 m |
 | `mt-buller.gpx` | Mirimbah (store, by the Delatite River bridge) → Mt Buller village square (Mt Buller Rd) | 15.9 km | 917 m | 663 → 1,581 m |
 | `lake-mountain.gpx` | Marysville → Lake Mountain Alpine Resort (Marysville–Woods Point Rd, Lake Mountain Rd) | 20.7 km | 951 m | 431 → 1,349 m |
+| `mt-hotham-omeo.gpx` | Omeo → Dinner Plain → Mt Hotham (Great Alpine Rd), the long, gentle east side | 56.7 km | 1,590 m | 641 → 1,834 m |
+| `falls-creek-back-of-falls.gpx` | "Back of Falls": Anglers Rest (Blue Duck Inn) → Omeo Hwy → Bogong High Plains Rd over the high plains → Falls Creek | 48.3 km | 1,201 m | 673 → 1,716 m, finishing at 1,587 m |
 
 Mt Baw Baw starts at the Gantry, where the 7 Peaks segment starts and the road turns steep:
 from Tanjil Bren itself the road first drops about 200 m to the Tanjil River. Published
 heights: Baw Baw village about 1,460 m, Mt Buller village about 1,600 m (1,590 m at the
 clock tower on PJAMM; this file stops 20 m short), Lake Mountain resort base 1,330 m
 (summit 1,433 m; the road ends at the resort, 19 m above the published base).
+
+The two east sides are long rides rather than short climbs. From Omeo the Great Alpine Rd
+climbs about 450 m in the first 10 km (the steepest part, about 11%), dips back below 1,000 m
+past Cobungra, then rises steadily through Dinner Plain to the Hotham summit. Back of Falls
+follows the Mitta Mitta valley on the Omeo Hwy for 11 km, turns onto the Bogong High Plains
+Rd and climbs about 1,000 m in 25 km (the steepest part, about 12%, is in the first 10 km of
+it), tops out at 1,716 m on the high plains and drops into Falls Creek village. The Bogong
+High Plains Rd beyond Falls Creek is closed in winter (roughly June to October).
 
 ## Around Melbourne
 
@@ -66,6 +76,13 @@ not use:
   de Borriol a la Pobla), Borriol's streets and the CV-1530
 - the CR-10 and the CR-151 cycle path (Castellón – Borriol) beside the CV-151, which is closed
   to bikes, back to the Ronda Oest
+
+`castellon-onda-loop.gpx` is a longer, gentler loop through the Plana and the edge of the
+Mijares valley: out from the same Ronda Oest start to l'Alcora, across to Ribesalbes, down to
+Onda, east to Vila-real and back into Castelló. 60.2 km and 440 m of climbing, from 68 m to
+316 m between l'Alcora and Ribesalbes, never steeper than about 5%: a zone 2 ride. Routed with
+the OSRM bike profile: the Carretera Castelló – l'Alcora, the Carretera Ribesalbes – l'Alcora,
+the CV-191 down to Onda and the Carretera d'Onda to Vila-real, through the towns' streets.
 
 ## Col de la Faucille (Pays de Gex, Ain, France)
 
@@ -127,6 +144,17 @@ East Bay:
 | `mt-diablo-south.gpx` | Mt Diablo from Diablo (Diablo Rd), Mt Diablo Scenic Blvd, South Gate Rd, Summit Rd | 18.2 km | 962 m | 180 → 1,142 m |
 | `mt-diablo-north.gpx` | Mt Diablo from Walnut Creek (Oak Grove Rd), North Gate Rd, Summit Rd | 19.8 km | 1,082 m | 59 → 1,143 m |
 
+Two flatter rides for steady endurance:
+
+| File | Route | Distance | Climbing | Lowest → highest |
+| --- | --- | --- | --- | --- |
+| `half-moon-bay-pescadero-loop.gpx` | Loop from Main St, Half Moon Bay: CA 1 south along the coast, Pescadero Creek Rd into Pescadero, Stage Rd north over the hills to San Gregorio and on to CA 1, back up the coast | 57.4 km | 591 m | 20 → 138 m |
+| `calaveras-road.gpx` | Calaveras Rd from Calaveras Blvd (Milpitas) past the Calaveras Reservoir to Sunol (Paloma Rd) | 26.3 km | 321 m | 63 → 342 m, finishing at 83 m |
+
+Calaveras Rd starts with "the Wall" out of Milpitas (about 11% at its steepest), then rolls
+beside the reservoir and down Calaveras Creek to Sunol; tick *Ride back down* for a 53 km
+out-and-back.
+
 And a loop over the Berkeley Hills, `berkeley-hills-loop.gpx`: from College Ave in Rockridge
 (Oakland) up Claremont Ave and Tunnel Rd to Skyline Blvd, north along Grizzly Peak Blvd, down
 Centennial Dr into Berkeley and back along College Ave. 23.1 km and 486 m of climbing, from
@@ -147,5 +175,6 @@ itself is within a few metres there, but the profile's smoothing rounds off the 
 
 Road geometry © OpenStreetMap contributors, available under the
 [Open Database License](https://www.openstreetmap.org/copyright), routed with OSRM (the
-Desierto files follow the CV-147 ways directly; the Castellón loop uses the OSRM bike profile
-from la Pobla Tornesa back to Castelló, for the cycle roads).
+Desierto files follow the CV-147 ways directly; the Vilafamés loop uses the OSRM bike profile
+from la Pobla Tornesa back to Castelló, for the cycle roads, and the Onda loop uses it all the
+way round).

@@ -183,12 +183,14 @@ your virtual gear; the *easier / harder* buttons change its effort. How it rides
    on your trainer and *Use as hr* on your strap. They're remembered and reconnect automatically
    next time.
 3. **Routes** tab: drop in a GPX file, from Strava, Komoot, RideWithGPS, Garmin Connect, or any
-   route planner. [`samples/`](samples) has Victorian climbs (Falls Creek, Mt Hotham, Mt Buffalo,
-   Mt Donna Buang, Mt Baw Baw, Mt Buller, Lake Mountain, Mt Macedon), both sides of the
-   Desierto de las Palmas and a Vilafamés loop (Castellón), five
-   California Alps passes around Markleeville (Monitor ×2, Ebbetts ×2, Carson) and nine San
-   Francisco Bay Area climbs (Mt Diablo ×2, Mt Hamilton, Mt Tamalpais, Old La Honda, Kings
-   Mountain, Tunitas Creek, Montebello, Mt Umunhum), one GPX per climb:
+   route planner. [`samples/`](samples) has Victorian climbs (Falls Creek, from Mount Beauty
+   and the Back of Falls, Mt Hotham from Harrietville and from Omeo, Mt Buffalo, Mt Donna
+   Buang, Mt Baw Baw, Mt Buller, Lake Mountain, Mt Macedon), both sides of the Desierto de las
+   Palmas and the Vilafamés and Onda loops (Castellón), five California Alps passes around
+   Markleeville (Monitor ×2, Ebbetts ×2, Carson), nine San Francisco Bay Area climbs (Mt
+   Diablo ×2, Mt Hamilton, Mt Tamalpais, Old La Honda, Kings Mountain, Tunitas Creek,
+   Montebello, Mt Umunhum) and flatter endurance rides (Half Moon Bay – Pescadero, Calaveras
+   Rd, the Berkeley Hills loop):
    `simbici route add samples/*.gpx`.
 4. Optionally pick a **workout**, then press **Ride**. Start pedalling and the ride starts by itself.
 
