@@ -426,6 +426,7 @@ ALLOWED = {
     "docs/development.md": "how the compatibility code is organised",
     "CHANGELOG.md": "release history (the rename's entry lands here at the next release)",
     f"changes/rename-{NEW}.md": "the changelog entry for the rename",
+    f"changes/remove-{OLD}-shim.md": "the changelog entry for removing the old command",
     "tests/test_rename.py": "this file",
 }
 
