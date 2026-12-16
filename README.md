@@ -643,7 +643,9 @@ Every step, the two-step login, the security page and your account data are in
 
 ## Training
 
-Nothing is sent anywhere. How FTP is estimated, how plans adapt and every achievement's rule
+Training works offline. Optional [progress sync](docs/accounts.md#sync-training-progress) shares
+ride summaries, goals, awards and FTP history with your private account.
+How FTP is estimated, how plans adapt and every achievement's rule
 are in [docs/training.md](docs/training.md).
 
 ### Zones

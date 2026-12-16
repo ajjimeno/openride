@@ -7,6 +7,7 @@ is in [accounts-server.md](accounts-server.md).
 - [Rider profile](#rider-profile)
 - [Sync rider settings](#sync-rider-settings)
 - [Private ride storage](#private-ride-storage)
+- [Sync training progress](#sync-training-progress)
 - [Account settings](#account-settings)
 - [Email confirmation](#email-confirmation)
 - [Two-step login](#two-step-login)
@@ -83,6 +84,34 @@ window ends. Scheduled cleanup removes expired rows. Account downloads include r
 rides and deleting the account removes its online activities. Local copies are unaffected.
 Initial limits per rider are 300 recordings, 32 MiB of stored JSON and 60 upload attempts
 per hour. Each request is limited to 8 MiB and 43,200 samples.
+
+## Sync training progress
+
+1. Enable *Goals & achievements* in the Rider tab. Connect your account and tick both
+   activity access and long-term progress access. Sign out and reconnect to add permissions.
+2. In Rider settings, enable *Sync achievements, goals and training history* and confirm.
+   Do this only on computers whose entire local history belongs to you.
+3. Open *Achievements & training* from your private account dashboard. Use *Sync now*
+   after a ride or a goal change, or leave the browser app running. It checks every ten
+   minutes, retries connection failures after a minute and syncs on restart.
+
+This works independently of automatic ride uploads. It includes **all** local ride
+summaries, even old rides, with dates, route IDs and names, distance, time, elevation,
+weight, power bests, training stress, race results, workout completion and pacer results.
+The progress archive excludes coordinates and raw sensor samples. Detailed rides still
+expire after 30 days. Summary records, goals, earned awards and FTP history stay until
+account deletion, even after deleting individual rides. They are included in the account
+download. The progress archive and each sync request are limited to 8 MiB.
+
+Computers combine summaries by ride ID and keep the earliest earned date for each award.
+On first connection or conflicting goal edits, the online goals win. FTP changes merge
+by timestamp and never change your current FTP setting. The weekly view uses Mondays
+and the account page uses the current UTC date. Route records compare completed rides
+with a known finish and the same route ID and planned distance.
+
+Turn off the sync switch to stop exchanging progress. Turning off goals pauses sync.
+Signing out clears the local sync preference. Imported awards, goals and FTP history
+remain on the computer. Revoking the connected app stops its access.
 
 ## Account settings
 

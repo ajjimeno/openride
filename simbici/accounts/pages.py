@@ -339,6 +339,7 @@ def security(csrf: str, user, sessions, current_session: int, events, identities
         + (f'<p>{s("accounts.dash.enabled")}</p>' if a["can_sync"] else "")
         + (f'<p>{s("accounts.rides.with_gps" if a["gps_allowed"] else "accounts.rides.no_gps")}</p>'
            if a["can_upload"] else "")
+        + (f'<p>{s("accounts.progress.title")}</p>' if a["progress_allowed"] else "")
         + _post("/account/apps/revoke", csrf, tr("accounts.apps.revoke"), f'<input type="hidden" name="id" value="{int(a["id"])}">')
         + "</li>" for a in apps)
     log = "".join(
@@ -383,7 +384,9 @@ def connect_app(csrf: str, user, redirect_uri: str, state: str, port) -> str:
              + '<label class="check"><input type="checkbox" name="activities" value="yes">'
              + s("accounts.rides.allow") + "</label>"
              + '<label class="check"><input type="checkbox" name="gps" value="yes">'
-             + s("accounts.rides.gps") + "</label>")
+             + s("accounts.rides.gps") + "</label>"
+             + '<label class="check"><input type="checkbox" name="progress" value="yes">'
+             + s("accounts.progress.permission") + "</label>")
     return layout(tr("accounts.connect_app.title"), f"""<h1>{s("accounts.connect_app.title")}</h1>
 <p>{h("accounts.connect_app.ask", port=int(port), name=user["display_name"])}</p>
 <p>{tr("accounts.connect_app.sees")}</p>

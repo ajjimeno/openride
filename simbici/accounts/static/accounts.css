@@ -112,3 +112,15 @@ input[type=color] { width: 100%; height: 42px; padding: 3px; background: #111720
 details { margin-top: 26px; }
 details summary { cursor: pointer; }
 @media (max-width: 650px) { .ride-row { grid-template-columns: 1fr 1fr; padding: 12px 0; } }
+
+.award-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 10px; }
+.award { padding: 14px; border-radius: 10px; background: #111720; overflow-wrap: anywhere; border-top: 3px solid var(--line); }
+.award.bronze { border-color: #e9a16d; }
+.award.silver { border-color: #c8d7e8; }
+.award.gold { border-color: #f7cf55; }
+.award.locked { color: var(--dim); }
+.award h4 { margin: 5px 0; color: var(--fg); }
+.award p { font-size: .9rem; margin-bottom: 6px; }
+.award progress, .week-line progress { display: block; width: 100%; accent-color: var(--accent); }
+.week-line { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 6px 0; font-size: .9rem; }
+.week-line progress { flex: 1 1 100px; }

@@ -18,7 +18,7 @@ from typing import Optional
 import aiohttp
 from aiohttp import WSMsgType, web
 
-from . import account as accounts, ride_uploads
+from . import account as accounts, ride_uploads, progress_sync
 from .accounts import activities
 from . import backup_api
 from . import builder
@@ -518,7 +518,9 @@ class App:
                 if not isinstance(data, dict):
                     raise ValueError
                 aid = data.get("id", "")
-                if data.get("action") == "settings":
+                if data.get("action") == "progress":
+                    self.progress_sync.configure(data.get("enabled"))
+                elif data.get("action") == "settings":
                     if type(data.get("auto")) is not bool or type(data.get("gps")) is not bool:
                         raise ValueError
                     queue.preferences(data["auto"], data["gps"])
@@ -540,7 +542,10 @@ class App:
                     raise ValueError
             except (ValueError, TypeError, KeyError, OSError):
                 raise web.HTTPBadRequest()
-        return web.json_response(queue.status(), headers={"Cache-Control": "no-store"})
+        status = queue.status()
+        status.update(progress_allowed=bool(connection.get("progress_allowed")), motivation=self.motivation.on,
+                      progress=self.progress_sync.enabled(), progress_status=queue.state.get("progress_status"))
+        return web.json_response(status, headers={"Cache-Control": "no-store"})
 
     async def account_sign_out(self, request):
         self.ride_uploads.clear()
@@ -1536,6 +1541,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_post("/api/race/events/{id}/ban", core.race_ban)
     core.training = training_api.add_routes(r, core)     # optional training & progress
     core.motivation = motivation_api.add_routes(r, core)  # goals & achievements (motivation.py)
+    core.progress_sync = progress_sync.ProgressSync(core)
     track_api.add_routes(r, core)                         # track mode (simbici/track/)
     r.add_get("/api/account", core.account_status)
     r.add_get("/api/account/uploads", core.ride_upload)
@@ -1571,6 +1577,7 @@ def make_app(sim: bool = False) -> web.Application:
             await asyncio.sleep(0.5)
 
     async def on_start(app):
+        core.progress_worker = asyncio.create_task(core.progress_sync.run())
         core.upload_worker = asyncio.create_task(core.ride_uploads.run())
         app[TICKER] = asyncio.create_task(core.ticker())
         if log.isEnabledFor(logging.DEBUG):
@@ -1583,8 +1590,9 @@ def make_app(sim: bool = False) -> web.Application:
                 log.warning("the in-process race server did not start: %s", e or type(e).__name__)
 
     async def on_stop(app):
+        core.progress_worker.cancel()
         core.upload_worker.cancel()
-        await asyncio.gather(core.upload_worker, return_exceptions=True)
+        await asyncio.gather(core.progress_worker, core.upload_worker, return_exceptions=True)
         app[TICKER].cancel()
         core.awake.stop()        # first: whatever fails below, the computer may sleep again
         if PROBE in app:

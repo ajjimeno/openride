@@ -622,6 +622,7 @@ class RideSession:
             "out_and_back": bool(self.route.data.get("out_and_back")),
             **(self.plan.summary(self.distance) if self.plan else {}),
             "segments": self.segment_results(),
+            "finish_m": self.ride_length() if self._at_finish() else None,
             "start": self.started_at, "distance_m": snap["distance"], "elapsed_s": snap["elapsed"],
             "moving_s": snap["moving"], "avg_power": snap["avg_power"], "max_power": round(self.max_power),
             "paused_s": round(self.autopause.paused_s, 1), "auto_pauses": len(self.autopause.events),

@@ -1,5 +1,10 @@
 {
   "online": {
+    "progress": "Sincronizar logros, objetivos e historial de entrenamiento",
+    "now": "Sincronizar ahora",
+    "synced": "Progreso sincronizado",
+    "progressGrant": "Activa Objetivos y logros y vuelve a conectar con acceso a actividades y progreso.",
+    "shareProgress": "¿Combinar el historial completo (resúmenes, rutas, potencia y peso), cambios de FTP y logros con esta cuenta? Los objetivos en línea tienen prioridad al conectar. Los resúmenes se conservan más de 30 días incluso tras borrar una actividad. Sin GPS ni muestras.",
     "grant": "Para subir recorridos, cierra la sesión y vuelve a conectarte con acceso a recorridos.",
     "auto": "Subir automáticamente los nuevos recorridos a simbici",
     "gps": "Incluir coordenadas GPS al subir recorridos",

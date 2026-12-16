@@ -1,5 +1,10 @@
 {
   "online": {
+    "progress": "Sync achievements, goals and training history",
+    "now": "Sync now",
+    "synced": "Progress synced",
+    "progressGrant": "For progress sync, enable Goals & achievements and reconnect with activity and progress access.",
+    "shareProgress": "Merge this computer’s full ride history (summaries, route names, power and weight), FTP changes and awards with this account? Existing online goals take priority on first sync. Summaries stay beyond 30 days even after deleting a ride. No GPS or samples.",
     "grant": "To upload rides, sign out and reconnect with activity access.",
     "auto": "Automatically upload new rides to simbici",
     "gps": "Include GPS coordinates in ride uploads",

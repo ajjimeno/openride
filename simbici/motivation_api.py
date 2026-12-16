@@ -36,7 +36,7 @@ class MotivationApi:
         return None if self.on else web.json_response(OFF, status=404)
 
     def _view(self) -> dict:
-        m = motivation.Motivation()
+        m = motivation.Motivation(index=self.core.progress_sync.index())
         today = _today()
         return motivation.view(m, m.update(today), today)
 
@@ -57,7 +57,7 @@ class MotivationApi:
             return web.json_response({"error": "JSON object expected"}, status=400)
 
         def run():
-            m = motivation.Motivation()
+            m = motivation.Motivation(index=self.core.progress_sync.index())
             m.set_goals(d, _today())
             m.save()
             return self._view()
@@ -70,7 +70,7 @@ class MotivationApi:
             return r
 
         def run():
-            m = motivation.Motivation()
+            m = motivation.Motivation(index=self.core.progress_sync.index())
             if m.data.pop("intro", None) is not None:
                 m.save()
         async with self.lock:
@@ -85,7 +85,7 @@ class MotivationApi:
             raise web.HTTPNotFound()
 
         def run():
-            m = motivation.Motivation()
+            m = motivation.Motivation(index=self.core.progress_sync.index())
             today = _today()
             return motivation.ride_view(m, m.update(today, current=aid), aid, today)
         async with self.lock:
