@@ -200,7 +200,7 @@ export function initPacers({ world, send, toast, app }) {
       ? `<select data-f="ref">${opt.profiles.map(x => `<option value="${esc(x.id)}"${x.id === p.ref ? ' selected' : ''}>${esc(x.name)} · ${fmt.dec(x.wkg, 2)} W/kg${x.is_bot ? ` ${t('pacer.dialog.bot')}` : ''}</option>`).join('')}</select>`
       : `<span class="hint">${t('pacer.dialog.no_profiles')}</span>`;
     if (p.kind === 'activity') extra = `<select data-f="ref"><option value="best">${t('pacer.dialog.my_best')}</option>${opt.rides.map(x =>
-      `<option value="${esc(x.id)}"${x.id === p.ref ? ' selected' : ''}>${esc(x.label)}${x.finished ? '' : ` (${fmt.distance(x.distance_m)})`}</option>`).join('')}</select>`;
+      `<option value="${esc(x.id)}"${x.id === p.ref ? ' selected' : ''}>${app.ghostLabel(x)}</option>`).join('')}</select>`;
     return `<div class="pc-row" data-i="${i}">
       <input data-f="name" maxlength="24" placeholder="${esc(t('pacer.dialog.name_placeholder'))}" value="${esc(p.name || '')}">
       <select data-f="kind">${kinds}</select>

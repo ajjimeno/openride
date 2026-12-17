@@ -1627,7 +1627,7 @@
   },
   "misc": {
     "loading_terrain": "Cargando terreno…",
-    "drop": "Suelta archivos GPX, TCX o ZWO",
+    "drop": "Suelta archivos GPX, TCX, FIT o ZWO",
     "no3d": "Sin vista 3D: este navegador tiene WebGL desactivado o no lo admite (activa la aceleración por hardware en sus ajustes). Todo lo demás funciona.",
     "reconnecting": "Se ha perdido la conexión con simbici: reconectando…"
   },
@@ -1648,7 +1648,7 @@
     "osm_attribution": "Edificios y carreteras © colaboradores de OpenStreetMap",
     "overture_attribution": "Alturas de edificios © Overture Maps Foundation",
     "import": {
-      "button": "Importar GPX / TCX",
+      "button": "Importar GPX / TCX / FIT",
       "hint": "…o suelta los archivos en cualquier sitio. Si el archivo no trae altitud, se toma de los datos del terreno.",
       "importing": "Importando {name}…",
       "importing_route": "Importando {name}… (descargando la altitud del terreno)",
@@ -1686,7 +1686,13 @@
       "label": "Fantasma",
       "title": "Compite contra una salida anterior en esta ruta: rueda a tu lado como un fantasma",
       "none": "Sin fantasma",
-      "best": "Mejor: {label}"
+      "best": "Mejor: {label}",
+      "imported": "{name}: {time}",
+      "imported_stops": "{name}: {time} con paradas",
+      "imported_name": "Salida importada",
+      "pace_full": "A toda velocidad",
+      "pace": "Al {pct}%",
+      "pace_title": "Frena al fantasma: rueda a esta parte de su velocidad"
     },
     "ride": "Rodar",
     "no_trainer": "No hay rodillo conectado: la potencia y la velocidad se quedan en 0. Conecta uno (o el simulador) en la pestaña Dispositivos.",

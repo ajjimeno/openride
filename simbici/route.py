@@ -14,6 +14,7 @@ Two simbicis ride the same road when their routes have the same ``route_fingerpr
 from __future__ import annotations
 
 import bisect
+import calendar
 import hashlib
 import json
 import math
@@ -49,9 +50,19 @@ def _local(tag: str) -> str:
 
 
 def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Optional[float]]]]:
-    """Parse GPX (trk/rte/wpt) or TCX into (name, [(lat, lon, ele|None), ...])."""
+    """Parse GPX (trk/rte/wpt), TCX or a FIT activity into (name, [(lat, lon, ele|None), ...])."""
+    name, pts, _ = parse_timed_track(data)
+    return name, pts
+
+
+def parse_timed_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Optional[float]]], list[Optional[float]]]:
+    """parse_track, plus when each point was recorded (seconds since 1970, None where the
+    file has no time): a recorded ride's file can be raced as a ghost (ghost.from_import)."""
     if isinstance(data, (bytes, bytearray, memoryview)):  # aiohttp uploads are bytearray
-        data = bytes(data).decode("utf-8", errors="replace")
+        data = bytes(data)
+        if len(data) >= 12 and data[8:12] == b".FIT":
+            return _parse_fit(data)
+        data = data.decode("utf-8", errors="replace")
     data = data.lstrip("﻿").strip()
     try:
         root = ET.fromstring(data)
@@ -60,6 +71,7 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
 
     name = ""
     pts: list[tuple[float, float, Optional[float]]] = []
+    times: list[Optional[float]] = []
     kind = _local(root.tag).lower()
 
     if kind == "gpx":
@@ -70,14 +82,17 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
                     lat, lon = _num(el.get("lat")), _num(el.get("lon"))
                     if lat is None or lon is None:
                         continue
-                    ele = None
+                    ele = when = None
                     for ch in el:
                         if _local(ch.tag) == "ele":
                             ele = _num(ch.text)
+                        elif _local(ch.tag) == "time":
+                            when = parse_time(ch.text)
                     pts.append((lat, lon, ele))
+                    times.append(when)
             if len(pts) >= 2:
                 break
-            pts = []
+            pts, times = [], []
         for el in root.iter():
             if _local(el.tag) == "name" and el.text and el.text.strip():
                 name = el.text.strip()
@@ -86,10 +101,12 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
         for el in root.iter():
             if _local(el.tag) != "Trackpoint":
                 continue
-            lat = lon = ele = None
+            lat = lon = ele = when = None
             for ch in el.iter():
                 t = _local(ch.tag)
-                if t == "LatitudeDegrees":
+                if t == "Time":
+                    when = parse_time(ch.text)
+                elif t == "LatitudeDegrees":
                     lat = _num(ch.text)
                 elif t == "LongitudeDegrees":
                     lon = _num(ch.text)
@@ -97,6 +114,7 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
                     ele = _num(ch.text)      # empty or junk: no elevation for this point
             if lat is not None and lon is not None:
                 pts.append((lat, lon, ele))
+                times.append(when)
         for el in root.iter():
             if _local(el.tag) in ("Name", "Id") and el.text and el.text.strip():
                 name = el.text.strip()
@@ -106,7 +124,66 @@ def parse_track(data: bytes | str) -> tuple[str, list[tuple[float, float, Option
 
     if len(pts) < 2:
         raise RouteError("The file has fewer than two track points", "route_few_points")
-    return name, pts
+    return name, pts, times
+
+
+_ISO_TIME = re.compile(r"^\s*(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d(?:\.\d+)?)\s*(Z|[+-]\d\d:?\d\d)?\s*$", re.I)
+
+
+def parse_time(text) -> Optional[float]:
+    """An ISO 8601 time as GPX and TCX write it ("2024-07-14T10:02:03Z", with fractions or
+    an offset) in seconds since 1970; None if it isn't one. No offset: taken as UTC."""
+    m = _ISO_TIME.match(str(text or ""))
+    if not m:
+        return None
+    y, mo, d, h, mi = (int(m.group(i)) for i in range(1, 6))
+    try:
+        t = calendar.timegm((y, mo, d, h, mi, 0, 0, 0, 0)) + float(m.group(6))
+    except (ValueError, OverflowError):
+        return None
+    z = (m.group(7) or "Z").upper()
+    if z != "Z":
+        sign = -1 if z[0] == "-" else 1
+        hh, mm = int(z[1:3]), int(z[-2:])
+        t -= sign * (hh * 3600 + mm * 60)
+    return t
+
+
+FIT_EPOCH = 631065600            # 1989-12-31T00:00:00Z, where FIT timestamps count from
+FIT_RECORDS_MAX = 300_000        # a whole day at one record a second, with room to spare
+_SEMICIRCLE = 180.0 / 2 ** 31
+
+
+def _parse_fit(data: bytes) -> tuple[str, list, list]:
+    """The recorded track of a FIT activity (or course): its ``record`` messages."""
+    from .workout import WorkoutError
+    from .workout_formats import fit_messages
+    pts, times = [], []
+    last_ts = None
+    try:
+        for gnum, m in fit_messages(data, max_messages=FIT_RECORDS_MAX):
+            ts = m.get(253)
+            if ts is None and "time_offset" in m and last_ts is not None:
+                off = m["time_offset"]          # compressed timestamp: the low 5 bits
+                ts = (last_ts & ~0x1F) + off + (32 if off < (last_ts & 0x1F) else 0)
+            if ts is not None:
+                last_ts = ts
+            if gnum != 20:                      # record
+                continue
+            la, lo = m.get(0), m.get(1)
+            if la is None or lo is None:
+                continue
+            lat, lon = la * _SEMICIRCLE, lo * _SEMICIRCLE
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                continue
+            alt = m.get(78) if m.get(78) is not None else m.get(2)
+            pts.append((lat, lon, None if alt is None else alt / 5.0 - 500.0))
+            times.append(None if ts is None else float(ts + FIT_EPOCH))
+    except WorkoutError as e:
+        raise RouteError(f"Not a valid FIT file: {e}", "route_file_invalid", detail=str(e)) from None
+    if len(pts) < 2:
+        raise RouteError("The file has fewer than two track points", "route_few_points")
+    return "", pts, times
 
 
 def _num(text) -> Optional[float]:
@@ -142,6 +219,19 @@ def _cumulative(pts) -> list[float]:
     for (a, b) in zip(pts, pts[1:]):
         d.append(d[-1] + haversine(a[0], a[1], b[0], b[1]))
     return d
+
+
+def raw_distances(pts) -> list[float]:
+    """How far along the route (as ``resample`` measures it) each of the file's points is:
+    points ``resample`` drops as duplicates get the distance of the point before."""
+    out, d, last = [0.0], 0.0, pts[0]
+    for p in pts[1:]:
+        step = haversine(last[0], last[1], p[0], p[1])
+        if step > 0.5:
+            d += step
+            last = p
+        out.append(d)
+    return out
 
 
 def resample(pts, step: float = STEP_M):
@@ -245,7 +335,7 @@ def build_route(data: bytes | str, name: str = "", elevation_source: str = "auto
                 dem_sampler: Optional[ElevationSampler] = None, fallback_name: str = "") -> dict:
     """Parse a GPX/TCX file into a stored route. ``name`` overrides the file's own
     name; ``fallback_name`` (e.g. the file name) is used when the file has none."""
-    parsed_name, pts = parse_track(data)
+    parsed_name, pts, times = parse_timed_track(data)
     lat, lon, ele_gpx, dist = resample(pts)
 
     ele_dem = None
@@ -284,7 +374,17 @@ def build_route(data: bytes | str, name: str = "", elevation_source: str = "auto
                    for a, b, e, d in zip(lat, lon, ele, dist)],
         "ele_dem": [round(e, 2) for e in ele_dem] if ele_dem is not None else None,
     }
+    from .ghost import from_import
+    g = from_import(times, raw_distances(pts), dist, route["name"])
+    if g:
+        route["ghosts"] = [g]         # the recorded ride itself, to race (ghost.py)
     return route
+
+
+def shareable(data: dict) -> dict:
+    """The route as other simbicis get it (group rides, race servers): without the ride
+    recorded in the imported file (someone's times are theirs to share, not the route's)."""
+    return {k: v for k, v in data.items() if k != "ghosts"}
 
 
 # --------------------------------------------------------------------------

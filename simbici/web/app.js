@@ -336,8 +336,20 @@ function rideLength(r, c) {
 
 // Ghost: race an earlier ride on the same route (and direction). The choice "best" or "none"
 // is remembered; a specific ride is picked for this ride only.
-const ghostSel = $('#ghost');
-ghostSel.onchange = () => localStorage.setItem('simbici.ghost', ghostSel.value ? 'best' : 'none');
+const ghostSel = $('#ghost'), ghostPace = $('#ghost-pace');
+ghostSel.onchange = () => { localStorage.setItem('simbici.ghost', ghostSel.value ? 'best' : 'none'); ghostPace.classList.toggle('hidden', !ghostSel.value); };
+// a handicap: the ghost rides at this share of its speed (remembered)
+function renderGhostPace() {
+  ghostPace.innerHTML = [100, 95, 90, 85, 80, 75, 70, 65, 60, 50].map(p =>
+    `<option value="${p}">${p === 100 ? t('ride.ghost.pace_full') : t('ride.ghost.pace', { pct: p })}</option>`).join('');
+  ghostPace.value = localStorage.getItem('simbici.ghost_pace') || '100';
+  if (!ghostPace.value) ghostPace.value = '100';
+}
+ghostPace.onchange = () => localStorage.setItem('simbici.ghost_pace', ghostPace.value);
+// the label of a ghost choice (also the pacers dialog's): your rides, or the imported one
+app.ghostLabel = (c, best = false) => c.imported
+  ? t(c.stops ? 'ride.ghost.imported_stops' : 'ride.ghost.imported', { name: esc(c.name || t('ride.ghost.imported_name')), time: esc(c.label) })
+  : (best && c.finished ? t('ride.ghost.best', { label: esc(c.label) }) : esc(c.label)) + (c.finished ? '' : ` (${fmt.distance(c.distance_m)})`);
 let ghostReq = 0;
 const ghostQuery = app.ghostQuery = (routeId, c) => `route_id=${encodeURIComponent(routeId)}&out_and_back=${c.out_and_back ? 1 : 0}&repeat=${c.repeat}&end_at_top=${c.end_at_top ? 1 : 0}`;
 async function refreshGhosts(routeId, c) {
@@ -349,10 +361,13 @@ async function refreshGhosts(routeId, c) {
   }
   if (n !== ghostReq) return;   // a newer selection won
   const want = localStorage.getItem('simbici.ghost') !== 'none';
+  // your rides (fastest first), then the ride recorded in the imported file, if any
   ghostSel.innerHTML = `<option value="">${t('ride.ghost.none')}</option>` + list.map((c, i) =>
-    `<option value="${esc(c.id)}">${i === 0 && c.finished ? t('ride.ghost.best', { label: esc(c.label) }) : esc(c.label)}${c.finished ? '' : ` (${fmt.distance(c.distance_m)})`}</option>`).join('');
+    `<option value="${esc(c.id)}">${app.ghostLabel(c, i === 0)}</option>`).join('');
   ghostSel.value = want && list.length ? list[0].id : '';
   $('.ghost-pick').classList.toggle('hidden', !list.length);
+  renderGhostPace();
+  ghostPace.classList.toggle('hidden', !ghostSel.value);
 }
 
 function updateSelection() {
@@ -378,23 +393,32 @@ function repeatText(r, c) {
     : c.repeat === 1 ? t('ride.selection.up_and_back') : t('ride.selection.repeats', { count: c.repeat })}`;
 }
 
-async function uploadFiles(files) {
+// `asRoute`: from the route import button, where a .fit file is a recorded ride (a route,
+// with a ghost to race); dropped anywhere, a .fit file is tried as a workout first.
+async function uploadFiles(files, asRoute = false) {
   for (const f of files) {
-    const isZwo = /\.(zwo|erg|mrc|fit)$/i.test(f.name);   // workouts; anything else is a route
+    const fit = /\.fit$/i.test(f.name);
+    let isZwo = /\.(zwo|erg|mrc)$/i.test(f.name) || (fit && !asRoute);   // workouts; anything else is a route
     const fd = new FormData(); fd.append('file', f, f.name);
     toast(isZwo ? t('routes.import.importing', { name: f.name }) : t('routes.import.importing_route', { name: f.name }), 20000);
     // one file failing (too large, not a route, server error) must not stop the others
-    let r, j;
-    try {
-      r = await fetch(isZwo ? '/api/workouts' : '/api/routes', { method: 'POST', body: fd });
-      j = await r.json().catch(() => ({ error: r.status === 413 ? t('routes.import.too_large') : `${r.status} ${r.statusText}` }));
-    } catch { r = { ok: false }; j = { error: t('routes.import.no_answer') }; }
+    const post = async (url) => {
+      try {
+        const r = await fetch(url, { method: 'POST', body: fd });
+        return [r, await r.json().catch(() => ({ error: r.status === 413 ? t('routes.import.too_large') : `${r.status} ${r.statusText}` }))];
+      } catch { return [{ ok: false }, { error: t('routes.import.no_answer') }]; }
+    };
+    let [r, j] = await post(isZwo ? '/api/workouts' : '/api/routes');
+    if (!r.ok && fit && isZwo) {           // not a workout: a recorded ride, then?
+      const [r2, j2] = await post('/api/routes');
+      if (r2.ok) { r = r2; j = j2; isZwo = false; }
+    }
     if (!r.ok) { toast(`${f.name}: ${errorText(j, t('routes.import.failed'))}`, 6000); await new Promise(ok => setTimeout(ok, 1500)); continue; }
     if (isZwo) { toast(t('workouts.imported', { names: j.added.map(a => a.name).join(', ') })); await loadWorkouts(); }
     else { toast(t('routes.import.done', { name: j.name, dist: fmt.distance(j.distance_m), ascent: fmt.elevation(j.ascent_m) })); await loadRoutes(); selectRoute(j.id); }
   }
 }
-$('#route-file').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
+$('#route-file').onchange = (e) => { uploadFiles([...e.target.files], true); e.target.value = ''; };
 $('#workout-file').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('#drop').classList.remove('hidden'); });
@@ -1170,7 +1194,8 @@ async function startRide() {
   const tr = app.devices.find(d => d.role === 'trainer');
   if (!tr || tr.state !== 'connected') toast(t('ride.no_trainer'), 8000);
   send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: c.out_and_back,
-         repeat: c.repeat, end_at_top: c.end_at_top, ghost_id: ghostId || null, pacers: pacers.forStart() });
+         repeat: c.repeat, end_at_top: c.end_at_top, ghost_id: ghostId || null,
+         ghost_pace: ghostId ? Number(ghostPace.value) || 100 : 100, pacers: pacers.forStart() });
   world.setGhost(!!ghostId);
   $('#m-ghost-box').classList.toggle('hidden', !ghostId);
   enterHud(rideRouteFor(app.route, c), { workout: app.workouts.find(w => w.id === app.workoutId)

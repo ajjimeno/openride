@@ -470,6 +470,18 @@ and it rides beside you as a translucent cyclist. The ride screen shows the gap 
 (+0:12 behind, −0:05 ahead) and how far ahead or behind the ghost is. From the terminal:
 `simbici ride ROUTE --ghost best`.
 
+**Race someone else's ride**: import a recorded ride, a GPX, TCX or FIT file with times
+(a friend's outdoor ride, a pro's stage or KOM a rider or team shared, your own ride from
+Garmin, or one of your own Strava rides by link), and the route keeps that ride as a ghost:
+pick it under *Ghost* (*Stage 15: 32:10*). It rides its moving time, stops left out; when
+the ride stood still, a second choice keeps its stops. Next to the ghost choice, *At 80%*
+(down to 50%) slows any ghost down, so a pro's ride is one you can chase. From the
+terminal: `simbici ride ROUTE --ghost imported --ghost-pace 80`. The imported ghost rides
+the route once, the way it was recorded (not out and back or laps), and stays on your
+computer: routes shared for group rides and races go without it. Strava only lets simbici
+read your own activities, so someone else's ride has to come as a file. Expect a pro's time
+to include drafting in the bunch: climbs compare fairly, flat roads less so.
+
 **Pacers** are optional and off by default: press **Pacers** beside *Ride* to add up to three, or **Pacer**
 (`P`) during a ride. Each one is a rider on the road beside you holding a target for you to
 follow: a power, % FTP, W/kg, a speed, a finish time, your workout, a rider profile or your
@@ -763,7 +775,7 @@ simbici pair trainer ADDRESS     remember a device (roles: trainer, hr, power, c
 simbici controller [ADDRESS]     test a Zwift Ride / Play / Click: print every button message
 simbici route add FILE.gpx ...   import routes   (route list | route rm ID)
 simbici workout list             (workout add FILE.zwo|.erg|.mrc|.fit | rm ID | import-zwift [DIR])
-simbici ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID]
+simbici ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID|imported|imported-stops] [--ghost-pace PCT]
                                   ride headless with a live terminal dashboard
 simbici activities               list saved rides   (activities rm ID... deletes them)
 simbici upload ID... [--to strava|intervals]

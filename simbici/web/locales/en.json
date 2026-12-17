@@ -1627,7 +1627,7 @@
   },
   "misc": {
     "loading_terrain": "Loading terrain…",
-    "drop": "Drop GPX, TCX or ZWO files",
+    "drop": "Drop GPX, TCX, FIT or ZWO files",
     "no3d": "No 3D view: this browser has WebGL turned off or unsupported (turn on hardware acceleration in its settings). Everything else works.",
     "reconnecting": "Lost the connection to simbici: reconnecting…"
   },
@@ -1648,7 +1648,7 @@
     "osm_attribution": "Buildings and roads © OpenStreetMap contributors",
     "overture_attribution": "Building heights © Overture Maps Foundation",
     "import": {
-      "button": "Import GPX / TCX",
+      "button": "Import GPX / TCX / FIT",
       "hint": "…or drop files anywhere. Elevation comes from terrain data when the file has none.",
       "importing": "Importing {name}…",
       "importing_route": "Importing {name}… (fetching terrain elevation)",
@@ -1686,7 +1686,13 @@
       "label": "Ghost",
       "title": "Race an earlier ride on this route: it rides beside you as a ghost",
       "none": "No ghost",
-      "best": "Best: {label}"
+      "best": "Best: {label}",
+      "imported": "{name}: {time}",
+      "imported_stops": "{name}: {time} with stops",
+      "imported_name": "Imported ride",
+      "pace_full": "Full speed",
+      "pace": "At {pct}%",
+      "pace_title": "Slow the ghost down: it rides at this share of its speed"
     },
     "ride": "Ride",
     "no_trainer": "No trainer connected: power and speed stay at 0. Connect one (or the simulator) on the Devices tab.",
