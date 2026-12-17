@@ -142,7 +142,10 @@
       "dropout_warn_s": "Avisar si un sensor no envía nada durante (s)",
       "climb_milestones": "Hitos en las subidas categorizadas (cada 10 % o 25 % y la cima)",
       "climb_milestones_every": "Un hito cada",
-      "corner_braking": "Frenar en las curvas al bajar: reducir antes de las curvas cerradas (nunca en carreras)"
+      "corner_braking": "Frenar en las curvas al bajar: reducir antes de las curvas cerradas (nunca en carreras)",
+      "cp_w": "Potencia crítica para W′bal (W, 0 = FTP)",
+      "w_prime_kj": "W′: trabajo por encima de la potencia crítica (kJ)",
+      "hud_training": "Datos de entrenamiento en la pantalla de rodaje (W′bal, TSS, IF, NP)"
     },
     "option": {
       "virtual_shifting": {
@@ -450,6 +453,13 @@
       "title": "Tiempo en cada zona por semana",
       "week_of": "Semana del",
       "hint": "Pasa el ratón por una barra para ver el tiempo en cada zona. Las zonas son las que tenías al guardar cada salida."
+    },
+    "wprime": {
+      "fit": "Potencia crítica {cp} W, W′ {wkj} kJ de tus mejores 3–20 min",
+      "now": "W′bal usa ahora {cp} W y {wkj} kJ",
+      "use": "Usar para W′bal",
+      "in_use": "en uso para W′bal",
+      "set": "W′bal usa ahora {cp} W y {wkj} kJ"
     }
   },
   "plans": {
@@ -1874,14 +1884,28 @@
       "hr": "FC media / máx.",
       "cadence": "Cadencia media",
       "climbed": "Desnivel",
-      "energy": "Energía"
+      "energy": "Energía",
+      "wbal_low": "W′bal mínimo",
+      "wbal_title": "Balance de W′ con potencia crítica {cp} W y W′ {wkj} kJ",
+      "matches": "Cerillas quemadas",
+      "matches_title": "Esfuerzos duros que gastaron cada uno al menos una cuarta parte de tu W′, y el tiempo con menos de una cuarta parte",
+      "red": "{time} en rojo",
+      "vi": "Variabilidad (NP / media)",
+      "vi_title": "Potencia normalizada sobre potencia media: cerca de 1,0 en una salida constante, más con cambios de ritmo y ataques",
+      "ef": "Eficiencia (NP / FC)",
+      "ef_title": "Potencia normalizada por latido: compárala entre salidas parecidas, sube al mejorar tu forma aeróbica",
+      "decoupling": "Desacople Pw:FC",
+      "decoupling_title": "Cuánto bajó tu potencia por latido de la primera mitad de la salida a la segunda. Menos del 5 % en una salida constante: tu base aeróbica aguantó",
+      "decoupling_ok": "estable",
+      "decoupling_drift": "con deriva"
     },
     "chart": {
       "target": "objetivo",
       "gear": "marcha",
       "hr": "FC",
       "elevation": "altitud",
-      "power_zones": "potencia (zonas)"
+      "power_zones": "potencia (zonas)",
+      "wbal": "W′bal"
     },
     "at_scale": "al {pct} %",
     "download_tcx": "Descargar TCX",
@@ -1893,6 +1917,45 @@
       "failed": "Ha fallado la subida",
       "already": "Ya está en {service}",
       "done": "Subida a {service}"
+    },
+    "explain": {
+      "title": "Qué significan estos números",
+      "np": {
+        "name": "Potencia normalizada (NP)",
+        "what": "La potencia constante que le habría costado a tu cuerpo lo mismo que esta salida. Los cambios de ritmo cuentan más que su media, así que la NP supera a la potencia media en una salida con ataques.",
+        "read": "Compárala con tu FTP: esa relación es el IF."
+      },
+      "tss": {
+        "name": "TSS / IF",
+        "what": "El factor de intensidad (IF) es NP ÷ FTP: 0,65 es una salida suave, 0,85 un entrenamiento duro, 1,0 una hora a tope. La carga de entrenamiento (TSS) añade la duración: una hora a FTP son 100.",
+        "read": "Menos de 150 se recupera en un día; más de 300 puede costar varios."
+      },
+      "wbal": {
+        "name": "W′bal mínimo",
+        "what": "W′ es el trabajo que puedes hacer por encima de la potencia crítica antes de tener que aflojar, como una batería. W′bal es lo que quedaba; esto es su punto más bajo.",
+        "read": "Cerca del 0 %: la vaciaste, que es lo que debe hacer un final de carrera o un intervalo máximo. Siempre por encima del 50 %: nunca llegaste a apretar de verdad."
+      },
+      "matches": {
+        "name": "Cerillas quemadas",
+        "what": "Esfuerzos duros que gastaron cada uno al menos una cuarta parte de W′, y el tiempo con menos de una cuarta parte (en rojo).",
+        "read": "Una carrera o una grupeta dura suele quemar 5–10; una salida de fondo no debería quemar ninguna."
+      },
+      "vi": {
+        "name": "Variabilidad (VI)",
+        "what": "NP ÷ potencia media: lo regular que fue tu esfuerzo.",
+        "read": "Menos de 1,05 es constante (contrarreloj, fondo, ERG); más de 1,15 es a tirones (carreras, grupetas). En un día constante, un VI alto es energía gastada en tirones."
+      },
+      "ef": {
+        "name": "Factor de eficiencia (EF)",
+        "what": "NP ÷ frecuencia cardiaca media: vatios por latido.",
+        "read": "Compáralo solo entre salidas parecidas (mismo tipo, misma duración): si sube con las semanas, tu forma aeróbica mejora."
+      },
+      "decoupling": {
+        "name": "Desacople Pw:FC",
+        "what": "Cuánto bajó tu potencia por latido de la primera mitad de la salida a la segunda: el pulso subiendo para los mismos vatios.",
+        "read": "En una salida de fondo constante, menos del 5 % significa que tu base aeróbica aguantó ese tiempo; más del 5 %, trabaja más Zona 2 antes de añadir intensidad. El calor, la deshidratación y no comer también lo suben."
+      },
+      "more": "La potencia crítica y W′ se ajustan en la pestaña Ciclista; la pestaña Progreso puede estimarlas a partir de tus salidas."
     }
   },
   "hud": {
@@ -1963,7 +2026,23 @@
       "ramp": "ERG volviendo a"
     },
     "lap": "Vuelta {n}/{of}",
-    "lap_open": "Vuelta {n}"
+    "lap_open": "Vuelta {n}",
+    "wbal": {
+      "label": "W′bal",
+      "title": "Balance de W′: lo que te queda del trabajo que puedes hacer por encima de la potencia crítica",
+      "kj": "W′bal {kj} kJ",
+      "empty_in": "vacío en {time}",
+      "matches": {
+        "one": "{count} cerilla · {kj} kJ",
+        "other": "{count} cerillas · {kj} kJ"
+      }
+    },
+    "load": {
+      "title": "Carga de entrenamiento hasta ahora, factor de intensidad y potencia normalizada",
+      "sub": "IF {if} · NP {np} W",
+      "vi": "variabilidad {vi}",
+      "decoupling": "deriva Pw:FC {pct}%"
+    }
   },
   "controls": {
     "start": "Empezar",

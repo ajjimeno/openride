@@ -76,7 +76,7 @@ export function initTraining({ app, toast, esc, fmtTime, startRide, showActivity
         <div><span>${t('progress.tiles.tsb')}</span><b>${now.tsb > 0 ? '+' : ''}${Math.round(now.tsb)}</b><em>${tsbHint}</em></div>
         <div><span>FTP</span><b>${d.ftp} W</b><em>${wkg} W/kg</em></div>
       </div>
-      ${ftpBox(est)}
+      ${ftpBox(est)}${wPrimeBox(est)}
       <section class="tr-sec" id="tr-plan">${planHtml()}</section>
       <section class="tr-sec"><div class="tr-head"><h3>${t('progress.curve.title')}</h3>
         <div class="chips">${['w', 'wkg'].map(u => `<button class="chip ${unit === u ? 'on' : ''}" data-unit="${u}">${u === 'w' ? t('progress.curve.watts') : 'W/kg'}</button>`).join('')}</div></div>
@@ -139,7 +139,36 @@ export function initTraining({ app, toast, esc, fmtTime, startRide, showActivity
       <div class="hint">${t('progress.ftp.from', { label: esc(estLabel(s)), rides: rideLinks(s.rides) })}</div>${list}</div>`;
   }
 
+  // the critical-power fit also gives W′: offered for the ride screen's W′ balance (effort.py)
+  const cpFit = (est) => est.methods.find(m => m.method === 'cp' && m.params);
+  function wPrimeBox(est) {
+    const m = cpFit(est), st = app.settings || {};
+    if (!m) return '';
+    const same = Math.round(st.cp_w || 0) === m.params.cp && Math.abs((st.w_prime_kj || 0) - m.params.wkj) < 0.05;
+    return `<div class="group-box tr-wprime"><div class="row"><span>${t('progress.wprime.fit', { cp: m.params.cp, wkj: fmt.num(m.params.wkj, 1) })}
+      <span class="hint">${t('progress.wprime.now', { cp: st.cp_w || app.ftp, wkj: fmt.num(st.w_prime_kj || 20, 1) })}</span></span>
+      <span class="sep" style="flex:1"></span>${same ? `<span class="hint">${t('progress.wprime.in_use')}</span>`
+      : `<button id="tr-wp-ok">${t('progress.wprime.use')}</button>`}</div></div>`;
+  }
+
+  function bindWPrime() {
+    const b = $('#tr-wp-ok'), m = data && cpFit(data.estimate);
+    if (!b || !m) return;
+    b.onclick = async () => {
+      try {
+        const r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cp_w: m.params.cp, w_prime_kj: m.params.wkj }) });
+        if (!r.ok) throw new Error(errorText(await r.json().catch(() => ({})), r.statusText));
+        app.settings = await r.json();
+        for (const k of ['cp_w', 'w_prime_kj']) { const f = document.querySelector(`#settings-form [name=${k}]`); if (f) f.value = app.settings[k]; }
+        toast(t('progress.wprime.set', { cp: app.settings.cp_w, wkj: fmt.num(app.settings.w_prime_kj, 1) }));
+        open();
+      } catch (e) { toast(e.message); }
+    };
+  }
+
   function bindFtp() {
+    bindWPrime();
     const s = data.estimate.suggested;
     if (!s) return;
     $('#tr-ftp-ok').onclick = async () => {

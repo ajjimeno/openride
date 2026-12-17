@@ -11,7 +11,7 @@ sample GPX and workout through the HTTP API, then in Chrome:
   * selects every route (3D world + preview) and checks the route geometry loads
   * climb signs: a route with a categorised climb has a sign every km and a summit sign,
     batched (with --shots: a sign, and the rider braking and leaning through the sharpest bend)
-  * starts a ride with a workout, checks the HUD updates and the rider moves
+  * starts a ride with a workout, checks the HUD updates (W′bal and TSS too) and the rider moves
   * ends the ride and opens the saved activity
   * makes a workout in the workout editor, saves it, reopens it and rides it
   * races a ghost of that ride
@@ -402,6 +402,9 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
           await new Promise(r => setTimeout(r, 300)); w.close();""")
         await b.until("document.querySelector('#gear').textContent.includes('13')", 30, "controller shift on the HUD")
         await b.until("/Z\\d/.test(document.querySelector('#m-wkg').textContent) && document.querySelector('#m-wkg .zsw')", 10, "power zone on the HUD")
+        await b.until("!document.querySelector('#m-wbal-box').classList.contains('hidden') && /^\\d+$/.test(document.querySelector('#m-wbal').textContent)"
+                      " && !document.querySelector('#m-load-box').classList.contains('hidden') && /NP/.test(document.querySelector('#m-load-sub').textContent)",
+                      10, "W′bal and TSS on the HUD")
         await b.until("(window.simbici.app.lastButton || '').startsWith('shift_up_right')", 30, "controller press in the UI")
         await asyncio.sleep(4)
         if shots:
@@ -418,6 +421,8 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         await b.js("document.querySelector('#sum-detail').click();")
         await b.until("document.querySelector('#act-chart') && document.querySelectorAll('table.iv tr').length > 1", 20, "activity view")
         await b.until("document.querySelectorAll('#summary .zones-sum .zrow').length >= 7", 10, "time in zone in the activity view")
+        await b.until("/W′bal/.test(document.querySelector('#summary .stats').textContent)"
+                      " && document.querySelectorAll('#summary details.explain dt').length >= 4", 10, "W′bal and its explanation in the activity view")
         await b.until("document.querySelector('#activity-list .zstrip i')", 10, "time in zone in the Activities list")
         await b.until("document.querySelector('#summary [data-upload=strava]') && document.querySelector('#summary [data-upload=intervals]')", 10, "upload buttons")
         await b.until("/not connected|add your API/.test(document.querySelector('#strava-state').textContent)", 10, "Strava status in settings")

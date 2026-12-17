@@ -672,6 +672,14 @@ Rider tab → **Training zones**: power zones as % of FTP (Coggan's 7 by default
 zones from your max or threshold HR. Each zone has one colour everywhere, and time in zone is
 shown after each ride. See [docs/training.md](docs/training.md#zones).
 
+### W′ balance and training numbers
+
+The ride screen shows **W′bal**, how much of your anaerobic reserve is left. It also shows how
+long it lasts at your current power and how many "matches" you've burned, and **TSS / IF / NP
+so far**. After the ride you also get the variability index, efficiency factor and Pw:HR
+decoupling. Set critical power and W′ in the Rider tab, or take them from the Progress tab's
+critical-power fit. See [docs/training.md](docs/training.md#w-balance-and-training-numbers).
+
 ### Training & progress (optional)
 
 Power curve, FTP estimates from hard efforts (you

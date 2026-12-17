@@ -4,6 +4,7 @@ The README has the short version, [Training](../README.md#training). This page h
 details.
 
 - [Zones](#zones)
+- [W′ balance and training numbers](#w-balance-and-training-numbers)
 - [Training & progress (optional)](#training--progress-optional)
 - [Goals & achievements](#goals--achievements)
 
@@ -26,6 +27,31 @@ Rider tab → **Training zones**.
   & progress on, week by week on the Progress tab. It is worked out once when the ride is saved,
   with the zones you had then; rides saved before this feature get theirs (with the FTP they
   were ridden at) the first time the Activities list is opened.
+
+## W′ balance and training numbers
+
+On by default; untick *Training numbers on the ride screen* in the Rider tab to hide them.
+
+- **W′bal** (top bar): W′ is the work, in kJ, you can do above your critical power (CP) before
+  you have to back off; W′bal is how much of it is left, as a % with a gauge that turns amber
+  under half and red under a quarter. It uses the Skiba differential model: above CP it falls by
+  the watts over CP every second; below CP it comes back at (CP − power) × (what is missing ÷ W′)
+  per second, so it refills quickly when you are nearly empty and slowly near full. Under it:
+  how long you can hold your current power before it runs out (above CP), or the **matches**
+  you have burned: hard efforts that each used at least a quarter of W′. The next match counts
+  once a tenth of W′ has come back, so one long effort is one match.
+- **CP and W′**: Rider tab → *Critical power for W′bal* (0 = use FTP) and *W′* (default 20 kJ,
+  3–50 kJ). With Training & progress on, the Progress tab shows the critical-power fit of your
+  3–20 min bests when there is one, and *Use for W′bal* sets both.
+- **TSS so far** (top bar), with IF and NP under it; hover for the variability index and, after
+  20 minutes with a heart-rate strap, the Pw:HR drift.
+- **After the ride** the summary and the activity view add the lowest W′bal, matches burned and
+  the time with under a quarter of W′ left ("in the red"); the **variability index** (NP ÷
+  average power: about 1.0 when steady, higher with surges); with heart rate, the **efficiency
+  factor** (NP ÷ average HR, to compare between similar rides as aerobic fitness improves) and
+  **Pw:HR decoupling** (how much power per heartbeat fell from the first half of the ride to the
+  second: under 5 % on a steady endurance ride means the aerobic base held up). The ride chart
+  draws W′bal in green, full at the top. Rides saved before this have none of these.
 
 ## Training & progress (optional)
 
