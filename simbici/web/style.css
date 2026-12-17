@@ -31,6 +31,11 @@ button:disabled { opacity: .45; cursor: default; }
 kbd { font-size: .7em; background: rgba(255,255,255,.15); border-radius: 4px; padding: 1px 5px; }
 .hint { color: var(--dim); font-size: .9rem; }
 .pill { background: rgba(255,255,255,.1); padding: 6px 10px; border-radius: 99px; font-size: .9rem; white-space: nowrap; }
+/* a test ride (not saved): hard to miss, so a real ride is never lost by mistake */
+.pill.no-rec { background: #e0a43e; color: #111; font-weight: 600; }
+footer .test-ride { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#end-dialog .box { max-width: 440px; }
+#end-dialog .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 
 /* ---------------- menu ---------------- */
 #menu {

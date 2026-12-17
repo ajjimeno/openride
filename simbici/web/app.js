@@ -1232,7 +1232,8 @@ async function startRide() {
   if (!tr || tr.state !== 'connected') toast(t('ride.no_trainer'), 8000);
   send({ cmd: 'start_route', route_id: app.routeId, workout_id: app.workoutId, out_and_back: c.out_and_back,
          repeat: c.repeat, end_at_top: c.end_at_top, ghost_id: ghostId || null,
-         ghost_pace: ghostId ? Number(ghostPace.value) || 100 : 100, pacers: pacers.forStart() });
+         ghost_pace: ghostId ? Number(ghostPace.value) || 100 : 100, pacers: pacers.forStart(),
+         record: !$('#test-ride').checked });
   world.setGhost(!!ghostId);
   $('#m-ghost-box').classList.toggle('hidden', !ghostId);
   enterHud(rideRouteFor(app.route, c), { workout: app.workouts.find(w => w.id === app.workoutId)
@@ -1455,6 +1456,7 @@ function updateHud(s) {
     }
   }
   updateTraining(s);
+  $('#no-rec').classList.toggle('hidden', s.recording !== false);
   $('#ride-state').textContent = s.auto_pause && s.auto_pause.paused && s.state === 'riding' ? t('hud.state.auto_paused')
     : has(`hud.state.${s.state}`) ? t(`hud.state.${s.state}`) : s.state;
   rideAssist.onState(s);
@@ -1505,9 +1507,9 @@ function noSession() {
 
 // End ride: the HUD closes on the server's 'finished'. If that never comes (the server failed
 // to end the ride), offer the way out instead of leaving the rider stuck.
-function sendEnd() {
+function sendEnd(discard = false) {
   app.endSent = true;
-  send({ cmd: 'end' });
+  send({ cmd: 'end', ...(discard ? { discard: true } : {}) });
   clearTimeout(sendEnd.t);
   const ride = app.rideOpenedAt;
   sendEnd.t = setTimeout(() => {
@@ -1525,9 +1527,28 @@ function togglePause() {
 }
 $('#btn-go').onclick = togglePause;
 $('#btn-end').onclick = () => {
-  const msg = app.racing && app.last?.state !== 'finished' ? t('controls.abandon_confirm') : t('controls.end_confirm');
-  if (confirm(msg)) sendEnd();
+  if (app.racing) { if (confirm(app.last?.state !== 'finished' ? t('controls.abandon_confirm') : t('controls.end_confirm'))) sendEnd(); return; }
+  endDialog();
 };
+
+// End ride: save it, discard it (a test: nothing is kept, uploaded or counted), or keep riding.
+// A test ride (not recording) only asks whether to end.
+function endDialog() {
+  const el = $('#end-dialog'), test = app.last?.recording === false;
+  el.innerHTML = `<div class="box" role="dialog" aria-modal="true"><h3>${t(test ? 'controls.end_dialog.test_title' : 'controls.end_dialog.title')}</h3>
+    <p class="hint">${t(test ? 'controls.end_dialog.test_hint' : 'controls.end_dialog.hint')}</p>
+    <div class="row"><button id="end-keep">${t('controls.end_dialog.keep')}</button>
+    ${test ? '' : `<button id="end-discard" class="danger">${t('controls.end_dialog.discard')}</button>`}
+    <button id="end-save" class="primary">${t(test ? 'controls.end_dialog.end' : 'controls.end_dialog.save')}</button></div></div>`;
+  el.classList.remove('hidden');
+  // Esc and Tab: the shared modal keys below (#end-keep is one of CLOSERS)
+  const close = () => { el.classList.add('hidden'); el.innerHTML = ''; };
+  el.onclick = (e) => { if (e.target === el) close(); };
+  $('#end-keep').onclick = close;
+  $('#end-save').onclick = () => { close(); sendEnd(); };
+  if (!test) $('#end-discard').onclick = () => { if (confirm(t('controls.end_dialog.discard_confirm'))) { close(); sendEnd(true); } };
+  $('#end-save').focus();
+}
 $('#btn-up').onclick = () => send({ cmd: 'shift', delta: 1 });
 $('#btn-down').onclick = () => send({ cmd: 'shift', delta: -1 });
 $('#btn-cam').onclick = () => world.cycleCamera();
@@ -1565,7 +1586,7 @@ $('#street').addEventListener('click', (e) => {
 // Dialogs (.modal): Escape closes the topmost one (with its own close button, so whatever
 // closing does still happens), Tab stays inside it, and focus moves into it when it opens.
 const openModal = () => $$('.modal:not(.hidden)').pop() || null;
-const CLOSERS = '#sum-close, #act-close, #res-close, #er-close, #su-no, #cl-close, [data-act=cancel], [data-act=done]';
+const CLOSERS = '#end-keep, #sum-close, #act-close, #res-close, #er-close, #su-no, #cl-close, [data-act=cancel], [data-act=done]';
 const typing = (el) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable;
 window.addEventListener('keydown', (e) => {
   const m = openModal(); if (!m) return;
@@ -1635,12 +1656,15 @@ function showSummary(m) {
     ${zonesBlock(s)}
     ${segmentTable(s.segments)}
     ${intervalTable(m.intervals)}
-    <div class="row">${m.activity_id ? `<span class="hint">${t('summary.saved')}</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">${t('activity.download_tcx')}</a> <button id="sum-detail">${t('summary.charts')}</button> ${uploadButtons(m.activity_id, s)}` : `<p class="hint">${t('summary.nothing')}</p>`}
+    <div class="row">${m.activity_id ? `<span class="hint">${t('summary.saved')}</span><a class="primary upload" href="/api/activities/${m.activity_id}.tcx">${t('activity.download_tcx')}</a> <button id="sum-detail">${t('summary.charts')}</button> ${uploadButtons(m.activity_id, s)}
+      <button id="sum-del" class="danger">${t('common.delete')}</button>`
+      : `<p class="hint">${t(m.not_saved ? 'summary.not_saved' : 'summary.nothing')}</p>`}
     <button id="sum-close">${t('summary.back')}</button></div></div>`;
   onlineUploads();
   const backToMenu = leaveHud;
   // the charts open over the menu, so closing them doesn't leave an empty screen
   if (m.activity_id) $('#sum-detail').onclick = () => { backToMenu(); showActivity(m.activity_id); };
+  if (m.activity_id) $('#sum-del').onclick = async () => { if (await deleteActivities([m.activity_id])) backToMenu(); };
   $('#sum-close').onclick = backToMenu;
 }
 
