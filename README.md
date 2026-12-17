@@ -59,7 +59,7 @@ It's a small, portable **Python core with a CLI** (Bluetooth, physics, routes, r
   [Goals & achievements](#goals--achievements)
 - [Your data](#your-data):
   [Strava and intervals.icu](#strava-and-intervalsicu) · [Backup & restore](#backup--restore) ·
-  [Where things are stored](#where-things-are-stored) · [Renamed from openride](#renamed-from-openride) · [Command line](#command-line)
+  [Where things are stored](#where-things-are-stored) · [Command line](#command-line)
 - [Map data and terms](#map-data-and-terms) · [Trademarks](#trademarks) · [License](#license)
 - More in [`docs/`](docs): [troubleshooting](docs/troubleshooting.md),
   [running a race server or relay](docs/race-server.md),
@@ -727,7 +727,7 @@ works and the command line are in [docs/backup.md](docs/backup.md).
 ### Where things are stored
 
 Everything lives in `~/.simbici` (`%USERPROFILE%\.simbici` on Windows). Set the
-`SIMBICI_HOME` environment variable to move it (see *Renamed from openride* for the old name).
+`SIMBICI_HOME` environment variable to move it.
 
 | Path | What |
 | --- | --- |
@@ -751,22 +751,6 @@ Everything lives in `~/.simbici` (`%USERPROFILE%\.simbici` on Windows). Set the
 
 `settings.json` holds your API keys, so it is readable by you only. How the local server keeps
 other web sites out is in [docs/security.md](docs/security.md).
-
-### Renamed from openride
-
-simbici used to be called **openride**. An existing install keeps working:
-
-- **Data folder:** at the first start, `~/.openride` is moved to `~/.simbici` (one rename on the
-  same disk) and a link is left at the old path where the system allows one. If both folders
-  exist, `~/.simbici` is used and the old one is left alone (a warning says so); if the move
-  fails, simbici keeps using `~/.openride`. Nothing is deleted.
-- **Environment variables:** every `SIMBICI_X` setting can still be given as `OPENRIDE_X`
-  (`OPENRIDE_HOME`, `OPENRIDE_KEEP_AWAKE`, ...); when both are set, `SIMBICI_X` wins.
-- **Command:** the old `openride` command is gone: use `simbici` (`run.sh` and
-  `run-windows.bat` already do).
-- **Backups:** `openride-backup-*.zip` files restore as before; new ones are `simbici-backup-*.zip`.
-- **Riding with others:** simbici and older openride versions ride, race and relay together.
-- **Browser settings** (quality, sound, language, ...) are copied to their new names.
 
 ### Command line
 

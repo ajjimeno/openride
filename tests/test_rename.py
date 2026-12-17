@@ -420,7 +420,6 @@ ALLOWED = {
     f"{NEW}/names.py": "the one constant for the old name, and the compatibility helpers",
     f"{NEW}/config.py": "the data folder migration from ~/.<old name> (docstrings)",
     f"{NEW}/web/storage-rename.js": "the browser's localStorage migration (the old key prefix)",
-    "README.md": "'Renamed from openride': what happens to an existing install",
     "docs/accounts-server.md": "upgrading an accounts service from before the rename",
     "docs/race-server.md": "upgrading a relay or race server from before the rename",
     "docs/development.md": "how the compatibility code is organised",
