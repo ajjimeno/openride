@@ -55,7 +55,7 @@ def clean(r: dict) -> Optional[dict]:
     def num(k, lo, hi, nd=1):
         try:
             v = float(r.get(k) or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0
         if v != v:   # NaN
             return 0
@@ -69,7 +69,7 @@ def clean(r: dict) -> Optional[dict]:
         "route_name": str(r.get("route_name") or "")[:80],
         "route_hash": str(r["route_hash"]) if ROUTE_HASH.match(str(r.get("route_hash") or "")) else None,
         "out_and_back": bool(r.get("out_and_back")),
-        "state": r.get("state") if r.get("state") in _STATES else "menu",
+        "state": r["state"] if isinstance(r.get("state"), str) and r["state"] in _STATES else "menu",
         "distance": num("distance", 0, 1e6),
         "speed_kmh": num("speed_kmh", 0, 150),
         "power": int(num("power", 0, 3000, 0)),
@@ -110,7 +110,7 @@ def clean_route(d) -> Optional[dict]:
             if len(dem) != len(points) or not all(-500 <= v <= 9000 for v in dem):
                 return None
         dist_m, ascent = float(d.get("distance_m") or points[-1][3]), float(d.get("ascent_m") or 0)
-    except (TypeError, ValueError, IndexError):
+    except (TypeError, ValueError, IndexError, OverflowError):
         return None
     if not (0 <= dist_m <= 5e6 and 0 <= ascent <= 1e6):
         return None

@@ -49,7 +49,7 @@ EVENT_ID = re.compile(r"^[a-f0-9]{12}$")
 def _num(d: dict, k: str, lo: float, hi: float, nd: int = 1, default: float = 0.0) -> float:
     try:
         v = float(d.get(k))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     if not math.isfinite(v):
         return default
@@ -61,7 +61,7 @@ def _opt_num(d: dict, k: str, lo: float, hi: float, nd: int = 1) -> Optional[flo
         return None
     try:
         v = float(d.get(k))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return round(min(hi, max(lo, v)), nd) if math.isfinite(v) else None
 

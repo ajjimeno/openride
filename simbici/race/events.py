@@ -77,7 +77,7 @@ def _num(d: dict, k: str, lo: float, hi: float, default: Optional[float] = None,
         raise EventError(f"{what or k}: a number")
     try:
         v = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise EventError(f"{what or k}: a number") from None
     if not math.isfinite(v) or not lo <= v <= hi:
         raise EventError(f"{what or k}: between {lo:g} and {hi:g}")
@@ -178,7 +178,7 @@ class TimingPoint:
             raise EventError(f"timing point {tid} laps: a list of lap numbers")
         try:
             on = sorted({int(x) for x in on})
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise EventError(f"timing point {tid} laps: a list of lap numbers") from None
         if any(not 1 <= x <= laps for x in on):
             raise EventError(f"timing point {tid} laps: between 1 and {laps}")

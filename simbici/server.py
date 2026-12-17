@@ -56,6 +56,15 @@ TICKER = web.AppKey("ticker", asyncio.Task)
 PROBE = web.AppKey("probe", asyncio.Task)
 WEB = Path(__file__).parent / "web"
 MAX_UPLOAD = 25 * 1024 * 1024
+# websocket commands that start or end a ride: run one at a time (App.lifecycle)
+LIFECYCLE_OPS = frozenset({"start_route", "start_track", "end", "resume"})
+SEND_TIMEOUT_S = 3.0      # a page that takes longer to take an update is disconnected
+
+
+def save_failed(s) -> dict:
+    """The answer when a ride couldn't be written: it is kept, paused, and ending it retries."""
+    return {"type": "error", "message": f"Couldn't save the ride ({s.save_error}). "
+                                        "It is paused: end it again to retry."}
 
 
 class App:
@@ -76,6 +85,9 @@ class App:
         self.buttons = ButtonMapper(self.settings.controller_buttons)
         self.session: Optional[RideSession] = None
         self.sockets: set[web.WebSocketResponse] = set()
+        # one ride start / end / race join or leave at a time (two tabs could otherwise race
+        # each other and leave a ride running with nothing pointing at it)
+        self.lifecycle = asyncio.Lock()
         self.sim = sim
         self._dev_dirty = True
         # group rides: this rider's id on the network, the riders we host, the host we joined
@@ -127,12 +139,31 @@ class App:
         return out
 
     async def broadcast(self, msg: dict) -> None:
+        """To every open page at once: one that stops reading (a tablet gone to sleep, a bad
+        network) is dropped after SEND_TIMEOUT_S instead of holding up the others; its page
+        reconnects when it wakes."""
         data = json.dumps(msg)
-        for ws in list(self.sockets):
-            try:
-                await ws.send_str(data)
-            except Exception:
-                self.sockets.discard(ws)
+        socks = list(self.sockets)
+        if len(socks) == 1:
+            await self._send(socks[0], data)
+        elif socks:
+            await asyncio.gather(*(self._send(ws, data) for ws in socks))
+
+    async def _send(self, ws, data: str) -> None:
+        try:
+            await asyncio.wait_for(ws.send_str(data), SEND_TIMEOUT_S)
+        except Exception as e:
+            self.sockets.discard(ws)
+            if isinstance(e, asyncio.TimeoutError):
+                log.info("a page stopped reading its updates: disconnected")
+                asyncio.get_running_loop().create_task(self._drop(ws))
+
+    @staticmethod
+    async def _drop(ws) -> None:
+        try:
+            await asyncio.wait_for(ws.close(), SEND_TIMEOUT_S)
+        except Exception:
+            pass
 
     # --------------------------------------------------------- group ride --
     def me(self) -> dict:
@@ -857,10 +888,13 @@ class App:
         ctl, s, out = self.race_ctl, self.session, None
         if s is not None and s.race_event_id:
             aid = await s.stop()
-            self.session = None
-            out = {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
-            if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
-                asyncio.get_running_loop().create_task(self.auto_upload(aid))
+            if s.save_error:     # not written: out of the event all the same, but the ride stays
+                out = save_failed(s)
+            else:
+                self.session = None
+                out = {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
+                if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
+                    asyncio.get_running_loop().create_task(self.auto_upload(aid))
         if ctl is not None and ctl.joined:
             eid = ctl.joined["event_id"]
             await ctl.leave()
@@ -869,6 +903,21 @@ class App:
                 self._race_waits.add(task)
                 task.add_done_callback(self._race_waits.discard)
         return out
+
+    async def end_current_ride(self) -> Optional[dict]:
+        """Before another ride or a race: end the one on (out of its race too), or stop
+        watching a race. Returns an error message, and keeps the ride (paused), when it
+        couldn't be saved: a new ride must never replace a recording that isn't on disk."""
+        s = self.session
+        if s and s.race_event_id:
+            await self.leave_race()
+        elif s and s.state != "finished":
+            await s.stop()
+        elif self.race_ctl is not None and self.race_ctl.joined:
+            await self.race_ctl.leave()    # stop watching
+        if self.session is not None and self.session.save_error:
+            return save_failed(self.session)
+        return None
 
     @staticmethod
     async def _body(request) -> dict:
@@ -963,14 +1012,19 @@ class App:
     async def race_withdraw(self, request):
         eid = self._eid(request)
         ctl = await self.race()
-        if ctl.joined and ctl.joined["event_id"] == eid:
-            msg = await self.leave_race()
-            if msg:
-                await self.broadcast(msg)
+        async with self.lifecycle:
+            if ctl.joined and ctl.joined["event_id"] == eid:
+                msg = await self.leave_race()
+                if msg:
+                    await self.broadcast(msg)
         await ctl.withdraw(eid)
         return web.json_response({})
 
     async def race_join(self, request):
+        async with self.lifecycle:
+            return await self._race_join(request)
+
+    async def _race_join(self, request):
         eid = self._eid(request)
         ctl = await self.race()
         if self.session and self.session.state != "finished":
@@ -980,6 +1034,8 @@ class App:
                     await self.broadcast(msg)
             else:
                 await self.session.stop()
+            if self.session is not None and self.session.save_error:
+                raise RaceError(409, save_failed(self.session)["message"], "ride_not_saved")
         res = await ctl.join(eid)
         try:
             data = self.routes.get(res["route_id"])
@@ -998,23 +1054,29 @@ class App:
         return web.json_response(res)
 
     async def race_spectate(self, request):
-        eid = self._eid(request)
-        ctl = await self.race()
-        s = self.session
-        if s and s.race_event_id:
-            msg = await self.leave_race()
-        elif s:            # watching, not riding: the ride we were on ends (and is saved)
-            aid = await s.stop()
-            self.session = None
-            msg = {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
-        else:
-            msg = None
-        if msg:
-            await self.broadcast(msg)
-        return web.json_response(await ctl.spectate(eid))
+        async with self.lifecycle:
+            eid = self._eid(request)
+            ctl = await self.race()
+            s = self.session
+            if s and s.race_event_id:
+                msg = await self.leave_race()
+            elif s:            # watching, not riding: the ride we were on ends (and is saved)
+                aid = await s.stop()
+                msg = None
+                if not s.save_error:
+                    self.session = None
+                    msg = {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
+            else:
+                msg = None
+            if msg:
+                await self.broadcast(msg)
+            if self.session is not None and self.session.save_error:
+                raise RaceError(409, save_failed(self.session)["message"], "ride_not_saved")
+            return web.json_response(await ctl.spectate(eid))
 
     async def race_leave(self, request):
-        msg = await self.leave_race()
+        async with self.lifecycle:
+            msg = await self.leave_race()
         if msg:
             await self.broadcast(msg)
         return web.json_response({})
@@ -1208,6 +1270,12 @@ class App:
         return ws
 
     async def command(self, c: dict) -> Optional[dict]:
+        if c.get("cmd") in LIFECYCLE_OPS:
+            async with self.lifecycle:
+                return await self._command(c)
+        return await self._command(c)
+
+    async def _command(self, c: dict) -> Optional[dict]:
         op = c.get("cmd")
         s = self.session
         log.debug("ws command %s (session %s)", op, s.state if s else None)
@@ -1218,12 +1286,8 @@ class App:
         if op == "start_route":
             if getattr(self, "backup", None) is not None and self.backup.restoring:
                 return {"type": "error", "message": "A restore is running: try again in a moment"}
-            if s and s.race_event_id:
-                await self.leave_race()        # a free ride instead: out of the race (DNF if racing)
-            elif s and s.state != "finished":
-                await s.stop()
-            elif self.race_ctl is not None and self.race_ctl.joined:
-                await self.race_ctl.leave()    # stop watching
+            # everything about the new ride is checked before the one on ends: a bad choice
+            # is an error, and the ride you are on goes on
             data = self.routes.get(c["route_id"])
             # the ride setup's Repeat choice: once, out and back (x N), N laps or until I stop
             plan = ride_plan(data, bool(c.get("out_and_back")), c.get("repeat", 1), bool(c.get("end_at_top")))
@@ -1239,6 +1303,9 @@ class App:
                 except (TypeError, ValueError):
                     pass
             specs = pacers.clean_specs(c.get("pacers"))       # bad settings: an error, no ride
+            err = await self.end_current_ride()   # a free ride instead: out of any race (DNF if racing)
+            if err:
+                return err
             self.session = RideSession(route, self.settings, self.devices, config.activities_dir(),
                                        mode="sim" if workout else c.get("mode", "sim"), workout=workout,
                                        ghost=ghost)
@@ -1261,8 +1328,7 @@ class App:
         elif op == "end" and s:
             aid = await s.stop(discard=c.get("discard") is True)
             if s.save_error:      # not written: keep the ride (paused) so ending it again retries
-                return {"type": "error", "message": f"Couldn't save the ride ({s.save_error}). "
-                                                    "It is paused: end it again to retry."}
+                return save_failed(s)
             self.session = None
             if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
                 asyncio.get_running_loop().create_task(self.auto_upload(aid))

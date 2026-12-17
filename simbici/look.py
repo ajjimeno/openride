@@ -76,7 +76,7 @@ def _num(v: Any, lo: float, hi: float, default: float) -> float:
         return default
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     if f != f or f in (float("inf"), float("-inf")):
         return default

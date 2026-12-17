@@ -240,7 +240,7 @@ class Plausibility:
     def _f(v: Any) -> Optional[float]:
         try:
             v = float(v)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         return v if math.isfinite(v) else None
 
@@ -343,15 +343,12 @@ class _Book:
         self.path = Path(path)
         self._default = default
         self._data: Any = None
-        self._mtime: Optional[float] = None
+        self._mtime: Optional[tuple] = None
         self._lock = threading.Lock()
 
     def data(self) -> Any:
         """The file's contents (re-read when the file changed on disk: a CLI edits it)."""
-        try:
-            mtime = self.path.stat().st_mtime
-        except OSError:
-            mtime = None
+        mtime = self._stamp()
         if self._data is None or mtime != self._mtime:
             try:
                 d = json.loads(self.path.read_text(encoding="utf-8"))
@@ -367,10 +364,16 @@ class _Book:
             tmp = self.path.with_name(self.path.name + ".part")
             tmp.write_text(json.dumps(self._data, indent=1), encoding="utf-8")
             os.replace(tmp, self.path)
-            try:
-                self._mtime = self.path.stat().st_mtime
-            except OSError:
-                self._mtime = None
+            self._mtime = self._stamp()
+
+    def _stamp(self) -> Optional[tuple]:
+        """What tells a changed file: not the time alone (two quick edits, from the CLI, can
+        share a timestamp tick); every save replaces the file, so a new inode, and its size."""
+        try:
+            st = self.path.stat()
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_ino, st.st_size)
 
 
 class NoShows(_Book):

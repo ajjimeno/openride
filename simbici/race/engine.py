@@ -335,7 +335,7 @@ class RaceEngine:
             claim = float(state.get("distance") or 0.0)
             speed = float(state.get("speed_kmh") or 0.0) / 3.6
             power = float(state.get("power") or 0.0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return False
         if not (math.isfinite(claim) and math.isfinite(speed) and math.isfinite(power)):
             return False
