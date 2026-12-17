@@ -124,3 +124,9 @@ details summary { cursor: pointer; }
 .award progress, .week-line progress { display: block; width: 100%; accent-color: var(--accent); }
 .week-line { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 6px 0; font-size: .9rem; }
 .week-line progress { flex: 1 1 100px; }
+
+.legal { max-width: 70ch; margin-inline: auto; line-height: 1.65; overflow-wrap: anywhere; }
+.legal h1 { font-size: 1.6rem; }
+.legal h2 { font-size: 1.15rem; line-height: 1.35; }
+.legal section { scroll-margin-top: 1rem; }
+footer.foot { border-top: 1px solid var(--line); padding-top: 14px; text-align: center; }

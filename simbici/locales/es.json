@@ -344,10 +344,98 @@
       "done_text": "Tu contraseña se ha cambiado y se ha cerrado la sesión en todos los dispositivos."
     },
     "legal": {
-      "draft": "Borrador. Quien gestione este servicio de cuentas de simbici tiene que escribir esta página\nantes de abrir el registro al público.",
       "back": "Volver al registro",
       "terms": "Condiciones",
-      "privacy": "Política de privacidad"
+      "privacy": "Política de privacidad",
+      "updated": "Actualizado: {date}",
+      "contact": "Consultas y solicitudes de privacidad",
+      "location": "Ubicación del operador",
+      "operator": "Operador del servicio",
+      "fallback": "Contacta con la organización que te facilitó esta web de cuentas. No envíes contraseñas, códigos de recuperación ni archivos privados.",
+      "privacy_sections": {
+        "scope": {
+          "heading": "Qué se guarda en tu equipo",
+          "body": "Puedes pedalear sin cuenta. Tu equipo guarda ajustes, dispositivos vinculados, rutas, entrenamientos, planes, grabaciones, resultados y copias de seguridad. Iniciar sesión por sí solo no sube tu historial. Esta política cubre el servicio de cuentas. Otros servicios que elijas pueden tener sus propias políticas."
+        },
+        "profile": {
+          "heading": "Tu cuenta y perfil",
+          "body": "Guardamos tu correo, nombre visible, identificador de cuenta, fechas de registro y verificación, y versión y fecha de las condiciones aceptadas. El nombre visible puede incluir tu nombre y apellidos. No pedimos los apellidos por separado. Google o Microsoft pueden facilitarnos tu nombre, correo e identificador de proveedor."
+        },
+        "body": {
+          "heading": "Tus medidas personales",
+          "body": "Puedes añadir edad, peso, estatura, potencia de umbral funcional (FTP), frecuencia cardíaca máxima, país y región. También guardamos unidades, avatar, color del maillot y preferencia de sincronización de ubicación. El perfil no tiene un campo de sexo. La edad y el peso son para tu uso personal. No los consultamos para estudiar a los ciclistas ni usamos sexo, edad o peso para estadísticas comunitarias. La edad permanece en la web de cuentas. El programa usa el peso para funciones que solicitas, como calcular vatios por kilo. Las páginas de administración de cuentas ocultan la edad y el peso."
+        },
+        "sync": {
+          "heading": "Qué eliges sincronizar",
+          "body": "Tú decides qué equipos se conectan. El acceso al perfil permite leer y actualizar los campos autorizados, incluidos peso y FTP. El país y la región requieren un ajuste adicional. Las actividades y el progreso histórico tienen permisos propios. Usamos estos datos para mostrar tu historial, comparar esfuerzos y sincronizar equipos."
+        },
+        "rides": {
+          "heading": "Actividades privadas · 30 días",
+          "body": "Al subir una actividad guardamos nombres e identificadores de ruta y entrenamiento, hora de inicio, tiempo total y en movimiento, pausas, distancia, elevación, velocidad, pendiente, cadencia, marchas, potencia, pulso, cortes de sensores, intervalos, objetivos, zonas, carga, FTP y peso cuando están disponibles. Estos datos muestran qué recorridos hiciste, cuánto tiempo pedaleaste y cuántas veces los repetiste. Las coordenadas requieren un permiso adicional y un ajuste local. El nombre de la ruta puede revelar un lugar. Los detalles caducan 30 días después del inicio. Puedes borrarlos antes."
+        },
+        "archive": {
+          "heading": "Progreso histórico · hasta que lo borres",
+          "body": "Si activas la sincronización de progreso, también guardamos resúmenes de todas las actividades locales, incluso las antiguas que nunca subiste individualmente. Incluyen nombres de rutas, fechas, identificadores, tiempos, distancias, ascenso, peso, mejores potencias, carga, entrenamientos completados y resultados de carreras y liebres. Conservamos cambios de FTP, objetivos, rachas y logros. El archivo excluye coordenadas GPS y muestras de sensores. Borrar una actividad detallada o detener la sincronización no elimina su resumen."
+        },
+        "community": {
+          "heading": "Listas mensuales y contenido compartido · en proyecto",
+          "body": "Estas funciones aún no están activas. Si aceptas participar, solo contaremos las rutas, actividades, entrenamientos y eventos que elijas compartir, incluidos favoritos y repeticiones. Las listas mensuales clasificarán actividades por popularidad, no a ciclistas. Usaremos identificadores de elementos, el mes y los recuentos sin publicar quién participó. Crear una ruta o evento no lo incluirá automáticamente. Solo anunciaremos nuevas rutas, actividades o eventos cuando sus creadores elijan publicarlos. Subir o sincronizar en privado no otorga ese permiso."
+        },
+        "racing": {
+          "heading": "Salidas en grupo y competiciones",
+          "body": "Al unirte a una salida en grupo puedes compartir ruta, nombre y posición con otros ciclistas a través de un servidor. Al competir, el servidor de carreras recibe un perfil separado con peso y FTP para la simulación y las categorías. Los resultados pueden mostrar nombre, identificador, país, categoría, equipación, tiempo, posición, potencia y vatios por kilo. No se publican peso ni FTP directamente, pero se podría estimar el peso a partir de las potencias. Consulta las reglas del organizador antes de participar."
+        },
+        "security": {
+          "heading": "Acceso y seguridad",
+          "body": "Usamos cookies para iniciar sesión, reconocer el navegador, elegir idioma y proteger formularios. Guardamos huellas de contraseñas, claves de autenticación cifradas, huellas de códigos de recuperación y registros de aplicaciones, dispositivos y sesiones. Usamos direcciones IP, datos del navegador, fechas y eventos de seguridad para limitar abusos, avisarte y gestionar accesos. Conservamos los eventos de seguridad 180 días. Los registros sin confirmar suelen caducar al día. Las sesiones duran hasta 30 días y terminan tras 14 de inactividad. El acceso de las aplicaciones dura hasta 180 días."
+        },
+        "access": {
+          "heading": "Quién trata tus datos",
+          "body": "Los administradores de cuentas pueden ver nombre, correo, FTP, país, región, cuentas vinculadas, dispositivos e historial de seguridad para gestionar cuentas y prestar asistencia. El operador gestiona la base de datos. Los registros privados no tienen cifrado de extremo a extremo. Los proveedores de alojamiento y correo procesan datos para operar el servicio y enviar mensajes. Al comprobar filtraciones, Have I Been Pwned recibe solo los cinco primeros caracteres de la huella de la contraseña, nunca la contraseña."
+        },
+        "services": {
+          "heading": "Mapas, importaciones y exportaciones",
+          "body": "Incluso sin cuenta, los proveedores de mapas, paisajes y elevación pueden recibir tu IP y la zona de una ruta. Nominatim recibe el inicio aproximado, los servicios de rutas los extremos de cada tramo y los de imágenes de calle pueden recibir posiciones. Importar un enlace contacta con su servidor. Si conectas Strava o intervals.icu, los datos transferidos también se rigen por sus políticas."
+        },
+        "controls": {
+          "heading": "Tus controles y el borrado",
+          "body": "En tu cuenta puedes editar o vaciar campos opcionales, descargar tus datos, revocar accesos o borrar la cuenta. Borrar el progreso en línea elimina el archivo y detiene su sincronización en los dispositivos actuales. Las actividades detalladas permanecen hasta que se borren o caduquen. Al volver a conectar y sincronizar puedes importar el historial de nuevo. Borrar la cuenta elimina la cuenta, las grabaciones y el archivo de este servicio. Cerrar sesión o borrar datos en línea no elimina archivos locales, logros importados, objetivos, historial de FTP, copias de seguridad ni copias de otros servicios. Usa una carpeta de datos por ciclista."
+        }
+      },
+      "terms_sections": {
+        "service": {
+          "heading": "Uso de Simbici",
+          "body": "Simbici te permite pedalear en interiores, entrenar y participar en eventos. Puedes usarlo localmente sin cuenta. Estas condiciones se aplican al crear una cuenta o usar este servicio en línea. Lee la política de privacidad antes de conectar un equipo o compartir una actividad."
+        },
+        "account": {
+          "heading": "Cuida tu cuenta",
+          "body": "Usa un correo que controles. Protege tus contraseñas, códigos de recuperación y enlaces de acceso. Conecta solo equipos de confianza. Si sospechas que alguien ha entrado, cierra las sesiones desconocidas, revoca las aplicaciones conectadas y contacta con el operador."
+        },
+        "safety": {
+          "heading": "Pedalea con seguridad",
+          "body": "Revisa la bicicleta, el rodillo y el espacio antes de pedalear. Elige un esfuerzo adecuado y para si te encuentras mal. La potencia, la velocidad y las sugerencias de entrenamiento son estimaciones. Simbici no ofrece asesoramiento médico."
+        },
+        "conduct": {
+          "heading": "Respeta a los demás ciclistas",
+          "body": "Respeta las reglas de los eventos. No hagas trampas, suplantes a otra persona, acoses a ciclistas, falsifiques resultados ni publiques datos privados ajenos. No interfieras con el servicio ni intentes acceder a cuentas o datos sin permiso."
+        },
+        "content": {
+          "heading": "Tus rutas, actividades y eventos",
+          "body": "Conservas tus derechos sobre tu contenido. Sube solo material que tengas permiso para usar. Nos permites guardarlo, procesarlo y mostrarlo para ofrecer las funciones que elijas. Revisa las rutas por si contienen ubicaciones privadas antes de compartirlas. La sincronización privada no autoriza listados públicos ni recuentos mensuales de popularidad."
+        },
+        "others": {
+          "heading": "Otros servicios y programas",
+          "body": "Los mapas, imágenes, rutas importadas, servidores de carreras y aplicaciones conectadas pueden tener condiciones propias. Respeta sus licencias y límites de uso. Estas condiciones no modifican la licencia de código abierto del programa Simbici."
+        },
+        "availability": {
+          "heading": "Disponibilidad y copias de seguridad",
+          "body": "Podemos actualizar funciones o interrumpir el servicio por mantenimiento. No podemos garantizar acceso ininterrumpido ni resultados totalmente exactos. Conserva copias de seguridad. Las actividades detalladas caducan 30 días después del inicio. Estas condiciones no limitan los derechos protegidos por ley."
+        },
+        "ending": {
+          "heading": "Fin del acceso y cambios",
+          "body": "Puedes dejar de usar el servicio y borrar tu cuenta cuando quieras. Podemos restringir el acceso para proteger a los ciclistas, responder a abusos o aplicar estas reglas. Contacta con el operador si crees que hay un error. Indicaremos en estas páginas la fecha de los cambios de las condiciones y la política de privacidad."
+        }
+      }
     },
     "profile": {
       "title": "Perfil de ciclista",
@@ -409,7 +497,6 @@
       "disable": "Desactivar la cuenta",
       "stat": {
         "ftp_w": "FTP",
-        "weight_kg": "Peso",
         "country": "País",
         "region": "Región"
       },

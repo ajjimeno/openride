@@ -651,6 +651,9 @@ security page. Online accounts are optional. Subscriptions are still planned.
 - **Passwords** need at least 15 characters; passwords that appear in a known data breach are
   refused.
 
+The account site links to the Terms and Privacy policy at `/terms` and `/privacy`.
+Private uploads do not enter community rankings.
+
 Every step, the two-step login, the security page and your account data are in
 [docs/accounts.md](docs/accounts.md). Running the service is in
 [docs/accounts-server.md](docs/accounts-server.md).
