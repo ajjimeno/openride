@@ -61,6 +61,9 @@ name from before the rename (`SIMBICI_X` wins when both are set):
 
 | Variable | What |
 | --- | --- |
+| `SIMBICI_ACCOUNTS_OPERATOR` | name of the organization running the service, shown on both policy pages |
+| `SIMBICI_ACCOUNTS_COUNTRY` | country of the operator, defaults to United States |
+| `SIMBICI_ACCOUNTS_PRIVACY_EMAIL` | public contact for privacy requests, separate from the outgoing mail sender |
 | `SIMBICI_ACCOUNTS_URL` | the public address, e.g. `https://accounts.example.org`; it goes into the emailed links |
 | `SIMBICI_SMTP_HOST`, `SIMBICI_SMTP_PORT` | your mail provider's SMTP server (default: `127.0.0.1:1025`). The mail settings can also be set at `/admin/mail` (see *Mail server* below); what is saved there wins |
 | `SIMBICI_SMTP_USER`, `SIMBICI_SMTP_PASSWORD` | its login |
@@ -90,8 +93,16 @@ month at most and ends after two weeks without a visit; changing or resetting th
 logs out every other device and sends the account a notice. The breach check asks
 [Have I Been Pwned](https://haveibeenpwned.com/Passwords) with the first five characters of the
 password's SHA-1, never the password. The same check runs after each login, so a password that
-leaks later has to be changed at the next visit. The *Terms* and *Privacy policy* pages are
-placeholders: whoever runs the service has to write them before opening sign-up to the public.
+leaks later has to be changed at the next visit. The public pages at `/terms` and `/privacy` use the English and Spanish account translations.
+Before public registration, configure the operator and a monitored privacy address. Review
+the text against the actual hosting, backups, providers, audience and jurisdiction. The
+country identifies the operator and makes no claim about server location. When updating
+the policies, update both translations, the displayed date and TERMS_VERSION. Existing
+accounts retain their original acceptance records.
+
+Monthly popularity lists and creator announcements are proposals. Keep private sync
+separate from participation. Obtain an explicit choice before counting or publishing
+anything. Do not use sex, age, weight or other body measurements in those counts.
 
 ## Authenticator keys
 
@@ -143,8 +154,8 @@ per hour. Each request is limited to 8 MiB and 43,200 samples.
 Administrators (the owners listed in `SIMBICI_ACCOUNTS_ADMINS`, and accounts
 given the role on these pages) open `/admin` once they
 have two-step login on. They find an account by email (or its start), id (`acct-12`) or name,
-and see what its rider sees: profile summary, devices with their address, apps, the security
-log; never a password hash, an authenticator secret, a token or a recovery code. With a login
+and see a limited profile summary (name, email, FTP, country and region), devices with their
+address, apps and the security log. The admin pages hide age and weight. They never show a password hash, an authenticator secret, a token or a recovery code. With a login
 from the last 15 minutes (else *Log in again* first) an admin can:
 
 - *disable* an account (with a reason): its logins end, its apps are disconnected, it can't

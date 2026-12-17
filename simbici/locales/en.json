@@ -344,10 +344,98 @@
       "done_text": "Your password has been changed and every device has been logged out."
     },
     "legal": {
-      "draft": "Draft. Whoever runs this simbici accounts service has to write this page\nbefore opening sign-up to the public.",
       "back": "Back to sign-up",
       "terms": "Terms",
-      "privacy": "Privacy policy"
+      "privacy": "Privacy policy",
+      "updated": "Updated December 16, 2026",
+      "contact": "Questions and privacy requests",
+      "location": "Operator location",
+      "operator": "Service operator",
+      "fallback": "Contact the organization that provided this account site. Do not send passwords, recovery codes or private ride files.",
+      "privacy_sections": {
+        "scope": {
+          "heading": "What stays on your computer",
+          "body": "You can ride without an account. Your computer stores your settings, paired devices, routes, workouts, training plans, recordings, results and backups. Signing in alone does not upload your ride history. This policy covers the accounts service. Other services you choose may have their own policies."
+        },
+        "profile": {
+          "heading": "Your account and profile",
+          "body": "We store your email, display name, account ID, sign-up and verification dates, and the version and date of the terms you accepted. Your display name can include your first name and surname. We do not require a separate surname. Google or Microsoft sign-in can give us your name, email and provider ID."
+        },
+        "body": {
+          "heading": "Your personal measurements",
+          "body": "You can add age, weight, height, functional threshold power (FTP), maximum heart rate, country and region. We also store your units, avatar, jersey color and location sync preference. The profile has no sex field. Age and weight are for your own use. We don’t look at them to study riders or use sex, age or weight for community statistics. Age stays on the account site. Software uses weight for features you request, such as calculating watts per kilogram. Age and weight are hidden from the account admin pages."
+        },
+        "sync": {
+          "heading": "What you choose to sync",
+          "body": "You decide which computers can connect. Profile access lets a connected app read and update eligible fields, including weight and FTP. Country and region require a separate setting. Ride uploads and long-term progress sync have their own permissions. We use this information to show your history, compare efforts and keep your devices in sync."
+        },
+        "rides": {
+          "heading": "Private ride recordings · 30 days",
+          "body": "When you upload a ride, we store the route and workout names and IDs, start time, elapsed and moving time, pauses, distance, elevation, speed, gradient, cadence, gears, power, heart rate, sensor gaps, intervals, targets, zones, training load, FTP and weight when available. These records show which rides you did, how long you rode and how often you repeated them. Coordinates require separate permission and a local switch. A route name alone may reveal a location. Detailed rides expire 30 days after the ride started. You can delete them sooner."
+        },
+        "archive": {
+          "heading": "Long-term progress · until you erase it",
+          "body": "If you enable progress sync, we also store summaries of all local rides, including older rides you never uploaded individually. They include route names, ride dates and IDs, times, distances, climbing, weight, power bests, training load, workout completion, race and pacer results. We keep FTP changes, goals, streaks and awards. This archive excludes GPS coordinates and raw sensor samples. Deleting a detailed ride or stopping sync leaves its summary in the archive."
+        },
+        "community": {
+          "heading": "Monthly lists and community sharing · planned",
+          "body": "These features are not active. If you opt in, we will count only the routes, rides, workouts and events you choose to share, including favorites and repeat uses. Monthly lists will rank activities by popularity, not individual riders. We will use item IDs, the month and counts, without publishing who took part. Creating a route or event will not automatically list it. We will announce new routes, rides or events only when their creators choose to publish them. Uploading or syncing privately does not give that permission."
+        },
+        "racing": {
+          "heading": "Group rides and competitions",
+          "body": "Joining a group ride can share your route, name and position with other riders through a relay. If you enter a race, the race server receives a separate rider profile including weight and FTP for simulation and categories. Results can show your name, rider ID, country, category, kit, time, position, power and watts per kilogram. Raw weight and FTP are not listed, but others may estimate weight from power and watts per kilogram. Check the organizer’s rules before joining."
+        },
+        "security": {
+          "heading": "Sign-in and security",
+          "body": "We use cookies for sign-in, browser recognition, language and form protection. We store password hashes, encrypted authenticator secrets, hashed recovery codes and records of connected apps, devices and sessions. We use IP addresses, browser details, timestamps and security events to limit abuse, notify you and help you manage access. Security events are kept for 180 days. Unconfirmed sign-ups normally expire after one day. Sessions last up to 30 days and end after 14 days of inactivity. App access lasts up to 180 days."
+        },
+        "access": {
+          "heading": "Who handles your information",
+          "body": "Account administrators can see your name, email, FTP, country, region, linked accounts, devices and security history for support and account management. The service operator manages the database. Private records are not end-to-end encrypted. Hosting and email providers process data needed to run the service and deliver account messages. When breach checking is enabled, Have I Been Pwned receives only the first five characters of a password hash, never your password."
+        },
+        "services": {
+          "heading": "Maps, imports and exports",
+          "body": "Even without an account, map, scenery and elevation providers may receive your IP address and the area of a route. Nominatim receives the approximate start, routing services receive endpoints, and street imagery providers can receive route positions. Importing a link contacts its host. If you connect Strava or intervals.icu, the data you transfer is also handled under their policies."
+        },
+        "controls": {
+          "heading": "Your controls and deletion",
+          "body": "From your account, edit or clear optional fields, download your data, revoke app access or delete your account. Choosing “Erase online progress” removes the archive and stops current devices from syncing it. Detailed rides remain until deleted or expired. Reconnecting and enabling sync can import local history again. Account deletion removes the account, recordings and archive from this service. Signing out or deleting online data does not erase local files, imported awards, goals, FTP history, backups or copies held by other services. Use a separate data folder for each rider."
+        }
+      },
+      "terms_sections": {
+        "service": {
+          "heading": "Using Simbici",
+          "body": "Simbici helps you ride indoors, train and join events. You can ride locally without an account. These terms apply when you create an account or use this online service. Read the Privacy policy before connecting a computer or sharing a ride."
+        },
+        "account": {
+          "heading": "Look after your account",
+          "body": "Use an email address you control. Keep passwords, recovery codes and sign-in links private. Only connect devices you trust. If you suspect someone else has access, end unfamiliar sessions, revoke connected apps and contact the service operator."
+        },
+        "safety": {
+          "heading": "Ride safely",
+          "body": "Check your bike, trainer and surroundings before riding. Choose efforts you can manage and stop if you feel unwell. Power, speed and training suggestions are estimates. Simbici does not provide medical advice."
+        },
+        "conduct": {
+          "heading": "Be fair to other riders",
+          "body": "Follow event rules. Do not cheat, impersonate someone, harass riders, falsify results or publish someone else’s private information. Do not interfere with the service or try to access accounts or data without permission."
+        },
+        "content": {
+          "heading": "Your routes, rides and events",
+          "body": "You keep your rights to your content. Only upload material you have permission to use. You allow us to store, process and display it to provide the features you choose. Review routes for private locations before sharing. Private sync does not authorize public listings or monthly popularity counts."
+        },
+        "others": {
+          "heading": "Other services and software",
+          "body": "Maps, images, imported routes, race servers and connected apps may have separate terms. Respect their licenses and sharing limits. These terms do not change the open-source license for the Simbici software."
+        },
+        "availability": {
+          "heading": "Availability and backups",
+          "body": "We may update features or interrupt service for maintenance. We cannot promise uninterrupted access or perfectly accurate results. Keep your own backups. Detailed online rides expire 30 days after the ride starts. Nothing in these terms limits rights that the law protects."
+        },
+        "ending": {
+          "heading": "Ending access and changes",
+          "body": "You can stop using the service and delete your account at any time. We may restrict access to protect riders, respond to abuse or enforce these rules. Contact the operator if you think there has been a mistake. We will date changes to these terms and the Privacy policy on these pages."
+        }
+      }
     },
     "profile": {
       "title": "Rider profile",
@@ -409,7 +497,6 @@
       "disable": "Disable the account",
       "stat": {
         "ftp_w": "FTP",
-        "weight_kg": "Weight",
         "country": "Country",
         "region": "Region"
       },

@@ -32,8 +32,9 @@ def layout(title: str, body: str, wide: bool = False) -> str:
 <title>{esc(title)} · simbici</title><link rel="stylesheet" href="/static/accounts.css">
 <script src="/static/accounts.js" defer></script></head>
 <body data-show-password="{s('accounts.show_password')}" data-show-passwords="{s('accounts.show_passwords')}">
-<main{' class="wide"' if wide else ''}><p class="brand">open<span>ride</span></p>
+<main{' class="wide"' if wide else ''}><p class="brand">sim<span>bici</span></p>
 {body}
+<footer class="foot"><a href="/terms">{s("accounts.legal.terms")}</a> · <a href="/privacy">{s("accounts.legal.privacy")}</a></footer>
 </main></body></html>"""
 
 
@@ -493,9 +494,31 @@ def message(title: str, text: str) -> str:
     return layout(title, f"<h1>{esc(title)}</h1><p>{esc(text)}</p>")
 
 
-def legal(title: str) -> str:
-    return layout(title, f"""<h1>{esc(title)}</h1>
-<p class="notice">{s("accounts.legal.draft")}</p><p><a href="/signup">{s("accounts.legal.back")}</a></p>""")
+LEGAL_SECTIONS = {
+    "privacy": ("scope", "profile", "body", "sync", "rides", "archive", "community", "racing",
+                "security", "access", "services", "controls"),
+    "terms": ("service", "account", "safety", "conduct", "content", "others", "availability", "ending"),
+}
+
+
+def legal(kind: str, operator: str, country: str, email: str) -> str:
+    title = tr(f"accounts.legal.{kind}")
+    sections = []
+    for key in LEGAL_SECTIONS[kind]:
+        heading = s(f"accounts.legal.{kind}_sections.{key}.heading")
+        body = s(f"accounts.legal.{kind}_sections.{key}.body")
+        sections.append(f'<section id="{key}"><h2>{heading}</h2><p>{body}</p></section>')
+    contact = " · ".join(esc(value) for value in (operator, country, email) if value)
+    label = s("accounts.legal.operator" if operator else "accounts.legal.location")
+    other = "terms" if kind == "privacy" else "privacy"
+    return layout(title, f"""<article class="legal">
+<h1>{esc(title)}</h1><p class="dim">{s("accounts.legal.updated")}</p>
+<nav><a href="#contact">{s("accounts.legal.contact")}</a> · <a href="/{other}">{s(f"accounts.legal.{other}")}</a></nav>
+{"".join(sections)}
+<section id="contact"><h2>{s("accounts.legal.contact")}</h2>
+<p>{label} · {contact}</p>
+<p>{s("accounts.legal.fallback")}</p></section>
+<p class="foot"><a href="/signup">{s("accounts.legal.back")}</a></p></article>""", wide=True)
 
 
 # ----------------------------------------------------------------- emails --
@@ -770,9 +793,9 @@ def admin_account(csrf: str, admin, user, sessions, apps, events, identities, co
                  f'<form method="post" action="{url}/disable"><input type="hidden" name="csrf" value="{esc(csrf)}">'
                  f'{reason}<button class="danger-button">{s("accounts.admin.disable")}</button></form>')
     stats = []
-    for key, unit in (("ftp_w", " W"), ("weight_kg", " kg"), ("country", ""), ("region", "")):
+    for key, unit in (("ftp_w", " W"), ("country", ""), ("region", "")):
         if user[key]:
-            stats.append(f"{s(f'accounts.admin.stat.{key}')} {esc(user[key])}{unit}")
+            stats.append(f"{s(f'accounts.admin.stat.{key}')} {esc(str(user[key]))}{unit}")
     linked = ", ".join(f'{esc(i["provider"].title())} ({esc(i["email"])})' for i in identities) or s("accounts.admin.none")
     devices = "".join(
         f'<li><b>{esc(browser(x["user_agent"]))}</b><br><span class="dim">{_session_line(x)}</span></li>' for x in sessions)
