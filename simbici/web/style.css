@@ -206,6 +206,12 @@ table.iv td.pr { color: #ffd166; font-weight: 700; }
 
 .modal .box.wide { width: min(980px, 94vw); max-height: 92vh; overflow-y: auto; }
 .modal .box.wide .stats { grid-template-columns: repeat(5, 1fr); }
+.modal .explain { margin: -8px 0 16px; }
+.modal .explain summary { cursor: pointer; color: var(--accent); padding: 6px 0; min-height: 32px; }
+.modal .explain dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 8px 0; }
+.modal .explain dt { font-weight: 600; }
+.modal .explain dd { margin: 0; color: var(--fg); }
+@media (max-width: 600px) { .modal .explain dl { grid-template-columns: 1fr; } .modal .explain dd { margin-bottom: 6px; } }
 .ivwrap { max-height: 320px; overflow-y: auto; }
 table.iv td, table.iv th { padding: 5px 6px; font-variant-numeric: tabular-nums; }
 td.good { color: var(--ok); } td.meh { color: var(--warn); } td.bad { color: var(--bad); }
@@ -245,6 +251,14 @@ footer .ghost-pick { display: flex; align-items: center; gap: 6px; font-size: .9
 footer .ghost-pick select { max-width: 230px; }
 footer .ghost-pick #ghost-pace { max-width: 120px; }
 .metric.ghost span.ahead { color: #5ad17a; }
+/* W′ balance: the number and a thin gauge under it go amber under half and red under a quarter */
+.metric.wbal { position: relative; }
+.metric.wbal .wbar { position: absolute; left: 14px; right: 14px; bottom: 2px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+.metric.wbal .wbar b { display: block; height: 100%; width: 100%; background: #5ad17a; transition: width .3s linear; }
+.metric.wbal.mid span, .metric.wbal.mid em { color: #e0a43e; }
+.metric.wbal.mid .wbar b { background: #e0a43e; }
+.metric.wbal.low span, .metric.wbal.low em { color: #ff7a6b; }
+.metric.wbal.low .wbar b { background: #ff7a6b; }
 .metric.ghost span.behind { color: #ff7a6b; }
 
 /* ---------------- tablets & touch screens ---------------- */

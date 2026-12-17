@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 from xml.sax.saxutils import escape
 
-from . import config, osm, segments, zones
+from . import config, effort, osm, segments, zones
 from .cornering import CornerLimit
 from .ride_assist import AutoPause, SensorWatch
 from .ble.devices import DeviceManager
@@ -117,6 +117,9 @@ class RideSession:
         self.autopause = AutoPause(settings.auto_pause, settings.auto_pause_s)
         self.group_ride = False
         self.power_s = 0.0          # moving time with real power readings (avg power is over it)
+        # W′ balance and NP / IF / TSS so far (effort.py)
+        self.wbal = effort.WBal(*effort.cp_and_w_prime(settings))
+        self.effort = effort.Effort(settings.ftp_w)
         self._task: Optional[asyncio.Task] = None
         self._trainer_write: Optional[asyncio.Task] = None   # the trainer command in flight
         self._release_task: Optional[asyncio.Task] = None    # taking the resistance off (pause)
@@ -453,6 +456,8 @@ class RideSession:
             self._release_soon()     # like a manual pause: no ERG target against still legs
         if not paused:
             self.workout_t += dt
+            if "power" not in self.sensors.missing():
+                self.wbal.step(power, dt)
         if self.pacers is not None:
             self.pacers.tick(dt, self.distance, self.speed, self.elapsed, self.crr_factor,
                              self.workout_target()[0] if self.workout is not None else None,
@@ -497,6 +502,9 @@ class RideSession:
                 "grade": round(new.grade, 1), "target": target, "seg": seg, "gear": self.gear,
                 **({"gap": gap} if gap else {}),     # readings that were not real (a sensor dropout)
             }
+            if "power" not in gap:
+                sample["wbal"] = round(self.wbal.w)
+                self.effort.add(power, r["hr"] or 0)
             eased = self.erg_eased()
             if eased:   # the trainer held less than "target": why, and what it was asked for
                 sample["eased"], sample["erg_w"] = eased["why"], eased["cmd_w"]
@@ -605,6 +613,7 @@ class RideSession:
             "ghost": self.ghost.state(self.elapsed, self.distance) if self.ghost else None,
             "climb": self.segment_tracker.state(self.elapsed, self.distance),
             "draft": round(self.draft * 100),
+            "wbal": self.wbal.state(), "effort": self.effort.state(),
             "surface": self.surface(),
             "pacers": self.pacers.state(self.elapsed, self.distance) if self.pacers else None,
             "markers": len(self.markers),
@@ -636,6 +645,9 @@ class RideSession:
             "climbed_m": snap["climbed"], "kj": snap["kj"],
             "np": round(np_), "if": round(np_ / ftp, 2), "tss": round(dur * np_ * (np_ / ftp) / (ftp * 3600) * 100),
             "ftp": ftp, "weight_kg": self.settings.rider_weight_kg,
+            "vi": round(np_ / snap["avg_power"], 2) if snap["avg_power"] else None,
+            **{k: v for k, v in self.effort.state().items() if k in ("ef", "decoupling_pct")},
+            "wbal": self.wbal.summary(),
             "zones": zones.compute(self.samples, self.settings, ftp),
             "workout": self.workout.name if self.workout else None,
             "workout_id": self.workout.id if self.workout else None,

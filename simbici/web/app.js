@@ -640,7 +640,8 @@ function renderLive(m) {
 // 'weight' fields are typed in the chosen units (kg or lb) and saved in kg; the range is in kg.
 const FIELDS = [
   ['rider_weight_kg', 'weight', 0.1, [20, 250]], ['bike_weight_kg', 'weight', 0.1, [1, 40]],
-  ['ftp_w', 'number', 1, [30, 2000]], ['trainer_difficulty', 'number', 0.05, [0, 1]],
+  ['ftp_w', 'number', 1, [30, 2000]], ['cp_w', 'number', 1, [0, 2000]], ['w_prime_kj', 'number', 0.1, [3, 50]],
+  ['hud_training', 'check'], ['trainer_difficulty', 'number', 0.05, [0, 1]],
   ['max_trainer_grade', 'number', 0.5, [-40, 40]], ['min_trainer_grade', 'number', 0.5, [-40, 40]],
   ['cda_m2', 'number', 0.01, [0.05, 2]], ['crr', 'number', 0.0005, [0, 0.1]],
   ['erg_ease', 'check'],
@@ -1108,7 +1109,38 @@ function statsGrid(s) {
       <div>${t('activity.stats.max_power')}<b>${s.max_power || 0} W</b></div><div>TSS / IF<b>${s.tss ?? '--'} / ${s.if != null ? fmt.dec(s.if, 2) : '--'}</b></div>
       <div>${t('activity.stats.hr')}<b>${s.avg_hr || '--'} / ${s.max_hr || '--'} bpm</b></div><div>${t('activity.stats.cadence')}<b>${s.avg_cadence || '--'} rpm</b></div>
       <div>${t('activity.stats.climbed')}<b>${fmt.elevation(s.climbed_m || 0)}</b></div><div>${t('activity.stats.energy')}<b>${fmt.int(s.kj || 0)} kJ</b></div>
-    </div>`;
+      ${effortStats(s)}
+    </div>${explainStats(s)}`;
+}
+
+// ⓘ What these numbers mean: a tap-friendly explanation (hover titles don't work on a tablet),
+// one entry per number this ride has
+function explainStats(s) {
+  const keys = ['np', 'tss'];
+  if (s.wbal && s.wbal.w_prime_j) keys.push('wbal', 'matches');
+  if (s.vi != null) keys.push('vi');
+  if (s.ef != null) keys.push('ef');
+  if (s.decoupling_pct != null) keys.push('decoupling');
+  return `<details class="explain"><summary>ⓘ ${t('activity.explain.title')}</summary><dl>${keys.map(k =>
+    `<dt>${t(`activity.explain.${k}.name`)}</dt><dd>${t(`activity.explain.${k}.what`)} <span class="hint">${t(`activity.explain.${k}.read`)}</span></dd>`).join('')}</dl>
+    <p class="hint">${t('activity.explain.more')}</p></details>`;
+}
+
+// W′ balance and the efficiency numbers (simbici/effort.py); rides saved before them have none
+function effortStats(s) {
+  const out = [];
+  const w = s.wbal;
+  if (w && w.w_prime_j) {
+    out.push(`<div title="${esc(t('activity.stats.wbal_title', { cp: w.cp, wkj: fmt.num(w.w_prime_j / 1000, 1) }))}">${t('activity.stats.wbal_low')}<b>${fmt.int(Math.max(0, w.min_pct))}% · ${fmt.num(Math.max(0, w.min_j) / 1000, 1)} kJ</b></div>`);
+    out.push(`<div title="${esc(t('activity.stats.matches_title'))}">${t('activity.stats.matches')}<b>${fmt.int(w.matches)}${w.red_s ? ` · ${t('activity.stats.red', { time: fmtClock(w.red_s) })}` : ''}</b></div>`);
+  }
+  if (s.vi != null) out.push(`<div title="${esc(t('activity.stats.vi_title'))}">${t('activity.stats.vi')}<b>${fmt.num(s.vi, 2)}</b></div>`);
+  if (s.ef != null) out.push(`<div title="${esc(t('activity.stats.ef_title'))}">${t('activity.stats.ef')}<b>${fmt.num(s.ef, 2)}</b></div>`);
+  if (s.decoupling_pct != null) {
+    const d = s.decoupling_pct;
+    out.push(`<div title="${esc(t('activity.stats.decoupling_title'))}">${t('activity.stats.decoupling')}<b>${d > 0 ? '+' : ''}${fmt.num(d, 1)}% · ${t(d < 5 ? 'activity.stats.decoupling_ok' : 'activity.stats.decoupling_drift')}</b></div>`);
+  }
+  return out.join('');
 }
 
 function drawActivityChart(canvas, samples, edges = null) {
@@ -1132,6 +1164,7 @@ function drawActivityChart(canvas, samples, edges = null) {
       for (let k = Math.max(0, i - smoothN + 1); k <= i; k++) { const sv = samples[k][key]; if (sv != null) { v += sv; c++; } }
       if (!c) { started = false; prev = null; continue; }
       const Y = key === 'hr' ? H - 10 - (H - 30) * (v / c - 40) / 170
+        : key === 'wbal' ? H - 10 - (H - 30) * Math.max(0, v / c) / wTop
         : key === 'gear' ? H - 10 - (H - 30) * (v / c - 1) / 23 : yp(v / c);
       if (byZone) {
         if (prev) { g.beginPath(); g.strokeStyle = byZone(v / c); g.moveTo(prev[0], prev[1]); g.lineTo(x(i), Y); g.stroke(); }
@@ -1144,6 +1177,9 @@ function drawActivityChart(canvas, samples, edges = null) {
   if (samples.some(s => s.target != null)) { g.setLineDash([4, 3]); line('target', '#ffd166'); g.setLineDash([]); }
   const gears = samples.some(s => s.gear != null);   // rides recorded before gears were kept have none
   if (gears) line('gear', '#7fb3ff', 1);
+  // W′ balance (simbici/effort.py), full at the top of the chart: rides from before it have none
+  const wbal = samples.some(s => s.wbal != null), wTop = Math.max(1, ...samples.map(s => s.wbal || 0));
+  if (wbal) line('wbal', '#5ad17a', 1);
   line('power', '#ff6a13', 3, edges ? (p) => ZONE_COLORS[Math.min(zoneOf(p, edges), ZONE_COLORS.length - 1)] : powerZoneColor);
   line('hr', '#e74c3c', 1);
   g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '11px system-ui';
@@ -1153,6 +1189,7 @@ function drawActivityChart(canvas, samples, edges = null) {
   const legend = [[t('activity.chart.power_zones'), 'rgba(255,255,255,.6)'], [t('activity.chart.target'), '#ffd166'], [t('activity.chart.hr'), '#e74c3c'],
     [t('activity.chart.elevation'), 'rgba(255,255,255,.4)']];
   if (gears) legend.unshift([t('activity.chart.gear'), '#7fb3ff']);
+  if (wbal) legend.unshift([t('activity.chart.wbal'), '#5ad17a']);
   let lx = W - 4;
   for (const [label, color] of legend.reverse()) {
     const txt = '■ ' + label; lx -= g.measureText(txt).width + 10;
@@ -1352,6 +1389,31 @@ function toGo(s) {
   return Math.max(0, s.route_length - s.distance);
 }
 
+// W′ balance and TSS / IF / NP so far (simbici/effort.py); "Training numbers on the ride screen" hides them
+function updateTraining(s) {
+  const on = app.settings.hud_training !== false, wb = s.wbal, ef = s.effort;
+  $('#m-wbal-box').classList.toggle('hidden', !(on && wb));
+  $('#m-load-box').classList.toggle('hidden', !(on && ef));
+  if (!on) return;
+  if (wb) {
+    const pct = Math.max(0, Math.min(100, wb.pct));
+    $('#m-wbal').textContent = Math.round(wb.pct);
+    $('#m-wbal-bar').style.width = `${pct}%`;
+    $('#m-wbal-box').classList.toggle('mid', pct < 50 && pct >= 25);
+    $('#m-wbal-box').classList.toggle('low', pct < 25);
+    $('#m-wbal-sub').textContent = wb.empty_in_s != null ? t('hud.wbal.empty_in', { time: fmtClock(wb.empty_in_s) })
+      : wb.matches ? t('hud.wbal.matches', { count: wb.matches, kj: fmt.num(wb.j / 1000, 1) })
+      : t('hud.wbal.kj', { kj: fmt.num(wb.j / 1000, 1) });
+  }
+  if (ef) {
+    $('#m-tss').textContent = Math.round(ef.tss);
+    $('#m-load-sub').textContent = t('hud.load.sub', { if: fmt.num(ef.if, 2), np: fmt.int(ef.np) });
+    $('#m-load-box').title = [t('hud.load.title'), ef.vi != null ? t('hud.load.vi', { vi: fmt.num(ef.vi, 2) }) : '',
+      ef.decoupling_pct != null ? t('hud.load.decoupling', { pct: fmt.dec(ef.decoupling_pct, 1) }) : ''].filter(Boolean).join(' · ');
+  }
+}
+const fmtClock = (sec) => { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+
 let lastProfileDraw = 0;
 function updateHud(s) {
   $('#m-power').textContent = s.power;
@@ -1392,6 +1454,7 @@ function updateHud(s) {
       $('#m-ghost-sub').textContent = (m >= 0 ? t('hud.ghost.ahead', { dist }) : t('hud.ghost.behind', { dist }));
     }
   }
+  updateTraining(s);
   $('#ride-state').textContent = s.auto_pause && s.auto_pause.paused && s.state === 'riding' ? t('hud.state.auto_paused')
     : has(`hud.state.${s.state}`) ? t(`hud.state.${s.state}`) : s.state;
   rideAssist.onState(s);

@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import names
+from .effort import W_PRIME_RANGE
 from .look import clean_look
 from .units import clean_choice as clean_units
 from .zones import HR_DEFAULT, HR_RANGE, POWER_DEFAULT, POWER_RANGE, clean_edges
@@ -166,7 +167,7 @@ class SettingsError(ValueError):
 # that must not be negative
 _POSITIVE = {"rider_weight_kg", "ftp_w", "cda_m2", "drivetrain_efficiency",
              "physical_chainring", "physical_cog"}
-_NON_NEGATIVE = {"bike_weight_kg", "crr", "trainer_difficulty"}
+_NON_NEGATIVE = {"bike_weight_kg", "crr", "trainer_difficulty", "cp_w"}
 # the ride screen's text sizes (100%, 125%, 150%: web/app.js HUD_TEXT_SIZES)
 HUD_TEXT_SIZES = ("normal", "large", "xlarge")
 # Settings that are one of a few choices: anything else is refused (keeps the current value)
@@ -208,6 +209,12 @@ class Settings:
     hr_zones: list = field(default_factory=lambda: list(HR_DEFAULT["max"]))
     max_hr: int = 0
     lthr: int = 0
+    # W′ balance on the ride screen (effort.py): critical power in W (0 = use FTP) and W′, the
+    # work you can do above it, in kJ (the Progress tab's critical-power fit estimates both)
+    cp_w: int = 0
+    w_prime_kj: float = 20.0
+    # the ride screen's training numbers: W′bal, and TSS / IF / NP so far
+    hud_training: bool = True
 
     # Trainer behaviour
     trainer_difficulty: float = 0.5   # like Zwift's slider: fraction of the route grade felt
@@ -397,6 +404,10 @@ class Settings:
                 raise ValueError("must be more than 0")
             if k in _NON_NEGATIVE and x < 0:
                 raise ValueError("can't be negative")
+            if k == "w_prime_kj" and not W_PRIME_RANGE[0] <= x <= W_PRIME_RANGE[1]:
+                raise ValueError(f"must be between {W_PRIME_RANGE[0]:g} and {W_PRIME_RANGE[1]:g} kJ")
+            if k == "cp_w" and x and not 30 <= x <= 2000:
+                raise ValueError("must be between 30 and 2000 W (or 0 to use FTP)")
             return int(x) if isinstance(cur, int) else x
         if k == "units":
             return clean_units(v)

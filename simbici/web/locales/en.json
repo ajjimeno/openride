@@ -142,7 +142,10 @@
       "dropout_warn_s": "Warn when a sensor sends nothing for (s)",
       "climb_milestones": "Climb milestones on categorised climbs (every 10% or 25% and the top)",
       "climb_milestones_every": "Climb milestone every",
-      "corner_braking": "Brake for corners on descents: slow down before tight bends (never in races)"
+      "corner_braking": "Brake for corners on descents: slow down before tight bends (never in races)",
+      "cp_w": "Critical power for W′bal (W, 0 = FTP)",
+      "w_prime_kj": "W′: work above critical power (kJ)",
+      "hud_training": "Training numbers on the ride screen (W′bal, TSS, IF, NP)"
     },
     "option": {
       "virtual_shifting": {
@@ -450,6 +453,13 @@
       "title": "Time in zone by week",
       "week_of": "Week of",
       "hint": "Hover a bar for the time in each zone. Zones are those you had when each ride was saved."
+    },
+    "wprime": {
+      "fit": "Critical power {cp} W, W′ {wkj} kJ from your 3–20 min bests",
+      "now": "W′bal now uses {cp} W and {wkj} kJ",
+      "use": "Use for W′bal",
+      "in_use": "in use for W′bal",
+      "set": "W′bal now uses {cp} W and {wkj} kJ"
     }
   },
   "plans": {
@@ -1874,14 +1884,28 @@
       "hr": "Avg / max HR",
       "cadence": "Avg cadence",
       "climbed": "Climbed",
-      "energy": "Energy"
+      "energy": "Energy",
+      "wbal_low": "Lowest W′bal",
+      "wbal_title": "W′ balance with critical power {cp} W and W′ {wkj} kJ",
+      "matches": "Matches burned",
+      "matches_title": "Hard efforts that each used at least a quarter of your W′, and the time spent with less than a quarter left",
+      "red": "{time} in the red",
+      "vi": "Variability (NP / avg)",
+      "vi_title": "Normalized power over average power: about 1.0 for a steady ride, higher for surges and attacks",
+      "ef": "Efficiency (NP / HR)",
+      "ef_title": "Normalized power per heartbeat: compare it between similar rides, it rises as your aerobic fitness improves",
+      "decoupling": "Pw:HR decoupling",
+      "decoupling_title": "How much your power per heartbeat fell from the first half of the ride to the second. Under 5% on a steady ride: your aerobic base held up",
+      "decoupling_ok": "steady",
+      "decoupling_drift": "drifting"
     },
     "chart": {
       "target": "target",
       "gear": "gear",
       "hr": "HR",
       "elevation": "elevation",
-      "power_zones": "power (zones)"
+      "power_zones": "power (zones)",
+      "wbal": "W′bal"
     },
     "at_scale": "at {pct}%",
     "download_tcx": "Download TCX",
@@ -1893,6 +1917,45 @@
       "failed": "Upload failed",
       "already": "Already on {service}",
       "done": "Uploaded to {service}"
+    },
+    "explain": {
+      "title": "What these numbers mean",
+      "np": {
+        "name": "Normalized power (NP)",
+        "what": "The steady power that would have cost your body the same as this ride. Surges count for more than their average, so NP is above average power on a ride with attacks.",
+        "read": "Compare it with your FTP: that ratio is IF."
+      },
+      "tss": {
+        "name": "TSS / IF",
+        "what": "Intensity factor (IF) is NP ÷ FTP: 0.65 is an easy ride, 0.85 a hard training ride, 1.0 an hour all out. Training stress score (TSS) adds the duration: an hour at FTP is 100.",
+        "read": "Under 150 recovers in a day; over 300 can take several."
+      },
+      "wbal": {
+        "name": "Lowest W′bal",
+        "what": "W′ is the work you can do above critical power before you must back off, like a battery. W′bal is what was left; this is its lowest point.",
+        "read": "Near 0 %: you emptied it, which is what a race finish or a max interval should do. Always above 50 %: you never went really deep."
+      },
+      "matches": {
+        "name": "Matches burned",
+        "what": "Hard efforts that each used at least a quarter of W′, and the time with less than a quarter left (in the red).",
+        "read": "A race or hard group ride often burns 5–10; an endurance ride should burn none."
+      },
+      "vi": {
+        "name": "Variability (VI)",
+        "what": "NP ÷ average power: how even your effort was.",
+        "read": "Under 1.05 is steady (time trials, endurance, ERG); over 1.15 is surgy (races, group rides). On a steady day, a high VI means energy spent on surges."
+      },
+      "ef": {
+        "name": "Efficiency factor (EF)",
+        "what": "NP ÷ average heart rate: watts for each heartbeat.",
+        "read": "Only compare it between similar rides (same kind, same length): if it rises over weeks, your aerobic fitness is improving."
+      },
+      "decoupling": {
+        "name": "Pw:HR decoupling",
+        "what": "How much your power per heartbeat fell from the first half of the ride to the second: heart rate drifting up for the same watts.",
+        "read": "On a steady endurance ride, under 5 % means your aerobic base held up for that long; over 5 %, build more Zone 2 before adding hard work. Heat, dehydration and not eating also raise it."
+      },
+      "more": "Critical power and W′ are set in the Rider tab; the Progress tab can estimate them from your rides."
     }
   },
   "hud": {
@@ -1963,7 +2026,23 @@
       "ramp": "ERG back to"
     },
     "lap": "Lap {n}/{of}",
-    "lap_open": "Lap {n}"
+    "lap_open": "Lap {n}",
+    "wbal": {
+      "label": "W′bal",
+      "title": "W′ balance: what is left of the work you can do above critical power",
+      "kj": "W′bal {kj} kJ",
+      "empty_in": "empty in {time}",
+      "matches": {
+        "one": "{count} match · {kj} kJ",
+        "other": "{count} matches · {kj} kJ"
+      }
+    },
+    "load": {
+      "title": "Training stress so far, intensity factor and normalized power",
+      "sub": "IF {if} · NP {np} W",
+      "vi": "variability {vi}",
+      "decoupling": "Pw:HR drift {pct}%"
+    }
   },
   "controls": {
     "start": "Start",
