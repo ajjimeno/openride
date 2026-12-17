@@ -62,7 +62,7 @@ name from before the rename (`SIMBICI_X` wins when both are set):
 | Variable | What |
 | --- | --- |
 | `SIMBICI_ACCOUNTS_OPERATOR` | name of the organization running the service, shown on both policy pages |
-| `SIMBICI_ACCOUNTS_COUNTRY` | country of the operator, defaults to United States |
+| `SIMBICI_ACCOUNTS_COUNTRY` | country of the operator, shown on both policy pages (none by default) |
 | `SIMBICI_ACCOUNTS_PRIVACY_EMAIL` | public contact for privacy requests, separate from the outgoing mail sender |
 | `SIMBICI_ACCOUNTS_URL` | the public address, e.g. `https://accounts.example.org`; it goes into the emailed links |
 | `SIMBICI_SMTP_HOST`, `SIMBICI_SMTP_PORT` | your mail provider's SMTP server (default: `127.0.0.1:1025`). The mail settings can also be set at `/admin/mail` (see *Mail server* below); what is saved there wins |
@@ -94,10 +94,11 @@ logs out every other device and sends the account a notice. The breach check ask
 [Have I Been Pwned](https://haveibeenpwned.com/Passwords) with the first five characters of the
 password's SHA-1, never the password. The same check runs after each login, so a password that
 leaks later has to be changed at the next visit. The public pages at `/terms` and `/privacy` use the English and Spanish account translations.
-Before public registration, configure the operator and a monitored privacy address. Review
+Before public registration, configure the operator and a monitored privacy address (the
+service logs a warning at startup while either is missing). Review
 the text against the actual hosting, backups, providers, audience and jurisdiction. The
 country identifies the operator and makes no claim about server location. When updating
-the policies, update both translations, the displayed date and TERMS_VERSION. Existing
+the policies, update both translations and TERMS_VERSION (the date the pages show). Existing
 accounts retain their original acceptance records.
 
 Monthly popularity lists and creator announcements are proposals. Keep private sync

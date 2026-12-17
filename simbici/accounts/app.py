@@ -158,7 +158,7 @@ class Config:
 
     operator: str = ""
     privacy_email: str = ""
-    operator_country: str = "United States"
+    operator_country: str = ""
 
     # the mail server's settings: (name on the admin page, Config field, environment variable)
     MAIL_FIELDS = (("host", "smtp_host", "SIMBICI_SMTP_HOST"), ("port", "smtp_port", "SIMBICI_SMTP_PORT"),
@@ -222,6 +222,11 @@ class Config:
             else:
                 raise ConfigError(f"SIMBICI_ACCOUNTS_ADMINS: an account id (acct-12) or an email address, not {a!r}")
         self.admins = admins
+        if (public or self.behind_proxy) and not (self.operator and self.privacy_email):
+            log.warning("the Terms and Privacy pages name no %s: set %s before opening sign-up to the public",
+                        " or ".join(x for x, v in (("operator", self.operator), ("privacy contact", self.privacy_email)) if not v),
+                        " and ".join(x for x, v in (("SIMBICI_ACCOUNTS_OPERATOR", self.operator),
+                                                     ("SIMBICI_ACCOUNTS_PRIVACY_EMAIL", self.privacy_email)) if not v))
         for cb in self.server_callbacks:
             try:
                 v = urlsplit(cb)
@@ -2175,10 +2180,10 @@ class Accounts:
         raise resp
 
     async def terms(self, request):
-        return self._page(request, pages.legal("terms", self.cfg.operator, self.cfg.operator_country, self.cfg.privacy_email))
+        return self._page(request, pages.legal("terms", self.cfg.operator, self.cfg.operator_country, self.cfg.privacy_email, TERMS_VERSION))
 
     async def privacy(self, request):
-        return self._page(request, pages.legal("privacy", self.cfg.operator, self.cfg.operator_country, self.cfg.privacy_email))
+        return self._page(request, pages.legal("privacy", self.cfg.operator, self.cfg.operator_country, self.cfg.privacy_email, TERMS_VERSION))
 
     async def stylesheet(self, request):
         return web.FileResponse(STATIC / "accounts.css")

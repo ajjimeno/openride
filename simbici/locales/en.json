@@ -347,7 +347,7 @@
       "back": "Back to sign-up",
       "terms": "Terms",
       "privacy": "Privacy policy",
-      "updated": "Updated December 16, 2026",
+      "updated": "Updated {date}",
       "contact": "Questions and privacy requests",
       "location": "Operator location",
       "operator": "Service operator",

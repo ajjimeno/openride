@@ -347,7 +347,7 @@
       "back": "Volver al registro",
       "terms": "Condiciones",
       "privacy": "Política de privacidad",
-      "updated": "Actualizado el 16 de diciembre de 2026",
+      "updated": "Actualizado: {date}",
       "contact": "Consultas y solicitudes de privacidad",
       "location": "Ubicación del operador",
       "operator": "Operador del servicio",

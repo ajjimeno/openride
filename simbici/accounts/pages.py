@@ -501,23 +501,26 @@ LEGAL_SECTIONS = {
 }
 
 
-def legal(kind: str, operator: str, country: str, email: str) -> str:
+def legal(kind: str, operator: str, country: str, email: str, updated: str) -> str:
+    """The Terms or Privacy page. ``updated``: the terms version, a date (YYYY-MM-DD)."""
     title = tr(f"accounts.legal.{kind}")
     sections = []
     for key in LEGAL_SECTIONS[kind]:
         heading = s(f"accounts.legal.{kind}_sections.{key}.heading")
         body = s(f"accounts.legal.{kind}_sections.{key}.body")
         sections.append(f'<section id="{key}"><h2>{heading}</h2><p>{body}</p></section>')
-    contact = " · ".join(esc(value) for value in (operator, country, email) if value)
+    parts = [esc(v) for v in (operator, country) if v]
+    if email:
+        parts.append(f'<a href="mailto:{esc(email)}">{esc(email)}</a>')
     label = s("accounts.legal.operator" if operator else "accounts.legal.location")
+    contact = f"<p>{label} · {' · '.join(parts)}</p>\n" if parts else ""
     other = "terms" if kind == "privacy" else "privacy"
     return layout(title, f"""<article class="legal">
-<h1>{esc(title)}</h1><p class="dim">{s("accounts.legal.updated")}</p>
+<h1>{esc(title)}</h1><p class="dim">{s("accounts.legal.updated", date=updated)}</p>
 <nav><a href="#contact">{s("accounts.legal.contact")}</a> · <a href="/{other}">{s(f"accounts.legal.{other}")}</a></nav>
 {"".join(sections)}
 <section id="contact"><h2>{s("accounts.legal.contact")}</h2>
-<p>{label} · {contact}</p>
-<p>{s("accounts.legal.fallback")}</p></section>
+{contact}<p>{s("accounts.legal.fallback")}</p></section>
 <p class="foot"><a href="/signup">{s("accounts.legal.back")}</a></p></article>""", wide=True)
 
 

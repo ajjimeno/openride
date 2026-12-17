@@ -11,7 +11,8 @@ def test_public_policies(tmp_path):
             res = await e.c.get(path + "?lang=en")
             assert res.status == 200
             body = await res.text()
-            assert phrase in body and "United States" in body and "Draft." not in body
+            assert phrase in body and "Spain" in body and "Draft." not in body
+            assert "Updated 2026-12-16" in body and 'href="mailto:privacy@example.org"' in body
             assert "privacy@example.org" in body and "&lt;Team&gt;" in body and "<Team>" not in body
             assert spanish in await (await e.c.get(path + "?lang=es")).text()
         privacy = await (await e.c.get("/privacy?lang=en")).text()
@@ -20,7 +21,7 @@ def test_public_policies(tmp_path):
             assert detail in privacy
         await e.register()
         assert e.user()["terms_version"] == TERMS_VERSION == "2026-12-16"
-    run(test, tmp_path, operator="<Team>", privacy_email="privacy@example.org")
+    run(test, tmp_path, operator="<Team>", privacy_email="privacy@example.org", operator_country="Spain")
 
 
 def test_operator_configuration():
@@ -41,3 +42,18 @@ def test_measurements_stay_off_admin_pages(tmp_path):
         admin = await (await e.c.get(f"/admin/accounts/{uid}")).text()
         assert "251 W" in admin and "73.6" not in admin and "Age" not in admin
     admin_run(test, tmp_path)
+
+
+def test_no_operator_details_by_default(tmp_path, caplog):
+    async def test(e):
+        body = await (await e.c.get("/privacy?lang=en")).text()
+        assert "United States" not in body and "mailto:" not in body and "Operator location" not in body
+    run(test, tmp_path)
+    cfg = Config(base_url="https://accounts.example.org", behind_proxy=True)
+    with caplog.at_level("WARNING", logger="simbici.accounts"):
+        cfg.check(public=True)
+    assert "SIMBICI_ACCOUNTS_OPERATOR and SIMBICI_ACCOUNTS_PRIVACY_EMAIL" in caplog.text
+    caplog.clear()
+    Config(base_url="https://accounts.example.org", behind_proxy=True, operator="Club",
+           privacy_email="p@example.org").check(public=True)
+    assert "SIMBICI_ACCOUNTS" not in caplog.text
