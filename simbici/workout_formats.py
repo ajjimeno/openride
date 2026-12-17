@@ -218,10 +218,13 @@ _INT_TYPES = {0x00: (1, False, 0xFF), 0x01: (1, True, 0x7F), 0x02: (1, False, 0x
               0x90: (8, False, 0)}
 
 
-def fit_messages(data: bytes) -> Iterator[tuple[int, dict]]:
+def fit_messages(data: bytes, max_messages: int = 0) -> Iterator[tuple[int, dict]]:
     """(global message number, {field number: value}) for every data message of a FIT file.
     Integers and strings only (arrays and floats come back as None); raises WorkoutError
-    on anything malformed, never reads past the end."""
+    on anything malformed, never reads past the end. A message with a compressed timestamp
+    header has its 5-bit offset under ``"time_offset"``. At most ``max_messages`` (default
+    FIT_MESSAGES_MAX, plenty for a workout)."""
+    max_messages = max_messages or FIT_MESSAGES_MAX
     data = bytes(data)
     if len(data) < 14 or data[0] not in (12, 14) or data[8:12] != b".FIT":
         raise WorkoutError("Not a FIT file")
@@ -241,8 +244,10 @@ def fit_messages(data: bytes) -> Iterator[tuple[int, dict]]:
     while pos < end:
         h = data[pos]
         pos += 1
+        toff = None
         if h & 0x80:                      # compressed-timestamp data message
             local = (h >> 5) & 0x3
+            toff = h & 0x1F
         elif h & 0x40:                    # definition message
             need(5)
             big = data[pos + 1] == 1
@@ -268,7 +273,7 @@ def fit_messages(data: bytes) -> Iterator[tuple[int, dict]]:
             raise WorkoutError("The FIT file is damaged (data before its definition)")
         gnum, big, fields, dev = defs[local]
         need(sum(f[1] for f in fields) + dev)
-        msg = {}
+        msg = {} if toff is None else {"time_offset": toff}
         for num, size, base in fields:
             raw = data[pos: pos + size]
             pos += size
@@ -283,8 +288,8 @@ def fit_messages(data: bytes) -> Iterator[tuple[int, dict]]:
             msg[num] = None if v == t[2] else v
         pos += dev
         count += 1
-        if count > FIT_MESSAGES_MAX:
-            raise WorkoutError("The FIT file has too many messages for a workout")
+        if count > max_messages:
+            raise WorkoutError("The FIT file has too many messages")
         yield gnum, msg
 
 

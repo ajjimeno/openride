@@ -285,7 +285,6 @@ def cmd_activities(a) -> None:
 
 def cmd_ride(a) -> None:
     from .ble.devices import ROLES, DeviceManager
-    import re
 
     from . import ghost as ghosts
     from .route import Route, RouteStore, out_and_back
@@ -300,15 +299,18 @@ def cmd_ride(a) -> None:
         sys.exit(f"Unknown route {a.route!r}; see `simbici route list`")
     ghost = None
     if a.ghost:
-        gid = a.ghost
-        if gid == "best":
-            c = ghosts.candidates(config.activities_dir(), route.id, bool(route.data.get("out_and_back")), route.length)
-            if not c:
-                sys.exit("No earlier rides on this route to race yet.")
-            gid = c[0]["id"]
-        ghost = ghosts.load(config.activities_dir(), gid) if re.fullmatch(r"[0-9]{8}-[0-9]{6}", gid) else None
+        oab = bool(route.data.get("out_and_back"))
+        ghost = ghosts.find(config.activities_dir(), route.data, a.ghost, oab, route.length)
         if not ghost:
+            if a.ghost == "best":
+                sys.exit("No earlier rides on this route to race yet.")
+            if a.ghost in (ghosts.IMPORTED, ghosts.IMPORTED_STOPS):
+                sys.exit("This route has no recorded ride to race (import a GPX, TCX or FIT file with times)"
+                         + (", and not out and back" if oab else ""))
             sys.exit(f"Unknown activity {a.ghost!r}; see `simbici activities`")
+        if not 30 <= a.ghost_pace <= 200:
+            sys.exit("--ghost-pace is a percentage of the ghost's speed, 30 to 200")
+        ghost = ghost.paced(a.ghost_pace)
     workout = None
     if a.workout:
         try:
@@ -343,7 +345,7 @@ def cmd_ride(a) -> None:
         await sess.start()
         print(f"Riding {route.name} ({route.length / 1000:.1f} km). Ctrl+C to finish.")
         if ghost:
-            print(f"Racing your ghost: {ghost.label}")
+            print(f"Racing the ghost: {ghost.label}")
         print()
         try:
             while sess.state != "finished":
@@ -550,8 +552,11 @@ def main(argv=None) -> None:
     sp.add_argument("--erg", type=float, default=0, help="ERG mode at this many watts instead of following the grade")
     sp.add_argument("--workout", default="", help="run a structured workout (ERG) while riding the route")
     sp.add_argument("--back", action="store_true", help="ride back down the same road after the end (out and back)")
-    sp.add_argument("--ghost", default="", metavar="best|ACTIVITY_ID",
-                    help="race an earlier ride on this route: 'best' or an activity id")
+    sp.add_argument("--ghost", default="", metavar="best|ACTIVITY_ID|imported|imported-stops",
+                    help="race an earlier ride on this route: 'best', an activity id, or the ride recorded in "
+                         "the imported file ('imported': moving time; 'imported-stops': with its stops)")
+    sp.add_argument("--ghost-pace", type=float, default=100, metavar="PCT",
+                    help="the ghost rides at this percentage of its speed (80: a handicap; default 100)")
     sp.set_defaults(func=cmd_ride)
 
     sp = sub.add_parser("workout", help="manage structured workouts (.zwo)")

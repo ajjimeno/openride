@@ -39,7 +39,7 @@ from .race.events import EVENT_ID, STATUSES
 from .race.hub import RaceHub
 from .race.profiles import PROFILE_ID, RiderProfile, load_store, profile_from_settings
 from .controls import UI_ACTIONS, ButtonMapper
-from .route import (ROUTE_HASH, Route, RouteError, RouteStore, build_route, out_and_back, ride_plan, route_fingerprint,
+from .route import (ROUTE_HASH, Route, RouteError, RouteStore, build_route, out_and_back, ride_plan, route_fingerprint, shareable,
                     remove_copies, same_road, save_copy)
 from . import upload as uploads
 from .segments import find_climbs
@@ -291,7 +291,8 @@ class App:
             data = self.routes.get(request.match_info["id"])
         except KeyError:
             raise web.HTTPNotFound()
-        return web.json_response({**data, "climbs": find_climbs(data["points"])})
+        return web.json_response({**shareable(data), "climbs": find_climbs(data["points"]),
+                                  "has_ghost": bool(data.get("ghosts"))})
 
     async def route_scenery(self, request):
         """Buildings, guardrails, bridges and road widths along a route (OpenStreetMap), with
@@ -336,7 +337,7 @@ class App:
             if part.name == "file":
                 data = await part.read(decode=False)
                 if part.filename:
-                    fallback = re.sub(r"\.(gpx|tcx)$", "", part.filename, flags=re.I).replace("_", " ")
+                    fallback = re.sub(r"\.(gpx|tcx|fit)$", "", part.filename, flags=re.I).replace("_", " ")
             elif part.name == "name":
                 name = (await part.text()).strip()
         if not data:
@@ -678,7 +679,7 @@ class App:
 
     def _shared_route(self, rid: str) -> Optional[dict]:
         try:
-            return self.routes.get(rid)
+            return shareable(self.routes.get(rid))
         except KeyError:
             return None
 
@@ -914,7 +915,7 @@ class App:
         body = await self._body(request)
         body.pop("route", None)            # the route comes from our own store, not the page
         try:
-            route = self.routes.get(str(body.get("route_id") or ""))
+            route = shareable(self.routes.get(str(body.get("route_id") or "")))
         except KeyError:
             raise RaceError(400, "unknown route: import it first", "race_unknown_route")
         body.setdefault("route_name", route.get("name", ""))
@@ -931,7 +932,7 @@ class App:
         route = None
         if body.get("route_id"):
             try:
-                route = self.routes.get(str(body["route_id"]))
+                route = shareable(self.routes.get(str(body["route_id"])))
             except KeyError:
                 pass                       # not ours: the race server may know it (else 400 there)
         return web.json_response(await (await self.race()).update_event(self._eid(request), body, route))
@@ -1054,11 +1055,8 @@ class App:
                 return None
 
         def activity(ref):
-            if ref == "best":
-                oab = bool(s.route.data.get("out_and_back"))
-                c = ghosts.candidates(acts, s.route.id, oab, s.ride_length() or s.route.length)
-                ref = c[0]["id"] if c else ""
-            return ghosts.load(acts, ref) if re.fullmatch(r"[0-9]{8}-[0-9]{6}", ref) else None
+            oab = bool(s.route.data.get("out_and_back"))
+            return ghosts.find(acts, s.route.data, ref, oab, s.ride_length() or s.route.length)
 
         def workout(wid):
             try:
@@ -1127,7 +1125,10 @@ class App:
         plan = ride_plan(data, back, request.query.get("repeat", 1), request.query.get("end_at_top") in ("1", "true"))
         back = bool(plan.data.get("out_and_back"))
         length = plan.finish_at or plan.lap_m or plan.data["points"][-1][3]
-        return web.json_response(ghosts.candidates(config.activities_dir(), rid, back, length))
+        out = ghosts.candidates(config.activities_dir(), rid, back, length)
+        if not back and not plan.lap_m:      # the imported ride: this route once, its way
+            out += ghosts.imported_candidates(data)
+        return web.json_response(out)
 
     async def get_activity(self, request):
         aid, ext = request.match_info["id"], request.match_info["ext"]
@@ -1230,8 +1231,13 @@ class App:
             workout = Workout(self.get_workout(c["workout_id"])) if c.get("workout_id") else None
             ghost = None
             gid = str(c.get("ghost_id") or "")
-            if re.fullmatch(r"[0-9]{8}-[0-9]{6}", gid):
-                ghost = ghosts.load(config.activities_dir(), gid)
+            if gid and gid != "best":
+                ghost = ghosts.find(config.activities_dir(), plan.data, gid, bool(plan.data.get("out_and_back")))
+            if ghost is not None:
+                try:
+                    ghost = ghost.paced(float(c.get("ghost_pace") or 100))   # a handicap: 80 = 80% of its speed
+                except (TypeError, ValueError):
+                    pass
             specs = pacers.clean_specs(c.get("pacers"))       # bad settings: an error, no ride
             self.session = RideSession(route, self.settings, self.devices, config.activities_dir(),
                                        mode="sim" if workout else c.get("mode", "sim"), workout=workout,

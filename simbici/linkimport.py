@@ -21,6 +21,7 @@ import ipaddress
 import json
 import re
 import socket
+import time
 from typing import Awaitable, Callable, Optional
 from urllib.parse import parse_qs, urljoin, urlsplit
 from xml.sax.saxutils import escape
@@ -29,6 +30,7 @@ import aiohttp
 from aiohttp.abc import AbstractResolver
 
 from .i18n import CodedError
+from .route import parse_time
 from .routing import track_gpx
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -217,10 +219,17 @@ def komoot_track(body: dict) -> tuple[str, list]:
     return str(body.get("name") or ""), pts
 
 
-def points_gpx(name: str, pts: list) -> bytes:
-    """A GPX with elevation when every point has one (else none: terrain data fills it)."""
-    if pts and all(len(p) > 2 and p[2] is not None for p in pts):
-        body = "".join(f'<trkpt lat="{p[0]:.7f}" lon="{p[1]:.7f}"><ele>{p[2]:.1f}</ele></trkpt>' for p in pts)
+def points_gpx(name: str, pts: list, times: Optional[list] = None) -> bytes:
+    """A GPX with elevation when every point has one (else none: terrain data fills it), and
+    each point's time (seconds since 1970) when ``times`` has one for every point."""
+    if pts and (all(len(p) > 2 and p[2] is not None for p in pts) or times):
+        tl = times if times and len(times) == len(pts) else [None] * len(pts)
+
+        def pt(p, t):
+            ele = f"<ele>{p[2]:.1f}</ele>" if len(p) > 2 and p[2] is not None else ""
+            when = f"<time>{time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(t))}Z</time>" if t is not None else ""
+            return f'<trkpt lat="{p[0]:.7f}" lon="{p[1]:.7f}">{ele}{when}</trkpt>'
+        body = "".join(pt(p, t) for p, t in zip(pts, tl))
         return ('<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="simbici" '
                 f'xmlns="http://www.topografix.com/GPX/1/1"><trk><name>{escape(name)}</name><trkseg>{body}</trkseg></trk></gpx>').encode()
     return track_gpx([(p[0], p[1]) for p in pts], name).encode()
@@ -257,19 +266,29 @@ async def fetch_track(url: str, fetcher: Fetcher, strava_token: Optional[StravaT
         status, _, meta = await fetcher.get(f"{STRAVA_API}/activities/{d['id']}", auth)
         _strava_status(status, "activity")
         status, _, body = await fetcher.get(
-            f"{STRAVA_API}/activities/{d['id']}/streams?keys=latlng,altitude&key_by_type=true", auth)
+            f"{STRAVA_API}/activities/{d['id']}/streams?keys=latlng,altitude,time&key_by_type=true", auth)
         _strava_status(status, "activity")
         try:
             streams = json.loads(body)
             ll = streams["latlng"]["data"]
             alt = (streams.get("altitude") or {}).get("data") or [None] * len(ll)
-            name = str(json.loads(meta).get("name") or "")
+            secs = (streams.get("time") or {}).get("data") or []
+            info = json.loads(meta)
+            name = str(info.get("name") or "")
         except (ValueError, KeyError, TypeError):
             raise LinkError("this Strava activity has no GPS track (an indoor ride?)") from None
         pts = [(float(a[0]), float(a[1]), (float(e) if e is not None else None)) for a, e in zip(ll, alt)]
         if len(pts) < 2:
             raise LinkError("this Strava activity has no GPS track (an indoor ride?)")
-        return points_gpx(name, pts), name or f"Strava activity {d['id']}"
+        # the ride's times too, so it can be raced as a ghost (ghost.py, imported rides)
+        start = parse_time(info.get("start_date")) if isinstance(info, dict) else None
+        times = None
+        if start is not None and len(secs) == len(pts):
+            try:
+                times = [start + float(x) for x in secs]
+            except (TypeError, ValueError):
+                times = None
+        return points_gpx(name, pts, times), name or f"Strava activity {d['id']}"
     if kind == "komoot":
         q = "?_embedded=coordinates" + (f"&share_token={d['share_token']}" if re.fullmatch(r"[A-Za-z0-9]{1,80}", d["share_token"]) else "")
         status, _, body = await fetcher.get(f"https://www.komoot.com/api/v007/tours/{d['id']}{q}",
