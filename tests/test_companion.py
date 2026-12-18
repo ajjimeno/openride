@@ -13,7 +13,7 @@ import simbici.companion as companion
 import simbici.server as server
 
 ROOT = Path(__file__).parent.parent
-ROUTE = ROOT / "samples" / "mt-buffalo.gpx"
+ROUTE = ROOT / "simbici" / "samples" / "mt-buffalo.gpx"
 
 
 class FakeDem:

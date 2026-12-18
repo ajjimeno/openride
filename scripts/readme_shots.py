@@ -515,7 +515,7 @@ async def run(chrome: str, work: Path, out: Path, only: list[str], gl: str, cach
     (home / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}), encoding="utf-8")
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    env = dict(os.environ, SIMBICI_HOME=str(home), SIMBICI_COMPANION_BIND="127.0.0.1", SIMBICI_KEEP_AWAKE="off")
+    env = dict(os.environ, SIMBICI_HOME=str(home), SIMBICI_COMPANION_BIND="127.0.0.1", SIMBICI_KEEP_AWAKE="off", SIMBICI_SAMPLES="0")
     logf = open(work / "server.log", "w+", encoding="utf-8")
 
     def start_server():
@@ -527,7 +527,7 @@ async def run(chrome: str, work: Path, out: Path, only: list[str], gl: str, cach
         wait_http(base + "/")
         api(base, "PUT", "/api/settings", {**RIDER, "look": LOOK})
         names = {}
-        for g in sorted((ROOT / "samples").glob("*.gpx")):
+        for g in sorted((ROOT / "simbici" / "samples").glob("*.gpx")):
             r = upload(base, "routes", g)
             names[r["name"]] = r["id"]
         print(f"  {len(names)} sample routes")

@@ -463,6 +463,18 @@ async function uploadFiles(files, asRoute = false) {
   }
 }
 $('#route-file').onchange = (e) => { uploadFiles([...e.target.files], true); e.target.value = ''; };
+// the sample routes simbici ships with (a fresh install has a few already): the others
+$('#btn-samples').onclick = async () => {
+  const btn = $('#btn-samples'); btn.disabled = true;
+  toast(t('routes.samples.adding'), 120000);
+  try {
+    const r = await fetch('/api/routes/samples', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) toast(errorText(j, t('routes.import.failed')), 6000);
+    else { toast(j.added.length ? t('routes.samples.added', { n: j.added.length }) : t('routes.samples.none'), 5000); await loadRoutes(); }
+  } catch { toast(t('routes.import.no_answer'), 6000); }
+  btn.disabled = false;
+};
 $('#workout-file').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('#drop').classList.remove('hidden'); });

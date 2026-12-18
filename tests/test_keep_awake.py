@@ -193,7 +193,7 @@ def test_held_during_a_ride_and_released_at_its_end(env):  # noqa: F811
         c = await client(sim=True)
         try:
             core, sp = faked(c)
-            body = await (await upload(c, "/api/routes", ROOT / "samples" / "mt-buffalo.gpx")).json()
+            body = await (await upload(c, "/api/routes", ROOT / "simbici" / "samples" / "mt-buffalo.gpx")).json()
             await asyncio.sleep(0.4)
             assert sp.procs == []                               # in the menu: nothing
             ws = await c.ws_connect("/ws")
@@ -220,7 +220,7 @@ def test_released_when_the_app_shuts_down_mid_ride(env):  # noqa: F811
         c = await client(sim=True)
         core, sp = faked(c)
         try:
-            body = await (await upload(c, "/api/routes", ROOT / "samples" / "mt-buffalo.gpx")).json()
+            body = await (await upload(c, "/api/routes", ROOT / "simbici" / "samples" / "mt-buffalo.gpx")).json()
             ws = await c.ws_connect("/ws")
             await ws.send_json({"cmd": "start_route", "route_id": body["id"]})
             await recv_until(ws, lambda m: m["type"] == "session")
@@ -239,7 +239,7 @@ def test_setting_off_asks_nothing(env):  # noqa: F811
             core, sp = faked(c)
             r = await c.put("/api/settings", json={"keep_awake": False})
             assert r.status == 200 and (await r.json())["keep_awake"] is False
-            body = await (await upload(c, "/api/routes", ROOT / "samples" / "mt-buffalo.gpx")).json()
+            body = await (await upload(c, "/api/routes", ROOT / "simbici" / "samples" / "mt-buffalo.gpx")).json()
             ws = await c.ws_connect("/ws")
             await ws.send_json({"cmd": "start_route", "route_id": body["id"]})
             await recv_until(ws, lambda m: m["type"] == "session")

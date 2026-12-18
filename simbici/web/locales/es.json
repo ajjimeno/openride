@@ -1676,6 +1676,13 @@
       "no_answer": "simbici no responde",
       "too_large": "archivo demasiado grande"
     },
+    "samples": {
+      "button": "Añadir rutas de ejemplo",
+      "title": "Añade las rutas de ejemplo que trae simbici (puertos y circuitos en España, Francia, California y Australia) que no estén ya en tu lista",
+      "adding": "Añadiendo las rutas de ejemplo… (descargando la altitud del terreno)",
+      "added": "{n} rutas de ejemplo añadidas",
+      "none": "Todas las rutas de ejemplo ya están en tu lista"
+    },
     "gone": "Esa ruta ya no existe",
     "load_failed": "No se pudo cargar la ruta"
   },

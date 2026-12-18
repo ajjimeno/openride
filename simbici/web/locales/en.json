@@ -1676,6 +1676,13 @@
       "no_answer": "no answer from simbici",
       "too_large": "file too large"
     },
+    "samples": {
+      "button": "Add sample routes",
+      "title": "Add the sample routes that come with simbici (climbs and loops in Spain, France, California and Australia) that aren't in your list",
+      "adding": "Adding the sample routes… (fetching terrain elevation)",
+      "added": "{n} sample routes added",
+      "none": "All the sample routes are already in your list"
+    },
     "gone": "That route no longer exists",
     "load_failed": "Could not load the route"
   },

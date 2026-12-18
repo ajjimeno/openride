@@ -36,7 +36,7 @@ jobs:
       - name: CLI works
         run: |
           python -m simbici --version
-          python -m simbici route add --no-dem samples/mt-buffalo.gpx
+          python -m simbici route add --no-dem simbici/samples/mt-buffalo.gpx
           python -m simbici route list
           python -m simbici workout list
 

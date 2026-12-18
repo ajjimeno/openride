@@ -222,7 +222,7 @@ async def _noop(*_a, **_k):
 
 # ------------------------------------------------------------- actions ---
 
-GPX = (ROOT / "samples" / "mt-buffalo.gpx").read_bytes()
+GPX = (ROOT / "simbici" / "samples" / "mt-buffalo.gpx").read_bytes()
 ZWO = (ROOT / "simbici" / "workouts" / "sweet-spot-3x10.zwo").read_bytes()
 
 
@@ -282,7 +282,7 @@ def test_button_presses_reach_the_ride_and_the_ui(env, monkeypatch):  # noqa: F8
     async def go():
         c = await client(sim=True)
         try:
-            body = await (await upload(c, "/api/routes", ROOT / "samples" / "mt-buffalo.gpx")).json()
+            body = await (await upload(c, "/api/routes", ROOT / "simbici" / "samples" / "mt-buffalo.gpx")).json()
             ws = await c.ws_connect("/ws")
             await ws.send_json({"cmd": "start_route", "route_id": body["id"]})
             await ws.send_json({"cmd": "button", "button": "a"})                 # start riding
@@ -400,7 +400,7 @@ def test_turning_around_tells_the_ui_the_new_road(env, monkeypatch):  # noqa: F8
     async def go():
         c = await client(sim=True)
         try:
-            body = await (await upload(c, "/api/routes", ROOT / "samples" / "mt-buffalo.gpx")).json()
+            body = await (await upload(c, "/api/routes", ROOT / "simbici" / "samples" / "mt-buffalo.gpx")).json()
             ws = await c.ws_connect("/ws")
             await ws.send_json({"cmd": "start_route", "route_id": body["id"]})
             core = c.server.app[server.CORE]

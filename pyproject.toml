@@ -27,4 +27,4 @@ simbici = "simbici.cli:main"
 include = ["simbici*"]
 
 [tool.setuptools.package-data]
-simbici = ["web/*", "web/**/*", "climbs.json", "workouts/*.zwo", "accounts/static/*", "race/*.txt", "race/static/*", "locales/*.json"]
+simbici = ["web/*", "web/**/*", "samples/*.gpx", "samples/README.md", "climbs.json", "workouts/*.zwo", "accounts/static/*", "race/*.txt", "race/static/*", "locales/*.json"]
