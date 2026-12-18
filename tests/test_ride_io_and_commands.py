@@ -114,3 +114,51 @@ def test_a_bad_command_changes_nothing_in_the_app(tmp_path, monkeypatch):
         out = await core.command({"cmd": "start_route", "route_id": 5})
         assert out["type"] == "error" and core.session is s
     asyncio.run(go())
+
+
+def test_ending_lets_the_trainer_go_before_waiting_for_a_slow_checkpoint(tmp_path):
+    async def go():
+        s, _ = riding(tmp_path, 0)
+        gate = threading.Event()
+        real = s._write_files
+        order = []
+
+        def stuck(aid, doc):
+            gate.wait(5)
+            order.append("checkpoint written")
+            real(aid, doc)
+        s._write_files = stuck
+
+        async def release():
+            order.append("trainer released")
+            gate.set()                      # the disk comes back only after
+        s.release_trainer = release
+        for _ in range(60 * 4):
+            s.tick(0.25)
+        aid = await s.stop()
+        assert order[:2] == ["trainer released", "checkpoint written"]    # (then the final save)
+        assert aid and [p.name for p in sorted(tmp_path.iterdir())] == [f"{aid}.json", f"{aid}.tcx"]
+    asyncio.run(go())
+
+
+def test_a_checkpoint_counts_as_done_only_with_its_id_taken(tmp_path):
+    async def go():
+        s, _ = riding(tmp_path, 0)
+        for _ in range(60 * 4):
+            s.tick(0.25)
+        task = s._checkpointing
+        while not task.done():
+            await asyncio.sleep(0)
+        assert s.activity_id                # no moment where a new id would be picked
+        aid = s.activity_id
+        assert await s.stop() == aid and len(list(tmp_path.glob("*.json"))) == 1
+    asyncio.run(go())
+
+
+def test_a_checkpoint_is_not_changed_by_the_ride_going_on(tmp_path):
+    s, _ = riding(tmp_path, 5)
+    s.state = "riding"
+    s.mark()
+    doc = s._document()
+    s.mark()
+    assert len(doc["summary"]["markers"]) == 1

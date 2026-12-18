@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import time
@@ -202,8 +203,9 @@ class RideSession:
             log.warning("could not release the trainer", exc_info=True)
 
     async def stop(self, discard: bool = False) -> Optional[str]:
-        """End the ride and save it; discard: don't keep it (what was saved so far is deleted)."""
-        await self._checkpoint_written()
+        """End the ride and save it; discard: don't keep it (what was saved so far is deleted).
+        The trainer is let go first: a checkpoint still being written (a slow disk) is waited
+        for only before the final save (a discarded one deletes what it wrote by itself)."""
         if discard:
             self.discard()
         if self._trainer_write is not None and not self._trainer_write.done():
@@ -797,8 +799,10 @@ class RideSession:
             intervals, summary = [], self._minimal_summary(aid)
         summary["id"] = aid
         summary["recording_id"] = self.recording_id
-        # a copy of the list: the ride goes on adding samples while a checkpoint is written
-        return {"summary": summary, "intervals": intervals, "samples": list(self.samples),
+        # copies: the ride goes on (samples, laps, race results) while a checkpoint is written;
+        # a sample is never changed once recorded, so a copy of the list is enough for those
+        return {"summary": copy.deepcopy(summary), "intervals": copy.deepcopy(intervals),
+                "samples": list(self.samples),
                 "workout": self.workout.data if self.workout else None}
 
     def _write_files(self, aid: str, doc: dict) -> None:
@@ -833,15 +837,17 @@ class RideSession:
         if doc is None:
             return
         aid = doc["summary"]["id"]
-        self._checkpointing = task = loop.create_task(asyncio.to_thread(self._write_files, aid, doc))
-        task.add_done_callback(lambda t: self._checkpoint_done(t, aid))
+        self._checkpointing = loop.create_task(self._write_checkpoint(aid, doc))
 
-    def _checkpoint_done(self, task: asyncio.Task, aid: str) -> None:
-        if task.cancelled():
+    async def _write_checkpoint(self, aid: str, doc: dict) -> None:
+        """The files in a thread, then (back on the loop, before this task counts as done, so
+        nothing can see it done with its id not yet taken) the ride's id."""
+        try:
+            await asyncio.to_thread(self._write_files, aid, doc)
+        except Exception:
+            log.exception("checkpoint failed")
             return
-        if task.exception() is not None:
-            log.error("checkpoint failed", exc_info=task.exception())
-        elif not self.record:         # discarded while it was being written
+        if not self.record:           # discarded while it was being written
             self._delete_files(aid)
         else:
             self.activity_id = aid
