@@ -98,7 +98,10 @@ export function townCells(sc, origin, cell = 40) {
     const [x, z] = origin.toLocal(lon, lat), cx = Math.floor(x / cell), cz = Math.floor(z / cell);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) cells.add(`${cx + a},${cz + b}`);
   };
-  for (const b of Array.isArray(sc?.buildings) ? sc.buildings : []) if (Array.isArray(b?.p?.[0])) add(b.p[0][0], b.p[0][1]);
+  for (const b of Array.isArray(sc?.buildings) ? sc.buildings : []) {
+    if (!Array.isArray(b?.p)) continue;
+    for (const q of b.p) if (Array.isArray(q)) add(q[0], q[1]);    // every corner: a long building spans cells
+  }
   for (const o of Array.isArray(sc?.objects) ? sc.objects : []) if (Array.isArray(o) && o[0] === 'lamp') add(o[1], o[2]);
   return { has: (x, z) => cells.has(`${Math.floor(x / cell)},${Math.floor(z / cell)}`), size: cells.size };
 }

@@ -1963,14 +1963,19 @@ export class World {
     return { hi: this.crowns[k], lo: this.crownsLo[k], ...this.treeMats };
   }
 
-  // Pines and firs in the hills, but a town's trees are broadleaf: a tile mostly in town
-  // (by its centre and four inner points) gets broadleaf crowns where the region's are conifers.
+  // Pines and firs in the hills, but a town's trees are broadleaf: where the region's are
+  // conifers, a tile whose stretch of road is a third or more in town gets broadleaf crowns.
+  // (The map's buildings are only along the road, so it's the road that says town or not.)
   tileTreeKind(t) {
-    if (this.treeKind !== 'conifer' || !this.town?.size || !t.bounds) return this.treeKind;
-    const b = t.bounds, w = b.x1 - b.x0, h = b.z1 - b.z0;
-    let n = 0;
-    for (const [u, v] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) if (this.town.has(b.x0 + u * w, b.z0 + v * h)) n++;
-    return n >= 3 ? 'broadleaf' : this.treeKind;
+    if (this.treeKind !== 'conifer' || !this.town?.size || !t.bounds || !this.geo) return this.treeKind;
+    const b = t.bounds, p = new THREE.Vector3();
+    let n = 0, inTown = 0;
+    for (let d = 0; d < this.geo.length; d += 50) {
+      this.geo.at(d, p);
+      if (p.x < b.x0 || p.x > b.x1 || p.z < b.z0 || p.z > b.z1) continue;
+      n++; if (this.town.has(p.x, p.z)) inTown++;
+    }
+    return n && inTown >= n / 3 ? 'broadleaf' : this.treeKind;
   }
 
   makeTrees(t) {

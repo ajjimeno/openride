@@ -293,11 +293,12 @@ def test_mapped_trees_single_and_rows():
         node(north(120, -8), natural="tree", leaf_type="needleleaved", height="15 m"),
         node(north(140, 300), natural="tree"),                      # too far away
         way([north(200, 10), north(240, 10)], natural="tree_row"),  # 40 m: a tree every 8 m
+        node(north(200, 10), natural="tree"),                       # the row's first, mapped too
     ]}
     s = osm.build(route(), data, None)
     trees = s["trees"]
-    assert 2 + 5 <= len(trees) <= 2 + 6                       # 40 m: 5 or 6 trees (the far end on the line)
+    assert 3 + 4 <= len(trees) <= 3 + 5                       # 40 m: 5 or 6 trees (the far end on the line)
     assert [t[2] for t in trees[:2]] == [0, 1] and trees[1][3] == 15.0 and trees[0][3] == 0
-    row = trees[2:]
+    row = trees[3:]
     gaps = [abs(b[0] - a[0]) * M_LAT for a, b in zip(row, row[1:])]
     assert all(abs(g - 8) < 0.1 for g in gaps)

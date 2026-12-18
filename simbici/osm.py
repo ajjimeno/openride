@@ -827,12 +827,22 @@ def mapped_trees(elements: list, ways: list, frame: "Frame", idx: "RouteIndex") 
     """The trees mapped within TREE_RADIUS of the route: single ones, and rows of them one
     every TREE_ROW_STEP metres."""
     out: list = []
+    seen: set = set()          # 3 m cells with a tree in: a row's tree mapped on its own too isn't doubled
+
+    def free(x: float, y: float) -> bool:
+        cx, cy = int(x // 3), int(y // 3)
+        if any((cx + a, cy + b) in seen for a in (-1, 0, 1) for b in (-1, 0, 1)):
+            return False
+        seen.add((cx, cy))
+        return True
+
     for e in elements:
         if len(out) >= MAX_TREES:
             return out
         t = e.get("tags") or {}
         if e.get("type") == "node" and t.get("natural") == "tree" and "lat" in e and "lon" in e:
-            if idx.nearest(*frame.xy(e["lat"], e["lon"]), TREE_RADIUS) is not None:
+            x, y = frame.xy(e["lat"], e["lon"])
+            if idx.nearest(x, y, TREE_RADIUS) is not None and free(x, y):
                 out.append(_tree(t, e["lat"], e["lon"]))
     for w in ways:
         t = w.get("tags") or {}
@@ -847,7 +857,8 @@ def mapped_trees(elements: list, ways: list, frame: "Frame", idx: "RouteIndex") 
             while k <= L:
                 f = k / L if L else 0.0
                 lat, lon = a["lat"] + (b["lat"] - a["lat"]) * f, a["lon"] + (b["lon"] - a["lon"]) * f
-                if idx.nearest(ax + (bx - ax) * f, ay + (by - ay) * f, TREE_RADIUS) is not None:
+                x, y = ax + (bx - ax) * f, ay + (by - ay) * f
+                if idx.nearest(x, y, TREE_RADIUS) is not None and free(x, y):
                     if len(out) >= MAX_TREES:
                         return out
                     out.append(_tree(t, lat, lon))
