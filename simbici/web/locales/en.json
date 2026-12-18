@@ -1,5 +1,13 @@
 {
   "online": {
+    "check": "Check online rides",
+    "checked": "Last checked",
+    "last": "Last successful sync",
+    "next": "Next retry",
+    "retryNow": "Retry now",
+    "again": "Upload again",
+    "missing": "No longer online. Open the saved ride to upload it again.",
+
     "ownerMismatch": "Another rider owns the progress in this data folder. Use a separate SIMBICI_HOME for each rider.",
     "goalConflict": "Goals changed on both devices. Choose which conflicting targets to keep (this computer / online).",
     "keepHere": "Keep local targets",

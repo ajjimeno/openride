@@ -552,7 +552,13 @@ class App:
                 aid = data.get("id", "")
                 if queue.connection() != connection:
                     raise web.HTTPConflict()
-                if data.get("action") == "resolveGoals":
+                if data.get("action") == "check":
+                    try:
+                        if not await queue.reconcile(connection):
+                            raise web.HTTPConflict()
+                    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, RecursionError):
+                        raise web.HTTPBadGateway()
+                elif data.get("action") == "resolveGoals":
                     self.progress_sync.resolve(data.get("choice"), data.get("conflict"))
                 elif data.get("action") == "progress":
                     self.progress_sync.configure(data.get("enabled"))
@@ -562,6 +568,8 @@ class App:
                     queue.preferences(data["auto"], data["gps"])
                 elif not isinstance(aid, str) or not ride_uploads.ID.fullmatch(aid):
                     raise ValueError
+                elif data.get("action") == "retry":
+                    queue.retry(aid)
                 elif data.get("action") == "cancel":
                     queue.cancel(aid)
                 elif data.get("action") == "upload":
@@ -579,7 +587,9 @@ class App:
             except (ValueError, TypeError, KeyError, OSError):
                 raise web.HTTPBadRequest()
         status = queue.status()
-        status.update(owner_mismatch=not self.progress_sync.owns_home(),
+        status.update(progress_last=queue.state.get("progress_last"),
+                      progress_retry=queue.state.get("progress_retry"),
+                      owner_mismatch=not self.progress_sync.owns_home(),
                       goal_conflict=queue.state.get("goal_conflict"),
                       progress_allowed=bool(connection.get("progress_allowed")), motivation=self.motivation.on,
                       progress=self.progress_sync.enabled(), progress_status=queue.state.get("progress_status"))

@@ -52,6 +52,26 @@ async def send(acc, data):
             return {401: "revoked", 403: "revoked", 409: "conflict", 413: "limit"}.get(response.status, "failed")
 
 
+async def inventory(acc):
+    async with aiohttp.ClientSession(timeout=account.TIMEOUT) as http:
+        async with http.get(acc["url"] + "/api/activities?inventory=1", allow_redirects=False,
+                            headers={"Authorization": "Bearer " + acc["activity_token"]}) as response:
+            if response.status != 200:
+                raise ValueError
+            raw = bytearray()
+            async for part in response.content.iter_chunked(8192):
+                raw.extend(part)
+                if len(raw) > 65536:
+                    raise ValueError
+    data = json.loads(raw)
+    items = data.get("inventory") if isinstance(data, dict) else None
+    if not isinstance(items, dict) or len(items) > activities.MAX_RIDES or any(
+            not ID.fullmatch(key) or type(start) not in (int, float) or not 0 < start < 1e12
+            for key, start in items.items()):
+        raise ValueError
+    return items
+
+
 class RideUploads:
     def __init__(self, settings):
         self.settings = settings
@@ -90,8 +110,34 @@ class RideUploads:
         if not self.connection():
             return {}
         return {"auto": self.state["auto"], "gps": self.state["gps"],
+                "checked": self.state.get("checked"),
+                "retry_at": {aid: job["due"] for aid, job in self.state["jobs"].items()
+                             if job["status"] == "retry" and job is not self.running},
                 "jobs": {aid: "sending" if job is self.running else job["status"]
                          for aid, job in self.state["jobs"].items()}}
+
+    async def reconcile(self, acc):
+        state = self.state
+        tracked = [(aid, job) for aid, job in state["jobs"].items()
+                   if job["status"] in ("uploaded", "missing")]
+        remote = await inventory(acc)
+        if self.connection() != acc or state is not self.state:
+            return False
+        for aid, job in tracked:
+            if state["jobs"].get(aid) is job:
+                job["status"] = ("missing" if aid not in remote else
+                                 "uploaded" if remote[aid] == job["start"] else "conflict")
+        state["checked"] = time.time()
+        self.persist()
+        return True
+
+    def retry(self, aid):
+        job = self.state["jobs"].get(aid)
+        if not job or job is self.running or job["status"] != "retry":
+            raise ValueError
+        # Keep the original GPS consent, start time and automatic/manual origin.
+        job.update(status="queued", due=0)
+        self.persist()
 
     def preferences(self, auto, gps):
         acc = self.connection()

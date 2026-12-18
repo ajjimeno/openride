@@ -652,7 +652,8 @@ security page. Online accounts are optional. Subscriptions are still planned.
   refused.
 
 The account site links to the Terms and Privacy policy at `/terms` and `/privacy`.
-Private uploads do not enter community rankings.
+Private uploads do not enter community rankings. Use *Check online rides* in Rider
+settings to find deleted copies and *Retry now* to resume a waiting upload.
 
 Every step, the two-step login, the security page and your account data are in
 [docs/accounts.md](docs/accounts.md). Running the service is in

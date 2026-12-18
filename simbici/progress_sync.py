@@ -10,6 +10,7 @@ from datetime import date
 import hashlib
 import json
 import re
+import time
 
 import aiohttp
 
@@ -17,6 +18,29 @@ from . import account, config, motivation as goals, training
 from .route import RouteStore
 
 LIMIT = 8 * 1024 * 1024
+REVISION = "X-Simbici-Progress-Revision"
+DELTA = "X-Simbici-Progress-Delta"
+
+
+def encode(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def request_body(sent, previous):
+    if previous is None:
+        return encode(sent)
+    known = {identity(r): r for r in previous}
+    changed = [r for r in sent["rides"] if known.get(identity(r)) != r]
+    return encode(dict(sent, rides=changed))
+
+
+def response_data(raw, delta, previous, sent):
+    data = clean(json.loads(raw))
+    if delta:
+        if previous is None or data["rides"]:
+            raise ValueError
+        data["rides"] = union(previous, sent["rides"])
+    return data
 
 
 def day(value):
@@ -291,7 +315,12 @@ class ProgressSync:
             sent = await asyncio.to_thread(snapshot, state.get("goal_base"), aid)
         if not self.enabled() or state is not self.queue.state:
             return
-        body = await asyncio.to_thread(lambda: json.dumps(sent, ensure_ascii=False, separators=(",", ":")).encode())
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + acc["activity_token"]}
+        previous = None
+        if self.cache and self.cache[0] is state and self.cache[2]:
+            previous = self.cache[1]
+            headers[REVISION] = self.cache[2]
+        body = await asyncio.to_thread(request_body, sent, previous)
         if len(body) > LIMIT:
             state["progress_status"] = "limit"
             return
@@ -299,7 +328,12 @@ class ProgressSync:
             return
         async with aiohttp.ClientSession(timeout=account.TIMEOUT) as http:
             async with http.post(acc["url"] + "/api/progress", data=body, allow_redirects=False,
-                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + acc["activity_token"]}) as res:
+                                 headers=headers) as res:
+                if res.status == 412:
+                    # The archive was reset. Never reuse a baseline from before the reset.
+                    self.cache = None
+                    state["progress_status"] = "retry"
+                    return
                 if res.status == 409:
                     remote = targets((await res.json())["goals"])
                     if state is self.queue.state and self.enabled():
@@ -317,31 +351,44 @@ class ProgressSync:
                 if res.status != 200:
                     state["progress_status"] = {401: "revoked", 403: "revoked", 413: "limit"}.get(res.status, "retry")
                     return
+                revision = res.headers.get(REVISION, "")
+                if not re.fullmatch("[a-f0-9]{64}", revision):
+                    revision = ""
+                delta = res.headers.get(DELTA) == "1"
                 raw = bytearray()
                 async for chunk in res.content.iter_chunked(65536):
                     raw.extend(chunk)
                     if len(raw) > LIMIT:
                         raise ValueError
-        data = await asyncio.to_thread(lambda: clean(json.loads(raw)))
+        data = await asyncio.to_thread(response_data, raw, delta, previous, sent)
         async with self.core.motivation.lock, self.core.training.lock:
             if not self.enabled() or state is not self.queue.state:
                 return
             await asyncio.to_thread(restore, data, sent)
-            self.cache = state, data["rides"]
+            self.cache = state, data["rides"], revision
             state.pop("goal_conflict", None)
-            state.update(goal_base=data["goals"], progress_status="synced")
+            state.update(goal_base=data["goals"], progress_status="synced", progress_last=time.time())
             self.queue.persist()
 
     async def run(self):
         while True:
             self.wake.clear()
+            state = None
+            delay = 600
             try:
                 if self.enabled():
+                    state = self.queue.state
+                    state.pop("progress_retry", None)
+                    state["progress_status"] = "sending"
                     await self.sync()
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, TypeError,
                     AttributeError, KeyError, OverflowError, RecursionError):
-                self.queue.state["progress_status"] = "retry"
+                if state is self.queue.state and state.get("progress"):
+                    state["progress_status"] = "retry"
+            if state is self.queue.state and state.get("progress_status") == "retry":
+                delay = 60
+                state["progress_retry"] = time.time() + delay
             try:
-                await asyncio.wait_for(self.wake.wait(), 60 if self.queue.state.get("progress_status") == "retry" else 600)
+                await asyncio.wait_for(self.wake.wait(), delay)
             except asyncio.TimeoutError:
                 pass

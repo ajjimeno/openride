@@ -1605,16 +1605,25 @@ class Accounts:
             if len(raw) > progress_sync.LIMIT:
                 return self._json_error(413, "archive too large")
         try:
-            result = await asyncio.to_thread(self.store.sync_progress, user["id"], user["app_id"], raw)
+            result = await asyncio.to_thread(self.store.sync_progress, user["id"], user["app_id"], raw,
+                                             request.headers.get(progress_sync.REVISION, ""))
+        except BlockingIOError:
+            return self._json_error(503, "progress changed, retry")
         except progress_sync.GoalConflict as conflict:
             return web.json_response({"goals": conflict.args[0]}, status=409)
         except OverflowError:
             return self._json_error(413, "archive too large")
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             return self._json_error(400, "invalid progress")
+        except LookupError:
+            return self._json_error(412, "refresh the baseline")
         if result is None:
             return self._json_error(403, "access revoked")
-        return web.Response(text=result, content_type="application/json")
+        body, revision, matched = result
+        headers = {progress_sync.REVISION: revision}
+        if matched:
+            headers[progress_sync.DELTA] = "1"
+        return web.Response(body=body, content_type="application/json", headers=headers)
 
     async def api_activities(self, request):
         user, bad = await self._bearer_user(request, touch=True, activity=True)
@@ -1651,6 +1660,8 @@ class Accounts:
             if not ride:
                 return self._json_error(404, "activity unavailable")
             return await asyncio.to_thread(web.json_response, ride)
+        if request.query.get("inventory") == "1":
+            return web.json_response({"inventory": await asyncio.to_thread(self.store.activity_inventory, uid)})
         offset = request.query.get("offset", "0")
         if not re.fullmatch("[0-9]{1,4}", offset):
             return self._json_error(400, "invalid offset")
