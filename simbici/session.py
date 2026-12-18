@@ -125,6 +125,7 @@ class RideSession:
         self._task: Optional[asyncio.Task] = None
         self._trainer_write: Optional[asyncio.Task] = None   # the trainer command in flight
         self._release_task: Optional[asyncio.Task] = None    # taking the resistance off (pause)
+        self._checkpointing: Optional[asyncio.Task] = None   # a checkpoint being written (a thread)
         self._last_sample = 0.0
         self._last_ele = route.at(0).ele
         self._sent_grade: Optional[tuple[float, int, float]] = None   # (grade, gear, cw) last sent
@@ -202,6 +203,7 @@ class RideSession:
 
     async def stop(self, discard: bool = False) -> Optional[str]:
         """End the ride and save it; discard: don't keep it (what was saved so far is deleted)."""
+        await self._checkpoint_written()
         if discard:
             self.discard()
         if self._trainer_write is not None and not self._trainer_write.done():
@@ -225,6 +227,7 @@ class RideSession:
         if self.state != "finished":     # (also when the loop's own save failed: it is paused)
             self.sensors.finish(self.elapsed)
             prev, self.state = self.state, "finished"
+            await self._checkpoint_written()     # (one may have started while the trainer was let go)
             if not self._final_save(prev):
                 return None
             self.on_finish(self)
@@ -326,6 +329,7 @@ class RideSession:
             if self.state == "finished":
                 self.sensors.finish(self.elapsed)
                 await self.release_trainer()
+                await self._checkpoint_written()
                 if self._final_save("paused"):
                     self.on_finish(self)
                 return
@@ -522,10 +526,7 @@ class RideSession:
                 sample["eased"], sample["erg_w"] = eased["why"], eased["cmd_w"]
             self.samples.append(sample)
             if len(self.samples) % 60 == 0:   # checkpoint every minute: survives a crash
-                try:
-                    self.save()
-                except OSError:
-                    log.exception("checkpoint failed")
+                self._checkpoint()
 
     async def _drive_trainer(self) -> None:
         tr = self.devices.trainer
@@ -761,40 +762,99 @@ class RideSession:
         """Stop recording this ride and delete what its checkpoints wrote."""
         self.record = False
         if self.activity_id:
-            for ext in (".json", ".tcx", ".json.part", ".tcx.part"):
-                try:
-                    (self.activities_dir / f"{self.activity_id}{ext}").unlink(missing_ok=True)
-                except OSError:
-                    log.warning("could not delete %s%s of a discarded ride", self.activity_id, ext)
+            self._delete_files(self.activity_id)
         self.activity_id = None
+
+    def _delete_files(self, aid: str) -> None:
+        for ext in (".json", ".tcx", ".json.part", ".tcx.part"):
+            try:
+                (self.activities_dir / f"{aid}{ext}").unlink(missing_ok=True)
+            except OSError:
+                log.warning("could not delete %s%s of a discarded ride", aid, ext)
 
     def save(self) -> Optional[str]:
         """Write <id>.json (summary, intervals, samples) and <id>.tcx. The samples are always
         written, even if the summary can't be made; activity_id is set only once the file is
         on disk. Raises OSError when it can't be written. A test ride (record False): nothing."""
+        doc = self._document()
+        if doc is None:
+            return None
+        aid = doc["summary"]["id"]
+        self._write_files(aid, doc)
+        self.activity_id = aid
+        return aid
+
+    def _document(self) -> Optional[dict]:
+        """What save writes, made now (on the event loop: nothing in it changes after)."""
         if not self.samples or not self.record:
             return None
         aid = self.activity_id or self._new_activity_id()
-        base = self.activities_dir / aid
         try:
             intervals = self.intervals()
             summary = self.summary()
-            summary["id"] = aid
         except Exception:
             log.exception("ride summary failed; saving the samples with a minimal summary")
             intervals, summary = [], self._minimal_summary(aid)
+        summary["id"] = aid
         summary["recording_id"] = self.recording_id
-        doc = {"summary": summary, "intervals": intervals, "samples": self.samples,
-               "workout": self.workout.data if self.workout else None}
+        # a copy of the list: the ride goes on adding samples while a checkpoint is written
+        return {"summary": summary, "intervals": intervals, "samples": list(self.samples),
+                "workout": self.workout.data if self.workout else None}
+
+    def _write_files(self, aid: str, doc: dict) -> None:
+        """The slow part of a save, safe in a thread: it reads only ``doc`` (and the route's
+        and workout's names). Each file is written whole or not at all (.part, then replaced)."""
+        base = self.activities_dir / aid
         tmp = base.with_suffix(".json.part")
         tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         tmp.replace(base.with_suffix(".json"))
-        self.activity_id = aid
-        tcx = base.with_suffix(".tcx.part")      # never a half-written export in place of a good one
-        tcx.write_text(to_tcx(self.samples, self.route.name, intervals,
-                              self.workout.name if self.workout else ""), encoding="utf-8")
+        tcx = base.with_suffix(".tcx.part")
+        tcx.write_text(self.tcx_text(doc["samples"], doc["intervals"]), encoding="utf-8")
         tcx.replace(base.with_suffix(".tcx"))
-        return self.activity_id
+
+    def tcx_text(self, samples: list[dict], intervals: list[dict]) -> str:
+        return to_tcx(samples, self.route.name, intervals, self.workout.name if self.workout else "")
+
+    def _checkpoint(self) -> None:
+        """Every minute of riding: write the ride so far, so a crash loses at most a minute.
+        The writing (a few MB for a long ride) is done in a thread, never holding up the
+        ride; one at a time (a slow disk skips a minute rather than queueing them)."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:          # (ticked by hand, without a loop: tests, the CLI replay)
+            try:
+                self.save()
+            except OSError:
+                log.exception("checkpoint failed")
+            return
+        if self._checkpointing is not None and not self._checkpointing.done():
+            return
+        doc = self._document()
+        if doc is None:
+            return
+        aid = doc["summary"]["id"]
+        self._checkpointing = task = loop.create_task(asyncio.to_thread(self._write_files, aid, doc))
+        task.add_done_callback(lambda t: self._checkpoint_done(t, aid))
+
+    def _checkpoint_done(self, task: asyncio.Task, aid: str) -> None:
+        if task.cancelled():
+            return
+        if task.exception() is not None:
+            log.error("checkpoint failed", exc_info=task.exception())
+        elif not self.record:         # discarded while it was being written
+            self._delete_files(aid)
+        else:
+            self.activity_id = aid
+
+    async def _checkpoint_written(self) -> None:
+        """Wait for a checkpoint being written (before the final save, or a discard, touches
+        the same files)."""
+        task = self._checkpointing
+        if task is not None and not task.done():
+            try:
+                await asyncio.shield(task)
+            except Exception:
+                pass
 
 
 def update_race_summary(activities_dir: Path, activity_id: str, race: dict) -> bool:

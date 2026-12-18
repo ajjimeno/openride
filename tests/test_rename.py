@@ -455,7 +455,8 @@ def test_the_old_name_appears_only_where_allowed():
         except (UnicodeDecodeError, OSError):
             continue
         for n, line in enumerate(text.splitlines(), 1):
-            if pattern.search(line):
+            # also as the page shows it: a logo like o<span>…</span> splits the word with tags
+            if pattern.search(line) or pattern.search(re.sub(r"<[^<>]{1,80}>", "", line)):
                 leftovers.append(f"{rel}:{n}: {line.strip()[:120]}")
     assert not leftovers, "the old name outside the allowlist (use names.LEGACY_NAME):\n" + "\n".join(leftovers)
 

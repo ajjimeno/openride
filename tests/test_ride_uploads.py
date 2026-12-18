@@ -114,6 +114,7 @@ def test_auto_upload_only_after_ride_ends(tmp_path, monkeypatch):
             for _ in range(4 * 62):
                 core.devices.metrics.set("trainer_power", 250)
                 session.tick(.25)
+            await session._checkpoint_written()     # the minute checkpoint is written in a thread
             assert session.activity_id
             assert not core.ride_uploads.status()["jobs"]
             await core.command({"cmd": "end"})

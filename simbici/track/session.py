@@ -475,16 +475,9 @@ class TrackSession(RideSession):
             s["track"]["pb"] = better(self.event.key, res, self.pb)
         return s
 
-    def save(self) -> Optional[str]:
-        """Saved like any ride; the TCX has no positions (an indoor ride, not at Null Island)."""
-        aid = super().save()
-        if aid:
-            p = self.activities_dir / f"{aid}.tcx"
-            try:
-                p.write_text(re.sub(r"<Position>.*?</Position>", "", p.read_text(encoding="utf-8")), encoding="utf-8")
-            except OSError:
-                log.warning("could not strip positions from %s", p, exc_info=True)
-        return aid
+    def tcx_text(self, samples: list[dict], intervals: list[dict]) -> str:
+        """Like any ride's, but with no positions (an indoor ride, not at Null Island)."""
+        return re.sub(r"<Position>.*?</Position>", "", super().tcx_text(samples, intervals))
 
 
 __all__ = ["TrackSession", "TrackBike", "clean_settings", "DEFAULTS", "BIKE_M"]

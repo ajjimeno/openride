@@ -61,7 +61,7 @@ BASE = {
                            "el.title = t(\"a.bye\");\n"
                            "x.innerHTML = `<p>${t('a.laps', { count: 2 })}</p><span data-i18n-html=\"a.b\"></span>`;\n"
                            "y.textContent = t(`a.dyn.${k}`);\n",
-    "simbici/web/index.html": '<p data-i18n="a.bye">Bye</p><b data-i18n-skip>open<span>ride</span></b>\n',
+    "simbici/web/index.html": '<p data-i18n="a.bye">Bye</p><b data-i18n-skip>sim<span>bici</span></b>\n',
     "simbici/pages.py": 'from .i18n import tr, api_error\nx = tr("page.title")\ny = api_error("no_file", "No file")\n',
 }
 

@@ -48,7 +48,7 @@ from .track import api as track_api
 from .tiles import BING_SOURCE, CesiumBing, DemSampler, TileCache
 from .workout import Workout, WorkoutError, WorkoutStore, import_zwift_folder
 from . import workout_editor, workout_formats
-from . import zones
+from . import commands, zones
 
 log = logging.getLogger("simbici.server")
 CORE = web.AppKey("core", object)
@@ -1269,8 +1269,14 @@ class App:
             self.sockets.discard(ws)
         return ws
 
-    async def command(self, c: dict) -> Optional[dict]:
-        if c.get("cmd") in LIFECYCLE_OPS:
+    async def command(self, raw) -> Optional[dict]:
+        """One websocket command: checked first (commands.py), so a bad one changes nothing."""
+        try:
+            c = commands.clean(raw)
+        except commands.CommandError as e:
+            log.info("refused a websocket command: %s", e)
+            return {"type": "error", "message": str(e)}
+        if c["cmd"] in LIFECYCLE_OPS:
             async with self.lifecycle:
                 return await self._command(c)
         return await self._command(c)
@@ -1421,7 +1427,7 @@ align-items:center;justify-content:center;height:100vh;margin:0}form{background:
 text-align:center}h1{margin:0 0 12px}h1 span{color:#ff6a13}input{font-size:1.6rem;width:8em;text-align:center;padding:10px;
 border-radius:10px;border:1px solid #3a4352;background:#12161d;color:#fff;letter-spacing:.2em}button{font-size:1.1rem;
 margin-top:14px;padding:12px 34px;border-radius:10px;border:0;background:#ff6a13;color:#fff;font-weight:600}
-p{color:#9aa6b5}</style></head><body><form method="post" action="/login"><h1>open<span>ride</span></h1>
+p{color:#9aa6b5}</style></head><body><form method="post" action="/login"><h1>sim<span>bici</span></h1>
 <p>Enter the PIN shown where simbici is running</p><input name="pin" inputmode="numeric" autocomplete="off" autofocus>
 <br><button>Open</button><p>%s</p></form></body></html>"""
 
