@@ -1,0 +1,1 @@
+CI only: a time limit on the test jobs and stack dumps for hung tests.
