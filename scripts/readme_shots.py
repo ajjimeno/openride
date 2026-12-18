@@ -248,7 +248,9 @@ class Shooter:
         await self.b.js("document.querySelector('#sum-close').click();")
 
     async def end_ride(self) -> None:
-        await self.b.js("window.confirm = () => true; document.querySelector('#btn-end').click();")
+        # (End ride asks: save, discard or keep riding)
+        await self.b.js("window.confirm = () => true; document.querySelector('#btn-end').click();"
+                        " document.querySelector('#end-save')?.click();")
         await self.b.until("!document.querySelector('#summary').classList.contains('hidden') && document.querySelector('#sum-close')", 60, "summary")
         await self.b.js("document.querySelector('#sum-close').click();")
         await self.b.until("!document.querySelector('#menu').classList.contains('hidden')", 20, "back to the menu")

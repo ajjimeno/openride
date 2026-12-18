@@ -179,6 +179,28 @@ const GEO = new Map();     // geometry shared by every rider (never disposed)
 const cached = (key, make) => { let g = GEO.get(key); if (!g) { g = make(); GEO.set(key, g); } return g; };
 const shared = (m) => { m.userData.shared = true; return m; };     // used by many riders: never change in place
 
+// The shadow on the road under a rider, for every quality (with or without the sun's shadow
+// map): a soft oval with two darker spots where the tyres touch, never a hard-edged disc.
+let contactShadow = null;
+function contactShadowTexture() {
+  if (contactShadow) return contactShadow;
+  const N = 128, c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d');
+  const blob = (x, y, r, a) => {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(0.55, `rgba(0,0,0,${a * 0.5})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+  };
+  blob(N / 2, N / 2, N / 2, 0.55);                  // the rider and bike, broad and faint
+  blob(N / 2, N * 0.255, N * 0.13, 0.75);           // the tyres' contact patches
+  blob(N / 2, N * 0.745, N * 0.13, 0.75);
+  contactShadow = new THREE.CanvasTexture(c);
+  return contactShadow;
+}
+const contactShadowMaterial = () => new THREE.MeshBasicMaterial({ color: 0xffffff, map: contactShadowTexture(), transparent: true,
+  opacity: 0.6, depthWrite: false });
+
 // ------------------------------------------------------------- dimensions --
 function dims(look) {
   const s = clamp(look.body.height / 1.78, 0.84, 1.16);
@@ -1068,7 +1090,7 @@ function materials(detail, L) {
     rubber: std({ color: 0x18191c, roughness: 0.7 }),
     bottle: std({ color: 0xe9ecef, roughness: 0.35 }),
     chain: std({ map: chainTex, color: 0xffffff, roughness: 0.35, metalness: 0.7, envMap: env, envMapIntensity: 0.8 }),
-    shadow: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }),
+    shadow: contactShadowMaterial(),
   };
   const recolor = (L) => {
     drawAtlas(atlas.image, L); atlas.needsUpdate = true;
@@ -1182,7 +1204,7 @@ function buildFull(detail, L, D) {
   // game's shadow map has texels several centimetres across)
   const SMALL = new Set([M.spoke, M.metal, M.darkMetal, M.rubber, M.bottle, M.chain, M.lens, M.hair, M.shoe]);
   group.traverse(o => { if (o.isMesh && !SMALL.has(o.material)) o.castShadow = o.userData.caster = true; });
-  const sh = new THREE.Mesh(cached('blob', () => new THREE.CircleGeometry(0.7, 24)), M.shadow);
+  const sh = new THREE.Mesh(cached('blobQuad', () => new THREE.PlaneGeometry(1.4, 1.4)), M.shadow);
   sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.02, -0.09); sh.scale.set(0.45, 1.45, 1);
   group.add(sh);
 
@@ -1291,7 +1313,7 @@ function buildLow(L, D) {
   skin.bind(new THREE.Skeleton(bones, BIND.map(o => new THREE.Matrix4().makeTranslation(-o.x, -o.y, -o.z))), new THREE.Matrix4());
   skin.boundingSphere = new THREE.Sphere(new V3(0, 0.85, -0.1), 1.25);
   body.add(skin);
-  const sh = new THREE.Mesh(cached('blob', () => new THREE.CircleGeometry(0.7, 24)), cached('blobMat', () => shared(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }))));
+  const sh = new THREE.Mesh(cached('blobQuad', () => new THREE.PlaneGeometry(1.4, 1.4)), cached('blobMat', () => shared(contactShadowMaterial())));
   sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.02, -0.09); sh.scale.set(0.45, 1.45, 1);
   group.add(sh);
   const rel = anchors(D);

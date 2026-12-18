@@ -27,6 +27,7 @@ const TWO_R = 2 * 6371000;   // for the Earth-curvature drop, d^2 / 2R (about 50
 // distance shrinks when a forest has more), a low-poly crown beyond, and past treeThinM only
 // every other tree.
 const TREE_LOD = { treeHiM: 280, treeHiMax: 1500, treeThinM: 1100 };
+const ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 export const QUALITY = {
   // budget tablets (Amazon Fire, entry Android): coarser terrain and imagery, few trees,
   // no antialiasing, 30 fps
@@ -549,46 +550,151 @@ function surfaceY(pos, b, segs, X, Z) {
     : y(a + n + 1) * (fu + fv - 1) + y(a + n) * (1 - fu) + y(a + 1) * (1 - fv);
 }
 
+// Asphalt, 4 m × 4 m and seamless: fine aggregate at two sizes, darker binder-rich blotches,
+// a few patches and hairline cracks. The paint is not in it: roadMaterial draws the lines in
+// metres from the road's edge, so they are the same width on a lane and on a highway.
+const ASPHALT_M = 4;
 function roadTexture() {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 256;
+  const N = 512, c = document.createElement('canvas');
+  c.width = c.height = N;
   const g = c.getContext('2d');
-  g.fillStyle = '#3b3d40'; g.fillRect(0, 0, 128, 256);
-  for (let i = 0; i < 2500; i++) {  // asphalt grain
-    const v = 45 + Math.random() * 30;
-    g.fillStyle = `rgb(${v},${v},${v + 3})`;
-    g.fillRect(Math.random() * 128, Math.random() * 256, 1.5, 1.5);
+  let seed = 9;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const wrapped = (x, y, r, draw) => {        // draw again across the edges: the tile repeats
+    for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) {
+      if (x + ox + r < 0 || x + ox - r > N || y + oy + r < 0 || y + oy - r > N) continue;
+      draw(x + ox, y + oy);
+    }
+  };
+  g.fillStyle = '#3a3c3f'; g.fillRect(0, 0, N, N);
+  for (let i = 0; i < 60; i++) {               // broad tone: binder-rich and sun-bleached patches
+    const x = rnd() * N, y = rnd() * N, r = 40 + rnd() * 110, v = rnd() < 0.5 ? 30 : 78;
+    wrapped(x, y, r, (X, Y) => {
+      const gr = g.createRadialGradient(X, Y, 0, X, Y, r);
+      gr.addColorStop(0, `rgba(${v},${v},${v + 3},0.10)`); gr.addColorStop(1, `rgba(${v},${v},${v + 3},0)`);
+      g.fillStyle = gr; g.fillRect(X - r, Y - r, 2 * r, 2 * r);
+    });
   }
-  g.fillStyle = '#e8e8e0';
-  g.fillRect(5, 0, 3, 256); g.fillRect(120, 0, 3, 256);            // edge lines
-  g.fillStyle = '#f2f2ea'; g.fillRect(62, 0, 4, 150);              // dashed centre
+  for (let i = 0; i < 5; i++) {                // repairs: slightly darker, square-cut patches
+    const x = rnd() * N, y = rnd() * N, w = 30 + rnd() * 70, h = 20 + rnd() * 90;
+    wrapped(x, y, Math.max(w, h), (X, Y) => { g.fillStyle = 'rgba(20,21,23,0.18)'; g.fillRect(X, Y, w, h); });
+  }
+  for (let i = 0; i < 26000; i++) {            // aggregate: small light and dark stones
+    const x = rnd() * N, y = rnd() * N, big = rnd() < 0.12, r = big ? 1.1 + rnd() * 1.2 : 0.5 + rnd() * 0.6;
+    const v = rnd() < 0.55 ? 75 + rnd() * 55 : 22 + rnd() * 18;
+    g.fillStyle = `rgba(${v},${v},${v + 2},${big ? 0.55 : 0.4})`;
+    wrapped(x, y, r, (X, Y) => g.fillRect(X - r, Y - r, 2 * r, 2 * r));
+  }
+  g.strokeStyle = 'rgba(14,14,16,0.55)'; g.lineWidth = 1.1;
+  for (let i = 0; i < 7; i++) {                 // hairline cracks (drawn again across the edges too)
+    let x = rnd() * N, y = rnd() * N, a = rnd() * Math.PI * 2;
+    const path = [[x, y]];
+    for (let k = 0; k < 14; k++) { a += (rnd() - 0.5) * 0.9; x += Math.cos(a) * 6; y += Math.sin(a) * 6; path.push([x, y]); }
+    for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) {
+      g.beginPath(); path.forEach(([px, py], k) => k ? g.lineTo(px + ox, py + oy) : g.moveTo(px + ox, py + oy)); g.stroke();
+    }
+  }
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
 }
 
-function ribbon(geo, extra, lift, vScale) {   // half-width at each point = geo.half + extra
+// The road (extra 0) or its shoulder (extra > 0) as a strip along the route. Besides the uv,
+// each vertex carries `road`: metres across from the centre line (left +), the road's
+// half-width there, metres along the route, and the strip's own half-width (roadMaterial and
+// shoulderMaterial draw from these). extra may be a function of the distance along the route.
+function ribbon(geo, extra, lift, vScale, uMetres = 0) {
   const n = geo.n;
-  const pos = new Float32Array(n * 2 * 3), uv = new Float32Array(n * 2 * 2), idx = [];
+  const pos = new Float32Array(n * 2 * 3), uv = new Float32Array(n * 2 * 2), road = new Float32Array(n * 2 * 4), idx = [];
   for (let i = 0; i < n; i++) {
     const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
     let dx = geo.x[b] - geo.x[a], dz = geo.z[b] - geo.z[a];
     const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
     const nx = -dz, nz = dx;  // left normal
-    const y = geo.y[i] + lift, half = geo.half[i] + extra;
+    const ex = typeof extra === 'function' ? extra(geo.d[i]) : extra;
+    const y = geo.y[i] + lift, half = geo.half[i] + ex;
     pos.set([geo.x[i] + nx * half, y, geo.z[i] + nz * half, geo.x[i] - nx * half, y, geo.z[i] - nz * half], i * 6);
     const v = geo.d[i] / vScale;
-    uv.set([0, v, 1, v], i * 4);
+    if (uMetres) uv.set([half / uMetres, v, -half / uMetres, v], i * 4);
+    else uv.set([0, v, 1, v], i * 4);
+    road.set([half, geo.half[i], geo.d[i], half, -half, geo.half[i], geo.d[i], half], i * 8);
     if (i < n - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('road', new THREE.BufferAttribute(road, 4));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
+}
+const roadGeometry = (geo) => ribbon(geo, 0, 0.12, ASPHALT_M, ASPHALT_M);
+// the verge: 0.55–1.15 m beyond the asphalt, wider and narrower along the road
+const shoulderGeometry = (geo) => ribbon(geo, (d) => 0.85 + 0.3 * (Math.sin(d / 37) * 0.6 + Math.sin(d / 13.7 + 1.3) * 0.4), 0.02, 12);
+
+// GLSL shared by the road and its verge: smooth value noise over metres
+const ROAD_NOISE = `
+  // the lattice repeats every 4096 cells, so the hash never sees the huge numbers of a
+  // 200 km route (sin() of them is unreliable on some GPUs) and the noise stays continuous
+  float rHash(vec2 p) { p = mod(p, 4096.0); return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float rNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(rHash(i), rHash(i + vec2(1, 0)), f.x), mix(rHash(i + vec2(0, 1)), rHash(i + vec2(1, 1)), f.x), f.y);
+  }`;
+function withRoadVarying(shader) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec4 road;\nvarying vec4 vRoad;')
+    .replace('#include <uv_vertex>', '#include <uv_vertex>\nvRoad = road;');
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vRoad;' + ROAD_NOISE);
+}
+
+// Asphalt with its paint: edge lines 12 cm wide, 20 cm in from the edge; a dashed centre line
+// (3 m of every 9) where the road is wide enough for two lanes (5.5 m and more). The paint is
+// worn in places; the asphalt is a little lighter along the edges (dust, no traffic) and
+// darker in the wheel tracks, with broad changes of tone every few tens of metres.
+function roadMaterial(map) {
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  m.onBeforeCompile = (shader) => {
+    withRoadVarying(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        float ax = abs(vRoad.x), hw = vRoad.y, along = vRoad.z;
+        float fx = max(fwidth(vRoad.x), 1e-4), fz = max(fwidth(along), 1e-4);
+        float tone = rNoise(vec2(vRoad.x * 0.4, along / 23.0)) * 0.6 + rNoise(vec2(vRoad.x * 0.1, along / 71.0)) * 0.4;
+        diffuseColor.rgb *= 0.9 + 0.2 * tone;
+        float lane = hw * 0.5, track = 1.0 - smoothstep(0.15, 0.55, abs(ax - lane));
+        diffuseColor.rgb *= 1.0 - 0.07 * track;                        // polished wheel tracks
+        diffuseColor.rgb *= 1.0 + 0.16 * smoothstep(hw - 0.55, hw, ax);  // dusty, untrodden edges
+        float edge = 1.0 - smoothstep(0.06 - fx, 0.06 + fx, abs(ax - (hw - 0.26)));
+        float toDash = abs(mod(along + 3.0, 9.0) - 4.5);                // from the dash's middle: 3 m of every 9
+        float dash = 1.0 - smoothstep(1.5 - fz, 1.5 + fz, toDash);
+        float centre = (1.0 - smoothstep(0.06 - fx, 0.06 + fx, ax)) * dash * step(2.75, hw);
+        float wear = rNoise(vec2(vRoad.x * 9.0, along * 1.7)) * 0.5 + rNoise(vec2(vRoad.x * 2.0, along * 0.3)) * 0.5;
+        float paint = max(edge, centre) * (0.7 + 0.3 * smoothstep(0.1, 0.45, wear));   // worn, never gone
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.80, 0.76), paint * 0.9);
+      }`);
+  };
+  return m;
+}
+
+// The verge: gravel and dust by the asphalt, fading into the ground (the imagery) outwards,
+// so the road sits in the landscape instead of on a uniform strip.
+function shoulderMaterial(detail) {
+  const m = new THREE.MeshStandardMaterial({ color: 0x8a8070, map: detail, roughness: 1, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  m.onBeforeCompile = (shader) => {
+    withRoadVarying(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        float ax = abs(vRoad.x), hw = vRoad.y, outer = vRoad.w;
+        float n = rNoise(vec2(vRoad.x * 1.3, vRoad.z / 3.0));
+        diffuseColor.rgb *= 0.85 + 0.3 * n;
+        diffuseColor.a *= 1.0 - smoothstep(hw + 0.1, outer + 0.15 * (n - 0.5), ax);
+      }`);
+  };
+  return m;
 }
 
 function makeArch(text, color) {
@@ -707,7 +813,7 @@ export class World {
     u.sunPosition.value.copy(this.sun);
     this.scene.add(this.sky);
     // aerial perspective: distant ridges fade into the horizon haze instead of ending at a wall
-    this.scene.fog = new THREE.FogExp2(0xb9cbe0, 1 / 52000);
+    this.scene.fog = new THREE.FogExp2(0xb9cbe0, 1 / 26000);     // (colour: sunLighting)
     this.clouds = this.q.clouds ? makeClouds() : null;
     if (this.clouds) this.scene.add(this.clouds);
 
@@ -715,10 +821,15 @@ export class World {
     const sunL = this.sunLight = new THREE.DirectionalLight(0xfff1dc, 2.8);
     sunL.castShadow = this.q.shadows > 0;
     sunL.shadow.mapSize.set(this.q.shadows || 512, this.q.shadows || 512);
+    // the shadows that matter are the riders' and the roadside's: a box ~70 m across, a few
+    // centimetres a texel (it was 220 m, ~20 cm: a bike's tubes didn't show), moved in whole
+    // texels so the edges don't crawl as the rider moves
+    this.shadowSpan = this.q.shadows >= 2048 ? 80 : 64;
     const sc = sunL.shadow.camera;
-    sc.left = sc.bottom = -110; sc.right = sc.top = 110; sc.near = 10; sc.far = 1500;
-    sunL.shadow.bias = -0.0005; sunL.shadow.normalBias = 0.6;
-    this.scene.add(sunL, sunL.target, new THREE.HemisphereLight(0xcfe3ff, 0x4a4030, 1.2));
+    sc.left = sc.bottom = -this.shadowSpan / 2; sc.right = sc.top = this.shadowSpan / 2; sc.near = 1; sc.far = 600;
+    sunL.shadow.bias = -0.0001; sunL.shadow.normalBias = 0.05;     // (bias: ~6 cm of the 600 m depth)
+    this.hemi = new THREE.HemisphereLight(0xcfe3ff, 0x4a4030, 1.2);
+    this.scene.add(sunL, sunL.target, this.hemi);
     this.detail = detailTexture();
 
     // rider detail per preset (rider.js); our own rider may use ~/.simbici/models/rider.glb
@@ -811,8 +922,8 @@ export class World {
     for (const o of [this.road, this.shoulder]) if (o) this.scene.remove(o);
     for (const o of this.furniture || []) this.dropObject(o);
     this.road.geometry.dispose(); this.shoulder.geometry.dispose();
-    this.road.geometry = ribbon(this.geo, 0, 0.12, 12);
-    this.shoulder.geometry = ribbon(this.geo, 0.9, 0.02, 12);
+    this.road.geometry = roadGeometry(this.geo);
+    this.shoulder.geometry = shoulderGeometry(this.geo);
     this.scene.add(this.shoulder, this.road);
     this.furniture = this.makeFurniture();
     for (const f of this.furniture) this.scene.add(f);
@@ -989,6 +1100,38 @@ export class World {
     if (o.tag) this.dropTag(o);
   }
 
+  // Light that goes with the sun's height (sunDirection: 14–65° up): a low sun is warmer and
+  // weaker, its sky light bluer, and the haze takes the colour of the horizon under it.
+  sunLighting() {
+    const el = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, this.sun.y))));
+    const t = THREE.MathUtils.smoothstep(el, 10, 32);
+    this.sunLight.color.set(0xffdcb0).lerp(new THREE.Color(0xfff1dc), t);
+    this.sunLight.intensity = 2.45 + 0.35 * t;
+    this.hemi.color.set(0xb8d2f5).lerp(new THREE.Color(0xcfe3ff), t);
+    this.hemi.intensity = 1.05 + 0.15 * t;
+    this.scene.fog.color.set(0xc9cbcf).lerp(new THREE.Color(0xbccde0), t);
+  }
+
+  // The shadow box: centred a little ahead of the rider (what the camera looks at), its
+  // centre snapped to whole shadow-map texels in the light's frame so shadows hold still.
+  placeSunLight(rp, dir) {
+    const span = this.shadowSpan, L = this.sunLight;
+    const c = this._shadowAt || (this._shadowAt = new THREE.Vector3());
+    c.copy(rp);
+    if (dir) c.addScaledVector(dir, span * 0.2);
+    if (L.castShadow) {
+      const texel = span / L.shadow.mapSize.x;
+      const m = this._shadowBasis || (this._shadowBasis = new THREE.Matrix4());
+      m.lookAt(this.sun, ORIGIN, UP);              // columns: the light's right, up, towards the sun
+      const e = m.elements;
+      const x = c.x * e[0] + c.y * e[1] + c.z * e[2], y = c.x * e[4] + c.y * e[5] + c.z * e[6], z = c.x * e[8] + c.y * e[9] + c.z * e[10];
+      const sx = Math.round(x / texel) * texel, sy = Math.round(y / texel) * texel;
+      c.set(sx * e[0] + sy * e[4] + z * e[8], sx * e[1] + sy * e[5] + z * e[9], sx * e[2] + sy * e[6] + z * e[10]);
+    }
+    L.target.position.copy(c);
+    L.position.copy(c).addScaledVector(this.sun, 500);
+  }
+
   // Out and back: past `turn` metres the rider comes back down the same road.
   // finishAtTop: hill repeats that end at the top (the FINISH arch stays there)
   setTurnaround(turn, finishAtTop = false) {
@@ -1008,15 +1151,13 @@ export class World {
     this.originLat = lat0; this.originLon = lon0;
     this.sun.copy(sunDirection(lat0));
     this.sky.material.uniforms.sunPosition.value.copy(this.sun);
+    this.sunLighting();
     this.scenery = null;
     // the road follows the elevation used for riding; terrain is carved to match
     this.geo = new RouteGeo(route, this.origin);
     this.lastDir = null;
-    const rt = roadTexture();
-    this.road = new THREE.Mesh(ribbon(this.geo, 0, 0.12, 12),
-      new THREE.MeshStandardMaterial({ map: rt, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-    this.shoulder = new THREE.Mesh(ribbon(this.geo, 0.9, 0.02, 12),
-      new THREE.MeshStandardMaterial({ color: 0x8a8070, map: this.detail, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+    this.road = new THREE.Mesh(roadGeometry(this.geo), roadMaterial(roadTexture()));
+    this.shoulder = new THREE.Mesh(shoulderGeometry(this.geo), shoulderMaterial(this.detail));
     this.road.receiveShadow = this.shoulder.receiveShadow = true;
     this.scene.add(this.shoulder, this.road);
     this.furniture = this.makeFurniture();
@@ -1766,8 +1907,7 @@ export class World {
       this.updateCamera(dt, rp, subj ? subj.dir : dir, subj ? subj.dist : this.dist, subj ? subj.lean : (this.lastDir ? this.lastDir.lean : 0));
       this.updateTreeLod();
       this.updateClimbSigns(dt);
-      this.sunLight.target.position.copy(rp);
-      this.sunLight.position.copy(rp).addScaledVector(this.sun, 600);
+      this.placeSunLight(rp, subj ? subj.dir : dir);
     }
     if (this.clouds) this.clouds.userData.update(this.camera, dt, this.geo ? this.geo.y[0] : 0);
     this.renderer.render(this.scene, this.camera);
