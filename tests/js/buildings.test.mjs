@@ -250,7 +250,10 @@ console.log('ok: glass in the atlas alpha');
   fill(18, 18, 20, 20, [30, 60, 30]);               // a small tree over it
   const sq = [[10, 10], [30, 10], [30, 30], [10, 30]];
   const c = B.sampleRoof(px, W, W, sq);
-  assert.deepEqual(c, B.hexRgb('#b4503c'), 'the roof red, not the lawn or the tree');
+  // the roof's red (#b4503c), a little more saturated: not the lawn or the tree
+  const sat = (h) => { const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), l = 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
+    return B.hexRgb('#' + v.map((x) => Math.round(Math.min(255, Math.max(0, l + (x - l) * B.ROOF_SATURATION))).toString(16).padStart(2, '0')).join('')); };
+  assert.deepEqual(c, sat('#b4503c'), 'the roof red, not the lawn or the tree');
   // the outline a few pixels off the picture: the shrunk footprint still lands on the roof
   assert.deepEqual(B.sampleRoof(px, W, W, sq.map(([x, y]) => [x + 3, y - 2])), c);
   // all trees: no colour
@@ -260,11 +263,11 @@ console.log('ok: glass in the atlas alpha');
   assert.equal(B.sampleRoof(px, W, W, [[30, 10], [50, 10], [50, 30], [30, 30]].map(([x, y]) => [x + 4, y])), null);
   // a shaded slope: the darker third is left out, the sunlit side's colour comes back
   fill(10, 10, 20, 30, [120, 50, 40]);
-  assert.deepEqual(B.sampleRoof(px, W, W, sq), B.hexRgb('#b4503c'));
+  assert.deepEqual(B.sampleRoof(px, W, W, sq), sat('#b4503c'));
   // a corner of a bigger picture: W is the row length, H the rows
   const sub = new Uint8Array(20 * 10 * 4);
   for (let y = 0; y < 10; y++) for (let x = 0; x < 20; x++) sub.set([200, 200, 210, 255], (y * 20 + x) * 4);
-  assert.deepEqual(B.sampleRoof(sub, 20, 10, [[2, 2], [18, 2], [18, 8], [2, 8]]), B.hexRgb('#c8c8d2'));
+  assert.deepEqual(B.sampleRoof(sub, 20, 10, [[2, 2], [18, 2], [18, 8], [2, 8]]), sat('#c8c8d2'));
   // roofV: the roof's vertices, after the walls
   const res = build({ k: 'house', h: 6, r: 'gabled' }, rect(12, 8));
   const [a, b] = res.r.roofV;

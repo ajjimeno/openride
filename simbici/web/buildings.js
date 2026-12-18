@@ -760,6 +760,7 @@ export function drawAtlas(g) {
 // pictures and map outlines are a metre or two apart), drops trees over the roof, shadow and
 // the darker third (the shaded slope), and returns the median as linear RGB; null when too
 // little of the roof is in the picture or too little of it looks like roof.
+export const ROOF_SATURATION = 1.22;
 export function sampleRoof(px, W, H, pts, inset = 0.5) {
   if (!pts || pts.length < 3) return null;
   let cx = 0, cy = 0;
@@ -796,7 +797,9 @@ export function sampleRoof(px, W, H, pts, inset = 0.5) {
   S.sort((p, q) => p[0] - q[0]);
   const lit = S.slice(Math.floor(S.length / 3));
   const med = (c) => { const a = lit.map((v) => v[c]).sort((p, q) => p - q); return a[a.length >> 1]; };
-  return hexRgb('#' + [med(1), med(2), med(3)].map((v) => v.toString(16).padStart(2, '0')).join(''));
+  // aerial pictures are hazy: as much more saturation as the ground gets (world.js GRADE_GLSL)
+  const rgb = [med(1), med(2), med(3)], l = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+  return hexRgb('#' + rgb.map((v) => Math.round(Math.min(255, Math.max(0, l + (v - l) * ROOF_SATURATION))).toString(16).padStart(2, '0')).join(''));
 }
 
 // The atlas's pixels for the texture: rgba (a canvas's ImageData, top row first) with the
