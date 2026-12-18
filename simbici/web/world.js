@@ -965,7 +965,7 @@ export class World {
       old.dispose();
       this.makeTileRoads(t);
       this.makeTileRoadside(t);
-      if (t.trees && t.treeKind !== this.tileTreeKind(t)) { this.dropTrees(t); this.maybeTrees(t); }   // now known to be in town
+      if (t.trees && this.townTrees() && !t.treesInTown) { this.dropTrees(t); this.maybeTrees(t); }   // the town is known now
       this.restandTrees(t);
       this.clearSideRoadTrees(t);
     }
@@ -1950,8 +1950,8 @@ export class World {
   }
 
   // Geometries and materials every tile's trees share (made once, never disposed with a tile).
-  treeKit(kind = this.treeKind) {
-    const k = kind === 'broadleaf' ? 'eucalypt' : kind;       // town trees: the same rounded, clumpy crown
+  treeKit() {
+    const k = this.treeKind;
     this.crowns ??= { eucalypt: eucalyptCrown(), conifer: coniferCrown() };
     this.crownsLo ??= { eucalypt: eucalyptCrownLo(), conifer: coniferCrownLo() };
     if (!this.treeMats) {
@@ -1963,23 +1963,14 @@ export class World {
     return { hi: this.crowns[k], lo: this.crownsLo[k], ...this.treeMats };
   }
 
-  // Pines and firs in the hills, but a town's trees are broadleaf: where the region's are
-  // conifers, a tile whose stretch of road is a third or more in town gets broadleaf crowns.
-  // (The map's buildings are only along the road, so it's the road that says town or not.)
-  tileTreeKind(t) {
-    if (this.treeKind !== 'conifer' || !this.town?.size || !t.bounds || !this.geo) return this.treeKind;
-    const b = t.bounds, p = new THREE.Vector3();
-    let n = 0, inTown = 0;
-    for (let d = 0; d < this.geo.length; d += 50) {
-      this.geo.at(d, p);
-      if (p.x < b.x0 || p.x > b.x1 || p.z < b.z0 || p.z > b.z1) continue;
-      n++; if (this.town.has(p.x, p.z)) inTown++;
-    }
-    return n && inTown >= n / 3 ? 'broadleaf' : this.treeKind;
-  }
+  // Pines and firs in the hills, but a town's trees are broadleaf: where the region's trees
+  // are conifers, the ones within a town (townCells: near the map's buildings and lamps).
+  townTrees() { return this.treeKind === 'conifer' && this.town?.size > 0; }
 
   makeTrees(t) {
     const { img, bounds: b } = t;
+    const inTown = this.townTrees() ? this.town : null, townSpots = [];
+    t.treesInTown = !!inTown;
     const W = img.width;
     const px = img.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, W).data;
     const w = b.x1 - b.x0, h = b.z1 - b.z0;
@@ -1999,13 +1990,16 @@ export class World {
         const rd = this.geo.nearest(X, Z, 12);          // keep off the road (at its real width)
         if (rd && rd.dist < rd.half + 7) continue;
         if (this.sideRoads && this.sideRoads.edgeDist(X, Z, 8) < 3) continue;   // nor on the other roads
+        if (inTown && inTown.has(X, Z)) { if (townSpots.length < max / 4) townSpots.push([X, Z, 0, 0]); continue; }
         // stand on the drawn ground: carved toward the road bed near the road, not the raw DEM
         spots.push([X, surfaceY(ground, b, t.segs, X, Z), Z, lum]);
       }
     }
-    if (!spots.length) return [];
-    const kind = t.treeKind = this.tileTreeKind(t), kit = this.treeKit(kind), n = spots.length;
-    const conifer = kind === 'conifer', broad = kind === 'broadleaf';
+    // the town's trees: broadleaf, always with a trunk and the full crown (they're few, and near the road)
+    const town = townSpots.length ? this.mappedTrees(townSpots, t) : [];
+    if (!spots.length) return town;
+    const kit = this.treeKit(), n = spots.length;
+    const conifer = this.treeKind === 'conifer';
     // every tree's place, trunk and crown matrices and colour; updateTreeLod copies them into
     // the meshes: near ones get a trunk and the full crown, far ones the low-poly crown
     const d = t.treeData = { n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n),
@@ -2013,8 +2007,8 @@ export class World {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
     spots.forEach(([X, Y, Z, lum], i) => {
       d.x[i] = X; d.y[i] = Y; d.z[i] = Z;
-      const hgt = conifer ? 14 + Math.random() * 22 : broad ? 7 + Math.random() * 9 : 9 + Math.random() * 16;   // Sierra pines/firs, town trees, eucalypts
-      const rad = conifer ? hgt * (0.17 + Math.random() * 0.06) : broad ? hgt * (0.28 + Math.random() * 0.08) : 2.2 + Math.random() * 2.8;
+      const hgt = conifer ? 14 + Math.random() * 22 : 9 + Math.random() * 16;   // Sierra pines/firs vs eucalypts
+      const rad = conifer ? hgt * (0.17 + Math.random() * 0.06) : 2.2 + Math.random() * 2.8;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28);
       m.compose(p.set(X, Y - 0.5, Z), q, s.set(1, hgt * 0.65, 1)).toArray(d.trunk, 16 * i);
       if (conifer) m.compose(p.set(X, Y + hgt * 0.18, Z), q, s.set(rad * 2, hgt * 0.85, rad * 2));
@@ -2022,7 +2016,6 @@ export class World {
       m.toArray(d.crown, 16 * i);
       // eucalypt greys-greens, tinted by the imagery under the tree
       if (conifer) col.setHSL(0.3 + Math.random() * 0.08, 0.22 + Math.random() * 0.12, 0.1 + lum / 1400 + Math.random() * 0.04);
-      else if (broad) col.setHSL(0.22 + Math.random() * 0.07, 0.34 + Math.random() * 0.1, 0.15 + lum / 1100 + Math.random() * 0.05);
       else col.setHSL(0.2 + Math.random() * 0.09, 0.18 + Math.random() * 0.14, 0.16 + lum / 1000 + Math.random() * 0.05);
       col.toArray(d.col, 3 * i);
     });
@@ -2035,7 +2028,7 @@ export class World {
     for (const c of [trunks, hi, lo]) { c.boundingSphere = sph.clone(); c.count = 0; c.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
     trunks.castShadow = hi.castShadow = true;   // far crowns are outside the shadow box anyway
     lo.castShadow = false;
-    return [trunks, hi, lo];
+    return [trunks, hi, lo, ...town];      // updateTreeLod sorts the first three
   }
 
   // The OSM road widths re-carved a tile: stand its trees on the new ground.
