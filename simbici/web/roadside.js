@@ -9,6 +9,9 @@ export const BARRIER_KINDS = ['fence', 'wall', 'hedge'];
 const CLEAR = 0.9;          // m from the road's edge: what was mapped in the road stands here
 // what faces the rider coming (signs, lights) rather than the road beside it (benches, shelters)
 const FACES_TRAFFIC = new Set(['signals', 'stop', 'give_way', 'bus_stop']);
+// signs and lights further than this from the road ridden belong to another road (which way
+// they face isn't known): left out
+const SIGN_REACH = 8;
 
 // sc: the scenery; origin: toLocal(lon, lat); geo: RouteGeo (nearest(x, z, max) with the road's
 // half width and direction tx, tz); keepLeft: left-hand traffic.
@@ -22,6 +25,7 @@ export function placeRoadside(sc, origin, geo, keepLeft = false) {
     let [x, z] = origin.toLocal(o[2], o[1]);
     const r = geo ? geo.nearest(x, z, 80) : null;
     let yaw = 0;
+    if (FACES_TRAFFIC.has(kind) && kind !== 'bus_stop' && (!r || r.dist > r.half + SIGN_REACH)) continue;
     if (r) {
       // left of the direction of travel, in x (east), z (south): (tz, -tx)
       const lx = r.tz, lz = -r.tx;
@@ -41,12 +45,31 @@ export function placeRoadside(sc, origin, geo, keepLeft = false) {
     if (!Array.isArray(b) || !BARRIER_KINDS.includes(b[0]) || !Array.isArray(b[1])) continue;
     let run = { kind: b[0], x: [], z: [] };
     const flush = () => { if (run.x.length >= 2) barriers.push(run); run = { kind: b[0], x: [], z: [] }; };
+    // every 2 m along it (a piece whose ends are either side of the road still crosses it)
+    const clear = (x, z) => { const r = geo ? geo.nearest(x, z, 20) : null; return !(r && r.dist < r.half + 0.5); };
+    let px = null, pz = null;
     for (const p of b[1]) {
-      if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) { flush(); continue; }
+      if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) { flush(); px = null; continue; }
       const [x, z] = origin.toLocal(p[1], p[0]);
-      const r = geo ? geo.nearest(x, z, 20) : null;
-      if (r && r.dist < r.half + 0.5) { flush(); continue; }       // not across the road ridden
-      run.x.push(x); run.z.push(z);
+      let lx = px, lz = pz;                   // the last clear place on the way
+      if (px != null) {
+        const n = Math.max(1, Math.ceil(Math.hypot(x - px, z - pz) / 2));
+        for (let k = 1; k < n; k++) {
+          const sx = px + (x - px) * k / n, sz = pz + (z - pz) * k / n;
+          if (clear(sx, sz)) {
+            if (!run.x.length) { run.x.push(sx); run.z.push(sz); }
+            lx = sx; lz = sz;
+          } else if (run.x.length) {
+            if (run.x.at(-1) !== lx || run.z.at(-1) !== lz) { run.x.push(lx); run.z.push(lz); }
+            flush();
+          }
+        }
+      }
+      px = x; pz = z;
+      if (clear(x, z)) { run.x.push(x); run.z.push(z); } else {
+        if (run.x.length && lx != null && (run.x.at(-1) !== lx || run.z.at(-1) !== lz)) { run.x.push(lx); run.z.push(lz); }
+        flush();
+      }
     }
     flush();
   }

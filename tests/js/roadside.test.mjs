@@ -21,6 +21,7 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
     ['signals', 150, 0, 0],          // on the centre: to the traffic's side
     ['stop', 160, 2, -1],
     ['nope', 170, 9, 1],
+    ['stop', 180, 20, -1],           // on another road, 20 m off: which way it faces isn't known
     ['lamp', 'x', 0, 1],
   ], barriers: [['hedge', [[10, -10], [20, -10], [30, 0], [40, 10], [50, 10]]], ['moat', [[0, 0], [1, 1]]]], crossings: [300, 'x'] };
   const rs = R.placeRoadside(sc, origin, geo, false);
@@ -33,10 +34,19 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
   assert.ok(near(sig[0], 3.9), 'lights on the centre go to the right (keep right)');
   assert.ok(near(Math.cos(sig[2]), 1), 'and face the rider coming (south)');
   assert.ok(near(stop[0], 3.9));
+  assert.equal(rs.objects.stop.length, 1, 'the sign on another road is left out');
   assert.equal(R.placeRoadside(sc, origin, geo, true).objects.signals[0][0], -3.9, 'keep left: on the left');
   // the hedge is cut where it crosses the road: two pieces, none in it
   assert.equal(rs.barriers.length, 2);
   for (const b of rs.barriers) for (const x of b.x) assert.ok(Math.abs(x) >= 3.5);
+  // a fence with its two ends either side of the road: cut, not across it
+  const across = R.placeRoadside({ barriers: [['fence', [[10, -20], [10, 20]]]] }, origin, geo).barriers;
+  assert.equal(across.length, 2);
+  for (const b of across) for (const x of b.x) assert.ok(Math.abs(x) >= 3.5, `fence point at ${x}`);
+  // one that ends in the road: kept up to it
+  const into = R.placeRoadside({ barriers: [['wall', [[10, -20], [10, 0]]]] }, origin, geo).barriers;
+  assert.equal(into.length, 1);
+  assert.ok(Math.max(...into[0].x) > -6 && Math.max(...into[0].x) <= -3.5, 'up to the road');
   assert.deepEqual(rs.crossings, [300]);
 }
 {

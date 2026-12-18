@@ -41,7 +41,7 @@ SHOP_NEAR_M = 6.0           # a point mapped just outside its building (on the p
 # fences, walls and hedges within it, and the marked crossings on the road ridden.
 ROADSIDE_RADIUS = 60
 MAX_ROADSIDE_OBJECTS = 20000
-MAX_BARRIER_POINTS = 40000
+MAX_BARRIER_M = 40000.0     # m of fences, walls and hedges in all
 BARRIERS = {"fence": "fence", "wall": "wall", "retaining_wall": "wall", "city_wall": "wall",
             "hedge": "hedge", "guard_rail": None}
 MARKED_CROSSINGS = {"zebra", "marked", "uncontrolled", "traffic_signals", "pelican", "toucan", "puffin"}
@@ -772,31 +772,39 @@ def roadside(elements: list, ways: list, frame: "Frame", idx: "RouteIndex") -> d
         if near is None:
             continue
         if t.get("highway") == "crossing":
+            # on the road ridden (a crossing of the side road beside it is further off its centre)
             kind = t.get("crossing_ref") or t.get("crossing") or ""
-            if (kind in MARKED_CROSSINGS or t.get("crossing:markings") not in (None, "no")) and abs(near[1]) < 4:
+            marks = t.get("crossing:markings")
+            if marks != "no" and (kind in MARKED_CROSSINGS or marks not in (None, "no")) and abs(near[1]) < 2:
                 crossings.append(round(near[0], 1))
             continue
         kind = _object_kind(t)
         if kind and len(objects) < MAX_ROADSIDE_OBJECTS:
             objects.append([kind, round(e["lat"], 7), round(e["lon"], 7), 1 if near[1] > 0 else -1])
-    barriers, total = [], 0
+    barriers, total = [], 0.0
     for w in ways:
         kind = BARRIERS.get((w.get("tags") or {}).get("barrier", ""))
-        if not kind:
+        if not kind or total > MAX_BARRIER_M:
             continue
         run: list = []
+        last = None
+
+        def flush() -> None:
+            nonlocal run
+            if len(run) >= 2:
+                barriers.append([kind, run])
+            run = []
         for g in w["geometry"]:
             x, y = frame.xy(g["lat"], g["lon"])
             if idx.nearest(x, y, ROADSIDE_RADIUS) is not None:
+                if run and last is not None:
+                    total += math.hypot(x - last[0], y - last[1])      # what gets drawn: its length
                 run.append([round(g["lat"], 7), round(g["lon"], 7)])
+                last = (x, y)
                 continue
-            if len(run) >= 2:
-                barriers.append([kind, run]); total += len(run)
-            run = []
-        if len(run) >= 2:
-            barriers.append([kind, run]); total += len(run)
-        if total > MAX_BARRIER_POINTS:
-            break
+            flush()
+            last = None
+        flush()
     crossings.sort()
     dedup = [c for i, c in enumerate(crossings) if i == 0 or c - crossings[i - 1] > 6]
     return {"objects": objects, "barriers": barriers, "crossings": dedup}

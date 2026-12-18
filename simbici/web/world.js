@@ -1650,10 +1650,11 @@ export class World {
   // Zebra crossings on the road ridden (osm.roadside: their distances): white bars across it.
   makeCrossings(list) {
     const geo = this.geo, pos = [], a = new THREE.Vector3(), b = new THREE.Vector3();
+    // the road's own distances (out and back: the way out; the way back is the same road)
+    const end = geo.turn != null ? geo.turn : geo.length;
     for (const d of list) {
-      if (!(d > 2 && d < geo.length - 2)) continue;
-      const i = geo.index(d);
-      if (geo.bridge[i]) continue;
+      if (!(d > 2 && d < end - 2)) continue;
+      if (geo.bridge[geo.index(d - 1.5)] || geo.bridge[geo.index(d)] || geo.bridge[geo.index(d + 1.5)]) continue;
       geo.at(d + 1.5, a); geo.at(d - 1.5, b);
       const dir = a.clone().sub(b).setY(0).normalize(), side = new THREE.Vector3(dir.z, 0, -dir.x);
       const ya = a.y + 0.125, yb = b.y + 0.125;
@@ -1690,7 +1691,7 @@ export class World {
     const kit = {
       lamp: [cyl(0.06, 0.09, 6, 6, 0x6a6f73, T(0, 3, 0)), box(0.07, 0.07, 1.5, 0x5a5f63, 0, 5.95, 0.72), box(0.28, 0.14, 0.6, 0xe8e4d8, 0, 5.88, 1.4)],
       signals: [cyl(0.07, 0.07, 3.4, 6, 0x34373a, T(0, 1.7, 0)), box(0.34, 0.95, 0.26, 0x161616, 0, 3.05, 0.05),
-        ...[[3.35, 0xff3020], [3.05, 0xffb020], [2.75, 0x30d060]].map(([y, c]) => cyl(0.09, 0.09, 0.04, 10, c, RX(Math.PI / 2), T(0, y, 0.2)))],
+        ...[[3.35, 0xff3020], [3.05, 0xffb020], [2.75, 0x30d060]].flatMap(([y, c]) => [1, -1].map((s) => cyl(0.09, 0.09, 0.04, 10, c, RX(Math.PI / 2), T(0, y, s > 0 ? 0.2 : -0.1))))],
       stop: [cyl(0.035, 0.035, 2.3, 6, 0x9aa0a6, T(0, 1.15, 0)), cyl(0.38, 0.38, 0.03, 8, 0xc4161c, RX(Math.PI / 2), RZ(Math.PI / 8), T(0, 2.25, 0.04))],
       give_way: [cyl(0.035, 0.035, 2.3, 6, 0x9aa0a6, T(0, 1.15, 0)), cyl(0.52, 0.52, 0.03, 3, 0xc4161c, RX(Math.PI / 2), T(0, 2.2, 0.04)),
         cyl(0.3, 0.3, 0.03, 3, 0xf4f4f0, RX(Math.PI / 2), T(0, 2.22, 0.07))],
