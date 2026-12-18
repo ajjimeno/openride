@@ -407,7 +407,7 @@ export class Mesher {
       if (this.textured) {
         this.uv[i * 2] = u ? u[0] : 0; this.uv[i * 2 + 1] = u ? u[1] : 0; this.tile[i] = tile;
         const o = this.occl;
-        this.oc[i * 2] = o ? Math.min(NO_OCCL, p[1] - o[0]) : NO_OCCL; this.oc[i * 2 + 1] = o ? Math.min(NO_OCCL, o[1] - p[1]) : NO_OCCL;
+        this.oc[i * 2] = o ? p[1] - o[0] : NO_OCCL; this.oc[i * 2 + 1] = o ? o[1] - p[1] : NO_OCCL;
       }
       i++;
     }
@@ -752,10 +752,27 @@ export function drawAtlas(g) {
   ROOFS.forEach((r) => at(cell.roof(r), () => roofs[r]()));
 }
 
+// The atlas's pixels for the texture: rgba (a canvas's ImageData, top row first) with the
+// glass marked in alpha (0: glass; the window panes are the only blue-tinted greys), rows
+// bottom first (the texture is uploaded unflipped). Alpha keeps how much of a texel is glass
+// exactly through the mipmaps, whatever its brightness.
+export function atlasPixels(rgba, w, h) {
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const src = y * w * 4, dst = (h - 1 - y) * w * 4;
+    for (let x = 0; x < w * 4; x += 4) {
+      const r = rgba[src + x], g = rgba[src + x + 1], b = rgba[src + x + 2];
+      out[dst + x] = r; out[dst + x + 1] = g; out[dst + x + 2] = b;
+      out[dst + x + 3] = 255 - Math.round(255 * Math.min(1, Math.max(0, (b - r - 4) / 12)));
+    }
+  }
+  return out;
+}
+
 // The atlas lookup in the facade shader: uv repeats inside the cell given by `atile`, with
 // gradients from the unwrapped uv (no seams at the cell's edges). Shared with world.js.
-// The glass in the atlas is the only blue-tinted grey: the lookup keeps how much of a texel is
-// glass (bGlass), and `light` mixes the sky into it, reflected about the wall (Fresnel: more
+// The glass is the atlas's alpha (atlasPixels): the lookup keeps how much of a texel is glass
+// (bGlass), and `light` (with BUILDING_GLASS defined) mixes the sky into it, reflected about the wall (Fresnel: more
 // at a glancing angle), with the sun's glint. `occlusion` darkens the foot of a wall and the
 // band under its eaves (vOccl: metres above the foot, below the eaves).
 export const ATLAS_GLSL = {
@@ -779,20 +796,22 @@ float bGlass;`,
     vec2 k = (1.0 - 2.0 * PAD) / GRID;
     vec2 auv = (cellXY + PAD) / GRID + fract(vBUv) * k;
     vec4 tx = textureGrad(map, auv, dFdx(vBUv) * k, dFdy(vBUv) * k);
-    bGlass = smoothstep(0.006, 0.03, tx.b - tx.r);
-    diffuseColor *= tx;
+    bGlass = 1.0 - tx.a;
+    diffuseColor.rgb *= tx.rgb;
   }
 #endif
   diffuseColor.rgb *= (0.6 + 0.4 * smoothstep(0.0, 1.6, vOccl.x)) * (0.74 + 0.26 * smoothstep(0.0, 0.9, vOccl.y));`,
   light: `
+#ifdef BUILDING_GLASS
   if (bGlass > 0.0) {
     vec3 bV = normalize(vViewPosition);
     vec3 bN = normalize(normal);
     vec3 bR = inverseTransformDirection(reflect(-bV, bN), viewMatrix);
     float bF = 0.04 + 0.96 * pow(1.0 - clamp(dot(bN, bV), 0.0, 1.0), 5.0);
-    vec3 bSky = bR.y >= 0.0 ? mix(bSkyHorizon, bSkyTop, smoothstep(0.0, 0.45, bR.y)) : bSkyHorizon * 0.3;
+    vec3 bSky = mix(bSkyHorizon * 0.3, mix(bSkyHorizon, bSkyTop, smoothstep(0.0, 0.45, bR.y)), smoothstep(-0.04, 0.04, bR.y));
     bSky += bSunColor * pow(max(dot(bR, bSunDir), 0.0), 300.0) * 3.0;
     outgoingLight = mix(outgoingLight, bSky, bGlass * clamp(0.22 + bF, 0.0, 0.85));
   }
+#endif
 `,
 };

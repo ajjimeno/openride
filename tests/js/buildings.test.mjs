@@ -230,3 +230,13 @@ console.log('ok: parts, church towers, guessed roofs');
   assert.match(B.ATLAS_GLSL.light, /outgoingLight/);
 }
 console.log('ok: occlusion heights');
+// --- the atlas's glass goes to alpha (0: glass), rows bottom first
+{
+  // 1 x 2 pixels: top a grey wall, bottom a window pane (blue-tinted)
+  const px = B.atlasPixels(new Uint8ClampedArray([200, 200, 200, 255, 32, 42, 58, 255]), 1, 2);
+  assert.deepEqual([...px.slice(0, 4)], [32, 42, 58, 0], 'the bottom row first, glass: alpha 0');
+  assert.deepEqual([...px.slice(4, 8)], [200, 200, 200, 255], 'a grey wall stays opaque');
+  const brown = B.atlasPixels(new Uint8ClampedArray([92, 64, 46, 255]), 1, 1);
+  assert.equal(brown[3], 255, 'a wooden door is not glass');
+}
+console.log('ok: glass in the atlas alpha');
