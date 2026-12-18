@@ -1681,7 +1681,8 @@
       "title": "Add the sample routes that come with simbici (climbs and loops in Spain, France, California and Australia) that aren't in your list",
       "adding": "Adding the sample routes… (fetching terrain elevation)",
       "added": "{n} sample routes added",
-      "none": "All the sample routes are already in your list"
+      "none": "All the sample routes are already in your list",
+      "offline": "{n} sample routes couldn't get their terrain elevation (offline?) and weren't added: try again later"
     },
     "gone": "That route no longer exists",
     "load_failed": "Could not load the route"

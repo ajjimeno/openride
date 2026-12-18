@@ -21,7 +21,7 @@ SAMPLES = Path(__file__).parent / "samples"
 # (Falls Creek).
 STARTER = ("castellon-vilafames-loop", "berkeley-hills-loop", "old-la-honda",
            "half-moon-bay-pescadero-loop", "col-de-la-faucille-gex", "falls-creek")
-MARKER = ".samples-added"
+MARKER = ".samples-added"      # "pending" until the starter routes are all in, then "done"
 
 
 def files(only: tuple[str, ...] | None = None) -> list[Path]:
@@ -45,14 +45,31 @@ def wanted(existing_names: set[str], only: tuple[str, ...] | None = None) -> lis
 
 
 def first_run(home: Path, has_routes: bool) -> bool:
-    """Whether to add the starter routes: a fresh install (no routes, never done before) unless
-    SIMBICI_SAMPLES=0. The marker is written either way, so deleting them all doesn't bring
-    them back."""
-    marker = home / MARKER
-    if marker.exists():
+    """Whether to add the starter routes: a fresh install (no routes, never done before), or one
+    whose starter routes didn't all come in last time (offline, or stopped half-way); never with
+    SIMBICI_SAMPLES=0. Once done, deleting them doesn't bring them back."""
+    if names.env("SAMPLES", "1") == "0":
         return False
+    marker = home / MARKER
     try:
-        marker.write_text("starter sample routes offered\n", encoding="utf-8")
+        state = marker.read_text(encoding="utf-8").strip() if marker.exists() else None
     except OSError:
         return False
-    return not has_routes and names.env("SAMPLES", "1") != "0"
+    if state == "pending":
+        return True
+    if state is not None or has_routes:
+        if state is None:
+            done(home)          # an install from before the samples came with it
+        return False
+    try:
+        marker.write_text("pending\n", encoding="utf-8")
+    except OSError:
+        return False
+    return True
+
+
+def done(home: Path) -> None:
+    try:
+        (home / MARKER).write_text("done\n", encoding="utf-8")
+    except OSError:
+        pass

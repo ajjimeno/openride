@@ -18,9 +18,11 @@ def test_the_samples_and_the_starter_set_are_in_the_package():
     assert [p.stem for p in sample_routes.files(sample_routes.STARTER)] == sorted(sample_routes.STARTER)
 
 
-def test_first_run_only_once_and_not_over_existing_routes(tmp_path, monkeypatch):
+def test_first_run_until_done_and_not_over_existing_routes(tmp_path, monkeypatch):
     monkeypatch.delenv("SIMBICI_SAMPLES", raising=False)
     assert sample_routes.first_run(tmp_path, has_routes=False)
+    assert sample_routes.first_run(tmp_path, has_routes=True)            # not all in last time: again
+    sample_routes.done(tmp_path)
     assert not sample_routes.first_run(tmp_path, has_routes=False)       # deleted them all: not again
     other = tmp_path / "b"; other.mkdir()
     assert not sample_routes.first_run(other, has_routes=True)           # an existing install
@@ -50,7 +52,7 @@ def test_fresh_install_gets_the_starter_routes_then_the_rest_on_request(tmp_path
             assert len(routes) == len(sample_routes.STARTER)
             r = await c.post("/api/routes/samples", json={})
             j = await r.json()
-            assert r.status == 200 and len(j["added"]) == j["total"] - len(sample_routes.STARTER)
+            assert r.status == 200 and len(j["added"]) == j["total"] - len(sample_routes.STARTER) and j["missing"] == 0
             assert len(await (await c.get("/api/routes")).json()) == j["total"]
             j = await (await c.post("/api/routes/samples", json={})).json()
             assert j["added"] == []                                      # nothing twice
@@ -61,6 +63,36 @@ def test_fresh_install_gets_the_starter_routes_then_the_rest_on_request(tmp_path
         await c.start_server()
         try:
             assert len(await (await c.get("/api/routes")).json()) == len(sample_routes.files())
+        finally:
+            await c.close()
+
+    asyncio.run(go())
+
+
+def test_offline_the_samples_arent_saved_flat_and_come_next_time(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path))
+    monkeypatch.delenv("SIMBICI_SAMPLES", raising=False)
+
+    class NoDem:
+        def __init__(self, *a, **k): pass
+        def __call__(self, *a, **k): return None
+        def sample(self, *a, **k): return None
+    monkeypatch.setattr(server, "DemSampler", NoDem)
+
+    async def go():
+        c = TestClient(TestServer(server.make_app(sim=True, starter=True)))
+        await c.start_server()
+        try:
+            assert await (await c.get("/api/routes")).json() == []
+            assert (Path(tmp_path) / sample_routes.MARKER).read_text(encoding="utf-8").strip() == "pending"
+        finally:
+            await c.close()
+        monkeypatch.setattr(server, "DemSampler", FakeDem)              # back online
+        c = TestClient(TestServer(server.make_app(sim=True, starter=True)))
+        await c.start_server()
+        try:
+            assert len(await (await c.get("/api/routes")).json()) == len(sample_routes.STARTER)
+            assert (Path(tmp_path) / sample_routes.MARKER).read_text(encoding="utf-8").strip() == "done"
         finally:
             await c.close()
 

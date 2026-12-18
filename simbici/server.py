@@ -74,6 +74,7 @@ class App:
         self.ride_uploads = ride_uploads.RideUploads(self.settings)
         self.routes = RouteStore(config.routes_dir())
         self.seeding: asyncio.Task | None = None     # the starter sample routes, on a fresh install
+        self._samples_lock = asyncio.Lock()
         self.workouts = WorkoutStore(config.workouts_dir())
         self.training = None    # training_api.TrainingApi, set by make_app
         self.motivation = None  # motivation_api.MotivationApi (goals & achievements), set by make_app
@@ -289,22 +290,45 @@ class App:
                     log.warning("%s %s: %s", role, addr, e)
 
     async def add_samples(self, only: tuple[str, ...] | None = None) -> list[dict]:
-        """Import the sample routes (sample_routes.py) not already here, by name."""
+        """Import the sample routes (sample_routes.py) not already here, by name. The files have
+        no heights: one whose terrain elevation can't be had (offline) isn't saved, flat, but
+        left for next time. One at a time (the starter set and the Routes tab's button)."""
+        async with self._samples_lock:
+            have = {r["name"] for r in self.routes.list()}
+            added = []
+            for p in sample_routes.wanted(have, only):
+                try:
+                    r = await asyncio.to_thread(self._sample_route, p)
+                except (OSError, RouteError) as e:
+                    log.warning("sample route %s: %s", p.name, e)
+                    continue
+                if r is None:
+                    log.warning("sample route %s: no terrain elevation (offline?); not added", p.name)
+                    continue
+                added.append({k: r[k] for k in ("id", "name", "distance_m", "ascent_m")})
+            return added
+
+    def _sample_route(self, p) -> Optional[dict]:
+        route = build_route(p.read_bytes(), "", self.settings.elevation_source, DemSampler(self.tiles),
+                            p.stem.replace("-", " "))
+        if not route.get("ele_dem"):
+            return None
+        places.tag(route)
+        self.routes.save(route)
+        return route
+
+    async def seed_samples(self) -> None:
+        """A fresh install's starter routes; the marker says done once they're all in."""
+        await self.add_samples(sample_routes.STARTER)
         have = {r["name"] for r in self.routes.list()}
-        added = []
-        for p in sample_routes.wanted(have, only):
-            try:
-                r = await asyncio.to_thread(self.import_route, p.read_bytes(), "", p.stem.replace("-", " "))
-            except (OSError, RouteError) as e:
-                log.warning("sample route %s: %s", p.name, e)
-                continue
-            added.append({k: r[k] for k in ("id", "name", "distance_m", "ascent_m")})
-        return added
+        if not sample_routes.wanted(have, sample_routes.STARTER):
+            sample_routes.done(config.home())
 
     async def api_add_samples(self, request):
         """Routes tab → Add the sample routes: every one not already in the list."""
         added = await self.add_samples()
-        return web.json_response({"added": added, "total": len(sample_routes.files())})
+        missing = len(sample_routes.wanted({r["name"] for r in self.routes.list()}))   # offline: not added
+        return web.json_response({"added": added, "missing": missing, "total": len(sample_routes.files())})
 
     def import_route(self, data: bytes, name: str = "", fallback_name: str = "") -> dict:
         sampler = DemSampler(self.tiles)
@@ -333,16 +357,19 @@ class App:
         return web.FileResponse(p, headers={"Cache-Control": "no-cache"})
 
     async def list_routes(self, request):
+        adding = False
         if self.seeding is not None and not self.seeding.done():
-            # a fresh install's starter routes are being added: show them once they're in
-            await asyncio.wait([self.seeding], timeout=120)
+            # a fresh install's starter routes are being added: a little while for them to come
+            # in, then what is there (the app asks again while the header says so)
+            await asyncio.wait([self.seeding], timeout=15)
+            adding = not self.seeding.done()
         routes = self.routes.list()
         if not all(r["located"] for r in routes):
             # routes from before areas existed, imported offline, or copied from a group ride
             async with self._places_lock:
                 if await asyncio.to_thread(places.tag_all, self.routes):
                     routes = self.routes.list()
-        return web.json_response(routes)
+        return web.json_response(routes, headers={"X-Simbici-Samples": "adding"} if adding else None)
 
     async def get_route(self, request):
         try:
@@ -1709,7 +1736,7 @@ def make_app(sim: bool = False, starter: bool = False) -> web.Application:
         await core.autoconnect()
         # a fresh install starts with a few sample routes (simbici serve; SIMBICI_SAMPLES=0 skips it)
         if starter and sample_routes.first_run(config.home(), bool(core.routes.list())):
-            core.seeding = asyncio.create_task(core.add_samples(sample_routes.STARTER))
+            core.seeding = asyncio.create_task(core.seed_samples())
         if not core.settings.race_server_url.strip():
             try:      # the in-process race server runs with the app (events start on time)
                 await core.start_race_hub()
