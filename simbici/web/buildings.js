@@ -595,7 +595,8 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       m.tri([ring[i][0], bottom, ring[i][1]], [ring[j][0], bottom, ring[j][1]], [ring[l][0], bottom, ring[l][1]], wallRgb, plainCell, null, null, null, DOWN);
     }
   }
-  // --- the roof
+  // --- the roof (its vertices: roofV, recoloured from the aerial picture in world.js)
+  const roofFrom = m.n;
   const roofTri = (a, b2, c, rgb) => {
     if (!tex) return m.tri(a, b2, c, rgb, -1, null, null, null, UP);
     const [ua, ub, uc] = roofUv(a, b2, c);
@@ -628,6 +629,7 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       for (const [i, j, l] of triangles(poly)) roofTri(pts[i], pts[j], pts[l], roofRgb);
     }
   }
+  const roofTo = m.n;
   // --- a bell tower on a church without one mapped
   if (CHURCHES.has(k) && !b.tower && b.tw !== 'no' && (k !== 'chapel' || b.tw) && !b.pt && info.area > 60) {
     const { obb } = info, s = Math.max(3, Math.min(7, obb.W * 0.9));
@@ -640,7 +642,8 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       wc: b.wc || look.wc, rc: b.rc || (spire ? '#4a4f57' : look.rc), rm: spire ? 'slate' : (b.rm || look.roof), tower: true, lv: Math.max(2, Math.round(towerH / 5)) },
     sq, base, { ...opts, street: null, hash: hh + 1 });
   }
-  return { shape: plan.shape, rh: plan.rh || 0, levels, lh, eave: top, ridge, wall: look.wall, roof: look.roof, info };
+  return { shape: plan.shape, rh: plan.rh || 0, levels, lh, eave: top, ridge, wall: look.wall, roof: look.roof, info,
+    roofV: [roofFrom, roofTo], roofMapped: !!safeColour(b.rc) };
 }
 
 // Domes and onion domes: the footprint shrunk towards its centre ring by ring.
@@ -750,6 +753,53 @@ export function drawAtlas(g) {
     copper() { noise(225, 30, 1200, 3); for (let x = 0; x < C; x += C / 6) { g.fillStyle = grey(190); g.fillRect(x, 0, 3, C); } },
   };
   ROOFS.forEach((r) => at(cell.roof(r), () => roofs[r]()));
+}
+
+// A roof's colour from the aerial picture: px, RGBA pixels W wide and H high (top row first);
+// pts, the footprint in those pixels. Samples the footprint shrunk towards its middle (aerial
+// pictures and map outlines are a metre or two apart), drops trees over the roof, shadow and
+// the darker third (the shaded slope), and returns the median as linear RGB; null when too
+// little of the roof is in the picture or too little of it looks like roof.
+export const ROOF_SATURATION = 1.22;
+export function sampleRoof(px, W, H, pts, inset = 0.5) {
+  if (!pts || pts.length < 3) return null;
+  let cx = 0, cy = 0;
+  for (const [x, y] of pts) { cx += x; cy += y; }
+  cx /= pts.length; cy /= pts.length;
+  const inner = pts.map(([x, y]) => [cx + (x - cx) * inset, cy + (y - cy) * inset]);
+  const inside = (poly, x, y) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of inner) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  x0 = Math.floor(x0); y0 = Math.floor(y0); x1 = Math.ceil(x1); y1 = Math.ceil(y1);
+  const step = Math.max(1, Math.ceil(Math.sqrt((x1 - x0 + 1) * (y1 - y0 + 1) / 400)));   // at most ~400 samples
+  const S = [];
+  let want = 0, seen = 0;
+  for (let y = y0; y <= y1; y += step) for (let x = x0; x <= x1; x += step) {
+    const sx = x + 0.5, sy = y + 0.5;
+    if (!inside(inner, sx, sy) || !inside(pts, sx, sy)) continue;
+    want++;
+    if (x < 0 || y < 0 || x >= W || y >= H) continue;                    // off the picture
+    seen++;
+    const k = (y * W + x) * 4, r = px[k], g = px[k + 1], b = px[k + 2];
+    const lum = 0.3 * r + 0.59 * g + 0.11 * b;
+    if (lum < 28) continue;                                               // deep shadow
+    if (g > r * 1.03 && g > b * 1.05 && g - Math.min(r, b) > 8) continue;  // trees, lawn
+    S.push([lum, r, g, b]);
+  }
+  if (seen < 0.8 * want || S.length < 4 || S.length < 0.5 * seen) return null;
+  S.sort((p, q) => p[0] - q[0]);
+  const lit = S.slice(Math.floor(S.length / 3));
+  const med = (c) => { const a = lit.map((v) => v[c]).sort((p, q) => p - q); return a[a.length >> 1]; };
+  // aerial pictures are hazy: as much more saturation as the ground gets (world.js GRADE_GLSL)
+  const rgb = [med(1), med(2), med(3)], l = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+  return hexRgb('#' + rgb.map((v) => Math.round(Math.min(255, Math.max(0, l + (v - l) * ROOF_SATURATION))).toString(16).padStart(2, '0')).join(''));
 }
 
 // The atlas's pixels for the texture: rgba (a canvas's ImageData, top row first) with the

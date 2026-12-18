@@ -10,7 +10,7 @@ import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
-import { Mesher, addBuilding, regionOf, drawAtlas, atlasPixels, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
+import { Mesher, addBuilding, regionOf, drawAtlas, atlasPixels, sampleRoof, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
 
 // roofs and footprints are triangulated with Three.js's earcut (robust on big, odd footprints)
 setTriangulator((poly) => THREE.ShapeUtils.triangulateShape(poly.map(([x, z]) => new THREE.Vector2(x, z)), []));
@@ -1230,6 +1230,7 @@ export class World {
     mk(poles, poleG, new THREE.MeshLambertMaterial({ color: 0x1a1a1a }));
     const tipG = new THREE.CylinderGeometry(0.055, 0.055, 0.5, 6); tipG.translate(0, 3.35, 0);
     mk(poles, tipG, new THREE.MeshLambertMaterial({ color: 0xf5c400 }));
+    this.buildingMesh = null; this.roofJobs = null;     // (makeBuildings sets them again)
     if (this.scenery) out.push(...this.makeRails(), ...this.makeBridges(), ...this.makeBuildings());
     return out;
   }
@@ -1470,6 +1471,7 @@ export class World {
     const region = regionOf(this.originLat, this.originLon);
     const textured = !!this.renderer;
     const m = new Mesher(textured, 1 << 16);
+    const roofs = new Map();   // near tile "x,y" -> its roofs to colour from the aerial picture (roofColours)
     let n = 0;
     for (const b of list) {
       if (n >= cap) break;
@@ -1490,7 +1492,16 @@ export class World {
         }
       }
       if (onRoad || base == null) continue;
-      if (addBuilding(m, b, ring, base, { region, street, detail: this.q.shadows > 0 ? 'high' : 'low', hash: hashStr(b.p[0][0] + ',' + b.p[0][1]) })) n++;
+      const res = addBuilding(m, b, ring, base, { region, street, detail: this.q.shadows > 0 ? 'high' : 'low', hash: hashStr(b.p[0][0] + ',' + b.p[0][1]) });
+      if (!res) continue;
+      n++;
+      if (!res.roofMapped && res.roof !== 'glass' && res.roofV[1] > res.roofV[0]) {
+        let cx = 0, cz = 0;
+        for (const [x, z] of ring) { cx += x; cz += z; }
+        const key = this.origin.tileAt(cx / ring.length, cz / ring.length, NEAR_Z).join(',');
+        if (!roofs.has(key)) roofs.set(key, []);
+        roofs.get(key).push({ ring, from: res.roofV[0], to: res.roofV[1], iz: -1 });
+      }
     }
     if (!m.n) return [];
     const a = m.arrays();
@@ -1506,8 +1517,41 @@ export class World {
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.buildingMaterial(textured));
     mesh.castShadow = mesh.receiveShadow = true;
-    this.buildingStats = { buildings: n, triangles: m.n / 3, ms: Math.round(performance.now() - t0), textured };
+    this.buildingStats = { buildings: n, triangles: m.n / 3, ms: Math.round(performance.now() - t0), textured, roofs: 0 };
+    this.buildingMesh = mesh; this.roofJobs = roofs;
+    for (const t of this.near.values()) this.roofColours(t);
     return [mesh];
+  }
+
+  // Roofs take their colour from the near tile's aerial picture under them (sampleRoof), as
+  // the tiles come; a roof mapped with a colour keeps it, and one the picture can't tell
+  // (trees over it, shadow, imagery missing) keeps the guess and tries again with the next
+  // picture. A sharper picture (the tile again at the core's zoom) or one that came in full
+  // (refreshImagery: `again`) samples the roofs again. Reads back only the roofs' corner of
+  // the picture.
+  roofColours(t, again = false) {
+    const jobs = this.roofJobs?.get(`${t.x},${t.y}`), mesh = this.buildingMesh;
+    if (!jobs || !mesh || !t.img || !t.bounds) return;
+    const todo = jobs.filter((j) => j.iz < 0 || t.iz > j.iz || again);
+    if (!todo.length) return;
+    const b = t.bounds, W = t.img.width, sx = W / (b.x1 - b.x0), sz = W / (b.z1 - b.z0);
+    const pts = todo.map((j) => j.ring.map(([x, z]) => [(x - b.x0) * sx, (z - b.z0) * sz]));
+    let x0 = W, y0 = W, x1 = 0, y1 = 0;
+    for (const p of pts) for (const [x, y] of p) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(W, Math.ceil(x1) + 1); y1 = Math.min(W, Math.ceil(y1) + 1);
+    if (x1 <= x0 || y1 <= y0) return;
+    const pw = x1 - x0, ph = y1 - y0;
+    const px = t.img.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, pw, ph).data;
+    const col = mesh.geometry.attributes.color;
+    let lo = Infinity, hi = -1, k = 0;
+    todo.forEach((j, n) => {
+      const c = sampleRoof(px, pw, ph, pts[n].map(([x, y]) => [x - x0, y - y0]));
+      if (!c) return;
+      for (let i = j.from; i < j.to; i++) col.array.set(c, i * 3);
+      if (j.iz < 0) k++;
+      j.iz = t.iz; lo = Math.min(lo, j.from); hi = Math.max(hi, j.to);
+    });
+    if (hi > lo) { col.addUpdateRange(lo * 3, (hi - lo) * 3); col.needsUpdate = true; this.buildingStats.roofs += k; }
   }
 
   // One material for every building; the facade atlas is drawn once and kept (its alpha marks
@@ -1670,7 +1714,7 @@ export class World {
       t.mesh.receiveShadow = isNear;
       if (!isNear) t.mesh.position.y = level === 1 ? -4 : -30;  // coarser rings sit just under the finer ones
       this.scene.add(t.mesh);
-      if (isNear) { t.img = img; t.dem = dem; t.bounds = b; t.segs = segs; this.makeTileRoads(t); this.maybeTrees(t); }
+      if (isNear) { t.img = img; t.dem = dem; t.bounds = b; t.segs = segs; this.makeTileRoads(t); this.maybeTrees(t); this.roofColours(t); }
       this.updateHole();
     } finally {
       this.loading--; this.onProgress(this.loading);
@@ -1687,6 +1731,7 @@ export class World {
       if (t.img) {             // near tile: trees are read from the picture
         t.img = im.canvas;
         if (t.trees && !t.trees.length) { t.trees = null; this.maybeTrees(t); }
+        this.roofColours(t, true);
       }
       t.imgMissing = im.missing;
     }
