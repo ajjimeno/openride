@@ -725,7 +725,10 @@ function lathe(m, ring, info, top, plan, rgb, roofCell, tex, steps) {
 // ------------------------------------------------------------- textures --
 // The atlas: ATLAS.cols x ATLAS.rows cells of ATLAS.cell px, light greys to be tinted by
 // the building's colours. g: a CanvasRenderingContext2D of the atlas's size.
-export function drawAtlas(g) {
+// The atlas is drawn for the route's region: its windows and doors as they are built there
+// (Mediterranean: tall windows, roller blinds half down, an iron rail; North America: timber
+// siding, white trim, sash windows and shutters; Australia: wide aluminium windows).
+export function drawAtlas(g, region = 'other') {
   const C = ATLAS.cell;
   let seed = 12345;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 8) / 16777216;
@@ -763,11 +766,76 @@ export function drawAtlas(g) {
     g.fillStyle = grey(frame); g.fillRect(X0 + W / 2 - 2, Y0, 4, H); g.fillRect(X0, Y0 + H * 0.4 - 2, W, 4);
     g.fillStyle = grey(170, 0.8); g.fillRect(X0 - 7, Y0 + H + 4, W + 14, 5);   // sill shadow
   };
+  // Mediterranean: a tall window, its roller blind (persiana) part way down, a juliet rail
+  // (on the ground floor, the window's grille) in wrought iron
+  const medWindow = (frame, blind) => {
+    const X0 = C * 0.33, X1 = C * 0.67, Y0 = C * 0.1, Y1 = C * 0.8, W = X1 - X0;
+    g.fillStyle = grey(frame); g.fillRect(X0 - 7, Y0 - 9, W + 14, Y1 - Y0 + 12);
+    const gr = g.createLinearGradient(X0, Y0, X1, Y1); gr.addColorStop(0, 'rgb(58,74,92)'); gr.addColorStop(1, 'rgb(30,38,52)');
+    g.fillStyle = gr; g.fillRect(X0, Y0, W, Y1 - Y0);
+    g.fillStyle = grey(frame); g.fillRect(X0 + W / 2 - 2, Y0, 4, Y1 - Y0);
+    const bl = Y0 + (Y1 - Y0) * blind;              // the blind: slats, a darker bottom rail
+    for (let y = Y0; y < bl; y += 6) { g.fillStyle = 'rgb(176,140,96)'; g.fillRect(X0, y, W, 4); g.fillStyle = 'rgb(128,98,64)'; g.fillRect(X0, y + 4, W, 2); }
+    g.fillStyle = 'rgb(96,72,48)'; g.fillRect(X0, bl - 3, W, 5);
+    g.fillStyle = grey(200); g.fillRect(X0 - 12, Y1 + 2, W + 24, 6);     // the sill
+    g.fillStyle = grey(140, 0.6); g.fillRect(X0 - 12, Y1 + 8, W + 24, 4);
+    const ry = Y0 + (Y1 - Y0) * 0.62;                // the rail
+    g.fillStyle = 'rgb(34,34,34)'; g.fillRect(X0 - 8, ry, W + 16, 4); g.fillRect(X0 - 8, Y1 - 2, W + 16, 3);
+    for (let x = X0 - 6; x <= X1 + 6; x += 8) g.fillRect(x, ry, 2, Y1 - ry);
+  };
+  // North America: white trim, a double-hung sash (two panes over two), dark louvred shutters
+  const naWindow = (shutters) => {
+    const X0 = C * 0.33, X1 = C * 0.67, Y0 = C * 0.2, Y1 = C * 0.74, W = X1 - X0, H = Y1 - Y0;
+    if (shutters) for (const x of [X0 - 10 - C * 0.11, X1 + 10]) {
+      g.fillStyle = 'rgb(46,58,52)'; g.fillRect(x, Y0 - 4, C * 0.11, H + 8);
+      for (let y = Y0; y < Y1; y += 7) { g.fillStyle = 'rgb(30,40,36)'; g.fillRect(x + 4, y, C * 0.11 - 8, 2); }
+    }
+    g.fillStyle = grey(250); g.fillRect(X0 - 10, Y0 - 12, W + 20, H + 22);   // trim, a head board on top
+    g.fillStyle = grey(250); g.fillRect(X0 - 14, Y0 - 16, W + 28, 6);
+    const gr = g.createLinearGradient(X0, Y0, X1, Y1); gr.addColorStop(0, 'rgb(64,82,104)'); gr.addColorStop(1, 'rgb(34,44,60)');
+    g.fillStyle = gr; g.fillRect(X0, Y0, W, H);
+    g.fillStyle = grey(250); g.fillRect(X0, Y0 + H / 2 - 3, W, 6); g.fillRect(X0 + W / 2 - 2, Y0, 4, H);
+    g.fillStyle = grey(150, 0.6); g.fillRect(X0 - 12, Y1 + 10, W + 24, 4);
+  };
+  // Australia: a wide aluminium-framed sliding window
+  const auWindow = () => {
+    const X0 = C * 0.2, X1 = C * 0.8, Y0 = C * 0.26, Y1 = C * 0.66, W = X1 - X0, H = Y1 - Y0;
+    g.fillStyle = grey(222); g.fillRect(X0 - 6, Y0 - 6, W + 12, H + 12);
+    const gr = g.createLinearGradient(X0, Y0, X1, Y1); gr.addColorStop(0, 'rgb(66,84,104)'); gr.addColorStop(1, 'rgb(36,46,62)');
+    g.fillStyle = gr; g.fillRect(X0, Y0, W, H);
+    g.fillStyle = grey(222); g.fillRect(X0 + W / 2 - 3, Y0, 6, H);
+    g.fillStyle = grey(185); g.fillRect(X0 - 10, Y1 + 6, W + 20, 6);
+  };
+  const regional = (w) => {
+    if (region === 'med' && (w === 'plaster' || w === 'stone')) { medWindow(w === 'stone' ? 220 : 248, 0.38); return true; }
+    if (region === 'med' && w === 'brick') { medWindow(236, 0.3); return true; }
+    if (region === 'na' && w === 'wood') { naWindow(true); return true; }
+    if (region === 'na' && (w === 'plaster' || w === 'brick')) { naWindow(w === 'brick'); return true; }
+    if (region === 'au' && (w === 'brick' || w === 'plaster')) { auWindow(); return true; }
+    return false;
+  };
+  // the front door: a Mediterranean double door of planks under a stone lintel; a panelled
+  // door with a glass fanlight elsewhere
+  const medDoor = () => {
+    g.fillStyle = grey(205); g.fillRect(C * 0.24, C * 0.1, C * 0.52, C * 0.08);
+    g.fillStyle = 'rgb(104,70,44)'; g.fillRect(C * 0.27, C * 0.18, C * 0.46, C * 0.82);
+    for (let x = C * 0.27; x < C * 0.73; x += C * 0.046) { g.fillStyle = 'rgb(80,52,32)'; g.fillRect(x, C * 0.18, 2, C * 0.82); }
+    g.fillStyle = 'rgb(60,40,26)'; g.fillRect(C * 0.497, C * 0.18, 3, C * 0.82);
+    g.fillStyle = 'rgb(40,40,40)'; g.fillRect(C * 0.44, C * 0.56, 6, 6); g.fillRect(C * 0.54, C * 0.56, 6, 6);
+  };
+  const naDoor = () => {
+    g.fillStyle = grey(250); g.fillRect(C * 0.28, C * 0.14, C * 0.44, C * 0.86);
+    g.fillStyle = 'rgb(58,74,92)'; g.fillRect(C * 0.32, C * 0.18, C * 0.36, C * 0.08);
+    g.fillStyle = 'rgb(122,40,36)'; g.fillRect(C * 0.32, C * 0.28, C * 0.36, C * 0.72);
+    g.fillStyle = 'rgb(96,30,28)'; for (const [x, y] of [[0.35, 0.32], [0.51, 0.32], [0.35, 0.62], [0.51, 0.62]]) g.fillRect(C * x, C * y, C * 0.14, C * 0.24);
+    g.fillStyle = 'rgb(200,170,90)'; g.fillRect(C * 0.62, C * 0.6, 7, 7);
+  };
   WALLS.forEach((w, i) => {
     at(cell.plain(w), () => surface[w]());
     at(cell.window(w), () => {
       surface[w]();
-      if (w === 'concrete') windowAt(0.06, 0.3, 0.94, 0.72, 225);
+      if (regional(w)) { /* drawn the region's way */ }
+      else if (w === 'concrete') windowAt(0.06, 0.3, 0.94, 0.72, 225);
       else if (w === 'glass') { /* the curtain wall is the window */ }
       else if (w === 'metal') windowAt(0.1, 0.12, 0.9, 0.24, 215);
       else if (w !== 'barn') windowAt(0.3, 0.22, 0.7, 0.68, w === 'stone' ? 225 : 245);
@@ -784,7 +852,9 @@ export function drawAtlas(g) {
         windowAt(0.06, 0.18, 0.94, 1.05, 200);
         g.fillStyle = grey(200); g.fillRect(C * 0.42, C * 0.18, C * 0.16, C * 0.82);
         g.fillStyle = 'rgb(40,54,72)'; g.fillRect(C * 0.44, C * 0.22, C * 0.12, C * 0.78);
-      } else {
+      } else if (region === 'med' && w !== 'wood') medDoor();
+      else if (region === 'na' && (w === 'wood' || w === 'plaster' || w === 'brick')) naDoor();
+      else {
         g.fillStyle = grey(250); g.fillRect(C * 0.3, C * 0.2, C * 0.4, C * 0.8);
         g.fillStyle = 'rgb(92,64,46)'; g.fillRect(C * 0.33, C * 0.23, C * 0.34, C * 0.77);
         g.fillStyle = 'rgb(70,48,34)'; g.fillRect(C * 0.37, C * 0.3, C * 0.11, C * 0.25); g.fillRect(C * 0.52, C * 0.3, C * 0.11, C * 0.25);
