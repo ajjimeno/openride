@@ -15,13 +15,18 @@
 
 export const WALLS = ['plaster', 'brick', 'stone', 'wood', 'concrete', 'glass', 'metal', 'barn'];
 export const ROOFS = ['tiles', 'slate', 'metal', 'shingle', 'flat', 'thatch', 'glass', 'copper'];
-export const ATLAS = { cols: 8, rows: 4, cell: 256 };
+export const ATLAS = { cols: 8, rows: 5, cell: 256 };
 export const cell = {
   window: (m) => WALLS.indexOf(m),
   plain: (m) => 8 + WALLS.indexOf(m),
   door: (m) => 16 + WALLS.indexOf(m),
   roof: (r) => 24 + ROOFS.indexOf(r),
+  shopWindow: 32,
+  shopDoor: 33,
 };
+// a shop's sign band and a café's awning: plain colours (no atlas cell)
+const SIGN_COLOURS = ['#1f3d2b', '#1d2b4a', '#5a1a22', '#202020', '#1f4e52', '#7a5a14', '#3b2a4f'];
+const AWNING_COLOURS = ['#9c1f24', '#1f5a32', '#1d3a6a', '#6a1f3a', '#2a2a2a', '#b0601a'];
 const ROOF_CELL_M = 2.5;            // metres of roof per atlas cell
 
 const HOUSES = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'residential', 'bungalow', 'farm',
@@ -536,6 +541,8 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       if (d < best) { best = d; door = i; }
     }
   }
+  // a shop or café (osm.py: sh) on the ground: the street side's ground floor is its front
+  const shop = door >= 0 && (b.sh === 'shop' || b.sh === 'food') && lh <= 6 && lh < b.h + 1e-6;
   let ridge = top;
   // occlusion: the foot of the walls (none for a part in the air) and the eaves (a flat roof's
   // parapet shades less: its line is put a little higher)
@@ -557,15 +564,20 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
     }
     const vOf = (y) => (y - base) / lh;
     const P = (t) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
-    // the wall to the eaves, one quad
-    const a0 = [A[0], bottom, A[1]], b0 = [B[0], bottom, B[1]], a1 = [A[0], top, A[1]], b1 = [B[0], top, B[1]];
-    const uA = [0, vOf(bottom)], uB = [bays, vOf(bottom)], uA1 = [0, vOf(top)], uB1 = [bays, vOf(top)];
     // a gable end has no eaves over it: only the sides the roof comes down to get the shade
     const gable = ts.some((t) => { const p = P(t); return roofH(p[0], p[1]) >= 0.02; });
     const sideOccl = [foot, gable ? 1e4 : eaves];
     m.occl = sideOccl;
-    m.tri(a0, b0, b1, wallRgb, winCell, uA, uB, uB1, out);
-    m.tri(a0, b1, a1, wallRgb, winCell, uA, uB1, uA1, out);
+    // the wall to the eaves, one quad; a shop's street side: its ground floor is the shop front
+    const shopHere = i === door && shop;
+    const w0 = shopHere ? base + lh : bottom;
+    const a0 = [A[0], w0, A[1]], b0 = [B[0], w0, B[1]], a1 = [A[0], top, A[1]], b1 = [B[0], top, B[1]];
+    const uA = [0, vOf(w0)], uB = [bays, vOf(w0)], uA1 = [0, vOf(top)], uB1 = [bays, vOf(top)];
+    if (top - w0 > 0.01) {
+      m.tri(a0, b0, b1, wallRgb, winCell, uA, uB, uB1, out);
+      m.tri(a0, b1, a1, wallRgb, winCell, uA, uB1, uA1, out);
+    }
+    if (shopHere) shopFront(m, A, B, len, out, bottom, base, base + lh, wallRgb, plainCell, sideOccl, b.sh, hh, opts.gap ?? Infinity);
     m.occl = [foot, 1e4];
     // above the eaves, up to the roof line
     for (let j = 0; j < ts.length - 1; j++) {
@@ -578,7 +590,7 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       if (h0 >= 0.02) m.tri(q0, r1, r0, wallRgb, plainCell, w0, s1, s0, out);
     }
     // the door: the middle bay of the ground floor on the side nearest the road
-    if (i === door) {
+    if (i === door && !shop) {
       const mid = Math.floor(bays / 2), d0 = P(mid / bays), d1 = P((mid + 1) / bays), off = 0.04;
       const o = (p, y) => [p[0] + out[0] * off, y, p[1] + out[2] * off];
       const dc = cell.door(INDUSTRY.has(k) || k === 'garage' || k === 'garages' ? 'metal' : FARM.has(k) ? 'barn' : look.wall);
@@ -644,6 +656,48 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
   }
   return { shape: plan.shape, rh: plan.rh || 0, levels, lh, eave: top, ridge, wall: look.wall, roof: look.roof, info,
     roofV: [roofFrom, roofTo], roofMapped: !!safeColour(b.rc) };
+}
+
+// A shop front along the side A-B (outward `out`): the wall below the ground, the ground
+// floor in shop-window bays with the door in the middle, a sign band over them and, for a
+// café or now and then a shop, a striped awning. The band and the awning are two-sided thin
+// sheets (in front of the wall; seen from under the awning too). The awning stays 2.2 m up
+// and half a metre short of the road (gap: metres from the building to the road's edge).
+function shopFront(m, A, B, len, out, bottom, y0, y1, rgb, plainCell, occl, kind, hh, gap) {
+  const P = (t, off = 0, y = y0) => [A[0] + (B[0] - A[0]) * t + out[0] * off, y, A[1] + (B[1] - A[1]) * t + out[2] * off];
+  const bays = Math.max(1, Math.round(len / 3)), mid = Math.floor(bays / 2);
+  m.occl = occl;
+  // below the ground
+  m.tri(P(0, 0, bottom), P(1, 0, bottom), P(1, 0, y0), rgb, plainCell, [0, -1], [bays, -1], [bays, 0], out);
+  m.tri(P(0, 0, bottom), P(1, 0, y0), P(0, 0, y0), rgb, plainCell, [0, -1], [bays, 0], [0, 0], out);
+  for (let k = 0; k < bays; k++) {
+    const t0 = k / bays, t1 = (k + 1) / bays, c = k === mid ? cell.shopDoor : cell.shopWindow;
+    m.tri(P(t0), P(t1), P(t1, 0, y1), rgb, c, [0.002, 0.002], [0.998, 0.002], [0.998, 0.998], out);
+    m.tri(P(t0), P(t1, 0, y1), P(t0, 0, y1), rgb, c, [0.002, 0.002], [0.998, 0.998], [0.002, 0.998], out);
+  }
+  m.occl = null;
+  const sheet = (a, b2, c, d, col, hint) => {      // both faces of a quad
+    const neg = [-hint[0], -hint[1], -hint[2]];
+    m.tri(a, b2, c, col, -1, null, null, null, hint); m.tri(a, c, d, col, -1, null, null, null, hint);
+    m.tri(a, c, b2, col, -1, null, null, null, neg); m.tri(a, d, c, col, -1, null, null, null, neg);
+  };
+  const e = Math.min(0.15, len * 0.05), te = e / len;
+  const sign = hexRgb(SIGN_COLOURS[(hh >>> 3) % SIGN_COLOURS.length]);
+  const s0 = y1 - Math.min(0.45, (y1 - y0) * 0.15), s1 = y1 - 0.06;
+  sheet(P(te, 0.06, s0), P(1 - te, 0.06, s0), P(1 - te, 0.06, s1), P(te, 0.06, s1), sign, out);
+  if (kind !== 'food' && (hh >>> 5) % 3) return;
+  // the awning: from under the sign out up to 1.3 m, falling 0.5 m (less if that's too low);
+  // stripes ~0.5 m wide
+  const ya = s0 - 0.05, reach = Math.min(1.3, gap - 0.5);
+  if (reach < 0.6 || ya - y0 < 2.4) return;
+  const drop = Math.min(0.5, ya - y0 - 2.2) * reach / 1.3, yb = ya - drop;
+  const col = hexRgb(AWNING_COLOURS[(hh >>> 7) % AWNING_COLOURS.length]), white = hexRgb('#eeeae0');
+  const n = Math.max(2, Math.round(len / 0.5));
+  const slope = [out[0] * drop, reach, out[2] * drop];      // the awning's upper face: up and out
+  for (let k = 0; k < n; k++) {
+    const t0 = te + (1 - 2 * te) * k / n, t1 = te + (1 - 2 * te) * (k + 1) / n;
+    sheet(P(t0, 0.08, ya), P(t0, reach, yb), P(t1, reach, yb), P(t1, 0.08, ya), k % 2 ? white : col, slope);
+  }
 }
 
 // Domes and onion domes: the footprint shrunk towards its centre ring by ring.
@@ -737,6 +791,27 @@ export function drawAtlas(g) {
         g.fillStyle = grey(210); g.fillRect(C * 0.6, C * 0.6, 8, 8);
       }
     });
+  });
+  // a shop front: a plinth, big panes with thin frames, the top left plain for the sign
+  const shopGlass = (x0, x1) => {
+    const X0 = x0 * C, W = (x1 - x0) * C, Y0 = C * 0.16, H = C * 0.74;
+    const gr = g.createLinearGradient(X0, Y0, X0 + W, Y0 + H); gr.addColorStop(0, 'rgb(70,90,112)'); gr.addColorStop(0.6, 'rgb(36,48,64)'); gr.addColorStop(1, 'rgb(56,72,92)');
+    g.fillStyle = gr; g.fillRect(X0, Y0, W, H);
+  };
+  at(cell.shopWindow, () => {
+    g.fillStyle = grey(205); g.fillRect(0, 0, C, C);
+    shopGlass(0.04, 0.96);
+    g.fillStyle = grey(190); g.fillRect(0, C * 0.9, C, C * 0.1);          // the plinth
+    g.fillStyle = grey(225); g.fillRect(C * 0.5 - 3, C * 0.16, 6, C * 0.74);
+  });
+  at(cell.shopDoor, () => {
+    g.fillStyle = grey(205); g.fillRect(0, 0, C, C);
+    shopGlass(0.04, 0.3); shopGlass(0.7, 0.96);
+    g.fillStyle = grey(190); g.fillRect(0, C * 0.9, C * 0.32, C * 0.1); g.fillRect(C * 0.68, C * 0.9, C * 0.32, C * 0.1);
+    g.fillStyle = grey(225); g.fillRect(C * 0.34, C * 0.16, C * 0.32, C * 0.84);   // the door's frame
+    const gr = g.createLinearGradient(0, C * 0.2, C, C); gr.addColorStop(0, 'rgb(64,84,108)'); gr.addColorStop(1, 'rgb(34,46,62)');
+    g.fillStyle = gr; g.fillRect(C * 0.37, C * 0.2, C * 0.26, C * 0.78);
+    g.fillStyle = grey(200); g.fillRect(C * 0.58, C * 0.55, 6, 22);       // the handle
   });
   const roofs = {
     tiles() { g.fillStyle = grey(200); g.fillRect(0, 0, C, C); const rh = C / 8, tw = C / 10;
