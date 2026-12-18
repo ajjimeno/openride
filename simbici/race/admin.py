@@ -262,7 +262,7 @@ class RaceAdmin:
         html = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)} · {esc(self.hub.name)} admin</title><link rel="stylesheet" href="/admin/static/admin.css"></head>
-<body><header><p class="brand">open<span>ride</span> <small>{esc(self.hub.name)} · admin</small></p>{nav}</header>
+<body><header><p class="brand">sim<span>bici</span> <small>{esc(self.hub.name)} · admin</small></p>{nav}</header>
 <main><h1>{esc(title)}</h1>
 {body}
 </main></body></html>"""
