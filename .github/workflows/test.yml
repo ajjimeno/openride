@@ -19,6 +19,7 @@ jobs:
   unit:
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30          # a run takes 5-10 min; a hung test shouldn't hold a PR for 6 h
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +31,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest -q
+      # a test still running after 5 min prints every thread's stack (which test hung, and where)
+      - run: python -m pytest -q -o faulthandler_timeout=300
       - name: CLI works
         run: |
           python -m simbici --version
