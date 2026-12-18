@@ -442,7 +442,7 @@ def test_a_turned_ride_is_not_a_ghost_nor_the_whole_climb(tmp_path):
     for i, extra in enumerate(({}, {"turned_at_m": 6000.0})):
         (tmp_path / f"a{i}.json").write_text(json.dumps({"summary": {
             "id": f"a{i}", "route_id": "r", "route_name": "Hill (out and back)", "out_and_back": True,
-            "distance_m": 12000.0, "elapsed_s": 3000, "start": "2026-12-01T10:00:00", **extra}}))
+            "distance_m": 12000.0, "elapsed_s": 3000, "start": "2026-12-01T10:00:00", **extra}}), encoding="utf-8")
     assert [c["id"] for c in ghost.candidates(tmp_path, "r", True, 20000.0)] == ["a0"]
     assert motivation.reach_m({"distance_m": 12000.0, "turned_at_m": 6000.0}) == 6000.0
     assert motivation.reach_m({"distance_m": 12000.0}) == 12000.0
