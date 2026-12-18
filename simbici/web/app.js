@@ -252,11 +252,19 @@ async function selectRoute(id) {
   fetch(`/api/routes/${id}/scenery`).then(x => x.ok ? x.json() : null).then(sc => {
     if (sc && sc.version && world.routeId === id) {
       world.setScenery(sc);
-      const at = $('#attrib');
-      if (!at.textContent.includes('OpenStreetMap')) at.textContent += ' · ' + t('routes.osm_attribution');
-      if (sc.overture && !at.textContent.includes('Overture')) at.textContent += ' · ' + t('routes.overture_attribution');
+      attribution.osm = true;
+      if (sc.overture) attribution.overture = true;
+      showAttribution();
     }
   }).catch(() => {});
+}
+
+// The credits under the 3D view: the map tiles' (from /api/tiles), then OpenStreetMap's and
+// Overture's once a route's scenery is drawn; whichever comes first, none is written over.
+const attribution = { tiles: '', osm: false, overture: false };
+function showAttribution() {
+  $('#attrib').textContent = [attribution.tiles, attribution.osm && t('routes.osm_attribution'),
+    attribution.overture && t('routes.overture_attribution')].filter(Boolean).join(' · ');
 }
 
 // Climb signs in the 3D world (climb-signs.js): every km to the top and the summit of each
@@ -1867,7 +1875,8 @@ $('#g-leave').onclick = async () => { app.group = await (await fetch('/api/group
 world.onProgress = (n) => $('#loading').classList.toggle('hidden', n === 0);
 const tileInfo = fetch('/api/tiles').then(r => r.json()).then(tiles => {
   setImageryKind(tiles.imagery?.kind, Number(tiles.imagery?.max_zoom));
-  $('#attrib').textContent = Object.values(tiles).map(s => s.attribution).join(' · ');
+  attribution.tiles = Object.values(tiles).map(s => s.attribution).join(' · ');
+  showAttribution();
 }).catch(() => {});
 const pacers = initPacers({ world, send, toast, app });
 const training = initTraining({ app, toast, esc, fmtTime, startRide, showActivity, drawWorkout });

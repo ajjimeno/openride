@@ -26,7 +26,7 @@ OVERPASS = [
     "https://overpass.private.coffee/api/interpreter",
 ]
 USER_AGENT = "simbici/0.1 (source-available indoor cycling; route scenery)"
-VERSION = 4                 # bump when the cached format changes (3: side roads, 4: shop fronts)
+VERSION = 5                 # bump when the cached format changes (3: side roads, 4: shop fronts, 5: roadside)
 BUILDING_RADIUS = 250       # m either side of the route
 SIDE_ROAD_RADIUS = 150      # m: the other roads drawn beside the route
 MAX_SIDE_ROAD_POINTS = 60000
@@ -37,6 +37,14 @@ FOOD = {"cafe", "restaurant", "bar", "pub", "fast_food", "ice_cream", "biergarte
         "bakery", "pastry", "butcher", "deli", "confectionery"}
 SHOP_AMENITIES = FOOD | {"bank", "pharmacy", "post_office"}
 SHOP_NEAR_M = 6.0           # a point mapped just outside its building (on the pavement) still counts
+# Things by the road (web/roadside.js draws them): points within ROADSIDE_RADIUS of the route,
+# fences, walls and hedges within it, and the marked crossings on the road ridden.
+ROADSIDE_RADIUS = 60
+MAX_ROADSIDE_OBJECTS = 20000
+MAX_BARRIER_M = 40000.0     # m of fences, walls and hedges in all
+BARRIERS = {"fence": "fence", "wall": "wall", "retaining_wall": "wall", "city_wall": "wall",
+            "hedge": "hedge", "guard_rail": None}
+MARKED_CROSSINGS = {"zebra", "marked", "uncontrolled", "traffic_signals", "pelican", "toucan", "puffin"}
 RETRY_FAILED_S = 600        # after a failed download, try again this much later
 
 # metres per degree of latitude
@@ -119,6 +127,9 @@ def query_text(points: list) -> str:
             f"node[shop](around:{BUILDING_RADIUS},{poly});"
             f"node[amenity~\"^({'|'.join(sorted(SHOP_AMENITIES))})$\"](around:{BUILDING_RADIUS},{poly});"
             f"way[barrier=guard_rail](around:30,{poly});"
+            f"node[highway~\"^(street_lamp|traffic_signals|stop|give_way|crossing|bus_stop)$\"](around:{ROADSIDE_RADIUS},{poly});"
+            f"node[amenity~\"^(bench|shelter)$\"](around:{ROADSIDE_RADIUS},{poly});"
+            f"way[barrier~\"^(fence|wall|retaining_wall|city_wall|hedge)$\"](around:{ROADSIDE_RADIUS},{poly});"
             f"way[highway](around:20,{poly});"
             f"way[highway~\"^({'|'.join(sorted(SIDE_ROAD_KINDS))})$\"](around:{SIDE_ROAD_RADIUS},{poly});"
             f");out tags geom;")
@@ -725,7 +736,78 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
         "rails": rails,
         "buildings": blds,
         "roads": side_roads(ways, frame, idx),
+        **roadside(osm.get("elements", []), ways, frame, idx),
     }
+
+
+def _object_kind(t: dict) -> Optional[str]:
+    hw, am = t.get("highway"), t.get("amenity")
+    if hw == "street_lamp":
+        return "lamp"
+    if hw == "traffic_signals":
+        return "signals"
+    if hw in ("stop", "give_way"):
+        return hw
+    if hw == "bus_stop" or t.get("public_transport") == "platform" and t.get("bus") == "yes":
+        return "shelter" if t.get("shelter") == "yes" else "bus_stop"
+    if am == "bench":
+        return "bench"
+    if am == "shelter" and t.get("shelter_type") in (None, "public_transport", "weather_shelter"):
+        return "shelter"
+    return None
+
+
+def roadside(elements: list, ways: list, frame: "Frame", idx: "RouteIndex") -> dict:
+    """What stands by the road: "objects" [[kind, lat, lon, side], ...] within ROADSIDE_RADIUS
+    (kind: lamp, signals, stop, give_way, bench, bus_stop, shelter; side: +1 left of the route,
+    -1 right), "barriers" [[kind, [[lat, lon], ...]], ...] (fence, wall, hedge: the pieces within
+    ROADSIDE_RADIUS) and "crossings" [distance along the route, ...] (the marked ones on it)."""
+    objects, crossings = [], []
+    for e in elements:
+        if e.get("type") != "node" or "lat" not in e or "lon" not in e:
+            continue
+        t = e.get("tags") or {}
+        x, y = frame.xy(e["lat"], e["lon"])
+        near = idx.nearest(x, y, ROADSIDE_RADIUS)
+        if near is None:
+            continue
+        if t.get("highway") == "crossing":
+            # on the road ridden (a crossing of the side road beside it is further off its centre)
+            kind = t.get("crossing_ref") or t.get("crossing") or ""
+            marks = t.get("crossing:markings")
+            if marks != "no" and (kind in MARKED_CROSSINGS or marks not in (None, "no")) and abs(near[1]) < 2:
+                crossings.append(round(near[0], 1))
+            continue
+        kind = _object_kind(t)
+        if kind and len(objects) < MAX_ROADSIDE_OBJECTS:
+            objects.append([kind, round(e["lat"], 7), round(e["lon"], 7), 1 if near[1] > 0 else -1])
+    barriers, total = [], 0.0
+    for w in ways:
+        kind = BARRIERS.get((w.get("tags") or {}).get("barrier", ""))
+        if not kind or total > MAX_BARRIER_M:
+            continue
+        run: list = []
+        last = None
+
+        def flush() -> None:
+            nonlocal run
+            if len(run) >= 2:
+                barriers.append([kind, run])
+            run = []
+        for g in w["geometry"]:
+            x, y = frame.xy(g["lat"], g["lon"])
+            if idx.nearest(x, y, ROADSIDE_RADIUS) is not None:
+                if run and last is not None:
+                    total += math.hypot(x - last[0], y - last[1])      # what gets drawn: its length
+                run.append([round(g["lat"], 7), round(g["lon"], 7)])
+                last = (x, y)
+                continue
+            flush()
+            last = None
+        flush()
+    crossings.sort()
+    dedup = [c for i, c in enumerate(crossings) if i == 0 or c - crossings[i - 1] > 6]
+    return {"objects": objects, "barriers": barriers, "crossings": dedup}
 
 
 def side_roads(ways: list, frame: "Frame", idx: "RouteIndex") -> list:

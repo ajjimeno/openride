@@ -1,0 +1,63 @@
+// Roadside things (simbici/web/roadside.js) under node, run by tests/test_osm.py: points mapped
+// in the road move to its edge and face the road or the rider coming; barriers stop at the road.
+import assert from 'node:assert/strict';
+
+const R = await import(new URL('../../simbici/web/roadside.js', import.meta.url));
+
+// a straight road north along x = 0 (z decreasing: north), 3 m half width; lat/lon are metres
+const origin = { toLocal: (lon, lat) => [lon, -lat] };
+const geo = {
+  nearest(x, z, maxD) {
+    const d = Math.abs(x);
+    return d > maxD ? null : { dist: d, x: 0, z, y: 0, half: 3, bridge: false, tx: 0, tz: -1 };
+  },
+};
+const near = (a, b) => Math.abs(a - b) < 1e-9;
+
+{
+  const sc = { objects: [
+    ['lamp', 100, 0.5, -1],          // mapped in the road, right of the direction of travel
+    ['bench', 120, -8, 1],           // west: left
+    ['signals', 150, 0, 0],          // on the centre: to the traffic's side
+    ['stop', 160, 2, -1],
+    ['nope', 170, 9, 1],
+    ['stop', 180, 20, -1],           // on another road, 20 m off: which way it faces isn't known
+    ['lamp', 'x', 0, 1],
+  ], barriers: [['hedge', [[10, -10], [20, -10], [30, 0], [40, 10], [50, 10]]], ['moat', [[0, 0], [1, 1]]]], crossings: [300, 'x'] };
+  const rs = R.placeRoadside(sc, origin, geo, false);
+  const [lamp] = rs.objects.lamp, [bench] = rs.objects.bench, [sig] = rs.objects.signals, [stop] = rs.objects.stop;
+  assert.equal(rs.objects.lamp.length, 1);
+  assert.ok(near(lamp[0], 3.9) && near(lamp[1], -100), 'the lamp at the right edge (east), 0.9 m off');
+  assert.ok(near(Math.sin(lamp[2]), -1) && Math.abs(Math.cos(lamp[2])) < 1e-9, 'the lamp faces the road (west)');
+  assert.ok(near(bench[0], -8), 'the bench stays where it was, off the road');
+  assert.ok(near(Math.sin(bench[2]), 1), 'and faces the road (east)');
+  assert.ok(near(sig[0], 3.9), 'lights on the centre go to the right (keep right)');
+  assert.ok(near(Math.cos(sig[2]), 1), 'and face the rider coming (south)');
+  assert.ok(near(stop[0], 3.9));
+  assert.equal(rs.objects.stop.length, 1, 'the sign on another road is left out');
+  assert.equal(R.placeRoadside(sc, origin, geo, true).objects.signals[0][0], -3.9, 'keep left: on the left');
+  // the hedge is cut where it crosses the road: two pieces, none in it
+  assert.equal(rs.barriers.length, 2);
+  for (const b of rs.barriers) for (const x of b.x) assert.ok(Math.abs(x) >= 3.5);
+  // a fence with its two ends either side of the road: cut, not across it
+  const across = R.placeRoadside({ barriers: [['fence', [[10, -20], [10, 20]]]] }, origin, geo).barriers;
+  assert.equal(across.length, 2);
+  for (const b of across) for (const x of b.x) assert.ok(Math.abs(x) >= 3.5, `fence point at ${x}`);
+  // one that ends in the road: kept up to it
+  const into = R.placeRoadside({ barriers: [['wall', [[10, -20], [10, 0]]]] }, origin, geo).barriers;
+  assert.equal(into.length, 1);
+  assert.ok(Math.max(...into[0].x) > -6 && Math.max(...into[0].x) <= -3.5, 'up to the road');
+  assert.deepEqual(rs.crossings, [300]);
+}
+{
+  // zebra bars: inside the road's edges, centred, the right count
+  const bars = R.zebraBars(3);
+  assert.equal(bars.length, 5);
+  assert.ok(bars[0][0] >= -2.7 && bars.at(-1)[1] <= 2.7);
+  assert.ok(Math.abs(bars[0][0] + bars.at(-1)[1]) < 1e-9);
+  // barrier pieces every step metres along the run
+  const segs = R.barrierSegments({ x: [0, 10], z: [0, 0] }, 4);
+  assert.equal(segs.length, 3);
+  assert.deepEqual(segs.at(-1).slice(2), [10, 0]);
+}
+console.log('ok: roadside places');
