@@ -73,6 +73,16 @@ already sent may still complete. A new connection never inherits another riderâ€
 Uploads are independent of Strava and intervals.icu. The headless ride command does not
 run this queue.
 
+**Check online rides** compares completed uploads on this computer with the current
+account, using recording IDs and start times. The check does not download GPS or
+sensor samples. If an online copy is missing, open the saved ride and confirm *Upload
+again* to restore it within the 30-day window. Checking never restores deleted rides
+automatically. A failed check leaves the last known results intact.
+
+**Retry now** brings a waiting upload forward without changing the GPS permission
+on the original job. The Rider tab shows the next retry time and the last successful
+progress sync in your local time.
+
 **Online history.** Choose *Activities* on the account dashboard. Review 7-day and
 30-day totals, search by route or workout, filter by UTC date or sort by ride statistics.
 Open a ride to inspect charts, time in zones, workout intervals and the route trace if
@@ -106,6 +116,13 @@ The progress archive excludes coordinates and raw sensor samples. Detailed rides
 expire after 30 days. Summary records, goals, earned awards and FTP history stay until
 you erase progress or delete the account, even after deleting individual rides. They are included in the account
 download. The progress archive and each sync request are limited to 8 MiB.
+
+After the first sync, the running app sends only new or changed ride summaries alongside
+goals, awards and FTP history. When the server confirms the cached history still matches,
+it skips returning those rides. A restart or reconnect starts with a full exchange.
+Changes from another device trigger a full response. If an update exceeds the limit,
+the existing archive stays intact. Download your data before considering erasure.
+Smaller transfers do not raise the archive limit.
 
 New recordings carry a unique ID that stays with the file across copies. Legacy summaries
 use the local ride ID and performance data. Identical legacy recordings cannot be distinguished.

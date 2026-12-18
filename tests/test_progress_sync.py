@@ -110,12 +110,15 @@ def test_offline_restart_and_new_computer(tmp_path, monkeypatch):
                     async with TestClient(TestServer(server.make_app(sim=True))) as c:
                         await c.post(ENDPOINT, json={"action": "progress", "enabled": True})
                         await wait(c, "retry")
+                        assert (await (await c.get(ENDPOINT)).json())["progress_retry"] > time.time()
                 assert not e.count("rider_progress")
             async with TestClient(TestServer(server.make_app(sim=True))) as c:
                 if pc == "two":
                     assert not (await (await c.get(ENDPOINT)).json())["progress"]
                     await c.post(ENDPOINT, json={"action": "progress", "enabled": True})
                 await wait(c, "synced")
+                status = await (await c.get(ENDPOINT)).json()
+                assert status["progress_last"] and not status["progress_retry"]
                 result = await (await c.get("/api/motivation")).json()
                 assert result["goals"]["week"] == {"rides": 1}
                 assert result["progress"]["week"]["met"]
@@ -225,4 +228,58 @@ def test_conflict_resolution_and_home_binding(tmp_path, monkeypatch):
             assert (await c.post(ENDPOINT, json=enable)).status == 400
             account.save(acc)
             assert (await c.post(ENDPOINT, json=enable)).status == 200
+    run(test, tmp_path)
+
+
+def test_progress_delta_refresh_and_storage_limit(tmp_path, monkeypatch):
+    async def test(e):
+        await e.register()
+        await e.login()
+        auth = bearer((await grant(e, progress=True))["activity_token"])
+        row = dict(id="first", date=str(date.today()), curve=[250]*len(training.CURVE_DURATIONS))
+        first = await e.c.post(API, headers=auth, json=dict(archive(), rides=[row]))
+        cached = (await first.json())["rides"]
+        headers = {**auth, progress_sync.REVISION: first.headers[progress_sync.REVISION]}
+        other = dict(row, id="second")
+        sent = progress_sync.clean(dict(archive(), rides=[row, other]))
+        delta = progress_sync.request_body(sent, cached)
+        assert [r["id"] for r in json.loads(delta)["rides"]] == ["second"]
+        response = await e.c.post(API, headers=headers, json=json.loads(delta))
+        assert response.headers[progress_sync.DELTA] == "1"
+        raw = await response.read()
+        assert json.loads(raw)["rides"] == []
+        assert progress_sync.response_data(raw, True, cached, sent)["rides"] == sent["rides"]
+        stale = await e.c.post(API, headers=headers, json=archive())
+        assert progress_sync.DELTA not in stale.headers
+        assert (await stale.json())["rides"] == sent["rides"]
+        with monkeypatch.context() as m:
+            m.setattr(progress_sync, "LIMIT", len(await stale.read()) + 1)
+            full = await e.c.post(API, headers=auth, json=dict(archive(), rides=[dict(row, id="third")]))
+            assert full.status == 413
+        assert (await (await e.c.post(API, headers=auth, json=archive())).json())["rides"] == sent["rides"]
+    run(test, tmp_path)
+
+
+def test_concurrent_archive_writers(tmp_path, monkeypatch):
+    import threading
+
+    async def test(e):
+        await e.register()
+        await e.login()
+        auth = bearer((await grant(e, progress=True))["activity_token"])
+        original = progress_sync.merge
+        barrier = threading.Barrier(2, timeout=5)
+
+        def merge(old, incoming, today):
+            if not old:
+                barrier.wait()
+            return original(old, incoming, today)
+
+        monkeypatch.setattr(progress_sync, "merge", merge)
+        row = dict(date=str(date.today()), curve=[None]*len(training.CURVE_DURATIONS))
+        results = await asyncio.gather(*(e.c.post(API, headers=auth, json=dict(archive(), rides=[dict(row, id=k)]))
+                                         for k in ("one", "two")))
+        assert all(r.status == 200 for r in results)
+        saved = await (await e.c.post(API, headers=auth, json=archive())).json()
+        assert [r["id"] for r in saved["rides"]] == ["one", "two"]
     run(test, tmp_path)

@@ -2,6 +2,44 @@
 
 15 December 2026 · online_profile_1.6 · 04574ef
 
+## Follow-up · 17 December 2026
+
+The findings below describe the original audit. This follow-up separates changes on
+main at 4815912 from work on online_profile_1.9.
+
+| Finding | Status | Remaining work |
+|---|---|---|
+| 1 · Shared computer | 1.7 binds progress sync to a service and rider per data folder. | Use separate SIMBICI_HOME folders. Local file access and manual uploads are still shared within a folder. |
+| 2 · Goal conflicts | 1.7 merges independent changes and asks the rider about conflicting targets. | Continue testing real devices and edits during requests. |
+| 3 · Recording identity | 1.7 adds persistent recording IDs and distinguishes legacy summaries by measurements. | Truly identical legacy summaries remain indistinguishable. |
+| 4 · Consent and retention | 1.7 adds progress erasure and revokes old grants. 1.8 adds bilingual policies and removes weight from the admin summary. | Verify operator details and review policies before launch. Erasure removes all online awards too. Community features still require explicit opt-in before launch. |
+| 5 · Sync status | 1.9 adds on-demand checks, explicit re-upload, retry controls, timestamps and status refresh. | Checks cover uploads tracked on this computer. |
+| 6 · Archive size | 1.9 sends changed ride summaries on repeat syncs and moves the merge outside the shared lock. | The 8 MiB cap, full first sync, full refresh on a changed remote revision and single archive row remain. Plan paged sync and test real-world data before increasing limits. |
+
+Live provider sign-in, mail delivery, physical devices, production backups and privacy
+review remain outside the offline checks.
+
+### Follow-up verification
+
+The isolated branch suite passed 1,358 tests with 35 skips. A local browser check
+uploaded a simulated activity, deleted the online copy, checked the status and
+explicitly uploaded it again without reloading the app. Two concurrent updates
+to the same archive preserved both rides.
+
+A loopback test used 25,092 synthetic ride summaries with identical power curves,
+distinct IDs and no FTP changes. JSON body sizes exclude headers and transport overhead.
+
+| Exchange | Sent | Received |
+|---|---:|---:|
+| Initial sync | 8,355,679 bytes | 8,356,269 bytes |
+| Unchanged repeat | 44 bytes | 634 bytes |
+
+Adding 200 more summaries exceeded the archive limit. The server returned HTTP 413
+and all original records remained intact. These figures demonstrate transfer savings
+for a warm cache. The server still reads and evaluates the full archive.
+
+## Original audit
+
 **Release recommendation** — Keep testing with isolated rider data. Resolve shared-computer isolation, silent data loss and the draft privacy and terms pages before opening long-term sync to the public. Existing activity permission alone does not enable progress sync.
 
 Source paths below follow the subsequent package rename. Findings refer to the audited revision.

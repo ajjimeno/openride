@@ -145,7 +145,7 @@ $$('nav button').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'activities') loadActivities();
   if (b.dataset.tab === 'events') race.loadEvents();
   if (b.dataset.tab === 'progress') training.open();
-  if (b.dataset.tab === 'settings') motivation.open();
+  if (b.dataset.tab === 'settings') { motivation.open(); onlineUploads(); }
   if (b.dataset.tab === 'workouts') training.refreshToday();
 });
 const RIDE_TABS = new Set(['routes', 'workouts', 'group']);
@@ -929,14 +929,18 @@ async function syncProfile(action, preview, fields) {
 }
 
 // A connection must explicitly allow rides. These preferences are independent of profile sync.
-let rideAccess = null, uploadTimer;
-async function onlineUploads(action, values = {}) {
+let rideAccess = null, uploadTimer, uploadRequest = 0, lastUploadState;
+function uploadTime(label, seconds) {
+  return seconds ? `<span class="hint">${t(label)} ${esc(new Date(seconds * 1000).toLocaleString())}</span>` : '';
+}
+async function onlineUploads(action, values = {}, poll = false) {
+  const request = ++uploadRequest;
   clearTimeout(uploadTimer);
   const panel = $('#online-uploads');
   if (!panel) return;
   const access = rideAccess;
-  panel.replaceChildren();
   if (!access?.can_upload_activities) {
+    panel.replaceChildren();
     if (access?.signed_in) panel.textContent = t('online.grant');
     $$('[data-online-ride]').forEach(el => el.replaceChildren());
     return;
@@ -946,12 +950,22 @@ async function onlineUploads(action, values = {}) {
       body:JSON.stringify({action, ...values})} : {cache:'no-store'});
     if (!r.ok) throw new Error();
     const state = await r.json();
-    if (access !== rideAccess) return;
+    if (access !== rideAccess || request !== uploadRequest) return;
     const jobs = Object.entries(state.jobs);
     const pending = jobs.filter(([,status]) => status !== 'uploaded');
+    const active = (state.progress && ['queued','sending','retry'].includes(state.progress_status))
+      || pending.some(([,s]) => ['queued','sending','retry'].includes(s));
+    if (active || state.progress) uploadTimer = setTimeout(() => {
+      if (active || !$('#tab-settings').classList.contains('hidden')) onlineUploads(null, {}, true);
+    }, active ? 4000 : 30000);
+    const snapshot = JSON.stringify(state);
+    if (poll && snapshot === lastUploadState && $('#check-rides')) return;
+    lastUploadState = snapshot;
     panel.innerHTML = `<label class="check"><input type="checkbox" id="online-auto" ${state.auto ? 'checked' : ''}> ${t('online.auto')}</label>
       ${access.gps_allowed ? `<label class="check"><input type="checkbox" id="online-gps" ${state.gps ? 'checked' : ''}> ${t('online.gps')}</label>` : ''}
       <p class="hint">${t('online.note')}</p>
+      <button type="button" id="check-rides">${t('online.check')}</button>
+      ${uploadTime('online.checked', state.checked)}
       ${state.owner_mismatch ? `<p class="hint">${t('online.ownerMismatch')}</p>` : state.progress_allowed && state.motivation ? `<label class="check"><input type="checkbox" id="online-progress" ${state.progress ? 'checked' : ''}> ${t('online.progress')}</label>
         ${state.progress ? `<p class="hint" role="status">${t(`online.${state.progress_status}`)}
           ${state.progress_status === 'goalConflict' ? Object.entries(state.goal_conflict).map(([period, metrics]) =>
@@ -959,10 +973,16 @@ async function onlineUploads(action, values = {}) {
               `<br>${esc(period)} · ${esc(metric)} · ${esc(String(pair.here ?? '—'))} / ${esc(String(pair.online ?? '—'))}`).join('')).join('') +
               `<br><button type="button" data-goals="here">${t('online.keepHere')}</button>
                <button type="button" data-goals="online">${t('online.keepOnline')}</button>` : ''}
+          ${uploadTime('online.last', state.progress_last)}
+          ${uploadTime('online.next', state.progress_retry)}
           <button id="progress-now" type="button">${t('online.now')}</button></p>` : ''}`
         : `<p class="hint">${t('online.progressGrant')}</p>`}
       ${pending.map(([id,status]) => `<div>${esc(id)} · ${t(`online.${status}`)}
+        ${uploadTime('online.next', state.retry_at?.[id])}
+        ${status === 'retry' ? `<button type="button" data-retry="${esc(id)}">${t('online.retryNow')}</button>` : ''}
         <button type="button" data-cancel-job="${esc(id)}">${t('online.cancel')}</button></div>`).join('')}`;
+    $('#check-rides').onclick = () => onlineUploads('check');
+    panel.querySelectorAll('[data-retry]').forEach(btn => btn.onclick = () => onlineUploads('retry', {id:btn.dataset.retry}));
     const sync = $('#online-progress');
     if (sync) sync.onchange = () => {
       if (sync.checked && !confirm(t('online.shareProgress'))) { sync.checked = false; return; }
@@ -984,7 +1004,7 @@ async function onlineUploads(action, values = {}) {
       const id = el.dataset.onlineRide, status = state.jobs[id];
       const busy = ['queued','sending','retry'].includes(status);
       el.innerHTML = `${status ? esc(t(`online.${status}`)) : ''} ${busy || status === 'uploaded' ? '' :
-        `<button type="button">${t('activity.upload.to',{service:'simbici'})}</button>`}`;
+        `<button type="button">${status === 'missing' ? t('online.again') : t('activity.upload.to',{service:'simbici'})}</button>`}`;
       const button = el.querySelector('button');
       if (button) button.onclick = () => {
         if (confirm(t(state.gps ? 'online.confirmWithGps' : 'online.confirm'))) {
@@ -993,9 +1013,10 @@ async function onlineUploads(action, values = {}) {
         }
       };
     });
-    if ((state.progress && state.progress_status === 'queued') || pending.some(([,s]) => ['queued','sending','retry'].includes(s))) uploadTimer = setTimeout(() => onlineUploads(), 4000);
   } catch {
+    if (access !== rideAccess || request !== uploadRequest) return;
     panel.textContent = t('online.error');
+    uploadTimer = setTimeout(() => onlineUploads(), 8000);
     $$('[data-online-ride]').forEach(el => { el.textContent = t('online.error'); });
   }
 }

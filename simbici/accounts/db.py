@@ -883,24 +883,48 @@ class Store:
             self.db.execute("DELETE FROM rider_progress WHERE user_id=?", (row[0],))
             return True
 
-    def sync_progress(self, uid, app_id, raw):
+    def sync_progress(self, uid, app_id, raw, revision=""):
+        """Merge outside the shared DB lock. Recheck ownership and the snapshot before writing."""
         from datetime import datetime, timezone
         from .. import progress_sync
+
+        def granted():
+            return self.db.execute(
+                "SELECT 1 FROM app_tokens a JOIN users u ON a.user_id=u.id WHERE u.id=? AND a.id=? "
+                "AND a.progress_allowed=1 AND a.revoked_at IS NULL AND a.expires_at>? "
+                "AND u.disabled_at IS NULL AND u.must_change_password=0", (uid, app_id, self.now())).fetchone()
+
+        def snapshot():
+            row = self.db.execute("SELECT archive FROM rider_progress WHERE user_id=?", (uid,)).fetchone()
+            return row[0] if row else None
+
         incoming = json.loads(raw)
-        with self._lock, self.db:
-            self.db.execute("BEGIN IMMEDIATE")
-            if not self.db.execute(
-                    "SELECT 1 FROM app_tokens a JOIN users u ON a.user_id=u.id WHERE u.id=? AND a.id=? "
-                    "AND a.progress_allowed=1 AND a.revoked_at IS NULL AND a.expires_at>? "
-                    "AND u.disabled_at IS NULL AND u.must_change_password=0", (uid, app_id, self.now())).fetchone():
-                return None
+        for _ in range(3):
+            with self._lock:
+                if not granted():
+                    return None
+                before = snapshot()
+            if revision and not before:
+                raise LookupError("missing baseline")
+            matched = bool(revision and hashlib.sha256(before.encode()).hexdigest() == revision)
             today = datetime.fromtimestamp(self.now(), timezone.utc).date()
-            data = progress_sync.merge(self._archive(uid), incoming, today)
-            encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-            if len(encoded.encode()) > progress_sync.LIMIT:
+            data = progress_sync.merge(json.loads(before) if before else None, incoming, today)
+            encoded = progress_sync.encode(data)
+            if len(encoded) > progress_sync.LIMIT:
                 raise OverflowError
-            self.db.execute("INSERT OR REPLACE INTO rider_progress VALUES (?,?)", (uid, encoded))
-            return encoded
+            text = encoded.decode()
+            with self._lock, self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                if not granted():
+                    return None
+                if snapshot() != before:
+                    continue
+                if before != text:
+                    self.db.execute("INSERT OR REPLACE INTO rider_progress VALUES (?,?)", (uid, text))
+            # A matching client already knows the old rides and everything it just sent.
+            body = progress_sync.encode(dict(data, rides=[])) if matched else encoded
+            return body, hashlib.sha256(encoded).hexdigest(), matched
+        raise BlockingIOError("concurrent progress changes")
 
     def add_activity(self, uid, token, recording):
         """Serialise competing retries and recheck the grant after reading the request."""
@@ -938,6 +962,13 @@ class Store:
                                    "ORDER BY started_at DESC, id DESC LIMIT ?",
                                    (uid, self.now() - activities.WINDOW, activities.MAX_RIDES)).fetchall()
         return [{"id": row["id"], "summary": json.loads(row["summary"])} for row in rows]
+
+    def activity_inventory(self, uid):
+        """One consistent snapshot of this rider's live recordings, without telemetry."""
+        with self._lock:
+            rows = self.db.execute("SELECT local_id, started_at FROM activities WHERE user_id=? AND started_at>?",
+                                   (uid, self.now() - activities.WINDOW)).fetchall()
+        return {row["local_id"]: row["started_at"] for row in rows}
 
     def activity_list(self, uid, offset):
         with self._lock:

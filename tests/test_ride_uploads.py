@@ -121,3 +121,57 @@ def test_auto_upload_only_after_ride_ends(tmp_path, monkeypatch):
             await wait_status(c, session.activity_id, "uploaded")
             assert e.count("activities") == 1
     run(test, tmp_path)
+
+
+def test_retry_and_reconcile_deleted_copy(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "home"))
+
+    async def test(e):
+        _, _, session = await setup(e)
+        aid = session.activity_id
+        upload = {"action": "upload", "id": aid}
+
+        async def offline(*args):
+            raise ConnectionRefusedError
+
+        async with TestClient(TestServer(server.make_app(sim=True))) as c:
+            with monkeypatch.context() as m:
+                m.setattr(ride_uploads, "send", offline)
+                await c.post(ENDPOINT, json=upload)
+                await wait_status(c, aid, "retry")
+                assert (await (await c.get(ENDPOINT)).json())["retry_at"][aid] > time.time()
+            await c.post(ENDPOINT, json={"action": "retry", "id": aid})
+            await wait_status(c, aid, "uploaded")
+            checked = await (await c.post(ENDPOINT, json={"action": "check"})).json()
+            assert checked["checked"] and checked["jobs"][aid] == "uploaded"
+            remote = e.acc.store.db.execute("SELECT id FROM activities").fetchone()[0]
+            assert (await e.post(f"/account/activities/{remote}/delete", form_at="/account")).status == 204
+            with monkeypatch.context() as m:
+                m.setattr(ride_uploads, "inventory", offline)
+                assert (await c.post(ENDPOINT, json={"action": "check"})).status == 502
+                await wait_status(c, aid, "uploaded")
+            await c.post(ENDPOINT, json={"action": "check"})
+            await wait_status(c, aid, "missing")
+            assert (await c.post(ENDPOINT, json={"action": "retry", "id": aid})).status == 400
+            assert e.count("activities") == 0
+            await c.post(ENDPOINT, json=upload)
+            await wait_status(c, aid, "uploaded")
+            assert e.count("activities") == 1
+    run(test, tmp_path)
+
+
+def test_check_does_not_follow_account_switch(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIMBICI_HOME", str(tmp_path / "home"))
+
+    async def test(e):
+        _, acc, _ = await setup(e)
+
+        async def switch(_):
+            account.save(dict(acc, id="acct-99"))
+            return {}
+
+        monkeypatch.setattr(ride_uploads, "inventory", switch)
+        async with TestClient(TestServer(server.make_app(sim=True))) as c:
+            assert (await c.post(ENDPOINT, json={"action": "check"})).status == 409
+            assert not (await (await c.get(ENDPOINT)).json())["checked"]
+    run(test, tmp_path)
