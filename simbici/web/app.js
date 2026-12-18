@@ -1340,6 +1340,23 @@ function leaveHud() {
   updateSelection();   // this ride is now a ghost you can race
 }
 
+// text cut with an ellipsis to fit max px (binary search; remembered for the same text, font and width)
+const fitCache = new Map();
+function fitText(g, text, max) {
+  if (max < 20) return '';
+  const key = `${g.font}|${Math.round(max)}|${text}`;
+  if (fitCache.has(key)) return fitCache.get(key);
+  let out = text;
+  if (g.measureText(text).width > max) {
+    let lo = 0, hi = text.length;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (g.measureText(text.slice(0, m).trimEnd() + '…').width <= max) lo = m; else hi = m - 1; }
+    out = lo ? text.slice(0, lo).trimEnd() + '…' : '';
+  }
+  if (fitCache.size > 50) fitCache.clear();
+  fitCache.set(key, out);
+  return out;
+}
+
 // Returns at(d) -> [x, y] on the canvas, for marks on top (the race draws its riders).
 function drawHudProfile(pos) {
   const r = app.rideRoute || app.route; if (!r) return null;
@@ -1349,19 +1366,43 @@ function drawHudProfile(pos) {
   // text sizes in CSS px (drawProfile draws at devicePixelRatio): 13 px and up, times the HUD text size
   const sc = hudScale(), fs = Math.round(13 * sc), font = (px, bold = '') => `${bold}${px}px system-ui, sans-serif`;
   const info = drawProfile(c, pts, { dist: pts.map(p => p[3]), pad: 8, top: fs + 8 });
+  let here = null;             // the current height's label: drawn last, clear of the top line
   if (pos != null && info) {
     const g = c.getContext('2d');
     const i = Math.min(pts.length - 1, Math.round(pos / r.distance_m * (pts.length - 1)));
     const X = info.x(i), Y = info.y(pts[i][2]);
     g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(X, 0, info.W - X, info.H);
     g.fillStyle = '#fff'; g.beginPath(); g.arc(X, Y, 5 * sc, 0, 7); g.fill();
-    g.font = font(Math.round(14 * sc), 'bold ');
-    const here = fmt.elevation(pts[i][2]), hw = g.measureText(here).width;
-    g.fillText(here, Math.min(info.W - hw - 6, X + 8 * sc), Math.max(fs + 2, Y - 8 * sc));
+    here = { X, Y, text: fmt.elevation(pts[i][2]) };
   }
-  // labels
-  const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.85)'; g.font = font(fs);
-  g.fillText(`${fmt.value('height', Math.min(...r.points.map(p => p[2])))}–${fmt.elevation(Math.max(...r.points.map(p => p[2])))}`, 10, fs);
+  // labels: the route's name (cut to fit), then its heights
+  const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.85)';
+  const range = `${fmt.value('height', Math.min(...r.points.map(p => p[2])))}–${fmt.elevation(Math.max(...r.points.map(p => p[2])))}`;
+  let x = 10;
+  g.font = font(fs);
+  const rangeW = g.measureText(range).width, sepW = g.measureText(' · ').width;
+  const W = info ? info.W : c.clientWidth;
+  let topEnd = x + rangeW;
+  if (r.name) {
+    g.font = font(fs, 'bold ');
+    const name = fitText(g, String(r.name), Math.min(W * 0.6, W - 30 - rangeW - sepW));
+    if (name) {
+      g.fillText(name, x, fs);
+      x += g.measureText(name).width;
+      g.font = font(fs);
+      g.fillText(' · ', x, fs); x += sepW;
+    }
+  }
+  g.font = font(fs);
+  g.fillText(range, x, fs);
+  topEnd = x + rangeW;
+  if (here && info) {
+    g.fillStyle = '#fff'; g.font = font(Math.round(14 * sc), 'bold ');
+    const hw = g.measureText(here.text).width, hx = Math.min(info.W - hw - 6, here.X + 8 * sc);
+    let hy = Math.max(fs + 2, here.Y - 8 * sc);
+    if (hy < 2 * fs + 4 && hx < topEnd + 6) hy = here.Y + fs + 10 * sc;    // under the point, not over the name
+    g.fillText(here.text, hx, Math.min(info.H - 2, hy));
+  }
   // climbs: a bracket along the top with the category
   if (info && r.climbs) {
     const xd = (d) => info.x(Math.min(pts.length - 1, Math.max(0, Math.round(d / r.distance_m * (pts.length - 1)))));
@@ -1471,6 +1512,7 @@ function updateHud(s) {
   $('#m-speed').textContent = fmt.value('speed', s.speed_kmh, 1);
   $('#m-dist').textContent = fmt.value('distance', s.distance, 2);
   $('#m-remain').textContent = t('hud.to_go', { dist: fmt.distance(toGo(s)) })
+    + (s.climb_left >= 1 ? ' · ' + t('hud.climb_left', { climb: fmt.elevation(s.climb_left) }) : '')
     + (s.lap && s.lap.of !== 1 ? ' · ' + (s.lap.of ? t('hud.lap', { n: s.lap.n, of: s.lap.of }) : t('hud.lap_open', { n: s.lap.n })) : '');
   $('#m-time').textContent = fmtTime(s.clock ?? s.elapsed);   // stops while auto-paused
   $('#m-avg').textContent = t('hud.avg', { watts: s.avg_power, climbed: fmt.elevation(s.climbed) });

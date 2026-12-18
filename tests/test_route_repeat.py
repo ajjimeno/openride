@@ -235,3 +235,38 @@ def test_repeat_over_websocket(tmp_path, monkeypatch):
         finally:
             await c.close()
     asyncio.run(go())
+
+
+# ------------------------------------------------------ climbing left ---
+
+def test_climb_left_matches_the_route_ascent_and_counts_down():
+    from simbici.route import ascent, cumulative_ascent
+    d = road()                                    # 100 m of climbing in the first 2 km
+    r = Route(d)
+    assert r.up[-1] == pytest.approx(ascent(r.ele)) == pytest.approx(100.0)
+    assert cumulative_ascent([]) == []
+    assert r.climb_left(0, r.length) == pytest.approx(100.0)
+    assert r.climb_left(1000, r.length) == pytest.approx(50.0, abs=2.5)
+    assert r.climb_left(2500, r.length) == 0.0
+    # past the end: lap after lap
+    assert r.climbed_to(r.length * 2) == pytest.approx(200.0)
+
+
+def test_snapshot_climb_left_once_laps_and_out_and_back(tmp_path):
+    d = road()
+    s, _ = session(tmp_path, d)
+    assert s.snapshot()["climb_left"] == 100
+    ride_to(s, 1000)
+    assert 45 <= s.snapshot()["climb_left"] <= 55
+    # three laps of a loop: all three laps' climbing at the start
+    loop = road(loop=True)
+    s, _ = session(tmp_path, loop, repeat=3)
+    assert s.snapshot()["climb_left"] == 300
+    # until I stop: to the end of this lap
+    s, _ = session(tmp_path, loop, repeat=0)
+    assert s.snapshot()["climb_left"] == 100
+    # out and back: the way back is downhill, nothing more to climb at the top
+    s, _ = session(tmp_path, d, out_and_back_=True)
+    assert s.snapshot()["climb_left"] == 100
+    ride_to(s, 3000)
+    assert s.snapshot()["climb_left"] == 0

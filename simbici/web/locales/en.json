@@ -1979,6 +1979,7 @@
     },
     "to_go_empty": "-- to go",
     "to_go": "{dist} to go",
+    "climb_left": "{climb} ↑ left",
     "avg_empty": "avg 0 W",
     "avg": "avg {watts} W · {climbed} ↑",
     "trainer_empty": "trainer 0%",

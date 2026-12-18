@@ -328,6 +328,21 @@ def ascent(ele: Sequence[float], threshold: float = 2.0) -> float:
     return total
 
 
+def cumulative_ascent(ele: Sequence[float], threshold: float = 2.0) -> list[float]:
+    """ascent()'s running total at every point: the last one is ascent(ele)."""
+    out = []
+    total, ref = 0.0, ele[0] if ele else 0.0
+    for k, e in enumerate(ele):
+        if k:
+            if e > ref + threshold:
+                total += e - ref
+                ref = e
+            elif e < ref:
+                ref = e
+        out.append(total)
+    return out
+
+
 ElevationSampler = Callable[[list[float], list[float]], Optional[list[float]]]
 
 
@@ -560,6 +575,26 @@ class Route:
         self.length = self.dist[-1]
         self.loop = bool(data.get("loop"))
         self.grade = self._grades()
+        self.up = cumulative_ascent(self.ele)
+
+    def climbed_to(self, d: float) -> float:
+        """The climbing from the start to distance d (ascent()'s way: the last value is the
+        route's ascent_m), lap after lap past the end."""
+        L = self.length
+        if L <= 0 or not self.up:
+            return 0.0
+        laps = 0
+        if d > L:
+            laps, d = int(d // L), d % L
+        d = max(0.0, d)
+        i = max(0, min(len(self.dist) - 2, bisect.bisect_right(self.dist, d) - 1))
+        seg = self.dist[i + 1] - self.dist[i]
+        f = 0.0 if seg <= 0 else min(1.0, (d - self.dist[i]) / seg)
+        return laps * self.up[-1] + self.up[i] + (self.up[i + 1] - self.up[i]) * f
+
+    def climb_left(self, d: float, end: float) -> float:
+        """Metres still to climb from d to end."""
+        return max(0.0, self.climbed_to(end) - self.climbed_to(d))
 
     def _grades(self) -> list[float]:
         n = len(self.dist)
