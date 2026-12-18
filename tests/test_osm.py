@@ -216,3 +216,27 @@ def test_shop_fronts_from_points_and_tags():
     assert osm.shop_kind({"shop": "vacant"}) is None and osm.shop_kind({"amenity": "parking"}) is None
     q = osm.query_text(route()["points"])
     assert "node[shop]" in q and "cafe" in q
+
+
+def test_shop_fronts_go_to_the_part_on_the_ground_and_skip_upper_floors():
+    sq = lambda n, e, w=10: [north(n, e), north(n, e + w), north(n + 8, e + w), north(n + 8, e), north(n, e)]
+    data = {"elements": [
+        way([north(-5), north(1005)], highway="secondary"),
+        way(sq(100, 20, 20), building="yes", shop="supermarket"),   # drawn as two parts
+        way(sq(100, 20), **{"building:part": "yes"}),
+        way(sq(100, 30), **{"building:part": "yes"}),
+        way(sq(200, 20, 20), building="yes"),                       # a café in one of two parts
+        way(sq(200, 20), **{"building:part": "yes"}),
+        way(sq(200, 30), **{"building:part": "yes"}),
+        node(north(204, 35), amenity="cafe"),
+        way(sq(300, 20), building="yes"),                           # a shop upstairs: nothing
+        node(north(304, 25), shop="hairdresser", level="1"),
+        way(sq(400, 20), building="yes"),                           # level 0;1: on the ground
+        node(north(404, 25), shop="books", level="0;1"),
+    ]}
+    s = osm.build(route(), data, None)
+    at = lambda n, e: next(b for b in s["buildings"] if abs((b["p"][0][0] - LAT0) * M_LAT - n) < 0.5 and abs((b["p"][0][1] - LON0) * KX - e) < 0.5)
+    assert at(100, 20).get("sh") == "shop" and at(100, 30).get("sh") == "shop"     # the outline's tag, to its parts
+    assert "sh" not in at(200, 20) and at(200, 30).get("sh") == "food"           # only the part the café is in
+    assert "sh" not in at(300, 20)
+    assert at(400, 20).get("sh") == "shop"

@@ -306,3 +306,16 @@ console.log('ok: roof colours from the aerial picture');
   assert.ok(!none.tris.some(t => t.tile === cell.shopWindow || t.tile === cell.shopDoor));
 }
 console.log('ok: shop fronts');
+// --- the awning keeps 2.2 m clear overhead and half a metre off the road
+{
+  const ring = rect(12, 8);
+  const awning = (res) => res.tris.filter(t => t.tile === -1 && Math.abs(t.n[1]) > 0.3 && Math.abs(t.n[1]) < 0.999 || (t.tile === -1 && t.v.some(p => p[2] < -0.2)));
+  const ys = (res) => awning(res).flatMap(t => t.v.map(p => p[1]));
+  const wide = build({ k: 'retail', h: 3, sh: 'food' }, ring);
+  assert.ok(awning(wide).length && Math.min(...ys(wide)) >= BASE + 2.2 - 1e-3);
+  const near = build({ k: 'retail', h: 3, sh: 'food' }, ring, { gap: 1.5 });
+  assert.ok(awning(near).length && awning(near).every(t => t.v.every(p => p[2] >= -1.0 - 1e-3)), 'reaches 1 m: half a metre short of the road');
+  assert.equal(awning(build({ k: 'retail', h: 3, sh: 'food' }, ring, { gap: 1.0 })).length, 0, 'no room: none');
+  assert.equal(awning(build({ k: 'retail', h: 2.6, lv: 1, sh: 'food' }, ring)).length, 0, 'too low: none');
+}
+console.log('ok: awning clearance');

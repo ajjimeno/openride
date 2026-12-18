@@ -1478,12 +1478,13 @@ export class World {
       if (!b || !Array.isArray(b.p) || b.p.length < 3 || !(b.h > 0)) continue;
       const ring = b.p.map(([la, lo]) => this.origin.toLocal(lo, la));
       // the ground: the terrain height (server), lowered where the road bed was cut; skip ones on the road
-      let base = b.g ?? null, onRoad = false, street = null, sd = Infinity;
+      let base = b.g ?? null, onRoad = false, street = null, sd = Infinity, gap = Infinity;
       for (const [x, z] of ring) {
         const r = this.geo.nearest(x, z, 32);
         if (!r) continue;
         if (r.dist < r.half + 1.2) { onRoad = true; break; }
         if (r.dist < sd) { sd = r.dist; street = [r.x, r.z]; }
+        gap = Math.min(gap, r.dist - r.half);
         if (!r.bridge) {
           const bed = r.y - 0.4;
           let y = bed;
@@ -1492,7 +1493,7 @@ export class World {
         }
       }
       if (onRoad || base == null) continue;
-      const res = addBuilding(m, b, ring, base, { region, street, detail: this.q.shadows > 0 ? 'high' : 'low', hash: hashStr(b.p[0][0] + ',' + b.p[0][1]) });
+      const res = addBuilding(m, b, ring, base, { region, street, gap, detail: this.q.shadows > 0 ? 'high' : 'low', hash: hashStr(b.p[0][0] + ',' + b.p[0][1]) });
       if (!res) continue;
       n++;
       if (!res.roofMapped && res.roof !== 'glass' && res.roofV[1] > res.roofV[0]) {

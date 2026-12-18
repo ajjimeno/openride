@@ -325,6 +325,19 @@ def shop_kind(tags: dict) -> Optional[str]:
     return None
 
 
+def _on_ground(tags: dict) -> bool:
+    """Whether a shop is on the ground floor: not when its level (level, addr:floor) is
+    mapped and every value given is above it."""
+    for key in ("level", "addr:floor"):
+        v = tags.get(key)
+        if v is None:
+            continue
+        vals = [_num(x) for x in str(v).replace(",", ";").split(";")]
+        if vals and all(x is not None and x > 0.5 for x in vals):
+            return False
+    return True
+
+
 def building_record(tags: dict, ring: list, part: bool = False) -> dict:
     """The compact form sent to the 3D view."""
     kind = (tags.get("building:part") if part else tags.get("building")) or "yes"
@@ -624,26 +637,37 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
             if k is not None:
                 p["_parent"] = outlines[k]
                 outlines[k]["_drop"] = True
-    # shops and cafés mapped as points: their building (or its parts on the ground) gets a shop front
-    if outlines:
-        og = _PolyGrid([o["_xy"] for o in outlines])
-        kids: dict[int, list] = {}
-        for p in parts:
-            if "_parent" in p:
-                kids.setdefault(id(p["_parent"]), []).append(p)
+    # shops and cafés mapped as points: the ground-level building or part they stand in (or
+    # just outside of, on the pavement) gets a shop front. An outline drawn as parts passes
+    # its own shop tags to its parts on the ground.
+    ground = [b for b in blds if not b.get("mh")]
+    for o in outlines:
+        if o.get("_drop") and o.get("sh"):
+            for p in parts:
+                if p.get("_parent") is o and not p.get("mh") and p.get("sh") != "food":
+                    p["sh"] = o["sh"]
+    if ground:
+        # parts first: a point inside a part belongs to that part, not to its whole outline
+        order = sorted(ground, key=lambda b: 0 if b.get("pt") else 1)
+        gg = _PolyGrid([b["_xy"] for b in order])
         for e in osm.get("elements", []):
             if e.get("type") != "node" or "lat" not in e or "lon" not in e:
                 continue
-            sh = shop_kind(e.get("tags", {}))
-            if not sh:
+            t = e.get("tags", {})
+            sh = shop_kind(t)
+            if not sh or not _on_ground(t):
                 continue
-            k = og.near(*frame.xy(e["lat"], e["lon"]), SHOP_NEAR_M)
+            k = gg.near(*frame.xy(e["lat"], e["lon"]), SHOP_NEAR_M)
             if k is None:
                 continue
-            o = outlines[k]
-            for b in [o] + [p for p in kids.get(id(o), []) if not p.get("mh")]:
-                if b.get("sh") != "food":          # a café anywhere in it wins: the awning
-                    b["sh"] = sh
+            b = order[k]
+            if b.get("_drop"):         # an outline drawn as parts: its part on the ground nearest the point
+                x, y = frame.xy(e["lat"], e["lon"])
+                kids = [p for p in parts if p.get("_parent") is b and not p.get("mh")]
+                if kids:
+                    b = min(kids, key=lambda p: math.hypot(_centre(p["_xy"])[0] - x, _centre(p["_xy"])[1] - y))
+            if b.get("sh") != "food":   # a café in it wins: the awning
+                b["sh"] = sh
     # a church with its tower mapped beside it gets no tower of its own
     towers = [_centre(b["_xy"]) for b in blds if b["k"] in TOWER_KINDS]
     if towers:

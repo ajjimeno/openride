@@ -577,7 +577,7 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       m.tri(a0, b0, b1, wallRgb, winCell, uA, uB, uB1, out);
       m.tri(a0, b1, a1, wallRgb, winCell, uA, uB1, uA1, out);
     }
-    if (shopHere) shopFront(m, A, B, len, out, bottom, base, base + lh, wallRgb, plainCell, sideOccl, b.sh, hh);
+    if (shopHere) shopFront(m, A, B, len, out, bottom, base, base + lh, wallRgb, plainCell, sideOccl, b.sh, hh, opts.gap ?? Infinity);
     m.occl = [foot, 1e4];
     // above the eaves, up to the roof line
     for (let j = 0; j < ts.length - 1; j++) {
@@ -661,8 +661,9 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
 // A shop front along the side A-B (outward `out`): the wall below the ground, the ground
 // floor in shop-window bays with the door in the middle, a sign band over them and, for a
 // café or now and then a shop, a striped awning. The band and the awning are two-sided thin
-// sheets (in front of the wall; seen from under the awning too).
-function shopFront(m, A, B, len, out, bottom, y0, y1, rgb, plainCell, occl, kind, hh) {
+// sheets (in front of the wall; seen from under the awning too). The awning stays 2.2 m up
+// and half a metre short of the road (gap: metres from the building to the road's edge).
+function shopFront(m, A, B, len, out, bottom, y0, y1, rgb, plainCell, occl, kind, hh, gap) {
   const P = (t, off = 0, y = y0) => [A[0] + (B[0] - A[0]) * t + out[0] * off, y, A[1] + (B[1] - A[1]) * t + out[2] * off];
   const bays = Math.max(1, Math.round(len / 3)), mid = Math.floor(bays / 2);
   m.occl = occl;
@@ -685,10 +686,14 @@ function shopFront(m, A, B, len, out, bottom, y0, y1, rgb, plainCell, occl, kind
   const s0 = y1 - Math.min(0.45, (y1 - y0) * 0.15), s1 = y1 - 0.06;
   sheet(P(te, 0.06, s0), P(1 - te, 0.06, s0), P(1 - te, 0.06, s1), P(te, 0.06, s1), sign, out);
   if (kind !== 'food' && (hh >>> 5) % 3) return;
-  // the awning: from under the sign out 1.3 m, falling 0.5 m; stripes ~0.5 m wide
+  // the awning: from under the sign out up to 1.3 m, falling 0.5 m (less if that's too low);
+  // stripes ~0.5 m wide
+  const ya = s0 - 0.05, reach = Math.min(1.3, gap - 0.5);
+  if (reach < 0.6 || ya - y0 < 2.4) return;
+  const drop = Math.min(0.5, ya - y0 - 2.2) * reach / 1.3, yb = ya - drop;
   const col = hexRgb(AWNING_COLOURS[(hh >>> 7) % AWNING_COLOURS.length]), white = hexRgb('#eeeae0');
-  const ya = s0 - 0.05, yb = ya - 0.5, reach = 1.3, n = Math.max(2, Math.round(len / 0.5));
-  const slope = [out[0] * 0.5, 1.3, out[2] * 0.5];         // the awning's upper face: up and out
+  const n = Math.max(2, Math.round(len / 0.5));
+  const slope = [out[0] * drop, reach, out[2] * drop];      // the awning's upper face: up and out
   for (let k = 0; k < n; k++) {
     const t0 = te + (1 - 2 * te) * k / n, t1 = te + (1 - 2 * te) * (k + 1) / n;
     sheet(P(t0, 0.08, ya), P(t0, reach, yb), P(t1, reach, yb), P(t1, 0.08, ya), k % 2 ? white : col, slope);
