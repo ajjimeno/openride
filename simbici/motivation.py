@@ -36,6 +36,16 @@ GOAL_METRICS = {   # metric: (label, unit, max)
     "rides": ("Rides", "", 100), "tss": ("TSS", "", 5000),
 }
 CLIMB_DONE = 0.95      # a famous climb counts when at least 95 % of its route was ridden
+
+
+def reach_m(r: dict) -> float:
+    """How far up the route a ride got: its distance, or where it turned around (the way back
+    down is the same road again)."""
+    d = float(r.get("distance_m") or 0)
+    t = r.get("turned_at_m")
+    return min(d, float(t)) if t else d
+
+
 IX = {d: i for i, d in enumerate(CURVE_DURATIONS)}
 VENTOUX = ("ventoux-bedoin", "ventoux-malaucene", "ventoux-sault")
 
@@ -297,7 +307,7 @@ def evaluate(rides: list[dict], goals: dict, climbs: dict, today: date) -> dict:
         for k in totals:
             totals[k] += 1 if k == "rides" else float(r.get(k) or 0)
         cl = climbs.get(r.get("route_id") or "")
-        if cl and cl[0] not in done_climbs and float(r.get("distance_m") or 0) >= CLIMB_DONE * cl[1]:
+        if cl and cl[0] not in done_climbs and reach_m(r) >= CLIMB_DONE * cl[1]:
             done_climbs.append(cl[0])
         curve = r.get("curve") or []
         for a in ACHIEVEMENTS:

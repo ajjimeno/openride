@@ -128,6 +128,7 @@ class App:
         self.buttons.overrides = self.settings.controller_buttons
         action = self.buttons.action_for(button)
         msg = ""
+        route_before = self.session.route if self.session is not None else None
         if action and action not in UI_ACTIONS:
             try:
                 msg = await self.buttons.apply(self.session, action)
@@ -135,6 +136,9 @@ class App:
                 log.exception("controller action %s failed", action)
         log.info("button %s -> %s %s", button, action, msg)
         out = {"type": "control", "button": button, "action": action, "message": msg}
+        s = self.session
+        if s is not None and s.route is not route_before:     # turned around: the new road
+            out["turned"] = {"turnaround_m": s.route.data["turnaround_m"], "climbs": s.climbs}
         await self.broadcast(out)
         return out
 

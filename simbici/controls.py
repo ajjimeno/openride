@@ -22,6 +22,8 @@ ACTIONS = {
     "harder": "Workout intensity +5% (ERG: +10 W)",
     "easier": "Workout intensity -5% (ERG: -10 W)",
     "skip": "Skip workout segment (press twice)",
+    "turn_around": "Turn around and ride back to the start (press twice)",
+    "easier_or_turn": "Workout / ERG: easier; riding a route: turn around (press twice)",
     "camera": "Change camera",
     "street": "Street-level photos on/off",
     "none": "Nothing",
@@ -35,7 +37,7 @@ DEFAULT_MAP = {
     "shift_up_left": "gear_down", "shift_down_left": "gear_down", "paddle_left": "gear_down",
     "side_left": "gear_down", "minus": "gear_down",
     "a": "pause", "b": "erg", "y": "street", "z": "camera",
-    "up": "harder", "down": "easier", "left": "skip", "right": "camera",
+    "up": "harder", "down": "easier_or_turn", "left": "skip", "right": "camera",
 }
 
 SKIP_CONFIRM_S = 2.0
@@ -45,6 +47,7 @@ class ButtonMapper:
     def __init__(self, overrides: Optional[dict] = None):
         self.overrides = overrides or {}
         self._skip_armed_at = -1e9
+        self._turn_armed_at = -1e9
 
     def action_for(self, button: str) -> Optional[str]:
         a = self.overrides.get(button, DEFAULT_MAP.get(button))
@@ -68,6 +71,19 @@ class ButtonMapper:
             on = s.workout_erg if s.workout is not None else s.mode == "erg"
             s.set_mode("sim" if on else "erg")
             return "ERG off" if on else "ERG on"
+        if action == "easier_or_turn":
+            action = "easier" if s.workout is not None or s.mode == "erg" else "turn_around"
+        if action == "turn_around":
+            why = s.can_turn_around()
+            if why:
+                return why
+            now = time.monotonic()
+            if now - self._turn_armed_at > SKIP_CONFIRM_S:
+                self._turn_armed_at = now
+                return "Press again to turn around"
+            self._turn_armed_at = -1e9
+            s.turn_around()
+            return "Turned around: riding back to the start"
         if action in ("harder", "easier"):
             sign = 1 if action == "harder" else -1
             if s.workout is not None:

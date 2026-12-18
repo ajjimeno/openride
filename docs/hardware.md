@@ -89,11 +89,13 @@ pair both: simbici has two controller slots.
 | **Y** | Street-level photos on/off |
 | **Z**, d-pad **→** | Change camera |
 | d-pad **↑ / ↓** | Workout intensity ±5% (ERG: ±10 W) |
+| d-pad **↓** twice, riding a route (no workout or ERG) | Turn around: ride the same road back to the start, where the ride ends |
 | d-pad **←** twice | Skip the current workout segment |
 
 To remap a button, add it to `controller_buttons` in `~/.simbici/settings.json`, e.g.
 `"controller_buttons": {"y": "skip", "z": "none"}`. The actions are `gear_up`, `gear_down`,
-`pause`, `erg`, `harder`, `easier`, `skip`, `camera`, `street` and `none`. The button names
+`pause`, `erg`, `harder`, `easier`, `skip`, `turn_around`, `easier_or_turn` (the ↓ default),
+`camera`, `street` and `none`. The button names
 are printed by `simbici controller` (below), and shown in the Devices tab when you press one.
 
 **Testing a controller:** run `simbici controller`. It finds the controller, prints its
