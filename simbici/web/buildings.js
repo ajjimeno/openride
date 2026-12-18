@@ -787,8 +787,8 @@ export function drawAtlas(g, region = 'other') {
   const naWindow = (shutters) => {
     const X0 = C * 0.33, X1 = C * 0.67, Y0 = C * 0.2, Y1 = C * 0.74, W = X1 - X0, H = Y1 - Y0;
     if (shutters) for (const x of [X0 - 10 - C * 0.11, X1 + 10]) {
-      g.fillStyle = 'rgb(46,58,52)'; g.fillRect(x, Y0 - 4, C * 0.11, H + 8);
-      for (let y = Y0; y < Y1; y += 7) { g.fillStyle = 'rgb(30,40,36)'; g.fillRect(x + 4, y, C * 0.11 - 8, 2); }
+      g.fillStyle = 'rgb(54,60,50)'; g.fillRect(x, Y0 - 4, C * 0.11, H + 8);
+      for (let y = Y0; y < Y1; y += 7) { g.fillStyle = 'rgb(38,42,34)'; g.fillRect(x + 4, y, C * 0.11 - 8, 2); }
     }
     g.fillStyle = grey(250); g.fillRect(X0 - 10, Y0 - 12, W + 20, H + 22);   // trim, a head board on top
     g.fillStyle = grey(250); g.fillRect(X0 - 14, Y0 - 16, W + 28, 6);
