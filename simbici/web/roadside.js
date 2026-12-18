@@ -74,7 +74,33 @@ export function placeRoadside(sc, origin, geo, keepLeft = false) {
     flush();
   }
   const crossings = (Array.isArray(sc?.crossings) ? sc.crossings : []).filter(Number.isFinite);
-  return { objects, barriers, crossings };
+  // mapped trees: [x, z, height (0: not mapped), needle]; one mapped in the road stands off it
+  const trees = [];
+  for (const t of Array.isArray(sc?.trees) ? sc.trees : []) {
+    if (!Array.isArray(t) || !Number.isFinite(t[0]) || !Number.isFinite(t[1])) continue;
+    let [x, z] = origin.toLocal(t[1], t[0]);
+    const r = geo ? geo.nearest(x, z, 20) : null;
+    if (r && r.dist < r.half + 1.5) {
+      const lx = r.tz, lz = -r.tx, side = Math.sign((x - r.x) * lx + (z - r.z) * lz) || 1;
+      x = r.x + lx * side * (r.half + 1.5); z = r.z + lz * side * (r.half + 1.5);
+    }
+    trees.push([x, z, Number.isFinite(t[3]) ? t[3] : 0, t[2] ? 1 : 0]);
+  }
+  return { objects, barriers, crossings, trees };
+}
+
+// Where the town is: 40 m cells with a building or a street lamp in them (and their
+// neighbours). The countryside's marker posts aren't put up there.
+export function townCells(sc, origin, cell = 40) {
+  const cells = new Set();
+  const add = (lat, lon) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const [x, z] = origin.toLocal(lon, lat), cx = Math.floor(x / cell), cz = Math.floor(z / cell);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) cells.add(`${cx + a},${cz + b}`);
+  };
+  for (const b of Array.isArray(sc?.buildings) ? sc.buildings : []) if (Array.isArray(b?.p?.[0])) add(b.p[0][0], b.p[0][1]);
+  for (const o of Array.isArray(sc?.objects) ? sc.objects : []) if (Array.isArray(o) && o[0] === 'lamp') add(o[1], o[2]);
+  return { has: (x, z) => cells.has(`${Math.floor(x / cell)},${Math.floor(z / cell)}`), size: cells.size };
 }
 
 // The zebra's bars at a crossing: across the road (half width `half`), each `bar` wide, `gap`

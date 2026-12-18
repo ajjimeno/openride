@@ -26,7 +26,7 @@ OVERPASS = [
     "https://overpass.private.coffee/api/interpreter",
 ]
 USER_AGENT = "simbici/0.1 (source-available indoor cycling; route scenery)"
-VERSION = 5                 # bump when the cached format changes (3: side roads, 4: shop fronts, 5: roadside)
+VERSION = 6                 # bump when the cached format changes (3: side roads, 4: shop fronts, 5: roadside, 6: trees)
 BUILDING_RADIUS = 250       # m either side of the route
 SIDE_ROAD_RADIUS = 150      # m: the other roads drawn beside the route
 MAX_SIDE_ROAD_POINTS = 60000
@@ -44,6 +44,10 @@ MAX_ROADSIDE_OBJECTS = 20000
 MAX_BARRIER_M = 40000.0     # m of fences, walls and hedges in all
 BARRIERS = {"fence": "fence", "wall": "wall", "retaining_wall": "wall", "city_wall": "wall",
             "hedge": "hedge", "guard_rail": None}
+# Trees mapped one by one (street trees, park trees) and rows of them, within TREE_RADIUS
+TREE_RADIUS = 40
+MAX_TREES = 15000
+TREE_ROW_STEP = 8.0         # m between the trees of a mapped tree row
 MARKED_CROSSINGS = {"zebra", "marked", "uncontrolled", "traffic_signals", "pelican", "toucan", "puffin"}
 RETRY_FAILED_S = 600        # after a failed download, try again this much later
 
@@ -130,6 +134,8 @@ def query_text(points: list) -> str:
             f"node[highway~\"^(street_lamp|traffic_signals|stop|give_way|crossing|bus_stop)$\"](around:{ROADSIDE_RADIUS},{poly});"
             f"node[amenity~\"^(bench|shelter)$\"](around:{ROADSIDE_RADIUS},{poly});"
             f"way[barrier~\"^(fence|wall|retaining_wall|city_wall|hedge)$\"](around:{ROADSIDE_RADIUS},{poly});"
+            f"node[natural=tree](around:{TREE_RADIUS},{poly});"
+            f"way[natural=tree_row](around:{TREE_RADIUS},{poly});"
             f"way[highway](around:20,{poly});"
             f"way[highway~\"^({'|'.join(sorted(SIDE_ROAD_KINDS))})$\"](around:{SIDE_ROAD_RADIUS},{poly});"
             f");out tags geom;")
@@ -807,7 +813,47 @@ def roadside(elements: list, ways: list, frame: "Frame", idx: "RouteIndex") -> d
         flush()
     crossings.sort()
     dedup = [c for i, c in enumerate(crossings) if i == 0 or c - crossings[i - 1] > 6]
-    return {"objects": objects, "barriers": barriers, "crossings": dedup}
+    return {"objects": objects, "barriers": barriers, "crossings": dedup, "trees": mapped_trees(elements, ways, frame, idx)}
+
+
+def _tree(t: dict, lat: float, lon: float) -> list:
+    """[lat, lon, needle (1: needle-leaved), height (m, 0: not mapped)]"""
+    needle = 1 if t.get("leaf_type") == "needleleaved" else 0
+    h = _metres(t.get("height"))
+    return [round(lat, 7), round(lon, 7), needle, round(h, 1) if h and 2 <= h <= 60 else 0]
+
+
+def mapped_trees(elements: list, ways: list, frame: "Frame", idx: "RouteIndex") -> list:
+    """The trees mapped within TREE_RADIUS of the route: single ones, and rows of them one
+    every TREE_ROW_STEP metres."""
+    out: list = []
+    for e in elements:
+        if len(out) >= MAX_TREES:
+            return out
+        t = e.get("tags") or {}
+        if e.get("type") == "node" and t.get("natural") == "tree" and "lat" in e and "lon" in e:
+            if idx.nearest(*frame.xy(e["lat"], e["lon"]), TREE_RADIUS) is not None:
+                out.append(_tree(t, e["lat"], e["lon"]))
+    for w in ways:
+        t = w.get("tags") or {}
+        if t.get("natural") != "tree_row":
+            continue
+        g = w["geometry"]
+        carry = 0.0
+        for a, b in zip(g, g[1:]):
+            (ax, ay), (bx, by) = frame.xy(a["lat"], a["lon"]), frame.xy(b["lat"], b["lon"])
+            L = math.hypot(bx - ax, by - ay)
+            k = carry
+            while k <= L:
+                f = k / L if L else 0.0
+                lat, lon = a["lat"] + (b["lat"] - a["lat"]) * f, a["lon"] + (b["lon"] - a["lon"]) * f
+                if idx.nearest(ax + (bx - ax) * f, ay + (by - ay) * f, TREE_RADIUS) is not None:
+                    if len(out) >= MAX_TREES:
+                        return out
+                    out.append(_tree(t, lat, lon))
+                k += TREE_ROW_STEP
+            carry = k - L
+    return out
 
 
 def side_roads(ways: list, frame: "Frame", idx: "RouteIndex") -> list:

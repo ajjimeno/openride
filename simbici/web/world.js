@@ -10,7 +10,7 @@ import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
-import { placeRoadside, barrierSegments, zebraBars, OBJECT_KINDS } from './roadside.js';
+import { placeRoadside, barrierSegments, zebraBars, townCells, OBJECT_KINDS } from './roadside.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { Mesher, addBuilding, regionOf, drawAtlas, atlasPixels, sampleRoof, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
 
@@ -897,7 +897,7 @@ export class World {
     this.dropClimbSigns(); this.signSpec = null;
     this.road = this.shoulder = this.startArch = this.finishArch = null;
     for (const m of this.sideMats || []) m.dispose();   // their texture went with the road's
-    this.sideMats = null; this.sideRoads = null; this.rsTiles = null; this.roadsideCrossings = null;
+    this.sideMats = null; this.sideRoads = null; this.rsTiles = null; this.roadsideCrossings = null; this.town = null;
   }
 
   // Take a route's object out of the scene and free its GPU memory: geometries, materials and
@@ -940,6 +940,7 @@ export class World {
     this.geo.applyScenery(sc);
     this.sideRoads = Array.isArray(sc.roads) && sc.roads.length ? new SideRoads(sc.roads, this.origin) : null;
     this.setRoadside(sc);
+    this.town = townCells(sc, this.origin);
     for (const o of [this.road, this.shoulder]) if (o) this.scene.remove(o);
     for (const o of this.furniture || []) this.dropObject(o);
     this.road.geometry.dispose(); this.shoulder.geometry.dispose();
@@ -964,6 +965,7 @@ export class World {
       old.dispose();
       this.makeTileRoads(t);
       this.makeTileRoadside(t);
+      if (t.trees && t.treeKind !== this.tileTreeKind(t)) { this.dropTrees(t); this.maybeTrees(t); }   // now known to be in town
       this.restandTrees(t);
       this.clearSideRoadTrees(t);
     }
@@ -1182,7 +1184,7 @@ export class World {
     this.sun.copy(sunDirection(lat0));
     this.sky.material.uniforms.sunPosition.value.copy(this.sun);
     this.sunLighting();
-    this.scenery = null; this.sideRoads = null; this.rsTiles = null; this.roadsideCrossings = null;
+    this.scenery = null; this.sideRoads = null; this.rsTiles = null; this.roadsideCrossings = null; this.town = null;
     // the road follows the elevation used for riding; terrain is carved to match
     this.geo = new RouteGeo(route, this.origin);
     this.lastDir = null;
@@ -1208,12 +1210,14 @@ export class World {
     const tmp = new THREE.Vector3(), q = new THREE.Vector3();
     const sc = this.scenery || {};
     const railed = (d, sgn) => (sc.rails || []).some(r => r[2] === sgn && d >= r[0] - 5 && d <= r[1] + 5);
+    const town = this.town ?? townCells(sc, this.origin);     // no countryside marker posts in a town
     for (let d = 20; d < geo.length - 5; d += 45) {
       const p = geo.at(d), a = geo.at(d + 3, q).clone(); geo.at(d - 3, tmp);
       const dir = a.sub(tmp).setY(0).normalize();
       const side = new THREE.Vector3(dir.z, 0, -dir.x);      // left of the direction of travel
       const half = geo.halfAt(d), i = geo.index(d);
       if (geo.bridge[i]) continue;
+      if (town.size && town.has(p.x, p.z)) continue;
       for (const sgn of [-1, 1]) if (!railed(d, sgn)) posts.push([p.clone().addScaledVector(side, sgn * (half + 1.9)), Math.atan2(dir.x, dir.z)]);
       if (p.y > 1250) poles.push([p.clone().addScaledVector(side, (Math.floor(d / 45) % 2 ? 1 : -1) * (half + 2.6)), 0]);
     }
@@ -1638,9 +1642,10 @@ export class World {
     this.roadsideCrossings = rs.crossings;
     const at = (x, z) => {
       const k = this.origin.tileAt(x, z, NEAR_Z).join(',');
-      if (!this.rsTiles.has(k)) this.rsTiles.set(k, { objects: {}, segs: [] });
+      if (!this.rsTiles.has(k)) this.rsTiles.set(k, { objects: {}, segs: [], trees: [] });
       return this.rsTiles.get(k);
     };
+    for (const tr of rs.trees) at(tr[0], tr[1]).trees.push(tr);
     for (const [kind, list] of Object.entries(rs.objects)) for (const o of list) (at(o[0], o[1]).objects[kind] ??= []).push(o);
     rs.barriers.forEach((run, ri) => {
       for (const sg of barrierSegments(run, run.kind === 'fence' ? 2.5 : 4)) at((sg[0] + sg[2]) / 2, (sg[1] + sg[3]) / 2).segs.push([run.kind, ri, ...sg]);
@@ -1723,8 +1728,38 @@ export class World {
       out.push(im);
     }
     if (here.segs.length) out.push(this.barrierMesh(here.segs, t));
+    if (here.trees.length) out.push(...this.mappedTrees(here.trees, t));
     for (const o of out) this.scene.add(o);
     t.roadside = out;
+  }
+
+  // Trees mapped one by one (street and park trees, rows of them): broadleaf unless mapped
+  // needle-leaved, their mapped height or a street tree's. A trunk and the full crown each.
+  mappedTrees(list, t) {
+    const kit = this.treeKit(), crowns = this.crowns, out = [];
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+    for (const needle of [0, 1]) {
+      const these = list.filter((tr) => tr[3] === needle);
+      if (!these.length) continue;
+      const n = these.length;
+      const trunks = new THREE.InstancedMesh(kit.trunkG, kit.trunk, n);
+      const crown = new THREE.InstancedMesh(needle ? crowns.conifer : crowns.eucalypt, kit.crown, n);
+      crown.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3 * n), 3);
+      these.forEach(([x, z, h0], i) => {
+        const r = (((Math.floor(x * 7.3) * 73856093) ^ (Math.floor(z * 5.1) * 19349663)) >>> 0) / 4294967296;
+        const h = h0 > 0 ? h0 : needle ? 12 + 6 * r : 7 + 5 * r;
+        const y = this.groundAt(x, z, t);
+        q.setFromAxisAngle(up, r * 6.28);
+        m.compose(p.set(x, y - 0.5, z), q, s.set(0.8, h * 0.62, 0.8)); trunks.setMatrixAt(i, m);
+        if (needle) { const rad = h * 0.18; m.compose(p.set(x, y + h * 0.18, z), q, s.set(rad * 2, h * 0.85, rad * 2)); }
+        else { const rad = Math.max(1.8, h * 0.3); m.compose(p.set(x, y + h * 0.7, z), q, s.set(rad, rad * (0.8 + 0.3 * r), rad)); }
+        crown.setMatrixAt(i, m);
+        if (needle) col.setHSL(0.3 + r * 0.06, 0.28, 0.13 + r * 0.04); else col.setHSL(0.22 + r * 0.07, 0.38, 0.2 + r * 0.07);
+        crown.setColorAt(i, col);
+      });
+      for (const o of [trunks, crown]) { o.castShadow = true; o.computeBoundingSphere(); out.push(o); }
+    }
+    return out;
   }
 
   // Fences (posts and two rails), walls and hedges standing on the tile's ground: one mesh.
@@ -1915,8 +1950,8 @@ export class World {
   }
 
   // Geometries and materials every tile's trees share (made once, never disposed with a tile).
-  treeKit() {
-    const k = this.treeKind;
+  treeKit(kind = this.treeKind) {
+    const k = kind === 'broadleaf' ? 'eucalypt' : kind;       // town trees: the same rounded, clumpy crown
     this.crowns ??= { eucalypt: eucalyptCrown(), conifer: coniferCrown() };
     this.crownsLo ??= { eucalypt: eucalyptCrownLo(), conifer: coniferCrownLo() };
     if (!this.treeMats) {
@@ -1926,6 +1961,16 @@ export class World {
     }
     this.crownG = this.crowns[k];
     return { hi: this.crowns[k], lo: this.crownsLo[k], ...this.treeMats };
+  }
+
+  // Pines and firs in the hills, but a town's trees are broadleaf: a tile mostly in town
+  // (by its centre and four inner points) gets broadleaf crowns where the region's are conifers.
+  tileTreeKind(t) {
+    if (this.treeKind !== 'conifer' || !this.town?.size || !t.bounds) return this.treeKind;
+    const b = t.bounds, w = b.x1 - b.x0, h = b.z1 - b.z0;
+    let n = 0;
+    for (const [u, v] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) if (this.town.has(b.x0 + u * w, b.z0 + v * h)) n++;
+    return n >= 3 ? 'broadleaf' : this.treeKind;
   }
 
   makeTrees(t) {
@@ -1954,8 +1999,8 @@ export class World {
       }
     }
     if (!spots.length) return [];
-    const kit = this.treeKit(), n = spots.length;
-    const conifer = this.treeKind === 'conifer';
+    const kind = t.treeKind = this.tileTreeKind(t), kit = this.treeKit(kind), n = spots.length;
+    const conifer = kind === 'conifer', broad = kind === 'broadleaf';
     // every tree's place, trunk and crown matrices and colour; updateTreeLod copies them into
     // the meshes: near ones get a trunk and the full crown, far ones the low-poly crown
     const d = t.treeData = { n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n),
@@ -1963,8 +2008,8 @@ export class World {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
     spots.forEach(([X, Y, Z, lum], i) => {
       d.x[i] = X; d.y[i] = Y; d.z[i] = Z;
-      const hgt = conifer ? 14 + Math.random() * 22 : 9 + Math.random() * 16;   // Sierra pines/firs vs eucalypts
-      const rad = conifer ? hgt * (0.17 + Math.random() * 0.06) : 2.2 + Math.random() * 2.8;
+      const hgt = conifer ? 14 + Math.random() * 22 : broad ? 7 + Math.random() * 9 : 9 + Math.random() * 16;   // Sierra pines/firs, town trees, eucalypts
+      const rad = conifer ? hgt * (0.17 + Math.random() * 0.06) : broad ? hgt * (0.28 + Math.random() * 0.08) : 2.2 + Math.random() * 2.8;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28);
       m.compose(p.set(X, Y - 0.5, Z), q, s.set(1, hgt * 0.65, 1)).toArray(d.trunk, 16 * i);
       if (conifer) m.compose(p.set(X, Y + hgt * 0.18, Z), q, s.set(rad * 2, hgt * 0.85, rad * 2));
@@ -1972,6 +2017,7 @@ export class World {
       m.toArray(d.crown, 16 * i);
       // eucalypt greys-greens, tinted by the imagery under the tree
       if (conifer) col.setHSL(0.3 + Math.random() * 0.08, 0.22 + Math.random() * 0.12, 0.1 + lum / 1400 + Math.random() * 0.04);
+      else if (broad) col.setHSL(0.22 + Math.random() * 0.07, 0.34 + Math.random() * 0.1, 0.15 + lum / 1100 + Math.random() * 0.05);
       else col.setHSL(0.2 + Math.random() * 0.09, 0.18 + Math.random() * 0.14, 0.16 + lum / 1000 + Math.random() * 0.05);
       col.toArray(d.col, 3 * i);
     });
