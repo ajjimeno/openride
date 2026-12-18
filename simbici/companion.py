@@ -102,6 +102,7 @@ class Companion:
         self.error = ""
         self._push: Optional[asyncio.Task] = None
         self._skip_armed = 0.0
+        self._closing: set[asyncio.Task] = set()     # revoked phones' sockets being closed
 
     # ------------------------------------------------------------ storage --
     def _load(self) -> dict:
@@ -184,9 +185,14 @@ class Companion:
         if len(self.data["devices"]) == before:
             return False
         self._save()
+        # Close the phone's sockets without waiting here for the close handshake: the request
+        # that revoked it answers at once (waiting held it until the phone replied or the close
+        # timed out, and a timed-out close drops the connection with the close frame unread).
         for ws, did in list(self.sockets.items()):
             if did == device_id:
-                await ws.close(code=4401, message=b"revoked")
+                t = asyncio.ensure_future(ws.close(code=4401, message=b"revoked"))
+                self._closing.add(t)
+                t.add_done_callback(self._closing.discard)
         return True
 
     # ----------------------------------------------------------- listener --
