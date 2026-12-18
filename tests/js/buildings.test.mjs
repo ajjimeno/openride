@@ -249,14 +249,22 @@ console.log('ok: glass in the atlas alpha');
   fill(10, 10, 30, 30, [180, 80, 60]);              // a red-tiled roof, 20 x 20 px
   fill(18, 18, 20, 20, [30, 60, 30]);               // a small tree over it
   const sq = [[10, 10], [30, 10], [30, 30], [10, 30]];
-  const c = B.sampleRoof(px, W, sq);
+  const c = B.sampleRoof(px, W, W, sq);
   assert.deepEqual(c, B.hexRgb('#b4503c'), 'the roof red, not the lawn or the tree');
   // the outline a few pixels off the picture: the shrunk footprint still lands on the roof
-  assert.deepEqual(B.sampleRoof(px, W, sq.map(([x, y]) => [x + 3, y - 2])), c);
+  assert.deepEqual(B.sampleRoof(px, W, W, sq.map(([x, y]) => [x + 3, y - 2])), c);
   // all trees: no colour
-  assert.equal(B.sampleRoof(px, W, [[0, 0], [8, 0], [8, 8], [0, 8]]), null);
-  // off the picture
-  assert.equal(B.sampleRoof(px, W, [[50, 50], [60, 50], [60, 60]]), null);
+  assert.equal(B.sampleRoof(px, W, W, [[0, 0], [8, 0], [8, 8], [0, 8]]), null);
+  // off the picture, or mostly off it
+  assert.equal(B.sampleRoof(px, W, W, [[50, 50], [60, 50], [60, 60]]), null);
+  assert.equal(B.sampleRoof(px, W, W, [[30, 10], [50, 10], [50, 30], [30, 30]].map(([x, y]) => [x + 4, y])), null);
+  // a shaded slope: the darker third is left out, the sunlit side's colour comes back
+  fill(10, 10, 20, 30, [120, 50, 40]);
+  assert.deepEqual(B.sampleRoof(px, W, W, sq), B.hexRgb('#b4503c'));
+  // a corner of a bigger picture: W is the row length, H the rows
+  const sub = new Uint8Array(20 * 10 * 4);
+  for (let y = 0; y < 10; y++) for (let x = 0; x < 20; x++) sub.set([200, 200, 210, 255], (y * 20 + x) * 4);
+  assert.deepEqual(B.sampleRoof(sub, 20, 10, [[2, 2], [18, 2], [18, 8], [2, 8]]), B.hexRgb('#c8c8d2'));
   // roofV: the roof's vertices, after the walls
   const res = build({ k: 'house', h: 6, r: 'gabled' }, rect(12, 8));
   const [a, b] = res.r.roofV;
