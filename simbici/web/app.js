@@ -838,7 +838,9 @@ function intervalTable(iv) {
 
 // ------------------------------------------------------------- uploads --
 async function refreshStrava() {
-  const st = await (await fetch('/api/strava')).json();
+  // (a failed or cut-short request, e.g. the page reloading after a restore: keep what is shown)
+  const st = await fetch('/api/strava').then(r => r.json()).catch(() => null);
+  if (!st) return;
   const s = $('#strava-state'), b = $('#strava-btns'); if (!s) return;
   s.textContent = st.connected ? (st.athlete ? t('settings.strava.connected_as', { name: st.athlete }) : t('settings.strava.connected'))
     : st.configured ? t('settings.strava.not_connected') : t('settings.strava.not_configured');
@@ -849,7 +851,9 @@ async function refreshStrava() {
 
 // the simbici accounts sign-in (the token itself never reaches the page)
 async function refreshAccount() {
-  const st = await (await fetch('/api/account')).json();
+  // (a failed or cut-short request, e.g. the page reloading after a restore: keep what is shown)
+  const st = await fetch('/api/account').then(r => r.json()).catch(() => null);
+  if (!st) return;
   const s = $('#acct-state'), b = $('#acct-btns'); if (!s) return;
   s.textContent = st.signed_in ? t('settings.account.signed_in_as', { name: st.name || st.id }) : st.configured ? t('settings.account.not_signed_in') : t('settings.account.not_configured');
   b.innerHTML = st.signed_in ? `<button type="button" id="acct-off">${t('settings.account.sign_out')}</button>`
