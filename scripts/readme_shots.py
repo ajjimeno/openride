@@ -104,7 +104,11 @@ def fetch_scenery(base: str, cache: Path, rid: str) -> None:
     keep = cache / "readme-osm" / (hashlib.sha1(road.encode()).hexdigest()[:12] + ".json")   # the same road
     target = osm.cache_path(cache, rid)
     target.parent.mkdir(parents=True, exist_ok=True)
-    if keep.exists():
+    try:          # a copy in an older format (osm.VERSION) is downloaded again
+        fresh = keep.exists() and json.loads(keep.read_text(encoding="utf-8")).get("version") == osm.VERSION
+    except ValueError:
+        fresh = False
+    if fresh:
         shutil.copyfile(keep, target)
         return
     dem = DemSampler(TileCache(cache, config.Settings.load().tile_sources))

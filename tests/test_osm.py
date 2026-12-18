@@ -124,3 +124,63 @@ def test_overpass_skips_refusals_and_cut_short_answers(monkeypatch):
     with pytest.raises(RuntimeError, match="banned"):
         osm.overpass("q", ["https://a/"])
     assert osm.checked({"elements": [], "remark": "note: fine"}) == {"elements": [], "remark": "note: fine"}
+
+
+def test_side_roads_leave_out_the_road_ridden():
+    """Roads beside the route are kept as polylines with their look and width; the way the
+    route rides along is left out, a road meeting it keeps its piece to the centreline."""
+    els = [
+        way([north(-5), north(1005)], highway="secondary", width="6"),            # the road ridden
+        way([north(500), north(500, 120)], highway="residential"),               # a junction, east
+        way([north(200, -80), north(800, -80)], highway="primary"),               # a parallel road
+        way([north(300, 10), north(300, 60)], highway="track"),                   # gravel
+        way([north(600, -5), north(600, -40)], highway="service", service="driveway"),
+        way([north(700, -5), north(700, -60)], highway="tertiary", bridge="yes"),
+        way([north(0, 3), north(1000, 3)], highway="footway"),
+    ]
+    roads = osm.build(route(), {"elements": els}, None)["roads"]
+    looks = sorted((r[0], r[1]) for r in roads)
+    assert looks == [("gravel", 3.0), ("painted", 7.0), ("plain", 5.5)]
+    junction = next(r for r in roads if r[0] == "plain")
+    assert junction[2][0] == [round(c, 6) for c in north(500)]          # reaches the centreline
+    assert len(junction[2]) == 2
+    assert all(len(r[2]) >= 2 for r in roads)
+
+
+def test_side_roads_cut_where_a_way_leaves_the_route():
+    # a way that follows the route for 300 m, then turns off west
+    w = way([north(100), north(400), north(400, -120)], highway="unclassified")
+    roads = osm.build(route(), {"elements": [w]}, None)["roads"]
+    assert len(roads) == 1
+    pts = roads[0][2]
+    assert pts[-1] == [round(c, 6) for c in north(400, -120)]
+    assert pts[0][0] == pytest.approx(north(400)[0], abs=1e-6)        # the bit along the route is gone
+    assert (LON0 - pts[0][1]) * KX < 15                                 # starts within 14 m of the route
+
+
+def test_side_road_geometry_js_under_node():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run([node, str(root / "tests/js/side-roads.test.mjs")], capture_output=True, text=True,
+                       timeout=120, encoding="utf-8")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "side roads ok" in r.stdout
+
+
+def test_side_roads_keep_a_branch_at_30_degrees_and_stop_past_the_corridor():
+    import math
+    s30 = math.tan(math.radians(30))
+    branch = way([north(300), north(400, 100 * s30)], highway="residential")
+    across = way([north(500, -2000), north(500, 2000)], highway="tertiary")     # 4 km long, crosses the route
+    roads = osm.build(route(), {"elements": [branch, across]}, None)["roads"]
+    b = next(r for r in roads if r[0] == "plain")
+    assert b[2][0] == [round(c, 6) for c in north(300)]                   # reaches the route: no gap
+    a = next(r for r in roads if r[0] == "painted")
+    east = [(lon - LON0) * KX for _, lon in a[2]]
+    assert max(east) < 260 and min(east) > -260                         # only the corridor's part
+    assert max(east) > 140 and min(east) < -140

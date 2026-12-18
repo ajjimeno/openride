@@ -26,8 +26,10 @@ OVERPASS = [
     "https://overpass.private.coffee/api/interpreter",
 ]
 USER_AGENT = "simbici/0.1 (source-available indoor cycling; route scenery)"
-VERSION = 2                 # bump when the cached format changes
+VERSION = 3                 # bump when the cached format changes (3: side roads)
 BUILDING_RADIUS = 250       # m either side of the route
+SIDE_ROAD_RADIUS = 150      # m: the other roads drawn beside the route
+MAX_SIDE_ROAD_POINTS = 60000
 MAX_BUILDINGS = 12000
 RETRY_FAILED_S = 600        # after a failed download, try again this much later
 
@@ -110,6 +112,7 @@ def query_text(points: list) -> str:
             f"way[\"building:part\"](around:{BUILDING_RADIUS},{poly});"
             f"way[barrier=guard_rail](around:30,{poly});"
             f"way[highway](around:20,{poly});"
+            f"way[highway~\"^({'|'.join(sorted(SIDE_ROAD_KINDS))})$\"](around:{SIDE_ROAD_RADIUS},{poly});"
             f");out tags geom;")
 
 
@@ -436,6 +439,17 @@ _GRAVEL = {"gravel", "fine_gravel", "compacted", "unpaved", "dirt", "ground", "e
 _COBBLES = {"cobblestone", "sett", "unhewn_cobblestone", "paving_stones", "grass_paver"}
 
 
+# Roads drawn beside the route, by how they look: painted (lines), plain (no paint), gravel.
+SIDE_ROAD_KINDS = {
+    "motorway": "painted", "trunk": "painted", "primary": "painted", "secondary": "painted",
+    "tertiary": "painted", "motorway_link": "painted", "trunk_link": "painted",
+    "primary_link": "painted", "secondary_link": "painted", "tertiary_link": "painted",
+    "unclassified": "plain", "residential": "plain", "living_street": "plain", "road": "plain",
+    "service": "plain", "pedestrian": "plain", "cycleway": "plain", "track": "gravel",
+}
+_NOT_DRAWN_SERVICE = {"parking_aisle", "driveway", "drive-through", "emergency_access"}
+
+
 def road_width(tags: dict) -> float:
     w = _num(tags.get("width")) or _num(tags.get("est_width"))
     if w is None:
@@ -620,7 +634,77 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
         "surface": [r for r in _ranges(surface, d) if r[2] != "paved"],
         "rails": rails,
         "buildings": blds,
+        "roads": side_roads(ways, frame, idx),
     }
+
+
+def side_roads(ways: list, frame: "Frame", idx: "RouteIndex") -> list:
+    """The other roads within SIDE_ROAD_RADIUS of the route, as [look, width, [[lat, lon], ...]]
+    polylines: what a rider sees at junctions and through towns. Pieces of a way that run along
+    the route, within 14 m and 14° of it (the road being ridden, mapped as its own way), are left
+    out, and so are pieces further than SIDE_ROAD_RADIUS (about) from the route; a road
+    that meets or crosses the route keeps its piece to the centreline, under the ridden road,
+    so the junction is filled. Bridges and tunnels are left out (they'd lie on the ground)."""
+    out, total = [], 0
+    # 50 m cells within SIDE_ROAD_RADIUS of the route (Overpass returns whole ways: a road
+    # crossing the route can run on for kilometres)
+    reach = int(math.ceil(SIDE_ROAD_RADIUS / idx.CELL))
+    near = {(cx + a, cy + b) for cx, cy in idx.grid for a in range(-reach, reach + 1) for b in range(-reach, reach + 1)}
+    for w in ways:
+        t = w.get("tags", {})
+        look = SIDE_ROAD_KINDS.get(t.get("highway", ""))
+        if look is None or t.get("area") == "yes" or t.get("service") in _NOT_DRAWN_SERVICE:
+            continue
+        if t.get("bridge", "no") not in ("no", "") or t.get("tunnel", "no") not in ("no", "") \
+                or t.get("covered") == "yes" or (_num(t.get("layer")) or 0) != 0:
+            continue
+        if surface_of(t) == "gravel":
+            look = "gravel"
+        width = round(road_width(t) * 2) / 2
+        geo = [(g["lat"], g["lon"]) for g in w["geometry"]]
+        pieces, cur, end = [], [], None    # cur: the piece being kept; end: where its last bit ends
+
+        def close():
+            nonlocal cur
+            if cur and end is not None and cur[-1] != end:
+                cur.append(end)
+            if len(cur) >= 2:
+                pieces.append(cur)
+            cur = []
+
+        for k in range(len(geo) - 1):
+            (la0, lo0), (la1, lo1) = geo[k], geo[k + 1]
+            (ax, ay), (bx, by) = frame.xy(la0, lo0), frame.xy(la1, lo1)
+            L = math.hypot(bx - ax, by - ay)
+            m = max(1, int(math.ceil(L / 10)))           # 10 m bits: a way leaving the route is cut where it does
+
+            def at(f):
+                return [round(la0 + (la1 - la0) * f, 6), round(lo0 + (lo1 - lo0) * f, 6)]
+            for q in range(m):
+                f0, f1 = q / m, (q + 1) / m
+                mx, my = ax + (bx - ax) * (f0 + f1) / 2, ay + (by - ay) * (f0 + f1) / 2
+                drop = (int(math.floor(mx / idx.CELL)), int(math.floor(my / idx.CELL))) not in near
+                r = None if drop else idx.nearest(mx, my, 14.0)
+                if r is not None and L > 0.1:
+                    # running along the route, within 14°: the road ridden (a road branching off
+                    # at a shallower angle than that loses its first few metres)
+                    hx, hy = idx.heading(r[2])
+                    drop = abs(((bx - ax) * hx + (by - ay) * hy) / L) > 0.97
+                if drop:
+                    close()
+                    continue
+                if not cur:
+                    cur = [at(f0)]
+                end = at(f1)
+            if cur and cur[-1] != end:
+                cur.append(end)                          # the way's vertex (a straight segment needs no more)
+        close()
+        for pc in pieces:
+            if total + len(pc) > MAX_SIDE_ROAD_POINTS:
+                return out
+            total += len(pc)
+            out.append([look, width, pc])
+    return out
 
 
 def steep_side_rails(pts: list, idx: RouteIndex, dem: Callable, mapped: list) -> list:
