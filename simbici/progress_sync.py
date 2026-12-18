@@ -209,7 +209,7 @@ def snapshot(base, active):
             if abs(item["distance_m"] - end) <= .5:
                 item["finish_m"] = end
         climb = climbs.get(rid)
-        if climb and item["distance_m"] >= goals.CLIMB_DONE * climb[1]:
+        if climb and goals.reach_m(r) >= goals.CLIMB_DONE * climb[1]:
             item["climb"] = climb[0]
         rides.append(item)
     data = clean(dict(earned=m.data["earned"], goals=m.data["goals"], rides=rides,

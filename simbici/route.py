@@ -454,6 +454,32 @@ def out_and_back(data: dict) -> dict:
     return out
 
 
+def turned_at(data: dict, d: float) -> dict:
+    """Turn around at ``d`` on a point-to-point route (or the way up of its out and back): the
+    road up to ``d``, then the same road back down to the start. Distances keep counting up."""
+    pts = data["points"]
+    turn = data.get("turnaround_m")
+    up = [p for p in pts if p[3] <= (turn if turn else pts[-1][3]) + 1e-6]
+    keep = [list(p) for p in up if p[3] < d]
+    nxt = next((p for p in up if p[3] >= d), None)     # keep[-1] .. nxt brackets d
+    if keep and d - keep[-1][3] < 0.05:
+        pass                                            # a point at the turn already
+    elif nxt is not None and (not keep or nxt[3] - d < 0.05):
+        keep.append(list(nxt))
+    elif nxt is not None:
+        a, b = keep[-1], nxt
+        f = (d - a[3]) / (b[3] - a[3])
+        keep.append([a[i] + (b[i] - a[i]) * f for i in range(3)] + [round(d, 1)])
+    base = dict(data, points=keep)
+    for k in ("turnaround_m", "out_and_back", "loop", "end_at_top", "ele_gpx", "ele_dem"):
+        base.pop(k, None)
+    base["name"] = data["name"].removesuffix(" (out and back)")
+    out = out_and_back(base)
+    out["name"] = f"{base['name']} (turned at {d / 1000:.1f} km)"
+    out["turned"] = True
+    return out
+
+
 MAX_REPEAT = 20     # most laps / out-and-backs a solo ride can be set to
 
 

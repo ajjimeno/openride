@@ -272,6 +272,21 @@ function outAndBack(r) {
   const back = pts.slice(0, -1).reverse().map(p => [p[0], p[1], p[2], Math.round((2 * L - p[3]) * 10) / 10]);
   return { ...r, id: r.id + ':oab', points: pts.concat(back), distance_m: 2 * L, turnaround_m: L, out_and_back: true };
 }
+// Turned around at d (the server's route.turned_at): the road up to d, then back to the start.
+function turnedAt(r, d) {
+  const pts = r.points, top = r.turnaround_m || pts[pts.length - 1][3];
+  const up = pts.filter(p => p[3] <= top + 1e-6);
+  const keep = up.filter(p => p[3] < d), nxt = up.find(p => p[3] >= d);   // keep's last .. nxt bracket d
+  const a = keep[keep.length - 1];
+  if (a && d - a[3] < 0.05) { /* a point at the turn already */ }
+  else if (nxt && (!a || nxt[3] - d < 0.05)) keep.push(nxt);
+  else if (nxt) {
+    const f = (d - a[3]) / (nxt[3] - a[3]);
+    keep.push([0, 1, 2].map(i => a[i] + (nxt[i] - a[i]) * f).concat(Math.round(d * 10) / 10));
+  }
+  const base = { ...r, id: String(r.id).split(':')[0], points: keep, loop: false, end_at_top: false };
+  return { ...outAndBack(base), turned: true };
+}
 // Repeat: how many times a solo ride goes over its route (the server's route.ride_plan).
 // A point-to-point route: once, out and back (up, then back down to the start) once or N
 // times, or until I stop; "end at the top" leaves out the last way down (hill repeats).
@@ -618,6 +633,12 @@ function renderScan(m) {
 function onControl(m) {
   app.lastButton = `${m.button} → ${m.action || t('devices.not_mapped')}${m.message ? ' (' + m.message + ')' : ''}`;
   $$('.last-button').forEach(el => el.textContent = app.lastButton);
+  if (m.turned && app.rideRoute) {    // turned around (the handlebar's ↓ twice): back to the start
+    app.rideRoute = { ...turnedAt(app.rideRoute, m.turned.turnaround_m), climbs: m.turned.climbs || [] };
+    world.setTurnaround(m.turned.turnaround_m, false);
+    world.setGhost(false); $('#m-ghost-box').classList.add('hidden');   // the server drops the ghost
+    drawHudProfile(); showClimbSigns(app.rideRoute);
+  }
   if (!app.riding) return;
   if (m.action === 'camera') world.cycleCamera();
   else if (m.action === 'street') toggleStreet();

@@ -133,7 +133,7 @@ def ride_record(aid: str, doc: dict) -> dict:
         "curve": best_efforts(powers),
         "recording_id": s.get("recording_id"),
         "legacy_course": "finish_m" not in s and not s.get("repeat") and not s.get("race"),
-        "out_and_back": bool(s.get("out_and_back")),
+        "out_and_back": bool(s.get("out_and_back")), "turned_at_m": s.get("turned_at_m"),
         "finish_m": s.get("finish_m"), "elapsed_s": s.get("elapsed_s"), "avg_power": s.get("avg_power"),
         # what goals & achievements (motivation.py) need besides the numbers above
         "route_id": s.get("route_id"), "workout_done": _workout_done(doc),

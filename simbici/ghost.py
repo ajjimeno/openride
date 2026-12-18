@@ -117,7 +117,7 @@ def candidates(activities_dir: Path, route_id: str, out_and_back: bool, route_le
             s = doc["summary"]
         except (ValueError, KeyError, OSError, TypeError):
             continue
-        if s.get("route_id") != route_id or is_out_and_back(s) != out_and_back:
+        if s.get("route_id") != route_id or is_out_and_back(s) != out_and_back or s.get("turned_at_m"):
             continue
         slack = max(50.0, route_length * 0.005)
         done = s.get("distance_m", 0) >= route_length - slack

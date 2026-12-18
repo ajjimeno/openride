@@ -330,3 +330,128 @@ def test_controller_remembered_in_settings(env, monkeypatch):  # noqa: F811
             await c.close()
     asyncio.run(go())
     assert connected == [("controls", "AA:BB")]
+
+
+# ------------------------------------------------------- turning around ---
+
+def test_down_twice_turns_a_free_ride_around(tmp_path):
+    """On a one-way ride ↓ turns around (pressed twice): the ride becomes the road so far,
+    then back down to the start, and ends there. With a workout or ERG it stays "easier"."""
+    async def go():
+        s = make_session(tmp_path)
+        m = ButtonMapper()
+        assert m.action_for("down") == "easier_or_turn"
+        await m.apply(s, "pause")
+        assert "start" in (await m.apply(s, "turn_around")).lower()     # still at the start
+        s.distance = 1234.0
+        pts0, rid = s.route.data["points"], s.route.id
+        assert "again" in await m.apply(s, "easier_or_turn")
+        assert s.route.data is not None and not s.route.data.get("turned")
+        assert (await m.apply(s, "easier_or_turn")).startswith("Turned around")
+        r = s.route.data
+        assert r["turned"] and r["turnaround_m"] == pytest.approx(1234.0, abs=0.1)
+        assert s.route.length == pytest.approx(2468.0, abs=0.2) and s.route.id == rid
+        assert r["points"][0][:3] == pts0[0][:3] and r["points"][-1][:3] == pts0[0][:3]   # back at the start
+        assert s.route.at(1300).ele == pytest.approx(s.route.at(1168).ele, abs=0.5)   # the same road back
+        assert s.route.at(1300).grade == pytest.approx(-s.route.at(1168).grade, abs=0.5)
+        assert s.finish_at is None and s.ghost is None
+        assert all(c["end_m"] <= 1234.5 for c in s.climbs)
+        assert await m.apply(s, "turn_around") == "Too close to the start or the turn"   # only once
+        s.distance = 2468.0
+        assert s._at_finish()
+        await s.stop()
+    asyncio.run(go())
+
+
+def test_down_is_easier_in_a_workout_and_turning_is_refused_on_loops(tmp_path):
+    async def go():
+        s = make_session(tmp_path, workout=True)
+        m = ButtonMapper()
+        await m.apply(s, "pause")
+        s.distance = 1000.0
+        assert await m.apply(s, "easier_or_turn") == "Intensity 95%"
+        await s.stop()
+        loop = make_session(tmp_path)
+        loop.route.loop = True
+        loop.distance = 1000.0
+        assert loop.can_turn_around() == "Only on one-way rides"
+        loop.route.loop = False
+        loop.race_event_id = "e1"
+        assert loop.can_turn_around() == "Not in a race or group ride"
+    asyncio.run(go())
+
+
+def test_turning_an_out_and_back_on_the_way_up(tmp_path):
+    from simbici.route import out_and_back
+    data = out_and_back(build_route(GPX, elevation_source="gpx"))
+    s = RideSession(Route(data), Settings(), DeviceManager(), tmp_path)
+    s.distance = 800.0
+    assert s.turn_around()
+    assert s.route.data["turnaround_m"] == pytest.approx(800.0, abs=0.1)
+    assert s.route.length == pytest.approx(1600.0, abs=0.2)
+    assert "out and back" not in s.route.name.replace("(turned", "")
+    s.distance = data["turnaround_m"] + 10    # past a turn already: no
+    assert s.can_turn_around()
+
+
+def test_turning_around_tells_the_ui_the_new_road(env, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("simbici.session.TICK_S", 0.02)
+
+    async def go():
+        c = await client(sim=True)
+        try:
+            body = await (await upload(c, "/api/routes", ROOT / "samples" / "mt-buffalo.gpx")).json()
+            ws = await c.ws_connect("/ws")
+            await ws.send_json({"cmd": "start_route", "route_id": body["id"]})
+            core = c.server.app[server.CORE]
+            deadline = asyncio.get_running_loop().time() + 5
+            while core.session is None and asyncio.get_running_loop().time() < deadline:
+                await asyncio.sleep(0.02)
+            core.session.distance = 900.0
+            await ws.send_json({"cmd": "button", "button": "down"})
+            await ws.send_json({"cmd": "button", "button": "down"})
+            controls = []
+            while len(controls) < 2:
+                msg = json.loads((await ws.receive(timeout=5)).data)
+                if msg["type"] == "control":
+                    controls.append(msg)
+            assert "again" in controls[0]["message"] and "turned" not in controls[0]
+            t = controls[1]["turned"]
+            assert controls[1]["action"] == "easier_or_turn"
+            assert abs(t["turnaround_m"] - 900.0) < 30 and isinstance(t["climbs"], list)
+            assert core.session.route.length == 2 * core.session.route.data["turnaround_m"]
+        finally:
+            await c.close()
+    asyncio.run(go())
+
+
+def test_turned_at_interpolates_between_the_points_around_the_turn():
+    from simbici.route import turned_at
+    data = {"id": "r", "name": "Hill", "loop": False,
+            "points": [[0, 0, 0, 0.0], [0, 0.001, 10, 90.0], [0, 0.002, 20, 100.0], [0, 0.003, 5, 110.0]]}
+    up = turned_at(data, 100.4)["points"][:4]
+    assert up[2][3] == 100.0 and up[3][3] == 100.4
+    assert up[3][2] == pytest.approx(20 - 15 * 0.04)          # between 100 m and 110 m, not past 100 m
+    assert [p[3] for p in turned_at(data, 100.0)["points"]][:4] == [0.0, 90.0, 100.0, 110.0]   # back past 90 m
+    r = turned_at(data, 95.0)
+    assert r["distance_m"] == 190.0 and r["points"][-1][3] == 190.0
+
+
+def test_a_turned_ride_is_not_a_ghost_nor_the_whole_climb(tmp_path):
+    from simbici import ghost, motivation
+    for i, extra in enumerate(({}, {"turned_at_m": 6000.0})):
+        (tmp_path / f"a{i}.json").write_text(json.dumps({"summary": {
+            "id": f"a{i}", "route_id": "r", "route_name": "Hill (out and back)", "out_and_back": True,
+            "distance_m": 12000.0, "elapsed_s": 3000, "start": "2026-12-01T10:00:00", **extra}}))
+    assert [c["id"] for c in ghost.candidates(tmp_path, "r", True, 20000.0)] == ["a0"]
+    assert motivation.reach_m({"distance_m": 12000.0, "turned_at_m": 6000.0}) == 6000.0
+    assert motivation.reach_m({"distance_m": 12000.0}) == 12000.0
+
+
+def test_a_turned_ride_says_so_even_in_a_fallback_summary(tmp_path):
+    s = make_session(tmp_path)
+    s.distance = 1500.0
+    assert s.turn_around()
+    full, minimal = s.summary(), s._minimal_summary("x")
+    for doc in (full, minimal):
+        assert doc["out_and_back"] is True and doc["turned_at_m"] == pytest.approx(1500.0, abs=0.1)

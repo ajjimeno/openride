@@ -20,7 +20,7 @@ from .config import Settings
 from .erg import ErgEase
 from .ble.protocol import SIM_GRADE_MAX, SIM_GRADE_MIN
 from .physics import G, BikeModel
-from .route import RidePlan, Route
+from .route import RidePlan, Route, turned_at
 from .workout import Workout
 
 if TYPE_CHECKING:
@@ -150,6 +150,41 @@ class RideSession:
     def corner_cap(self, v_before: float, v_physics: float, d: float, dt: float) -> float:
         """v_physics, braked for the bends ahead when corner_braking() (pacers ride it too)."""
         return self.corners.cap(v_before, v_physics, d, dt) if self.corner_braking() else v_physics
+
+    def can_turn_around(self) -> Optional[str]:
+        """Why this ride can't turn around now (a short reason), or None if it can: solo
+        rides that go over a point-to-point road once, on the way up, without pacers."""
+        if self.race_event_id or self.group_ride:
+            return "Not in a race or group ride"
+        if self.route.loop or (self.plan is not None and self.plan.lap_m):
+            return "Only on one-way rides"
+        if self.pacers is not None and self.pacers.pacers:
+            return "Not with pacers"
+        turn = self.route.data.get("turnaround_m") or self.route.length
+        if self.distance < 20 or self.distance >= turn - 20:
+            return "Too close to the start or the turn"
+        return None
+
+    def turn_around(self) -> bool:
+        """Ride back down to the start from here: the route becomes the road so far, then the
+        same road reversed; the ride ends at the start. The ghost (another ride's pace on the
+        whole route) is dropped."""
+        if self.can_turn_around():
+            return False
+        d = self.distance
+        self.route = Route(turned_at(self.route.data, d))
+        self.ghost = None
+        self.climbs = segments.find_climbs(self.route.data["points"])
+        bests = segments.best_times(self.activities_dir, self.route.id, self.climbs) if self.climbs else {}
+        self.segment_bests = bests
+        self.segment_tracker = segments.SegmentTracker(
+            self.climbs, bests, lambda aid: segments.load_track(self.activities_dir, aid), lap_m=None)
+        self.finish_at = None
+        if self.plan is not None:
+            self.plan = RidePlan(self.route.data, None, 1, None)
+        if self.pacers is not None:
+            self.pacers.route, self.pacers.end_d = self.route, self.route.length
+        return True
 
     def set_plan(self, plan: RidePlan) -> None:
         """Ride the route as the rider's "Repeat" choice says (set before the ride starts,
@@ -646,7 +681,7 @@ class RideSession:
         dur = len(powers)
         return {
             "id": self.activity_id, "route_id": self.route.id, "route_name": self.route.name,
-            "out_and_back": bool(self.route.data.get("out_and_back")),
+            **self._variant(),
             **(self.plan.summary(self.distance) if self.plan else {}),
             "segments": self.segment_results(),
             "finish_m": self.ride_length() if self._at_finish() else None,
@@ -757,8 +792,16 @@ class RideSession:
             "weight_kg": self.settings.rider_weight_kg,
             "workout": self.workout.name if self.workout else None,
             "workout_id": self.workout.id if self.workout else None,
+            **self._variant(),
             "partial_summary": True,
         }
+
+    def _variant(self) -> dict:
+        """Which way the route was ridden: out and back, and where it turned around if the rider
+        did (so that ride is never a ghost for the whole route, nor counts its climb)."""
+        d = self.route.data
+        return {"out_and_back": bool(d.get("out_and_back")),
+                **({"turned_at_m": d["turnaround_m"]} if d.get("turned") else {})}
 
     def discard(self) -> None:
         """Stop recording this ride and delete what its checkpoints wrote."""
