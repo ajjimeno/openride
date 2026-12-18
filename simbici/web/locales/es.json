@@ -1721,6 +1721,10 @@
       "until_stop": "Hasta que pare",
       "end_at_top": "Terminar arriba",
       "end_at_top_title": "Series en subida: sin la última bajada, la salida termina arriba"
+    },
+    "test": {
+      "label": "Prueba",
+      "title": "No guardar esta salida: sin actividad, sin subida y no cuenta para el progreso ni los objetivos"
     }
   },
   "workouts": {
@@ -2042,7 +2046,9 @@
       "sub": "IF {if} · NP {np} W",
       "vi": "variabilidad {vi}",
       "decoupling": "deriva Pw:FC {pct}%"
-    }
+    },
+    "not_saved": "Sin guardar",
+    "not_saved_title": "Salida de prueba: no se guardará"
   },
   "controls": {
     "start": "Empezar",
@@ -2066,7 +2072,18 @@
     "sound_title": "Sonidos del viento, las cubiertas y la rueda libre",
     "sim_rider": "Ciclista simulado",
     "easier": "más suave",
-    "harder": "más duro"
+    "harder": "más duro",
+    "end_dialog": {
+      "title": "¿Terminar esta salida?",
+      "hint": "Guárdala, o descártala si solo era una prueba: una salida descartada no se guarda, no se sube y no cuenta para el progreso ni los objetivos.",
+      "test_title": "¿Terminar esta salida de prueba?",
+      "test_hint": "No se guardará.",
+      "save": "Guardar y terminar",
+      "discard": "Descartar",
+      "end": "Terminar",
+      "keep": "Seguir rodando",
+      "discard_confirm": "¿Descartar esta salida? No se podrá recuperar."
+    }
   },
   "summary": {
     "race_complete": "Carrera terminada",
@@ -2074,7 +2091,8 @@
     "saved": "Guardada.",
     "charts": "Gráficas",
     "nothing": "No se ha grabado nada.",
-    "back": "Volver al menú"
+    "back": "Volver al menú",
+    "not_saved": "Sin guardar (salida de prueba o descartada)."
   },
   "group": {
     "you": "Tú",

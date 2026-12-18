@@ -1721,6 +1721,10 @@
       "until_stop": "Until I stop",
       "end_at_top": "End at the top",
       "end_at_top_title": "Hill repeats: leave out the last way down, so the ride ends at the top"
+    },
+    "test": {
+      "label": "Test ride",
+      "title": "Don't save this ride: no activity, no upload, nothing counted in progress or goals"
     }
   },
   "workouts": {
@@ -2042,7 +2046,9 @@
       "sub": "IF {if} · NP {np} W",
       "vi": "variability {vi}",
       "decoupling": "Pw:HR drift {pct}%"
-    }
+    },
+    "not_saved": "Not saved",
+    "not_saved_title": "Test ride: it won't be saved"
   },
   "controls": {
     "start": "Start",
@@ -2066,7 +2072,18 @@
     "sound_title": "Wind, tyres and freewheel sounds",
     "sim_rider": "Sim rider",
     "easier": "easier",
-    "harder": "harder"
+    "harder": "harder",
+    "end_dialog": {
+      "title": "End this ride?",
+      "hint": "Save it, or discard it if it was only a test: a discarded ride is not kept, uploaded or counted in progress and goals.",
+      "test_title": "End this test ride?",
+      "test_hint": "It won't be saved.",
+      "save": "Save and end",
+      "discard": "Discard",
+      "end": "End",
+      "keep": "Keep riding",
+      "discard_confirm": "Discard this ride? It can't be recovered."
+    }
   },
   "summary": {
     "race_complete": "Race complete",
@@ -2074,7 +2091,8 @@
     "saved": "Saved.",
     "charts": "Charts",
     "nothing": "Nothing was recorded.",
-    "back": "Back to menu"
+    "back": "Back to menu",
+    "not_saved": "Not saved (test ride or discarded)."
   },
   "group": {
     "you": "You",

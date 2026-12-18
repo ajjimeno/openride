@@ -333,6 +333,7 @@ def cmd_ride(a) -> None:
             sys.exit("No devices configured: use --sim, --trainer ADDR, or `simbici pair`.")
         sess = RideSession(route, s, dm, config.activities_dir(), mode="erg" if a.erg else "sim",
                            erg_watts=a.erg or 0, workout=workout, ghost=ghost)
+        sess.record = not a.no_save
         mapper = ButtonMapper(s.controller_buttons)
 
         async def press(button):
@@ -375,7 +376,7 @@ def cmd_ride(a) -> None:
         finally:
             aid = await sess.stop()
             await dm.close()
-            print(f"\n\nSaved activity {aid}" if aid else "\n\nNothing recorded.")
+            print(f"\n\nSaved activity {aid}" if aid else "\n\nTest ride: not saved." if a.no_save else "\n\nNothing recorded.")
 
     try:
         asyncio.run(run())
@@ -557,6 +558,8 @@ def main(argv=None) -> None:
                          "the imported file ('imported': moving time; 'imported-stops': with its stops)")
     sp.add_argument("--ghost-pace", type=float, default=100, metavar="PCT",
                     help="the ghost rides at this percentage of its speed (80: a handicap; default 100)")
+    sp.add_argument("--no-save", action="store_true",
+                    help="a test ride: don't save it (no activity, no upload, nothing counted in progress or goals)")
     sp.set_defaults(func=cmd_ride)
 
     sp = sub.add_parser("workout", help="manage structured workouts (.zwo)")

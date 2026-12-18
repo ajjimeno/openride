@@ -71,6 +71,7 @@
 
   <div class="controls">
     <span id="ride-state" class="pill" data-i18n="hud.state.idle">Ready</span>
+    <span id="no-rec" class="pill no-rec hidden" title="Test ride: it won't be saved" data-i18n-title="hud.not_saved_title" data-i18n="hud.not_saved">Not saved</span>
     <button id="btn-go" class="primary rider-only"><span data-i18n="controls.start">Start</span> <kbd data-i18n="controls.space_key">Space</kbd></button>
     <button id="btn-end" class="danger rider-only" data-i18n="controls.end">End ride</button>
     <span id="race-spec" class="hidden"><select id="race-pick" title="Follow a rider (← →, Esc: the leader)" data-i18n-title="controls.follow_title"></select>
@@ -213,6 +214,7 @@
     <label class="oab hidden" id="end-at-top-box" title="Hill repeats: leave out the last way down, so the ride ends at the top" data-i18n-title="ride.repeat.end_at_top_title"><input type="checkbox" id="end-at-top"> <span data-i18n="ride.repeat.end_at_top">End at the top</span></label>
     <button id="btn-pacers" title="Computer riders holding a target for you to follow (off unless you add one)" data-i18n-title="ride.pacers_title"><span data-i18n="ride.pacers">Pacers</span> <i id="pacer-count"></i></button>
     <label class="ghost-pick hidden" title="Race an earlier ride on this route: it rides beside you as a ghost" data-i18n-title="ride.ghost.title"><span data-i18n="ride.ghost.label">Ghost</span> <select id="ghost"></select> <select id="ghost-pace" class="hidden" title="Slow the ghost down: it rides at this share of its speed" data-i18n-title="ride.ghost.pace_title"></select></label>
+    <label class="test-ride" title="Don't save this ride: no activity, no upload, nothing counted in progress or goals" data-i18n-title="ride.test.title"><input type="checkbox" id="test-ride"> <span data-i18n="ride.test.label">Test ride</span></label>
     <button id="btn-ride" class="primary big" disabled data-i18n="ride.ride">Ride</button>
   </footer>
 </div>
@@ -222,6 +224,7 @@
 <div id="drop" class="hidden" data-i18n="misc.drop">Drop GPX, TCX, FIT or ZWO files</div>
 <div id="toast"></div>
 <div id="summary" class="modal hidden"></div>
+<div id="end-dialog" class="modal hidden"></div>
 <div id="pacer-dialog" class="modal hidden"></div>
 <div id="attrib"></div>
 

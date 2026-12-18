@@ -100,6 +100,8 @@ class RideSession:
         self.started_at: Optional[float] = None
         self.activity_id: Optional[str] = None
         self.recording_id = uuid.uuid4().hex
+        # a test ride (record False) is never written: no file, no upload, no progress or goals
+        self.record = True
         self.save_error: Optional[str] = None    # why the last attempt to save the ride failed
         self.on_finish: Callable[["RideSession"], None] = lambda s: None
         # races (docs/racing.md): the event this ride is in, where its finish line is (a loop
@@ -198,7 +200,10 @@ class RideSession:
         except Exception:
             log.warning("could not release the trainer", exc_info=True)
 
-    async def stop(self) -> Optional[str]:
+    async def stop(self, discard: bool = False) -> Optional[str]:
+        """End the ride and save it; discard: don't keep it (what was saved so far is deleted)."""
+        if discard:
+            self.discard()
         if self._trainer_write is not None and not self._trainer_write.done():
             self._trainer_write.cancel()
         if self.state != "finished":
@@ -617,6 +622,7 @@ class RideSession:
             "surface": self.surface(),
             "pacers": self.pacers.state(self.elapsed, self.distance) if self.pacers else None,
             "markers": len(self.markers),
+            "recording": self.record,
             **({"save_error": self.save_error} if self.save_error else {}),
             "erg_eased": self.erg_eased(),
         }
@@ -744,11 +750,22 @@ class RideSession:
             "partial_summary": True,
         }
 
+    def discard(self) -> None:
+        """Stop recording this ride and delete what its checkpoints wrote."""
+        self.record = False
+        if self.activity_id:
+            for ext in (".json", ".tcx", ".json.part"):
+                try:
+                    (self.activities_dir / f"{self.activity_id}{ext}").unlink(missing_ok=True)
+                except OSError:
+                    log.warning("could not delete %s%s of a discarded ride", self.activity_id, ext)
+        self.activity_id = None
+
     def save(self) -> Optional[str]:
         """Write <id>.json (summary, intervals, samples) and <id>.tcx. The samples are always
         written, even if the summary can't be made; activity_id is set only once the file is
-        on disk. Raises OSError when it can't be written."""
-        if not self.samples:
+        on disk. Raises OSError when it can't be written. A test ride (record False): nothing."""
+        if not self.samples or not self.record:
             return None
         aid = self.activity_id or self._new_activity_id()
         base = self.activities_dir / aid

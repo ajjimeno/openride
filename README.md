@@ -702,6 +702,11 @@ results (target vs. actual, % compliance, HR, cadence), NP / IF / TSS, charts. *
 one lap per interval.** Delete rides one at a time or several at once, in the app or with
 `simbici activities rm ID...`.
 
+**Test rides**: tick *Test ride* next to *Ride* and nothing is saved. The ride screen shows
+*Not saved* the whole time. Nothing is uploaded, and the ride doesn't count towards progress,
+plans or goals. Any ride can also be thrown away when you end it: *End ride* → *Discard*
+deletes what was saved so far. In the terminal, use `simbici ride ROUTE --no-save`.
+
 ### Strava and intervals.icu
 
 Every ride can go to Strava (as a *Virtual Ride*) and/or intervals.icu, by hand from the ride
@@ -770,7 +775,7 @@ simbici pair trainer ADDRESS     remember a device (roles: trainer, hr, power, c
 simbici controller [ADDRESS]     test a Zwift Ride / Play / Click: print every button message
 simbici route add FILE.gpx ...   import routes   (route list | route rm ID)
 simbici workout list             (workout add FILE.zwo|.erg|.mrc|.fit | rm ID | import-zwift [DIR])
-simbici ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID|imported|imported-stops] [--ghost-pace PCT]
+simbici ride ROUTE_ID [--sim] [--workout ID] [--erg WATTS] [--back] [--ghost best|ACTIVITY_ID|imported|imported-stops] [--ghost-pace PCT] [--no-save]
                                   ride headless with a live terminal dashboard
 simbici activities               list saved rides   (activities rm ID... deletes them)
 simbici upload ID... [--to strava|intervals]

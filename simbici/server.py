@@ -1242,6 +1242,7 @@ class App:
             self.session = RideSession(route, self.settings, self.devices, config.activities_dir(),
                                        mode="sim" if workout else c.get("mode", "sim"), workout=workout,
                                        ghost=ghost)
+            self.session.record = c.get("record", True) is not False   # a test ride: never saved
             self.ride_uploads.bind(self.session)
             self.session.set_plan(plan)          # before the pacers: they finish where the ride does
             errors = self.add_pacers(self.session, specs)
@@ -1258,14 +1259,15 @@ class App:
         elif op == "end" and s and s.race_event_id:
             return await self.leave_race()     # out of the race too: DNF unless finished
         elif op == "end" and s:
-            aid = await s.stop()
+            aid = await s.stop(discard=c.get("discard") is True)
             if s.save_error:      # not written: keep the ride (paused) so ending it again retries
                 return {"type": "error", "message": f"Couldn't save the ride ({s.save_error}). "
                                                     "It is paused: end it again to retry."}
             self.session = None
             if aid and (self.settings.auto_upload_strava or self.settings.auto_upload_intervals):
                 asyncio.get_running_loop().create_task(self.auto_upload(aid))
-            return {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals()}
+            return {"type": "finished", "activity_id": aid, "summary": s.summary(), "intervals": s.intervals(),
+                    "not_saved": not s.record}
         elif op == "end":
             # no ride here (simbici restarted mid-ride, or it already ended): say so, so the
             # page can leave its HUD instead of waiting for an answer that never comes
