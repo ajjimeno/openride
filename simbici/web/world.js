@@ -10,6 +10,8 @@ import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
+import { placeRoadside, barrierSegments, zebraBars, OBJECT_KINDS } from './roadside.js';
+import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { Mesher, addBuilding, regionOf, drawAtlas, atlasPixels, sampleRoof, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
 
 // roofs and footprints are triangulated with Three.js's earcut (robust on big, odd footprints)
@@ -305,7 +307,7 @@ class RouteGeo {
         t = Math.max(0, Math.min(1, t));
         const px = ax + dx * t, pz = az + dz * t;
         const d = Math.hypot(x - px, z - pz);
-        if (d < bestD) { bestD = d; best = { dist: d, x: px, z: pz, y: this.y[i] + (this.y[i + 1] - this.y[i]) * t, half: this.half[i], bridge: this.bridge[i] && this.bridge[i + 1] }; }
+        if (d < bestD) { const l = Math.sqrt(L) || 1; bestD = d; best = { dist: d, x: px, z: pz, y: this.y[i] + (this.y[i + 1] - this.y[i]) * t, half: this.half[i], bridge: this.bridge[i] && this.bridge[i + 1], tx: dx / l, tz: dz / l }; }
       }
     }
     return best;
@@ -895,7 +897,7 @@ export class World {
     this.dropClimbSigns(); this.signSpec = null;
     this.road = this.shoulder = this.startArch = this.finishArch = null;
     for (const m of this.sideMats || []) m.dispose();   // their texture went with the road's
-    this.sideMats = null; this.sideRoads = null;
+    this.sideMats = null; this.sideRoads = null; this.rsTiles = null; this.roadsideCrossings = null;
   }
 
   // Take a route's object out of the scene and free its GPU memory: geometries, materials and
@@ -937,6 +939,7 @@ export class World {
     this.scenery = sc;
     this.geo.applyScenery(sc);
     this.sideRoads = Array.isArray(sc.roads) && sc.roads.length ? new SideRoads(sc.roads, this.origin) : null;
+    this.setRoadside(sc);
     for (const o of [this.road, this.shoulder]) if (o) this.scene.remove(o);
     for (const o of this.furniture || []) this.dropObject(o);
     this.road.geometry.dispose(); this.shoulder.geometry.dispose();
@@ -960,6 +963,7 @@ export class World {
       t.mesh.geometry = terrainGeometry(t.bounds, t.dem, t.segs, geo, 40);
       old.dispose();
       this.makeTileRoads(t);
+      this.makeTileRoadside(t);
       this.restandTrees(t);
       this.clearSideRoadTrees(t);
     }
@@ -1178,7 +1182,7 @@ export class World {
     this.sun.copy(sunDirection(lat0));
     this.sky.material.uniforms.sunPosition.value.copy(this.sun);
     this.sunLighting();
-    this.scenery = null; this.sideRoads = null;
+    this.scenery = null; this.sideRoads = null; this.rsTiles = null; this.roadsideCrossings = null;
     // the road follows the elevation used for riding; terrain is carved to match
     this.geo = new RouteGeo(route, this.origin);
     this.lastDir = null;
@@ -1231,6 +1235,7 @@ export class World {
     const tipG = new THREE.CylinderGeometry(0.055, 0.055, 0.5, 6); tipG.translate(0, 3.35, 0);
     mk(poles, tipG, new THREE.MeshLambertMaterial({ color: 0xf5c400 }));
     this.buildingMesh = null; this.roofJobs = null;     // (makeBuildings sets them again)
+    if (this.roadsideCrossings?.length) out.push(this.makeCrossings(this.roadsideCrossings));
     if (this.scenery) out.push(...this.makeRails(), ...this.makeBridges(), ...this.makeBuildings());
     return out;
   }
@@ -1600,6 +1605,7 @@ export class World {
     if (t.mesh) { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.map?.dispose(); t.mesh.material.dispose(); }
     this.dropTrees(t);
     this.dropTileRoads(t);
+    this.dropTileRoadside(t);
     t.dead = true;
   }
 
@@ -1623,6 +1629,156 @@ export class World {
       m.receiveShadow = true;
       this.scene.add(m); t.roads.push(m);
     }
+  }
+
+  // Roadside things (roadside.js) sorted by the near tile they stand on: drawn with the tile.
+  setRoadside(sc) {
+    this.rsTiles = new Map();
+    const rs = placeRoadside(sc, this.origin, this.geo, this.lane > 0);
+    this.roadsideCrossings = rs.crossings;
+    const at = (x, z) => {
+      const k = this.origin.tileAt(x, z, NEAR_Z).join(',');
+      if (!this.rsTiles.has(k)) this.rsTiles.set(k, { objects: {}, segs: [] });
+      return this.rsTiles.get(k);
+    };
+    for (const [kind, list] of Object.entries(rs.objects)) for (const o of list) (at(o[0], o[1]).objects[kind] ??= []).push(o);
+    rs.barriers.forEach((run, ri) => {
+      for (const sg of barrierSegments(run, run.kind === 'fence' ? 2.5 : 4)) at((sg[0] + sg[2]) / 2, (sg[1] + sg[3]) / 2).segs.push([run.kind, ri, ...sg]);
+    });
+  }
+
+  // Zebra crossings on the road ridden (osm.roadside: their distances): white bars across it.
+  makeCrossings(list) {
+    const geo = this.geo, pos = [], a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (const d of list) {
+      if (!(d > 2 && d < geo.length - 2)) continue;
+      const i = geo.index(d);
+      if (geo.bridge[i]) continue;
+      geo.at(d + 1.5, a); geo.at(d - 1.5, b);
+      const dir = a.clone().sub(b).setY(0).normalize(), side = new THREE.Vector3(dir.z, 0, -dir.x);
+      const ya = a.y + 0.125, yb = b.y + 0.125;
+      for (const [u0, u1] of zebraBars(geo.halfAt(d))) {
+        const P = (p, y, u) => [p.x + side.x * u, y, p.z + side.z * u];
+        const q = [P(b, yb, u0), P(b, yb, u1), P(a, ya, u1), P(a, ya, u0)];
+        for (const v of [q[0], q[2], q[1], q[0], q[3], q[2]]) pos.push(...v);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0xe8e8e4, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.receiveShadow = true;
+    return m;
+  }
+
+  // One geometry per kind of thing (its parts in their colours), made once and shared by
+  // every tile's instances. +z faces the road (lamps' arms reach over it) or the rider coming.
+  roadsideKit() {
+    if (this.rsKit) return this.rsKit;
+    const part = (g, hex, ...moves) => {
+      for (const m of moves) m(g);
+      g = g.index ? g.toNonIndexed() : g;
+      g.deleteAttribute('uv');
+      const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+      return g;
+    };
+    const T = (x, y, z) => (g) => g.translate(x, y, z), RX = (a) => (g) => g.rotateX(a), RZ = (a) => (g) => g.rotateZ(a);
+    const box = (w, h, d, hex, x, y, z) => part(new THREE.BoxGeometry(w, h, d), hex, T(x, y, z));
+    const cyl = (r0, r1, h, seg, hex, ...moves) => part(new THREE.CylinderGeometry(r0, r1, h, seg), hex, ...moves);
+    const kit = {
+      lamp: [cyl(0.06, 0.09, 6, 6, 0x6a6f73, T(0, 3, 0)), box(0.07, 0.07, 1.5, 0x5a5f63, 0, 5.95, 0.72), box(0.28, 0.14, 0.6, 0xe8e4d8, 0, 5.88, 1.4)],
+      signals: [cyl(0.07, 0.07, 3.4, 6, 0x34373a, T(0, 1.7, 0)), box(0.34, 0.95, 0.26, 0x161616, 0, 3.05, 0.05),
+        ...[[3.35, 0xff3020], [3.05, 0xffb020], [2.75, 0x30d060]].map(([y, c]) => cyl(0.09, 0.09, 0.04, 10, c, RX(Math.PI / 2), T(0, y, 0.2)))],
+      stop: [cyl(0.035, 0.035, 2.3, 6, 0x9aa0a6, T(0, 1.15, 0)), cyl(0.38, 0.38, 0.03, 8, 0xc4161c, RX(Math.PI / 2), RZ(Math.PI / 8), T(0, 2.25, 0.04))],
+      give_way: [cyl(0.035, 0.035, 2.3, 6, 0x9aa0a6, T(0, 1.15, 0)), cyl(0.52, 0.52, 0.03, 3, 0xc4161c, RX(Math.PI / 2), T(0, 2.2, 0.04)),
+        cyl(0.3, 0.3, 0.03, 3, 0xf4f4f0, RX(Math.PI / 2), T(0, 2.22, 0.07))],
+      bench: [box(1.6, 0.05, 0.42, 0x7a5a3a, 0, 0.45, 0), box(1.6, 0.35, 0.05, 0x7a5a3a, 0, 0.75, -0.2),
+        box(0.06, 0.45, 0.42, 0x2e2e2e, -0.7, 0.225, 0), box(0.06, 0.45, 0.42, 0x2e2e2e, 0.7, 0.225, 0)],
+      bus_stop: [cyl(0.04, 0.04, 2.6, 6, 0x8a9096, T(0, 1.3, 0)), box(0.45, 0.45, 0.03, 0x1f5fb0, 0, 2.45, 0.04), box(0.3, 0.16, 0.01, 0xf4f4f0, 0, 2.5, 0.06)],
+      shelter: [box(3, 0.08, 1.5, 0x8c9399, 0, 2.4, 0), box(3, 1.9, 0.04, 0x9fb4c0, 0, 1.2, -0.7),
+        box(0.04, 1.9, 1.4, 0x9fb4c0, -1.48, 1.2, 0), box(0.04, 1.9, 1.4, 0x9fb4c0, 1.48, 1.2, 0),
+        box(0.06, 2.4, 0.06, 0x4a4f55, -1.48, 1.2, 0.72), box(0.06, 2.4, 0.06, 0x4a4f55, 1.48, 1.2, 0.72), box(2, 0.05, 0.35, 0x7a5a3a, 0, 0.45, -0.45)],
+    };
+    this.rsKit = Object.fromEntries(Object.entries(kit).map(([k, parts]) => [k, mergeGeometries(parts)]));
+    this.rsMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    return this.rsKit;
+  }
+
+  makeTileRoadside(t) {
+    this.dropTileRoadside(t);
+    const here = this.rsTiles?.get(`${t.x},${t.y}`);
+    if (!here || !t.mesh || !t.bounds) return;
+    const kit = this.roadsideKit(), out = [];
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+    for (const kind of OBJECT_KINDS) {
+      const list = here.objects[kind];
+      if (!list?.length) continue;
+      const im = new THREE.InstancedMesh(kit[kind], this.rsMat, list.length);
+      list.forEach(([x, z, yaw], i) => { q.setFromAxisAngle(up, yaw); m.compose(p.set(x, this.groundAt(x, z, t), z), q, one); im.setMatrixAt(i, m); });
+      im.castShadow = true;
+      im.computeBoundingSphere();
+      out.push(im);
+    }
+    if (here.segs.length) out.push(this.barrierMesh(here.segs, t));
+    for (const o of out) this.scene.add(o);
+    t.roadside = out;
+  }
+
+  // Fences (posts and two rails), walls and hedges standing on the tile's ground: one mesh.
+  barrierMesh(segs, t) {
+    const pos = [], nor = [], col = [];
+    const quad = (a, b, c, d, n, rgb) => {
+      for (const v of [a, b, c, a, c, d]) { pos.push(v[0], v[1], v[2]); nor.push(n[0], n[1], n[2]); col.push(rgb[0], rgb[1], rgb[2]); }
+    };
+    // a box along the ground from (ax, az) to (bx, bz): w wide, from h0 to h1 above the ground
+    const slab = (ax, az, bx, bz, w, h0, h1, rgb) => {
+      const L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz * w / 2, nz = ux * w / 2;
+      const ya = this.groundAt(ax, az, t), yb = this.groundAt(bx, bz, t);
+      const P = (x, z, y, s, h) => [x + nx * s, y + h, z + nz * s];
+      const a0 = P(ax, az, ya, 1, h0), a1 = P(ax, az, ya, 1, h1), b0 = P(bx, bz, yb, 1, h0), b1 = P(bx, bz, yb, 1, h1);
+      const c0 = P(ax, az, ya, -1, h0), c1 = P(ax, az, ya, -1, h1), d0 = P(bx, bz, yb, -1, h0), d1 = P(bx, bz, yb, -1, h1);
+      quad(a0, b0, b1, a1, [-uz, 0, ux], rgb);          // the one side
+      quad(d0, c0, c1, d1, [uz, 0, -ux], rgb);          // the other
+      quad(a1, b1, d1, c1, [0, 1, 0], rgb);             // the top
+      quad(c0, a0, a1, c1, [-ux, 0, -uz], rgb);         // the ends
+      quad(b0, d0, d1, b1, [ux, 0, uz], rgb);
+    };
+    const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+    const woods = [0x8a6a48, 0x6e5238, 0x9a9890], stones = [0xb8ad98, 0x9c9384, 0xc9bfa8], greens = [0x3f5a2a, 0x4a6630, 0x36502a];
+    for (const [kind, ri, ax, az, bx, bz] of segs) {
+      const h = (ri * 2654435761) >>> 0;
+      if (kind === 'fence') {
+        const c = lin(woods[h % woods.length]);
+        slab(ax, az, ax + (bx - ax) * 0.03, az + (bz - az) * 0.03, 0.08, -0.2, 1.1, c);
+        slab(ax, az, bx, bz, 0.04, 0.42, 0.5, c);
+        slab(ax, az, bx, bz, 0.04, 0.9, 0.98, c);
+      } else if (kind === 'wall') {
+        slab(ax, az, bx, bz, 0.3, -0.3, 1.5, lin(stones[h % stones.length]));
+      } else {
+        const g = lin(greens[((h + Math.floor(ax * 7 + az * 13)) >>> 0) % greens.length]);
+        slab(ax, az, bx, bz, 0.9, -0.2, 1.4, g);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeBoundingSphere();
+    this.roadsideKit();
+    const mesh = new THREE.Mesh(g, this.rsMat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.own = true;
+    return mesh;
+  }
+
+  dropTileRoadside(t) {
+    for (const o of t.roadside || []) {
+      this.scene.remove(o);
+      if (o.isInstancedMesh) o.dispose(); else o.geometry.dispose();
+    }
+    t.roadside = null;
   }
 
   // The drawn ground at (x, z): on the near tile there (an edge of a road can reach over into
@@ -1715,7 +1871,7 @@ export class World {
       t.mesh.receiveShadow = isNear;
       if (!isNear) t.mesh.position.y = level === 1 ? -4 : -30;  // coarser rings sit just under the finer ones
       this.scene.add(t.mesh);
-      if (isNear) { t.img = img; t.dem = dem; t.bounds = b; t.segs = segs; this.makeTileRoads(t); this.maybeTrees(t); this.roofColours(t); }
+      if (isNear) { t.img = img; t.dem = dem; t.bounds = b; t.segs = segs; this.makeTileRoads(t); this.makeTileRoadside(t); this.maybeTrees(t); this.roofColours(t); }
       this.updateHole();
     } finally {
       this.loading--; this.onProgress(this.loading);

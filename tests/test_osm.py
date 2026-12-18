@@ -240,3 +240,47 @@ def test_shop_fronts_go_to_the_part_on_the_ground_and_skip_upper_floors():
     assert "sh" not in at(200, 20) and at(200, 30).get("sh") == "food"           # only the part the café is in
     assert "sh" not in at(300, 20)
     assert at(400, 20).get("sh") == "shop"
+
+
+def test_roadside_objects_barriers_and_crossings():
+    data = {"elements": [
+        way([north(-5), north(1005)], highway="secondary"),
+        node(north(100, 6), highway="street_lamp"),            # east: right of the route going north
+        node(north(120, -6), amenity="bench"),
+        node(north(150, 0), highway="traffic_signals"),
+        node(north(200, 4), highway="bus_stop", shelter="yes"),
+        node(north(210, -4), highway="bus_stop"),
+        node(north(300, 0.5), highway="crossing", crossing="zebra"),
+        node(north(303, 0.5), highway="crossing", crossing="marked"),   # the same crossing mapped twice
+        node(north(400, 0), highway="crossing", crossing="unmarked"),
+        node(north(500, 200), highway="street_lamp"),          # too far away
+        way([north(600, 8), north(700, 8), north(700, 300)], barrier="hedge"),   # runs off away from the road
+        way([north(800, -10), north(850, -10)], barrier="wall"),
+        way([north(900, 5), north(950, 5)], barrier="guard_rail"),
+    ]}
+    s = osm.build(route(), data, None)
+    kinds = sorted(o[0] for o in s["objects"])
+    assert kinds == ["bench", "bus_stop", "lamp", "shelter", "signals"]
+    lamp = next(o for o in s["objects"] if o[0] == "lamp")
+    bench = next(o for o in s["objects"] if o[0] == "bench")
+    assert lamp[3] == -1 and bench[3] == 1                     # right and left of the direction of travel
+    assert len(s["crossings"]) == 1 and abs(s["crossings"][0] - 300) < 5
+    assert sorted(b[0] for b in s["barriers"]) == ["hedge", "wall"]
+    hedge = next(b for b in s["barriers"] if b[0] == "hedge")
+    assert len(hedge[1]) == 2                                 # the far end left out
+    q = osm.query_text(route()["points"])
+    assert "street_lamp" in q and "hedge" in q
+
+
+def test_roadside_places_js_under_node():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run([node, str(root / "tests/js/roadside.test.mjs")], capture_output=True, text=True,
+                       timeout=120, encoding="utf-8")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "ok: roadside places" in r.stdout
