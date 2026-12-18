@@ -9,6 +9,7 @@ import { layoutLabels, LABEL } from './labels.js';
 import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
+import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
 import { Mesher, addBuilding, regionOf, drawAtlas, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
 
 // roofs and footprints are triangulated with Three.js's earcut (robust on big, odd footprints)
@@ -654,8 +655,11 @@ function withRoadVarying(shader) {
 // (3 m of every 9) where the road is wide enough for two lanes (5.5 m and more). The paint is
 // worn in places; the asphalt is a little lighter along the edges (dust, no traffic) and
 // darker in the wheel tracks, with broad changes of tone every few tens of metres.
-function roadMaterial(map) {
-  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+// side: a road beside the route (drawn under the ridden one where they meet); paint: its lines;
+// color: a tint (gravel).
+function roadMaterial(map, { side = false, paint = true, color = 0xffffff } = {}) {
+  const m = new THREE.MeshStandardMaterial({ map, color, roughness: color === 0xffffff ? 0.88 : 0.97, polygonOffset: true,
+    polygonOffsetFactor: side ? -1 : -2, polygonOffsetUnits: side ? -3 : -4 });
   m.onBeforeCompile = (shader) => {
     withRoadVarying(shader);
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
@@ -673,9 +677,10 @@ function roadMaterial(map) {
         float centre = (1.0 - smoothstep(0.06 - fx, 0.06 + fx, ax)) * dash * step(2.75, hw);
         float wear = rNoise(vec2(vRoad.x * 9.0, along * 1.7)) * 0.5 + rNoise(vec2(vRoad.x * 2.0, along * 0.3)) * 0.5;
         float paint = max(edge, centre) * (0.7 + 0.3 * smoothstep(0.1, 0.45, wear));   // worn, never gone
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.80, 0.76), paint * 0.9);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.80, 0.76), paint * ${paint ? '0.9' : '0.0'});
       }`);
   };
+  m.customProgramCacheKey = () => 'road-' + (paint ? 1 : 0);   // the same onBeforeCompile source, another shader
   return m;
 }
 
@@ -695,6 +700,14 @@ function shoulderMaterial(detail) {
       }`);
   };
   return m;
+}
+
+// Roads beside the route (OpenStreetMap: osm.side_roads), drawn on the near tiles they cross,
+// standing on that tile's drawn ground. Where one meets the ridden road it rises to it over the
+// last 10 m and runs on under it, so the junction is filled.
+function sideRoadMaterials(map) {
+  return [roadMaterial(map, { side: true }), roadMaterial(map, { side: true, paint: false }),
+    roadMaterial(map, { side: true, paint: false, color: 0xc9b493 })];
 }
 
 function makeArch(text, color) {
@@ -879,6 +892,8 @@ export class World {
     this.furniture = [];
     this.dropClimbSigns(); this.signSpec = null;
     this.road = this.shoulder = this.startArch = this.finishArch = null;
+    for (const m of this.sideMats || []) m.dispose();   // their texture went with the road's
+    this.sideMats = null; this.sideRoads = null;
   }
 
   // Take a route's object out of the scene and free its GPU memory: geometries, materials and
@@ -919,6 +934,7 @@ export class World {
     if (!this.geo || !sc || !sc.version) return;
     this.scenery = sc;
     this.geo.applyScenery(sc);
+    this.sideRoads = Array.isArray(sc.roads) && sc.roads.length ? new SideRoads(sc.roads, this.origin) : null;
     for (const o of [this.road, this.shoulder]) if (o) this.scene.remove(o);
     for (const o of this.furniture || []) this.dropObject(o);
     this.road.geometry.dispose(); this.shoulder.geometry.dispose();
@@ -941,7 +957,9 @@ export class World {
       const old = t.mesh.geometry;
       t.mesh.geometry = terrainGeometry(t.bounds, t.dem, t.segs, geo, 40);
       old.dispose();
+      this.makeTileRoads(t);
       this.restandTrees(t);
+      this.clearSideRoadTrees(t);
     }
   }
 
@@ -1152,7 +1170,7 @@ export class World {
     this.sun.copy(sunDirection(lat0));
     this.sky.material.uniforms.sunPosition.value.copy(this.sun);
     this.sunLighting();
-    this.scenery = null;
+    this.scenery = null; this.sideRoads = null;
     // the road follows the elevation used for riding; terrain is carved to match
     this.geo = new RouteGeo(route, this.origin);
     this.lastDir = null;
@@ -1517,7 +1535,45 @@ export class World {
   disposeTile(t) {
     if (t.mesh) { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.map?.dispose(); t.mesh.material.dispose(); }
     this.dropTrees(t);
+    this.dropTileRoads(t);
     t.dead = true;
+  }
+
+  // The side roads crossing a near tile, on its ground (one mesh per look).
+  makeTileRoads(t) {
+    this.dropTileRoads(t);
+    if (!this.sideRoads || !t.mesh || !this.road) return;
+    this.sideMats ??= sideRoadMaterials(this.road.material.map);
+    const ground = t.mesh.geometry.attributes.position.array;
+    t.roads = [];
+    for (let look = 0; look < SIDE_LOOKS.length; look++) {
+      const a = sideRoadArrays(this.sideRoads, look, t.bounds, (x, z) => this.groundAt(x, z, t), this.geo);
+      if (!a) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(a.pos, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(a.uv, 2));
+      g.setAttribute('road', new THREE.BufferAttribute(a.road, 4));
+      g.setIndex(a.idx);
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, this.sideMats[look]);
+      m.receiveShadow = true;
+      this.scene.add(m); t.roads.push(m);
+    }
+  }
+
+  // The drawn ground at (x, z): on the near tile there (an edge of a road can reach over into
+  // the next tile), else on tile t's nearest edge.
+  groundAt(x, z, t) {
+    if (x < t.bounds.x0 || x >= t.bounds.x1 || z < t.bounds.z0 || z >= t.bounds.z1) {
+      const [tx, ty] = this.origin.tileAt(x, z, NEAR_Z), o = this.near.get(`${tx},${ty}`);
+      if (o && o.mesh && o.bounds) t = o;
+    }
+    return surfaceY(t.mesh.geometry.attributes.position.array, t.bounds, t.segs, x, z);
+  }
+
+  dropTileRoads(t) {
+    for (const m of t.roads || []) { this.scene.remove(m); m.geometry.dispose(); }
+    t.roads = null;
   }
 
   nearMaterial(map) {
@@ -1595,7 +1651,7 @@ export class World {
       t.mesh.receiveShadow = isNear;
       if (!isNear) t.mesh.position.y = level === 1 ? -4 : -30;  // coarser rings sit just under the finer ones
       this.scene.add(t.mesh);
-      if (isNear) { t.img = img; t.dem = dem; t.bounds = b; t.segs = segs; this.maybeTrees(t); }
+      if (isNear) { t.img = img; t.dem = dem; t.bounds = b; t.segs = segs; this.makeTileRoads(t); this.maybeTrees(t); }
       this.updateHole();
     } finally {
       this.loading--; this.onProgress(this.loading);
@@ -1670,6 +1726,7 @@ export class World {
         if (!(lum < 95 && g >= r * 0.98 && g >= bl * 0.95 && g - bl > 4)) continue;
         const rd = this.geo.nearest(X, Z, 12);          // keep off the road (at its real width)
         if (rd && rd.dist < rd.half + 7) continue;
+        if (this.sideRoads && this.sideRoads.edgeDist(X, Z, 8) < 3) continue;   // nor on the other roads
         // stand on the drawn ground: carved toward the road bed near the road, not the raw DEM
         spots.push([X, surfaceY(ground, b, t.segs, X, Z), Z, lum]);
       }
@@ -1717,6 +1774,23 @@ export class World {
       d.y[i] += dy; d.trunk[16 * i + 13] += dy; d.crown[16 * i + 13] += dy;
     }
     this.treeLodAt = null;
+  }
+
+  // Trees made before the side roads came: the ones standing on a side road go (the others stay put).
+  clearSideRoadTrees(t) {
+    const d = t.treeData, side = this.sideRoads;
+    if (!d || !side) return;
+    let k = 0;
+    for (let i = 0; i < d.n; i++) {
+      if (side.edgeDist(d.x[i], d.z[i], 8) < 3) continue;
+      if (k !== i) {
+        d.x[k] = d.x[i]; d.y[k] = d.y[i]; d.z[k] = d.z[i];
+        d.trunk.copyWithin(16 * k, 16 * i, 16 * i + 16); d.crown.copyWithin(16 * k, 16 * i, 16 * i + 16);
+        d.col.copyWithin(3 * k, 3 * i, 3 * i + 3);
+      }
+      k++;
+    }
+    if (k !== d.n) { d.n = k; this.treeLodAt = null; }
   }
 
   // Trees by distance from the camera: a trunk and the full crown near (at most treeHiMax of
