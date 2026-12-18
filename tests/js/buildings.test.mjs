@@ -200,3 +200,43 @@ console.log('ok: window rows match storeys');
   assert.equal(earClip(ell).length, ell.length - 2);
 }
 console.log('ok: parts, church towers, guessed roofs');
+// --- occlusion heights: walls carry metres above their foot and below the eaves; roofs never
+// darken; gable ends and parts in the air are left out; the glass in the shader is the blue
+{
+  const occ = (res) => {
+    const { m } = res, out = [];
+    for (let i = 0; i < m.n; i++) out.push({ y: m.pos[i * 3 + 1], ny: m.nor[i * 3 + 1], nx: m.nor[i * 3], foot: m.oc[i * 2], eave: m.oc[i * 2 + 1] });
+    return out;
+  };
+  const gab = build({ k: 'house', h: 6, r: 'gabled', ro: 'along' }, rect(12, 8));
+  const vs = occ(gab);
+  const walls = vs.filter(v => Math.abs(v.ny) < 1e-6), roof = vs.filter(v => v.ny > 0.05);
+  assert.ok(walls.length && roof.length);
+  for (const v of roof) assert.ok(v.foot >= 99 && v.eave >= 99, 'a roof is never darkened');
+  for (const v of walls) assert.ok(Math.abs(v.foot - (v.y - BASE)) < 1e-4, 'foot: metres above the ground');
+  // the long sides (normals across x for a ridge along x... whichever): the sides that the roof
+  // comes down to have their eaves at the top of the walls; the gable ends have none
+  const eaveSides = walls.filter(v => v.eave < 99), gableEnds = walls.filter(v => v.eave >= 99);
+  assert.ok(eaveSides.length && gableEnds.length, 'both eave sides and gable ends');
+  for (const v of eaveSides) assert.ok(Math.abs(v.eave - (BASE + 6 - v.y)) < 1e-4, 'eave: metres below the eaves');
+  const dirs = new Set(eaveSides.map(v => Math.round(Math.abs(v.nx))));
+  assert.equal(dirs.size, 1, 'eaves on two opposite sides only');
+  // hipped: every side has eaves
+  for (const v of occ(build({ k: 'house', h: 6, r: 'hipped' }, rect(12, 8))).filter(v => Math.abs(v.ny) < 1e-6)) assert.ok(v.eave < 99);
+  // a part in the air: no foot shade
+  for (const v of occ(build({ k: 'yes', h: 10, mh: 4, r: 'flat', pt: 1 }, rect(6, 6))).filter(v => Math.abs(v.ny) < 1e-6)) assert.ok(v.foot >= 99);
+  // untextured: no occlusion array at all
+  assert.equal(build({ k: 'house', h: 6 }, rect(10, 8), { textured: false }).m.oc, undefined);
+  assert.match(B.ATLAS_GLSL.light, /outgoingLight/);
+}
+console.log('ok: occlusion heights');
+// --- the atlas's glass goes to alpha (0: glass), rows bottom first
+{
+  // 1 x 2 pixels: top a grey wall, bottom a window pane (blue-tinted)
+  const px = B.atlasPixels(new Uint8ClampedArray([200, 200, 200, 255, 32, 42, 58, 255]), 1, 2);
+  assert.deepEqual([...px.slice(0, 4)], [32, 42, 58, 0], 'the bottom row first, glass: alpha 0');
+  assert.deepEqual([...px.slice(4, 8)], [200, 200, 200, 255], 'a grey wall stays opaque');
+  const brown = B.atlasPixels(new Uint8ClampedArray([92, 64, 46, 255]), 1, 1);
+  assert.equal(brown[3], 255, 'a wooden door is not glass');
+}
+console.log('ok: glass in the atlas alpha');

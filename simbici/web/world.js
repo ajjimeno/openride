@@ -10,7 +10,7 @@ import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
-import { Mesher, addBuilding, regionOf, drawAtlas, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
+import { Mesher, addBuilding, regionOf, drawAtlas, atlasPixels, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
 
 // roofs and footprints are triangulated with Three.js's earcut (robust on big, odd footprints)
 setTriangulator((poly) => THREE.ShapeUtils.triangulateShape(poly.map(([x, z]) => new THREE.Vector2(x, z)), []));
@@ -32,7 +32,7 @@ const ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 export const QUALITY = {
   // budget tablets (Amazon Fire, entry Android): coarser terrain and imagery, few trees,
   // no antialiasing, 30 fps
-  tablet: { maxBuildings: 2500, nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0, pixelRatio: 0.85,
+  tablet: { maxBuildings: 2500, buildingGlass: false, nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0, pixelRatio: 0.85,
             maxTrees: 500, clouds: false, nearSegs: 64, nearImgZ: 15, antialias: false, maxFps: 30, rider: 'medium', signRange: 350, signRes: 0.5 },
   low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, clouds: false, rider: 'medium', signRange: 500, signRes: 0.5 },
   medium: { nearRadius: 2, farRadius: 2, horizonRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500, clouds: true, signRange: 900, signRes: 1 },
@@ -842,6 +842,8 @@ export class World {
     sc.left = sc.bottom = -this.shadowSpan / 2; sc.right = sc.top = this.shadowSpan / 2; sc.near = 1; sc.far = 600;
     sunL.shadow.bias = -0.0001; sunL.shadow.normalBias = 0.05;     // (bias: ~6 cm of the 600 m depth)
     this.hemi = new THREE.HemisphereLight(0xcfe3ff, 0x4a4030, 1.2);
+    this.buildingU = { bSkyTop: { value: new THREE.Color(0x6e9fdc) }, bSkyHorizon: { value: new THREE.Color(0xbccde0) },
+      bSunDir: { value: this.sun.clone() }, bSunColor: { value: new THREE.Color(0xfff1dc) } };   // (sunLighting)
     this.scene.add(sunL, sunL.target, this.hemi);
     this.detail = detailTexture();
 
@@ -1128,6 +1130,12 @@ export class World {
     this.hemi.color.set(0xb8d2f5).lerp(new THREE.Color(0xcfe3ff), t);
     this.hemi.intensity = 1.05 + 0.15 * t;
     this.scene.fog.color.set(0xc9cbcf).lerp(new THREE.Color(0xbccde0), t);
+    // what the windows reflect (buildingMaterial): the haze at the horizon, bluer overhead
+    const u = this.buildingU;
+    u.bSkyHorizon.value.copy(this.scene.fog.color);
+    u.bSkyTop.value.set(0x9cbde6).lerp(new THREE.Color(0x6e9fdc), t);
+    u.bSunDir.value.copy(this.sun);
+    u.bSunColor.value.copy(this.sunLight.color);
   }
 
   // The shadow box: centred a little ahead of the rider (what the camera looks at), its
@@ -1450,15 +1458,17 @@ export class World {
 
   // Buildings from OpenStreetMap footprints (buildings.js): walls to the mapped (or typical)
   // height, the mapped roof shapes (or a guess), materials and colours, building parts. All
-  // merged into one mesh: one draw call however many. Medium and high quality texture the
-  // facades and roofs from one atlas (windows on every storey, a door facing the road).
+  // merged into one mesh: one draw call however many. Every preset textures the facades and
+  // roofs from one atlas (windows on every storey, a door facing the road), darkens the foot of
+  // the walls and under the eaves, and has the windows reflect the sky; medium and high also
+  // round domes more finely.
   makeBuildings() {
     const list = this.scenery.buildings || [];
     if (!list.length) return [];
     const t0 = performance.now();
     const cap = this.q.maxBuildings || 12000;
     const region = regionOf(this.originLat, this.originLon);
-    const textured = !!this.renderer && this.q.shadows > 0;      // medium / high
+    const textured = !!this.renderer;
     const m = new Mesher(textured, 1 << 16);
     let n = 0;
     for (const b of list) {
@@ -1480,7 +1490,7 @@ export class World {
         }
       }
       if (onRoad || base == null) continue;
-      if (addBuilding(m, b, ring, base, { region, street, detail: textured ? 'high' : 'low', hash: hashStr(b.p[0][0] + ',' + b.p[0][1]) })) n++;
+      if (addBuilding(m, b, ring, base, { region, street, detail: this.q.shadows > 0 ? 'high' : 'low', hash: hashStr(b.p[0][0] + ',' + b.p[0][1]) })) n++;
     }
     if (!m.n) return [];
     const a = m.arrays();
@@ -1491,6 +1501,7 @@ export class World {
     if (textured) {
       g.setAttribute('uv', new THREE.BufferAttribute(a.uv, 2));
       g.setAttribute('atile', new THREE.BufferAttribute(a.tile, 1));
+      g.setAttribute('occl', new THREE.BufferAttribute(a.occl, 2));
     }
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.buildingMaterial(textured));
@@ -1499,26 +1510,34 @@ export class World {
     return [mesh];
   }
 
-  // One material for every building; the facade atlas is drawn once and kept.
+  // One material for every building; the facade atlas is drawn once and kept (its alpha marks
+  // the glass: atlasPixels). Tablets leave out the windows' reflections and anisotropy.
   buildingMaterial(textured) {
     if (!textured) return new THREE.MeshLambertMaterial({ vertexColors: true });
+    const glass = this.q.buildingGlass !== false;
     if (!this.buildingAtlas) {
       const c = document.createElement('canvas');
-      c.width = ATLAS.cols * ATLAS.cell; c.height = ATLAS.rows * ATLAS.cell;
-      drawAtlas(c.getContext('2d'));
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(4, this.maxAniso);
-      t.minFilter = THREE.LinearMipmapLinearFilter;
+      const w = c.width = ATLAS.cols * ATLAS.cell, h = c.height = ATLAS.rows * ATLAS.cell;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      drawAtlas(g);
+      const t = new THREE.DataTexture(atlasPixels(g.getImageData(0, 0, w, h).data, w, h), w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = glass ? Math.min(4, this.maxAniso) : 1;
+      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+      t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+      t.needsUpdate = true;
       this.buildingAtlas = t;
     }
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.buildingAtlas });
+    if (glass) mat.defines = { BUILDING_GLASS: '' };
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + ATLAS_GLSL.vertexHead)
         .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + ATLAS_GLSL.vertexBody);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + ATLAS_GLSL.fragmentHead)
-        .replace('#include <map_fragment>', ATLAS_GLSL.fragment);
+        .replace('#include <map_fragment>', ATLAS_GLSL.fragment)
+        .replace('#include <opaque_fragment>', ATLAS_GLSL.light + '#include <opaque_fragment>');
+      Object.assign(sh.uniforms, this.buildingU);
     };
-    mat.customProgramCacheKey = () => 'simbici-buildings';
+    mat.customProgramCacheKey = () => 'simbici-buildings' + (glass ? '-glass' : '');
     return mat;
   }
 

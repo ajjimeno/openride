@@ -364,13 +364,18 @@ export function guessShape(b, info, region, h) {
 }
 
 // --------------------------------------------------------------- mesher --
-// Growable vertex arrays: position, normal, colour, and (textured) uv + atlas cell.
+// Growable vertex arrays: position, normal, colour, and (textured) uv + atlas cell + the
+// occlusion heights: metres above the wall's foot and below its eaves (the shader darkens the
+// foot of a wall and the band under its roof). Set `occl` to [foot, eaves] while adding a
+// wall's triangles; null (roofs) gives heights that never darken.
+const NO_OCCL = 99;
 export class Mesher {
   constructor(textured = true, size = 1 << 14) {
     this.textured = textured;
     this.n = 0;
+    this.occl = null;
     this.pos = new Float32Array(size * 3); this.nor = new Float32Array(size * 3); this.col = new Float32Array(size * 3);
-    if (textured) { this.uv = new Float32Array(size * 2); this.tile = new Float32Array(size); }
+    if (textured) { this.uv = new Float32Array(size * 2); this.tile = new Float32Array(size); this.oc = new Float32Array(size * 2); }
   }
 
   grow(k) {
@@ -379,7 +384,7 @@ export class Mesher {
     const m = Math.max(cap * 2, this.n + k);
     const g = (a, w) => { const b = new Float32Array(m * w); b.set(a); return b; };
     this.pos = g(this.pos, 3); this.nor = g(this.nor, 3); this.col = g(this.col, 3);
-    if (this.textured) { this.uv = g(this.uv, 2); this.tile = g(this.tile, 1); }
+    if (this.textured) { this.uv = g(this.uv, 2); this.tile = g(this.tile, 1); this.oc = g(this.oc, 2); }
   }
 
   // A triangle; its front faces the way of `hint` (outwards / up). uvs: [u, v] per corner.
@@ -399,7 +404,11 @@ export class Mesher {
       this.pos[i * 3] = p[0]; this.pos[i * 3 + 1] = p[1]; this.pos[i * 3 + 2] = p[2];
       this.nor[i * 3] = nx; this.nor[i * 3 + 1] = ny; this.nor[i * 3 + 2] = nz;
       this.col[i * 3] = rgb[0]; this.col[i * 3 + 1] = rgb[1]; this.col[i * 3 + 2] = rgb[2];
-      if (this.textured) { this.uv[i * 2] = u ? u[0] : 0; this.uv[i * 2 + 1] = u ? u[1] : 0; this.tile[i] = tile; }
+      if (this.textured) {
+        this.uv[i * 2] = u ? u[0] : 0; this.uv[i * 2 + 1] = u ? u[1] : 0; this.tile[i] = tile;
+        const o = this.occl;
+        this.oc[i * 2] = o ? p[1] - o[0] : NO_OCCL; this.oc[i * 2 + 1] = o ? o[1] - p[1] : NO_OCCL;
+      }
       i++;
     }
     this.n = i;
@@ -409,7 +418,7 @@ export class Mesher {
   arrays() {
     const n = this.n;
     const out = { position: this.pos.subarray(0, n * 3), normal: this.nor.subarray(0, n * 3), color: this.col.subarray(0, n * 3) };
-    if (this.textured) { out.uv = this.uv.subarray(0, n * 2); out.tile = this.tile.subarray(0, n); }
+    if (this.textured) { out.uv = this.uv.subarray(0, n * 2); out.tile = this.tile.subarray(0, n); out.occl = this.oc.subarray(0, n * 2); }
     return out;
   }
 }
@@ -528,6 +537,9 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
     }
   }
   let ridge = top;
+  // occlusion: the foot of the walls (none for a part in the air) and the eaves (a flat roof's
+  // parapet shades less: its line is put a little higher)
+  const foot = mh > 0 ? -1e4 : base, eaves = plan.shape === 'flat' ? top + 0.35 : top;
   for (let i = 0; i < ring.length; i++) {
     const A = ring[i], B = ring[(i + 1) % ring.length];
     const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
@@ -548,8 +560,13 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
     // the wall to the eaves, one quad
     const a0 = [A[0], bottom, A[1]], b0 = [B[0], bottom, B[1]], a1 = [A[0], top, A[1]], b1 = [B[0], top, B[1]];
     const uA = [0, vOf(bottom)], uB = [bays, vOf(bottom)], uA1 = [0, vOf(top)], uB1 = [bays, vOf(top)];
+    // a gable end has no eaves over it: only the sides the roof comes down to get the shade
+    const gable = ts.some((t) => { const p = P(t); return roofH(p[0], p[1]) >= 0.02; });
+    const sideOccl = [foot, gable ? 1e4 : eaves];
+    m.occl = sideOccl;
     m.tri(a0, b0, b1, wallRgb, winCell, uA, uB, uB1, out);
     m.tri(a0, b1, a1, wallRgb, winCell, uA, uB1, uA1, out);
+    m.occl = [foot, 1e4];
     // above the eaves, up to the roof line
     for (let j = 0; j < ts.length - 1; j++) {
       const t0 = ts[j], t1 = ts[j + 1];
@@ -566,10 +583,12 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       const o = (p, y) => [p[0] + out[0] * off, y, p[1] + out[2] * off];
       const dc = cell.door(INDUSTRY.has(k) || k === 'garage' || k === 'garages' ? 'metal' : FARM.has(k) ? 'barn' : look.wall);
       const y0 = base, y1 = base + Math.min(lh, b.h);
+      m.occl = sideOccl;                   // shaded as the wall behind it
       m.tri(o(d0, y0), o(d1, y0), o(d1, y1), wallRgb, dc, [0.002, 0.002], [0.998, 0.002], [0.998, 0.998], out);
       m.tri(o(d0, y0), o(d1, y1), o(d0, y1), wallRgb, dc, [0.002, 0.002], [0.998, 0.998], [0.002, 0.998], out);
     }
   }
+  m.occl = null;
   // --- the underside of a part that starts above the ground
   if (mh > 0) {
     for (const [i, j, l] of triangles(ring)) {
@@ -673,7 +692,7 @@ export function drawAtlas(g) {
     wood() { g.fillStyle = grey(236); g.fillRect(0, 0, C, C); for (let y = 0; y < C; y += C / 16) { g.fillStyle = grey(190); g.fillRect(0, y, C, 2); g.fillStyle = grey(250); g.fillRect(0, y + 2, C, 2); } },
     concrete() { noise(226, 20, 900, 3); g.fillStyle = grey(196); g.fillRect(0, C - 3, C, 3); g.fillRect(C - 3, 0, 3, C); },
     glass() {
-      const gr = g.createLinearGradient(0, 0, C, C); gr.addColorStop(0, grey(150)); gr.addColorStop(0.5, grey(210)); gr.addColorStop(1, grey(130));
+      const gr = g.createLinearGradient(0, 0, C, C); gr.addColorStop(0, 'rgb(130,150,170)'); gr.addColorStop(0.5, 'rgb(185,205,225)'); gr.addColorStop(1, 'rgb(115,132,150)');
       g.fillStyle = gr; g.fillRect(0, 0, C, C); g.fillStyle = grey(90); g.fillRect(0, 0, C, 6); g.fillRect(0, 0, 6, C); g.fillRect(0, C * 0.7, C, 4);
     },
     metal() { g.fillStyle = grey(228); g.fillRect(0, 0, C, C); for (let x = 0; x < C; x += C / 12) { g.fillStyle = grey(196); g.fillRect(x, 0, 5, C); g.fillStyle = grey(245); g.fillRect(x + 5, 0, 3, C); } },
@@ -682,7 +701,7 @@ export function drawAtlas(g) {
   const windowAt = (x0, y0, x1, y1, frame = 245) => {   // fractions of the cell, y from the top
     const X0 = x0 * C, Y0 = y0 * C, W = (x1 - x0) * C, H = (y1 - y0) * C;
     g.fillStyle = grey(frame); g.fillRect(X0 - 5, Y0 - 5, W + 10, H + 10);
-    const gr = g.createLinearGradient(X0, Y0, X0 + W, Y0 + H); gr.addColorStop(0, 'rgb(70,84,98)'); gr.addColorStop(0.55, 'rgb(38,46,56)'); gr.addColorStop(1, 'rgb(58,70,82)');
+    const gr = g.createLinearGradient(X0, Y0, X0 + W, Y0 + H); gr.addColorStop(0, 'rgb(62,80,100)'); gr.addColorStop(0.55, 'rgb(32,42,58)'); gr.addColorStop(1, 'rgb(52,66,84)');
     g.fillStyle = gr; g.fillRect(X0, Y0, W, H);
     g.fillStyle = grey(frame); g.fillRect(X0 + W / 2 - 2, Y0, 4, H); g.fillRect(X0, Y0 + H * 0.4 - 2, W, 4);
     g.fillStyle = grey(170, 0.8); g.fillRect(X0 - 7, Y0 + H + 4, W + 14, 5);   // sill shadow
@@ -707,7 +726,7 @@ export function drawAtlas(g) {
       } else if (w === 'concrete' || w === 'glass') {     // a shop front
         windowAt(0.06, 0.18, 0.94, 1.05, 200);
         g.fillStyle = grey(200); g.fillRect(C * 0.42, C * 0.18, C * 0.16, C * 0.82);
-        g.fillStyle = 'rgb(46,56,66)'; g.fillRect(C * 0.44, C * 0.22, C * 0.12, C * 0.78);
+        g.fillStyle = 'rgb(40,54,72)'; g.fillRect(C * 0.44, C * 0.22, C * 0.12, C * 0.78);
       } else {
         g.fillStyle = grey(250); g.fillRect(C * 0.3, C * 0.2, C * 0.4, C * 0.8);
         g.fillStyle = 'rgb(92,64,46)'; g.fillRect(C * 0.33, C * 0.23, C * 0.34, C * 0.77);
@@ -733,13 +752,42 @@ export function drawAtlas(g) {
   ROOFS.forEach((r) => at(cell.roof(r), () => roofs[r]()));
 }
 
+// The atlas's pixels for the texture: rgba (a canvas's ImageData, top row first) with the
+// glass marked in alpha (0: glass; the window panes are the only blue-tinted greys), rows
+// bottom first (the texture is uploaded unflipped). Alpha keeps how much of a texel is glass
+// exactly through the mipmaps, whatever its brightness.
+export function atlasPixels(rgba, w, h) {
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const src = y * w * 4, dst = (h - 1 - y) * w * 4;
+    for (let x = 0; x < w * 4; x += 4) {
+      const r = rgba[src + x], g = rgba[src + x + 1], b = rgba[src + x + 2];
+      out[dst + x] = r; out[dst + x + 1] = g; out[dst + x + 2] = b;
+      out[dst + x + 3] = 255 - Math.round(255 * Math.min(1, Math.max(0, (b - r - 4) / 12)));
+    }
+  }
+  return out;
+}
+
 // The atlas lookup in the facade shader: uv repeats inside the cell given by `atile`, with
 // gradients from the unwrapped uv (no seams at the cell's edges). Shared with world.js.
+// The glass is the atlas's alpha (atlasPixels): the lookup keeps how much of a texel is glass
+// (bGlass), and `light` (with BUILDING_GLASS defined) mixes the sky into it, reflected about the wall (Fresnel: more
+// at a glancing angle), with the sun's glint. `occlusion` darkens the foot of a wall and the
+// band under its eaves (vOccl: metres above the foot, below the eaves).
 export const ATLAS_GLSL = {
-  vertexHead: 'attribute float atile;\nvarying float vTile;\nvarying vec2 vBUv;',
-  vertexBody: 'vTile = atile; vBUv = uv;',
-  fragmentHead: 'varying float vTile;\nvarying vec2 vBUv;',
+  vertexHead: 'attribute float atile;\nattribute vec2 occl;\nvarying float vTile;\nvarying vec2 vBUv;\nvarying vec2 vOccl;',
+  vertexBody: 'vTile = atile; vBUv = uv; vOccl = occl;',
+  fragmentHead: `varying float vTile;
+varying vec2 vBUv;
+varying vec2 vOccl;
+uniform vec3 bSkyTop;
+uniform vec3 bSkyHorizon;
+uniform vec3 bSunDir;
+uniform vec3 bSunColor;
+float bGlass;`,
   fragment: `
+  bGlass = 0.0;
 #ifdef USE_MAP
   if (vTile >= 0.0) {
     const vec2 GRID = vec2(${ATLAS.cols}.0, ${ATLAS.rows}.0);
@@ -747,7 +795,23 @@ export const ATLAS_GLSL = {
     vec2 cellXY = vec2(mod(vTile, GRID.x), GRID.y - 1.0 - floor(vTile / GRID.x));
     vec2 k = (1.0 - 2.0 * PAD) / GRID;
     vec2 auv = (cellXY + PAD) / GRID + fract(vBUv) * k;
-    diffuseColor *= textureGrad(map, auv, dFdx(vBUv) * k, dFdy(vBUv) * k);
+    vec4 tx = textureGrad(map, auv, dFdx(vBUv) * k, dFdy(vBUv) * k);
+    bGlass = 1.0 - tx.a;
+    diffuseColor.rgb *= tx.rgb;
   }
-#endif`,
+#endif
+  diffuseColor.rgb *= (0.6 + 0.4 * smoothstep(0.0, 1.6, vOccl.x)) * (0.74 + 0.26 * smoothstep(0.0, 0.9, vOccl.y));`,
+  light: `
+#ifdef BUILDING_GLASS
+  if (bGlass > 0.0) {
+    vec3 bV = normalize(vViewPosition);
+    vec3 bN = normalize(normal);
+    vec3 bR = inverseTransformDirection(reflect(-bV, bN), viewMatrix);
+    float bF = 0.04 + 0.96 * pow(1.0 - clamp(dot(bN, bV), 0.0, 1.0), 5.0);
+    vec3 bSky = mix(bSkyHorizon * 0.3, mix(bSkyHorizon, bSkyTop, smoothstep(0.0, 0.45, bR.y)), smoothstep(-0.04, 0.04, bR.y));
+    bSky += bSunColor * pow(max(dot(bR, bSunDir), 0.0), 300.0) * 3.0;
+    outgoingLight = mix(outgoingLight, bSky, bGlass * clamp(0.22 + bF, 0.0, 0.85));
+  }
+#endif
+`,
 };
