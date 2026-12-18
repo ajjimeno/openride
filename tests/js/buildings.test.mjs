@@ -277,3 +277,32 @@ console.log('ok: glass in the atlas alpha');
   assert.equal(build({ k: 'house', h: 6, rc: '#336699' }, rect(12, 8)).r.roofMapped, true);
 }
 console.log('ok: roof colours from the aerial picture');
+// --- shop fronts (osm.py: sh): the street side's ground floor in shop windows with the door in
+// the middle, a sign band, an awning for a café; still closed; none without a street
+{
+  const ring = rect(12, 8);                     // the street is at z = -50: the side z = 0 faces it
+  const cafe = build({ k: 'retail', h: 9, lv: 3, sh: 'food' }, ring);
+  assertClosed(cafe.tris, ring, 'café');
+  const shopT = cafe.tris.filter(t => t.tile === cell.shopWindow || t.tile === cell.shopDoor);
+  assert.equal(shopT.filter(t => t.tile === cell.shopDoor).length, 2, 'one door bay');
+  assert.equal(shopT.length, 2 * 4, 'four bays on 12 m');
+  for (const t of shopT) {
+    assert.ok(t.n[2] < -0.99, 'on the street side');
+    for (const p of t.v) assert.ok(p[1] >= BASE - 1e-6 && p[1] <= BASE + 3 + 1e-6, 'the ground floor');
+  }
+  assert.equal(cafe.tris.filter(t => B.WALLS.some(w => t.tile === cell.door(w))).length, 0, 'no house door as well');
+  const sheets = cafe.tris.filter(t => t.tile === -1 && !(Math.abs(t.n[1]) > 0.99));
+  const awning = sheets.filter(t => Math.abs(t.n[1]) > 0.3);
+  assert.ok(awning.length > 20, 'a striped awning');
+  for (const t of awning) for (const p of t.v) assert.ok(p[2] < 0.01 && p[2] > -1.5, 'over the pavement');
+  // the windows above still start a storey up
+  const upper = cafe.tris.filter(t => t.tile === cell.window(cafe.r.wall) && t.n[2] < -0.99);
+  assert.ok(upper.length && upper.every(t => t.v.every(p => p[1] >= BASE + 3 - 1e-6)));
+  // a shop: a sign, an awning only sometimes; none without a street to face
+  const shop = build({ k: 'retail', h: 3, sh: 'shop' }, ring);
+  assertClosed(shop.tris, ring, 'shop');
+  assert.ok(shop.tris.some(t => t.tile === cell.shopWindow));
+  const none = build({ k: 'retail', h: 3, sh: 'shop' }, ring, { street: null });
+  assert.ok(!none.tris.some(t => t.tile === cell.shopWindow || t.tile === cell.shopDoor));
+}
+console.log('ok: shop fronts');

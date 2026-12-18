@@ -26,11 +26,17 @@ OVERPASS = [
     "https://overpass.private.coffee/api/interpreter",
 ]
 USER_AGENT = "simbici/0.1 (source-available indoor cycling; route scenery)"
-VERSION = 3                 # bump when the cached format changes (3: side roads)
+VERSION = 4                 # bump when the cached format changes (3: side roads, 4: shop fronts)
 BUILDING_RADIUS = 250       # m either side of the route
 SIDE_ROAD_RADIUS = 150      # m: the other roads drawn beside the route
 MAX_SIDE_ROAD_POINTS = 60000
 MAX_BUILDINGS = 12000
+# Shops, cafés and the like mapped as points (or on the building itself): their building gets a
+# shop front on the ground floor facing the street (web/buildings.js). "food": an awning.
+FOOD = {"cafe", "restaurant", "bar", "pub", "fast_food", "ice_cream", "biergarten",
+        "bakery", "pastry", "butcher", "deli", "confectionery"}
+SHOP_AMENITIES = FOOD | {"bank", "pharmacy", "post_office"}
+SHOP_NEAR_M = 6.0           # a point mapped just outside its building (on the pavement) still counts
 RETRY_FAILED_S = 600        # after a failed download, try again this much later
 
 # metres per degree of latitude
@@ -110,6 +116,8 @@ def query_text(points: list) -> str:
     return (f"[out:json][timeout:120];("
             f"way[building](around:{BUILDING_RADIUS},{poly});"
             f"way[\"building:part\"](around:{BUILDING_RADIUS},{poly});"
+            f"node[shop](around:{BUILDING_RADIUS},{poly});"
+            f"node[amenity~\"^({'|'.join(sorted(SHOP_AMENITIES))})$\"](around:{BUILDING_RADIUS},{poly});"
             f"way[barrier=guard_rail](around:30,{poly});"
             f"way[highway](around:20,{poly});"
             f"way[highway~\"^({'|'.join(sorted(SIDE_ROAD_KINDS))})$\"](around:{SIDE_ROAD_RADIUS},{poly});"
@@ -307,6 +315,16 @@ def building_height(tags: dict) -> tuple[float, str]:
     return d["h"], "flat" if s in (None, "flat") else "pitched"
 
 
+def shop_kind(tags: dict) -> Optional[str]:
+    """"food" (an awning), "shop", or None: what a shop or amenity tag makes of a ground floor."""
+    shop, amenity = tags.get("shop"), tags.get("amenity")
+    if amenity in FOOD or shop in FOOD:
+        return "food"
+    if amenity in SHOP_AMENITIES or (shop and shop not in ("no", "vacant", "yes;no")):
+        return "shop"
+    return None
+
+
 def building_record(tags: dict, ring: list, part: bool = False) -> dict:
     """The compact form sent to the 3D view."""
     kind = (tags.get("building:part") if part else tags.get("building")) or "yes"
@@ -340,6 +358,9 @@ def building_record(tags: dict, ring: list, part: bool = False) -> dict:
         b["rm"] = rm
     if part:
         b["pt"] = 1
+    sh = shop_kind(tags)
+    if sh:
+        b["sh"] = sh
     if kind in CHURCHES:
         tt = " ".join(str(tags.get(k, "")) for k in ("tower:type", "tower:shape", "steeple", "spire")).lower()
         if "spire" in tt or "steeple" in tt:
@@ -381,6 +402,31 @@ class _PolyGrid:
             if _point_in(x, y, self.polys[k]):
                 return k
         return None
+
+    def near(self, x: float, y: float, max_d: float) -> Optional[int]:
+        """The polygon containing the point, else the one whose outline is nearest within max_d."""
+        k = self.find(x, y)
+        if k is not None:
+            return k
+        best, bd = None, max_d
+        cx, cy = int(x // self.CELL), int(y // self.CELL)
+        seen = set()
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                for k in self.grid.get((cx + a, cy + b), ()):
+                    if k in seen:
+                        continue
+                    seen.add(k)
+                    poly = self.polys[k]
+                    for i in range(len(poly)):
+                        (ax, ay), (bx, by) = poly[i], poly[(i + 1) % len(poly)]
+                        dx, dy = bx - ax, by - ay
+                        L2 = dx * dx + dy * dy
+                        t = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L2))
+                        d = math.hypot(x - ax - dx * t, y - ay - dy * t)
+                        if d < bd:
+                            bd, best = d, k
+        return best
 
 
 def apply_heights(scenery: dict, ov: Optional[dict]) -> int:
@@ -578,6 +624,26 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
             if k is not None:
                 p["_parent"] = outlines[k]
                 outlines[k]["_drop"] = True
+    # shops and cafés mapped as points: their building (or its parts on the ground) gets a shop front
+    if outlines:
+        og = _PolyGrid([o["_xy"] for o in outlines])
+        kids: dict[int, list] = {}
+        for p in parts:
+            if "_parent" in p:
+                kids.setdefault(id(p["_parent"]), []).append(p)
+        for e in osm.get("elements", []):
+            if e.get("type") != "node" or "lat" not in e or "lon" not in e:
+                continue
+            sh = shop_kind(e.get("tags", {}))
+            if not sh:
+                continue
+            k = og.near(*frame.xy(e["lat"], e["lon"]), SHOP_NEAR_M)
+            if k is None:
+                continue
+            o = outlines[k]
+            for b in [o] + [p for p in kids.get(id(o), []) if not p.get("mh")]:
+                if b.get("sh") != "food":          # a café anywhere in it wins: the awning
+                    b["sh"] = sh
     # a church with its tower mapped beside it gets no tower of its own
     towers = [_centre(b["_xy"]) for b in blds if b["k"] in TOWER_KINDS]
     if towers:

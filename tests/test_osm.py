@@ -184,3 +184,35 @@ def test_side_roads_keep_a_branch_at_30_degrees_and_stop_past_the_corridor():
     east = [(lon - LON0) * KX for _, lon in a[2]]
     assert max(east) < 260 and min(east) > -260                         # only the corridor's part
     assert max(east) > 140 and min(east) < -140
+
+
+def node(lat_lon, **tags):
+    return {"type": "node", "lat": lat_lon[0], "lon": lat_lon[1], "tags": tags}
+
+
+def test_shop_fronts_from_points_and_tags():
+    sq = lambda n, e: [north(n, e), north(n, e + 10), north(n + 8, e + 10), north(n + 8, e), north(n, e)]
+    data = {"elements": [
+        way([north(-5), north(1005)], highway="secondary"),
+        way(sq(100, 20), building="retail"),                    # a café inside
+        way(sq(200, 20), building="yes"),                       # a shop on the pavement, 3 m out
+        way(sq(300, 20), building="yes", shop="books"),         # tagged on the building itself
+        way(sq(400, 20), building="house"),                     # a shop too far away: nothing
+        way(sq(500, 20), building="yes"),                       # a bakery and a bank: food wins
+        node(north(104, 25), amenity="cafe", name="x"),
+        node(north(204, 17), shop="clothes"),
+        node(north(404, 45), shop="bakery"),
+        node(north(504, 22), amenity="bank"),
+        node(north(504, 28), shop="bakery"),
+        node(north(600, 25), shop="vacant"),
+    ]}
+    s = osm.build(route(), data, None)
+    by_n = {round((b["p"][0][0] - LAT0) * M_LAT): b for b in s["buildings"]}
+    assert by_n[100].get("sh") == "food"
+    assert by_n[200].get("sh") == "shop"
+    assert by_n[300].get("sh") == "shop"
+    assert "sh" not in by_n[400]
+    assert by_n[500].get("sh") == "food"
+    assert osm.shop_kind({"shop": "vacant"}) is None and osm.shop_kind({"amenity": "parking"}) is None
+    q = osm.query_text(route()["points"])
+    assert "node[shop]" in q and "cafe" in q
