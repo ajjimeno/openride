@@ -139,17 +139,13 @@ async def start(core, c: dict) -> dict:
     """The start_track websocket command: a new ride on the track."""
     if getattr(core, "backup", None) is not None and core.backup.restoring:
         return {"type": "error", "message": "A restore is running: try again in a moment"}
-    s = core.session
-    if s and s.race_event_id:
-        await core.leave_race()
-    elif s and s.state != "finished":
-        await s.stop()
-    elif core.race_ctl is not None and core.race_ctl.joined:
-        await core.race_ctl.leave()
-    try:
+    try:      # made before the ride on ends: a bad choice is an error, that ride goes on
         session = await asyncio.to_thread(make_session, core, c)
     except ValueError as e:
         return {"type": "error", "message": str(e)}
+    err = await core.end_current_ride()     # (a ride that couldn't be saved is kept: an error)
+    if err:
+        return err
     core.session = session
     snap = session.track_state()
     return {"type": "session", "route_id": session.route.id, "track": snap,

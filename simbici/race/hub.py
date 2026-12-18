@@ -824,7 +824,7 @@ class RaceHub:
         now = self.clock()
         try:
             limit = max(1, min(500, int(limit)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise RaceError(400, "limit: a number") from None
         evs = [e for e in self.store.list(status or None, now) if self._listed(e)][:limit]
         return {"events": [self._summary(self._pending.get(e.id, e), now) for e in evs],
@@ -1801,7 +1801,7 @@ class RaceHub:
                 elif kind == "ping":
                     try:
                         c = float(d.get("c"))
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
                         continue
                     if math.isfinite(c):
                         send({"type": "pong", "c": c, "s": round(self.clock(), 4)})

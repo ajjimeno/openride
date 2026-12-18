@@ -92,7 +92,7 @@ class RiderProfile:
                 return default
             try:
                 v = float(v)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise ProfileError(f"{k}: a number") from None
             if not math.isfinite(v) or not lo <= v <= hi:
                 raise ProfileError(f"{k}: between {lo} and {hi}")
@@ -114,7 +114,7 @@ class RiderProfile:
         try:
             if len(json.dumps(extra)) > MAX_EXTRA_BYTES:
                 raise ProfileError("extra: at most 4 KB")
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ProfileError("extra: JSON values only") from None
         return cls(id=pid, name=name,
                    weight_kg=round(num("weight_kg", 30, 200, 75.0), 1),

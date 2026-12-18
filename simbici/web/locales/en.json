@@ -299,6 +299,7 @@
     "race_no_event": "No such event",
     "race_unknown_route": "Unknown route: import it first",
     "race_route_copy_failed": "The event's route could not be copied",
+    "ride_not_saved": "Couldn't save the ride you were on. It is paused: end it to try again.",
     "race_say_preset": "Only the preset messages can be sent",
     "race_spectator_say": "Spectators can't send messages",
     "race_not_connected": "Not connected to the race server",

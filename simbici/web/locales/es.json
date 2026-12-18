@@ -299,6 +299,7 @@
     "race_no_event": "Ese evento no existe",
     "race_unknown_route": "Ruta desconocida: impórtala primero",
     "race_route_copy_failed": "No se ha podido copiar la ruta del evento",
+    "ride_not_saved": "No se ha podido guardar la salida en curso. Está en pausa: termínala para volver a intentarlo.",
     "race_say_preset": "Solo se pueden enviar los mensajes predefinidos",
     "race_spectator_say": "Los espectadores no pueden enviar mensajes",
     "race_not_connected": "Sin conexión con el servidor de carreras",

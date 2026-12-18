@@ -164,7 +164,7 @@ class RideSession:
             self.state = "riding"
             self.autopause.reset()
             self._sent_grade = self._sent_erg = None  # force a refresh to the trainer
-        if self._task is None:
+        if self._task is None or self._task.done():   # (the loop ends when a ride finishes)
             self._task = asyncio.create_task(self._loop())
 
     def pause(self) -> None:
@@ -209,13 +209,20 @@ class RideSession:
         if self.state != "finished":
             await self.release_trainer()
         if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
+            if self.state == "finished" and not self._task.done():
+                # the ride reached its finish and the loop is saving it: let it, don't cut it short
+                try:
+                    await asyncio.shield(self._task)
+                except Exception:
+                    log.exception("finishing the ride failed")
+            else:
+                self._task.cancel()
+                try:
+                    await self._task
+                except (asyncio.CancelledError, Exception):
+                    pass
             self._task = None
-        if self.state != "finished":
+        if self.state != "finished":     # (also when the loop's own save failed: it is paused)
             self.sensors.finish(self.elapsed)
             prev, self.state = self.state, "finished"
             if not self._final_save(prev):
@@ -730,7 +737,7 @@ class RideSession:
         for k in range(3600):
             aid = datetime.fromtimestamp(t + k).strftime("%Y%m%d-%H%M%S")
             if not any((self.activities_dir / f"{aid}{ext}").exists()
-                       for ext in (".json", ".tcx", ".json.part")):
+                       for ext in (".json", ".tcx", ".json.part", ".tcx.part")):
                 return aid
         return datetime.fromtimestamp(t).strftime("%Y%m%d-%H%M%S")
 
@@ -754,7 +761,7 @@ class RideSession:
         """Stop recording this ride and delete what its checkpoints wrote."""
         self.record = False
         if self.activity_id:
-            for ext in (".json", ".tcx", ".json.part"):
+            for ext in (".json", ".tcx", ".json.part", ".tcx.part"):
                 try:
                     (self.activities_dir / f"{self.activity_id}{ext}").unlink(missing_ok=True)
                 except OSError:
@@ -783,8 +790,10 @@ class RideSession:
         tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         tmp.replace(base.with_suffix(".json"))
         self.activity_id = aid
-        base.with_suffix(".tcx").write_text(to_tcx(self.samples, self.route.name, intervals,
-                                                   self.workout.name if self.workout else ""), encoding="utf-8")
+        tcx = base.with_suffix(".tcx.part")      # never a half-written export in place of a good one
+        tcx.write_text(to_tcx(self.samples, self.route.name, intervals,
+                              self.workout.name if self.workout else ""), encoding="utf-8")
+        tcx.replace(base.with_suffix(".tcx"))
         return self.activity_id
 
 

@@ -87,7 +87,7 @@ def _n(v: Any, lo: float, hi: float, nd: int = 1, default: Optional[float] = 0.0
         return default
     try:
         v = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     return round(min(hi, max(lo, v)), nd) if math.isfinite(v) else default
 
@@ -871,7 +871,7 @@ def needed_route_hashes(tokens_path: Path, now: Optional[float] = None) -> set:
             continue
         try:
             start = float(t.get("start_at"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             start = now                     # no start known: keep it
         if start > now - RACE_COPY_KEEP_S:
             out.add(t["route_hash"])
