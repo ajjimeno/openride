@@ -60,4 +60,19 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
   assert.equal(segs.length, 3);
   assert.deepEqual(segs.at(-1).slice(2), [10, 0]);
 }
+// mapped trees: in place, or off the road when mapped in it; height and needle kept
+{
+  const tr = R.placeRoadside({ trees: [[10, 20, 0, 0], [12, 1, 1, 14], ['x', 1, 0, 0]] }, origin, geo).trees;
+  assert.equal(tr.length, 2);
+  assert.ok(Math.abs(tr[0][0] - 20) < 1e-6 && tr[0][2] === 0 && tr[0][3] === 0);
+  assert.ok(near(Math.abs(tr[1][0]), 3 + 1.5), `tree in the road moved to ${tr[1][0]}`);
+  assert.equal(tr[1][2], 14); assert.equal(tr[1][3], 1);
+}
+// the town: cells around buildings and lamps
+{
+  const town = R.townCells({ buildings: [{ p: [[0, 0.0001]] }], objects: [['lamp', 0, 0.01, 1]] }, origin);
+  const [bx, bz] = origin.toLocal(0.0001, 0), [lx, lz] = origin.toLocal(0.01, 0);
+  assert.ok(town.has(bx, bz) && town.has(bx + 50, bz) && town.has(lx, lz));
+  assert.ok(!town.has(bx + 500, bz));
+}
 console.log('ok: roadside places');
