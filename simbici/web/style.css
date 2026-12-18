@@ -208,6 +208,12 @@ table.iv td.pr { color: #ffd166; font-weight: 700; }
 #hud:not(.hidden) ~ #no3d { top: 30vh; left: 50%; right: auto; transform: translateX(-50%); max-width: 60vw; }
 #attrib { position: fixed; right: 8px; bottom: 2px; font-size: 10px; color: rgba(255,255,255,.55); pointer-events: none; text-align: right; }
 #hud:not(.hidden) ~ #attrib { bottom: calc(var(--controls-h, 40px) + 36px + var(--profile-h)); }
+/* the street you're on, from OpenStreetMap: a street sign above the profile, on the left */
+#street { position: fixed; left: 18px; bottom: calc(var(--controls-h, 40px) + 44px + var(--profile-h)); max-width: 46vw;
+  padding: 3px 10px; border-radius: 5px; border: 2px solid rgba(255,255,255,.85); background: #1d5e3a; color: #fff;
+  font: 600 14px/1.25 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+#street.hidden, #hud.hidden ~ #street, body.on-track #street { display: none; }
 
 .modal .box.wide { width: min(980px, 94vw); max-height: 92vh; overflow-y: auto; }
 .modal .box.wide .stats { grid-template-columns: repeat(5, 1fr); }

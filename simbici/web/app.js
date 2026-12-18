@@ -252,11 +252,32 @@ async function selectRoute(id) {
   fetch(`/api/routes/${id}/scenery`).then(x => x.ok ? x.json() : null).then(sc => {
     if (sc && sc.version && world.routeId === id) {
       world.setScenery(sc);
+      app.streetNames = { id, names: Array.isArray(sc.names) ? sc.names : [] };
       attribution.osm = true;
       if (sc.overture) attribution.overture = true;
       showAttribution();
     }
   }).catch(() => {});
+}
+
+// The street you're on: OpenStreetMap's name (or number) for the road under the route at d
+// metres, from the scenery's [[d0, d1, name], ...]; '' where the road has none.
+function streetAt(names, d) {
+  let lo = 0, hi = names.length - 1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1, [a, b, n] = names[m];
+    if (d < a) hi = m - 1; else if (d > b) lo = m + 1; else return n;
+  }
+  return '';
+}
+function showStreet(s) {
+  const el = $('#street'), r = app.rideRoute || app.route, sn = app.streetNames;
+  let d = r && r.loop && r.distance_m > 0 ? s.distance % r.distance_m : s.distance;
+  // out and back: the scenery is the road out; coming back, the same street further down
+  if (r && r.out_and_back && r.turnaround_m > 0 && d > r.turnaround_m) d = 2 * r.turnaround_m - d;
+  const name = sn && r && String(r.id).split(':')[0] === sn.id && !app.racing ? streetAt(sn.names, d) : '';
+  if (el.textContent !== name) el.textContent = name;
+  el.classList.toggle('hidden', !name);
 }
 
 // The credits under the 3D view: the map tiles' (from /api/tiles), then OpenStreetMap's and
@@ -1569,6 +1590,7 @@ function updateHud(s) {
       (world.loading === 0 || performance.now() - app.rideOpenedAt > 30000)) { app.autoStarted = true; send({ cmd: 'resume' }); }
   street.update(s.lat, s.lon, s.heading);
   const now = performance.now();
+  showStreet(s);
   if (app.racing) race.afterHud(s);    // the race draws the profile and map, with every rider
   else if (now - lastProfileDraw > 1000) {
     lastProfileDraw = now;

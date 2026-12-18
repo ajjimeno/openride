@@ -302,3 +302,24 @@ def test_mapped_trees_single_and_rows():
     row = trees[3:]
     gaps = [abs(b[0] - a[0]) * M_LAT for a, b in zip(row, row[1:])]
     assert all(abs(g - 8) < 0.1 for g in gaps)
+
+
+def test_street_names_along_the_route():
+    data = {"elements": [
+        way([north(-5), north(400)], highway="secondary", name="College Avenue"),
+        way([north(400), north(430)], highway="secondary"),                       # a short unnamed seam
+        way([north(430), north(600)], highway="secondary", name="College Avenue"),
+        way([north(600), north(1005)], highway="primary", name="Carretera de Vilafamés", ref="CV-160"),
+        way([north(300, -30), north(300, 30)], highway="residential", name="Cross Street"),   # across: not ours
+    ]}
+    names = osm.build(route(), data, None)["names"]
+    assert [n[2] for n in names] == ["College Avenue", "Carretera de Vilafamés · CV-160"]
+    assert names[0][0] == 0 and 590 <= names[0][1] <= 610 and names[1][1] == 1000
+
+
+def test_road_name():
+    assert osm.road_name({"ref": "CA 13"}) == "CA 13"
+    assert osm.road_name({"name": "Tunnel Road", "ref": "CA 13"}) == "Tunnel Road · CA 13"
+    assert osm.road_name({"name": "Route CA 13", "ref": "CA 13"}) == "Route CA 13"
+    assert osm.road_name({"ref": "N-340;E-15"}) == "N-340 / E-15"
+    assert osm.road_name({}) is None

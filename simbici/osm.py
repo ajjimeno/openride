@@ -26,7 +26,7 @@ OVERPASS = [
     "https://overpass.private.coffee/api/interpreter",
 ]
 USER_AGENT = "simbici/0.1 (source-available indoor cycling; route scenery)"
-VERSION = 6                 # bump when the cached format changes (3: side roads, 4: shop fronts, 5: roadside, 6: trees)
+VERSION = 7                 # bump when the cached format changes (3: side roads, 4: shop fronts, 5: roadside, 6: trees, 7: names)
 BUILDING_RADIUS = 250       # m either side of the route
 SIDE_ROAD_RADIUS = 150      # m: the other roads drawn beside the route
 MAX_SIDE_ROAD_POINTS = 60000
@@ -546,6 +546,31 @@ def surface_of(tags: dict) -> str:
     return "paved"
 
 
+def road_name(tags: dict) -> Optional[str]:
+    """What a street sign would say: the road's name, its number (ref) with it or alone."""
+    name, ref = (tags.get("name") or "").strip(), (tags.get("ref") or "").strip().replace(";", " / ")
+    if name and ref and ref not in name:
+        return f"{name} · {ref}"
+    return name or ref or None
+
+
+def _fill_gaps(values: list, d: list, max_gap: float) -> None:
+    """Junctions and mapping seams leave a few points without a value: give them their
+    neighbours' when the same value is on both sides and the gap is short."""
+    i, n = 0, len(values)
+    while i < n:
+        if values[i] is None:
+            j = i
+            while j < n and values[j] is None:
+                j += 1
+            if 0 < i and j < n and values[i - 1] == values[j] and d[j] - d[i - 1] <= max_gap:
+                for k in range(i, j):
+                    values[k] = values[j]
+            i = j
+        else:
+            i += 1
+
+
 def _ranges(values: list, d: list, min_len: float = 0.0) -> list:
     """Per-point values -> [[d0, d1, value], ...] for runs of equal value."""
     out = []
@@ -584,7 +609,7 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
             cells = {(int((ax + (bx - ax) * f / steps) // 40), int((ay + (by - ay) * f / steps) // 40)) for f in range(steps + 1)}
             for c in cells:
                 grid.setdefault(c, []).append((ri, k))
-    width, bridge, surface = [None] * n, [None] * n, [None] * n
+    width, bridge, surface, names = [None] * n, [None] * n, [None] * n, [None] * n
     for i in range(n):
         x, y = idx.p[i]
         hx, hy = idx.heading(min(i, n - 2))
@@ -607,6 +632,7 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
             width[i] = round(road_width(t) * 2) / 2          # half-metre steps keep the ranges few
             bridge[i] = True if t.get("bridge", "no") not in ("no", "") else None
             surface[i] = surface_of(t)
+            names[i] = road_name(t)
     # fill short gaps (junctions, mapping seams) from the neighbours
     for arr in (width, surface):
         last = None
@@ -616,6 +642,7 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
             else:
                 last = arr[i]
     bridges = [[a, b] for a, b, _ in _ranges(bridge, d, min_len=8)]
+    _fill_gaps(names, d, 60.0)
 
     # --- buildings: footprints in route-relative metres, ground height from the terrain.
     # Where a building is drawn in parts (Simple 3D Buildings: building:part ways inside the
@@ -739,6 +766,7 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
         "width": _ranges(width, d, min_len=0),
         "bridges": bridges,
         "surface": [r for r in _ranges(surface, d) if r[2] != "paved"],
+        "names": _ranges(names, d, min_len=0),
         "rails": rails,
         "buildings": blds,
         "roads": side_roads(ways, frame, idx),
