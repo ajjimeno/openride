@@ -271,7 +271,7 @@ function streetAt(names, d) {
   return '';
 }
 function showStreet(s) {
-  const el = $('#street'), r = app.rideRoute || app.route, sn = app.streetNames;
+  const el = $('#street-name'), r = app.rideRoute || app.route, sn = app.streetNames;
   let d = r && r.loop && r.distance_m > 0 ? s.distance % r.distance_m : s.distance;
   // out and back: the scenery is the road out; coming back, the same street further down
   if (r && r.out_and_back && r.turnaround_m > 0 && d > r.turnaround_m) d = 2 * r.turnaround_m - d;

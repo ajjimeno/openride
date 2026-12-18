@@ -315,6 +315,7 @@ def test_street_names_along_the_route():
     names = osm.build(route(), data, None)["names"]
     assert [n[2] for n in names] == ["College Avenue", "Carretera de Vilafamés · CV-160"]
     assert names[0][0] == 0 and 590 <= names[0][1] <= 610 and names[1][1] == 1000
+    assert names[0][1] == names[1][0], "the streets meet: no unnamed stretch between them"
 
 
 def test_road_name():
@@ -322,4 +323,5 @@ def test_road_name():
     assert osm.road_name({"name": "Tunnel Road", "ref": "CA 13"}) == "Tunnel Road · CA 13"
     assert osm.road_name({"name": "Route CA 13", "ref": "CA 13"}) == "Route CA 13"
     assert osm.road_name({"ref": "N-340;E-15"}) == "N-340 / E-15"
+    assert osm.road_name({"name": "Route 123", "ref": "12"}) == "Route 123 · 12"
     assert osm.road_name({}) is None

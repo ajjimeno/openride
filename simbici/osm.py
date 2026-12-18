@@ -548,10 +548,31 @@ def surface_of(tags: dict) -> str:
 
 def road_name(tags: dict) -> Optional[str]:
     """What a street sign would say: the road's name, its number (ref) with it or alone."""
-    name, ref = (tags.get("name") or "").strip(), (tags.get("ref") or "").strip().replace(";", " / ")
-    if name and ref and ref not in name:
+    name = (tags.get("name") or "").strip()
+    refs = [r.strip() for r in (tags.get("ref") or "").split(";") if r.strip()]
+    # a number the name already says (as a whole word: "Route 123" doesn't say "12")
+    refs = [r for r in refs if not re.search(r"(?<![\w-])" + re.escape(r) + r"(?![\w-])", name)]
+    ref = " / ".join(refs)
+    if name and ref:
         return f"{name} · {ref}"
     return name or ref or None
+
+
+def _name_ranges(values: list, d: list) -> list:
+    """Per-point names -> [[d0, d1, name], ...]: a street ends half-way to the next point
+    with another name (or none), so the ranges meet and a one-point street has a length."""
+    out = []
+    n, i = len(values), 0
+    while i < n:
+        j = i
+        while j + 1 < n and values[j + 1] == values[i]:
+            j += 1
+        if values[i] is not None:
+            a = d[i] if i == 0 else (d[i - 1] + d[i]) / 2
+            b = d[j] if j == n - 1 else (d[j] + d[j + 1]) / 2
+            out.append([round(a, 1), round(b, 1), values[i]])
+        i = j + 1
+    return out
 
 
 def _fill_gaps(values: list, d: list, max_gap: float) -> None:
@@ -766,7 +787,7 @@ def build(route: dict, osm: dict, dem: Optional[Callable] = None) -> dict:
         "width": _ranges(width, d, min_len=0),
         "bridges": bridges,
         "surface": [r for r in _ranges(surface, d) if r[2] != "paved"],
-        "names": _ranges(names, d, min_len=0),
+        "names": _name_ranges(names, d),
         "rails": rails,
         "buildings": blds,
         "roads": side_roads(ways, frame, idx),
