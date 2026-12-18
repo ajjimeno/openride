@@ -240,3 +240,29 @@ console.log('ok: occlusion heights');
   assert.equal(brown[3], 255, 'a wooden door is not glass');
 }
 console.log('ok: glass in the atlas alpha');
+// --- roof colours from the aerial picture: the median inside the (shrunk) footprint, trees
+// and shadow left out, null when there is too little roof; roofV covers the roof's vertices
+{
+  const W = 40, px = new Uint8Array(W * W * 4);
+  const fill = (x0, y0, x1, y1, rgb) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px.set([...rgb, 255], (y * W + x) * 4); };
+  fill(0, 0, W, W, [90, 110, 70]);                  // lawn all round
+  fill(10, 10, 30, 30, [180, 80, 60]);              // a red-tiled roof, 20 x 20 px
+  fill(18, 18, 20, 20, [30, 60, 30]);               // a small tree over it
+  const sq = [[10, 10], [30, 10], [30, 30], [10, 30]];
+  const c = B.sampleRoof(px, W, sq);
+  assert.deepEqual(c, B.hexRgb('#b4503c'), 'the roof red, not the lawn or the tree');
+  // the outline a few pixels off the picture: the shrunk footprint still lands on the roof
+  assert.deepEqual(B.sampleRoof(px, W, sq.map(([x, y]) => [x + 3, y - 2])), c);
+  // all trees: no colour
+  assert.equal(B.sampleRoof(px, W, [[0, 0], [8, 0], [8, 8], [0, 8]]), null);
+  // off the picture
+  assert.equal(B.sampleRoof(px, W, [[50, 50], [60, 50], [60, 60]]), null);
+  // roofV: the roof's vertices, after the walls
+  const res = build({ k: 'house', h: 6, r: 'gabled' }, rect(12, 8));
+  const [a, b] = res.r.roofV;
+  assert.ok(b > a && a > 0 && b <= res.m.n);
+  for (let i = a; i < b; i++) assert.ok(res.m.nor[i * 3 + 1] > 0.05, 'only roof faces');
+  assert.equal(res.r.roofMapped, false);
+  assert.equal(build({ k: 'house', h: 6, rc: '#336699' }, rect(12, 8)).r.roofMapped, true);
+}
+console.log('ok: roof colours from the aerial picture');

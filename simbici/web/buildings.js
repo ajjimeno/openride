@@ -595,7 +595,8 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       m.tri([ring[i][0], bottom, ring[i][1]], [ring[j][0], bottom, ring[j][1]], [ring[l][0], bottom, ring[l][1]], wallRgb, plainCell, null, null, null, DOWN);
     }
   }
-  // --- the roof
+  // --- the roof (its vertices: roofV, recoloured from the aerial picture in world.js)
+  const roofFrom = m.n;
   const roofTri = (a, b2, c, rgb) => {
     if (!tex) return m.tri(a, b2, c, rgb, -1, null, null, null, UP);
     const [ua, ub, uc] = roofUv(a, b2, c);
@@ -628,6 +629,7 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       for (const [i, j, l] of triangles(poly)) roofTri(pts[i], pts[j], pts[l], roofRgb);
     }
   }
+  const roofTo = m.n;
   // --- a bell tower on a church without one mapped
   if (CHURCHES.has(k) && !b.tower && b.tw !== 'no' && (k !== 'chapel' || b.tw) && !b.pt && info.area > 60) {
     const { obb } = info, s = Math.max(3, Math.min(7, obb.W * 0.9));
@@ -640,7 +642,8 @@ export function addBuilding(m, b, ring0, base, opts = {}) {
       wc: b.wc || look.wc, rc: b.rc || (spire ? '#4a4f57' : look.rc), rm: spire ? 'slate' : (b.rm || look.roof), tower: true, lv: Math.max(2, Math.round(towerH / 5)) },
     sq, base, { ...opts, street: null, hash: hh + 1 });
   }
-  return { shape: plan.shape, rh: plan.rh || 0, levels, lh, eave: top, ridge, wall: look.wall, roof: look.roof, info };
+  return { shape: plan.shape, rh: plan.rh || 0, levels, lh, eave: top, ridge, wall: look.wall, roof: look.roof, info,
+    roofV: [roofFrom, roofTo], roofMapped: !!safeColour(b.rc) };
 }
 
 // Domes and onion domes: the footprint shrunk towards its centre ring by ring.
@@ -750,6 +753,47 @@ export function drawAtlas(g) {
     copper() { noise(225, 30, 1200, 3); for (let x = 0; x < C; x += C / 6) { g.fillStyle = grey(190); g.fillRect(x, 0, 3, C); } },
   };
   ROOFS.forEach((r) => at(cell.roof(r), () => roofs[r]()));
+}
+
+// A roof's colour from the aerial picture: px, the picture's RGBA (W x W, top row first);
+// pts, the footprint in pixels. Samples the footprint shrunk towards its middle (aerial
+// pictures and map outlines are a metre or two apart), drops trees over the roof and deep
+// shadow, and returns the median as linear RGB, or null when too little of it is roof.
+export function sampleRoof(px, W, pts, inset = 0.6) {
+  if (!pts || pts.length < 3) return null;
+  let cx = 0, cy = 0;
+  for (const [x, y] of pts) { cx += x; cy += y; }
+  cx /= pts.length; cy /= pts.length;
+  const inner = pts.map(([x, y]) => [cx + (x - cx) * inset, cy + (y - cy) * inset]);
+  const inside = (poly, x, y) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of inner) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+  x1 = Math.min(W - 1, Math.ceil(x1)); y1 = Math.min(W - 1, Math.ceil(y1));
+  if (x1 < x0 || y1 < y0) return null;
+  const step = Math.max(1, Math.ceil(Math.sqrt((x1 - x0 + 1) * (y1 - y0 + 1) / 400)));   // at most ~400 samples
+  const R = [], G = [], Bl = [];
+  let tried = 0;
+  for (let y = y0; y <= y1; y += step) for (let x = x0; x <= x1; x += step) {
+    const sx = x + 0.5, sy = y + 0.5;
+    if (!inside(inner, sx, sy) || !inside(pts, sx, sy)) continue;
+    tried++;
+    const k = (y * W + x) * 4, r = px[k], g = px[k + 1], b = px[k + 2];
+    const lum = 0.3 * r + 0.59 * g + 0.11 * b;
+    if (lum < 28) continue;                                               // deep shadow
+    if (g > r * 1.03 && g > b * 1.05 && g - Math.min(r, b) > 8) continue;  // trees, lawn
+    R.push(r); G.push(g); Bl.push(b);
+  }
+  if (R.length < 3 || R.length < 0.4 * tried) return null;
+  const med = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; };
+  return hexRgb('#' + [med(R), med(G), med(Bl)].map((v) => v.toString(16).padStart(2, '0')).join(''));
 }
 
 // The atlas's pixels for the texture: rgba (a canvas's ImageData, top row first) with the
