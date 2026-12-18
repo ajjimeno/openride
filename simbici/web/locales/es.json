@@ -1979,6 +1979,7 @@
     },
     "to_go_empty": "-- restantes",
     "to_go": "faltan {dist}",
+    "climb_left": "quedan {climb} ↑",
     "avg_empty": "media 0 W",
     "avg": "media {watts} W · {climbed} ↑",
     "trainer_empty": "rodillo 0 %",

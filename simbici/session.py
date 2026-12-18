@@ -645,6 +645,7 @@ class RideSession:
             "virtual_shifting": self.settings.virtual_shifting,
             "distance": round(self.distance, 1), "route_length": self.route.length,
             "ride_length": self.ride_length(), "lap": self.lap_info(),
+            "climb_left": round(self.climb_left()),
             "lat": pos.lat, "lon": pos.lon, "ele": round(pos.ele, 1), "grade": round(pos.grade, 1),
             "heading": round(pos.heading, 1), "trainer_grade": round(self.trainer_grade(pos.grade), 1),
             "speed_kmh": round(self.speed * 3.6, 1), "power": round(r["power"]),
@@ -710,6 +711,15 @@ class RideSession:
             **({"pacers": self.pacers.summary(self.elapsed, self.distance, self._at_finish())}
                if self.pacers and self.pacers.pacers else {}),
         }
+
+    def climb_left(self) -> float:
+        """Metres still to climb to the finish (lap after lap until the rider stops: to the end
+        of this lap), the same way as the route's ascent_m."""
+        end = self.ride_length()
+        L = self.route.length
+        if end is None:
+            end = (int(self.distance // L) + 1) * L if L > 0 else self.distance
+        return self.route.climb_left(self.distance, end)
 
     def ride_length(self) -> Optional[float]:
         """Where this ride ends (None: lap after lap until the rider stops)."""

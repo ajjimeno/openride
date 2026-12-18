@@ -1359,9 +1359,25 @@ function drawHudProfile(pos) {
     const here = fmt.elevation(pts[i][2]), hw = g.measureText(here).width;
     g.fillText(here, Math.min(info.W - hw - 6, X + 8 * sc), Math.max(fs + 2, Y - 8 * sc));
   }
-  // labels
-  const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.85)'; g.font = font(fs);
-  g.fillText(`${fmt.value('height', Math.min(...r.points.map(p => p[2])))}–${fmt.elevation(Math.max(...r.points.map(p => p[2])))}`, 10, fs);
+  // labels: the route's name (cut to fit), then its heights
+  const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.85)';
+  const range = `${fmt.value('height', Math.min(...r.points.map(p => p[2])))}–${fmt.elevation(Math.max(...r.points.map(p => p[2])))}`;
+  let x = 10;
+  if (r.name) {
+    g.font = font(fs, 'bold ');
+    const max = Math.max(60, (info ? info.W : c.clientWidth) * 0.45);
+    let name = String(r.name);
+    if (g.measureText(name).width > max) {
+      while (name.length > 1 && g.measureText(name + '…').width > max) name = name.slice(0, -1);
+      name = name.trimEnd() + '…';
+    }
+    g.fillText(name, x, fs);
+    x += g.measureText(name).width;
+    g.font = font(fs);
+    g.fillText(' · ', x, fs); x += g.measureText(' · ').width;
+  }
+  g.font = font(fs);
+  g.fillText(range, x, fs);
   // climbs: a bracket along the top with the category
   if (info && r.climbs) {
     const xd = (d) => info.x(Math.min(pts.length - 1, Math.max(0, Math.round(d / r.distance_m * (pts.length - 1)))));
@@ -1471,6 +1487,7 @@ function updateHud(s) {
   $('#m-speed').textContent = fmt.value('speed', s.speed_kmh, 1);
   $('#m-dist').textContent = fmt.value('distance', s.distance, 2);
   $('#m-remain').textContent = t('hud.to_go', { dist: fmt.distance(toGo(s)) })
+    + (s.climb_left >= 1 ? ' · ' + t('hud.climb_left', { climb: fmt.elevation(s.climb_left) }) : '')
     + (s.lap && s.lap.of !== 1 ? ' · ' + (s.lap.of ? t('hud.lap', { n: s.lap.n, of: s.lap.of }) : t('hud.lap_open', { n: s.lap.n })) : '');
   $('#m-time').textContent = fmtTime(s.clock ?? s.elapsed);   // stops while auto-paused
   $('#m-avg').textContent = t('hud.avg', { watts: s.avg_power, climbed: fmt.elevation(s.climbed) });
