@@ -1,1 +1,0 @@
-Test tooling only: the browser smoke test now stops its Chrome and server when it is interrupted.
