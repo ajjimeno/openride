@@ -2003,11 +2003,12 @@ export class World {
         const lum = 0.3 * r + 0.59 * g + 0.11 * bl;
         // forest canopy in imagery: darkish, green-dominant
         if (!(lum < 95 && g >= r * 0.98 && g >= bl * 0.95 && g - bl > 4)) continue;
-        const rd = this.geo.nearest(X, Z, 12);          // keep off the road (at its real width)
+        const near = nearRoad(X, Z);   // a cell far from the road needn't ask how far it is
+        const rd = near ? this.geo.nearest(X, Z, 12) : null;   // keep off the road (at its real width)
         if (rd && rd.dist < rd.half + 7) continue;
         if (this.sideRoads && this.sideRoads.edgeDist(X, Z, 8) < 3) continue;   // nor on the other roads
         if (inTown && inTown.has(X, Z)) { if (townSpots.length < max / 4) townSpots.push([X, Z, 0, 0]); continue; }
-        const s = [X, 0, Z, lum]; s.near = nearRoad(X, Z);
+        const s = [X, 0, Z, lum]; s.near = near;
         spots.push(s);
       }
     }
