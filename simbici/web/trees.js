@@ -95,3 +95,22 @@ export function groundDryness(region, lat, date = new Date(), lon = 0) {
   const mm = south ? (m + 6) % 12 : m, i = Math.floor(mm), f = mm - i;
   return k * (DRY_MONTHS[i] * (1 - f) + DRY_MONTHS[(i + 1) % 12] * f);
 }
+
+// The bushes along the road: maquis and chaparral (dense, dark olive or grey-green) where
+// summers are dry, bramble and hazel (fresher green) elsewhere. rx: half-width, ry: half-height
+// (metres), hsl the colour before the imagery's tint.
+const BUSH = {
+  mediterranean: { hue: [0.2, 0.25], sat: [0.25, 0.38], lit: [0.17, 0.23], w: [0.5, 1.2], h: [0.55, 0.9] },
+  california: { hue: [0.17, 0.23], sat: [0.18, 0.3], lit: [0.19, 0.25], w: [0.8, 1.8], h: [0.5, 0.8] },
+  australia: { hue: [0.2, 0.26], sat: [0.15, 0.27], lit: [0.19, 0.25], w: [0.6, 1.4], h: [0.55, 0.9] },
+  default: { hue: [0.23, 0.3], sat: [0.35, 0.5], lit: [0.17, 0.24], w: [0.6, 1.5], h: [0.45, 0.8] },
+};
+export function bushShape(region, rand = Math.random) {
+  const b = BUSH[region] || BUSH.default, r = ([lo, hi]) => lo + (hi - lo) * rand();
+  const rx = r(b.w);
+  return { rx, ry: rx * r(b.h), hsl: [r(b.hue), r(b.sat), r(b.lit)] };
+}
+
+// where the bushes grow: from 3 m to 50 m off the road's edge (a tile has at most
+// QUALITY.maxBushes of them, none on a tablet)
+export const BUSH_BAND = [3, 50];

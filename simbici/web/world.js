@@ -11,7 +11,7 @@ import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
 import { placeRoadside, barrierSegments, zebraBars, townCells, pickTrees, OBJECT_KINDS } from './roadside.js';
-import { treeRegion, treeMix, pickKind, treeShape, CONE, groundDryness } from './trees.js';
+import { treeRegion, treeMix, pickKind, treeShape, CONE, groundDryness, bushShape, BUSH_BAND } from './trees.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { Mesher, addBuilding, regionOf, drawAtlas, atlasPixels, sampleRoof, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
 
@@ -37,10 +37,10 @@ export const QUALITY = {
   // budget tablets (Amazon Fire, entry Android): coarser terrain and imagery, few trees,
   // no antialiasing, 30 fps
   tablet: { maxBuildings: 2500, buildingGlass: false, nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0, pixelRatio: 0.85,
-            maxTrees: 500, clouds: false, nearSegs: 64, nearImgZ: 15, antialias: false, maxFps: 30, rider: 'medium', signRange: 350, signRes: 0.5 },
-  low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, clouds: false, rider: 'medium', signRange: 500, signRes: 0.5 },
-  medium: { nearRadius: 2, farRadius: 2, horizonRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500, clouds: true, signRange: 900, signRes: 1 },
-  high:   { nearRadius: 2, farRadius: 3, horizonRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500, clouds: true, signRange: 1400, signRes: 1 },
+            maxTrees: 500, maxBushes: 0, clouds: false, nearSegs: 64, nearImgZ: 15, antialias: false, maxFps: 30, rider: 'medium', signRange: 350, signRes: 0.5 },
+  low:    { nearRadius: 1, farRadius: 1, horizonRadius: 0, coreRadius: -1, treeRadius: 0, shadows: 0,    pixelRatio: 1, maxTrees: 1500, maxBushes: 300, clouds: false, rider: 'medium', signRange: 500, signRes: 0.5 },
+  medium: { nearRadius: 2, farRadius: 2, horizonRadius: 2, coreRadius: 0,  treeRadius: 1, shadows: 1024, pixelRatio: 1.5, maxTrees: 2500, maxBushes: 800, clouds: true, signRange: 900, signRes: 1 },
+  high:   { nearRadius: 2, farRadius: 3, horizonRadius: 2, coreRadius: 1,  treeRadius: 1, shadows: 2048, pixelRatio: 2, maxTrees: 3500, maxBushes: 1500, clouds: true, signRange: 1400, signRes: 1 },
 };
 const ROAD_HALF = 3.2;
 // competitions: instanced figures and name tags at most; how many rider models depends on the
@@ -1996,7 +1996,7 @@ export class World {
   // Tree meshes and their instance buffers go; the shared geometries and materials stay.
   dropTrees(t) {
     if (t.trees) for (const m of t.trees) { this.scene.remove(m); m.dispose(); }
-    t.trees = null; t.treeData = null;
+    t.trees = null; t.treeData = null; t.bushData = null;
   }
 
   // Geometries and materials every tile's trees share (made once, never disposed with a tile).
@@ -2049,6 +2049,7 @@ export class World {
       }
       return v;
     };
+    const bushes = this.q.maxBushes ? this.bushSpots(t, px, roadDist) : [];
     for (let zz = b.z0; zz < b.z1; zz += step) {
       for (let xx = b.x0; xx < b.x1; xx += step) {
         const X = xx + (Math.random() - 0.5) * step, Z = zz + (Math.random() - 0.5) * step;
@@ -2078,6 +2079,7 @@ export class World {
     // stand on the drawn ground: carved toward the road bed near the road, not the raw DEM
     for (const s of spots) s[1] = surfaceY(ground, b, t.segs, s[0], s[2]);
     const town = townSpots.length ? this.mappedTrees(townSpots.map(([X, , Z]) => [X, Z, 0, 0]), t) : [];
+    if (bushes.length) town.push(this.bushMesh(t, bushes, ground));
     if (!spots.length) return town;
     this.treeKit();
     // each tree's kind from the region's mix at its altitude; one group of meshes per crown shape
@@ -2092,6 +2094,60 @@ export class World {
       t.treeData.push(g); meshes.push(...g.meshes);
     }
     return [...meshes, ...town];      // updateTreeLod sorts each group's meshes
+  }
+
+  // Bushes by the road: where the imagery is green but lighter than canopy (scrub, a forest's
+  // edge, a hedge), 3–50 m off the road's edge, on a 5 m grid, the nearest the road first.
+  bushSpots(t, px, roadDist) {
+    const { bounds: b } = t, W = t.img.width, w = b.x1 - b.x0, h = b.z1 - b.z0;
+    const step = 5, out = [], [inner, outer] = BUSH_BAND;
+    for (let zz = b.z0; zz < b.z1; zz += step) {
+      for (let xx = b.x0; xx < b.x1; xx += step) {
+        const X = xx + (Math.random() - 0.5) * step, Z = zz + (Math.random() - 0.5) * step;
+        const road = roadDist(X, Z);           // from the 20 m cell's centre
+        if (road > outer + 25) continue;
+        const u = (X - b.x0) / w, v = (Z - b.z0) / h;
+        if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+        const k = (Math.floor(v * W) * W + Math.floor(u * W)) * 4;
+        const r = px[k], g = px[k + 1], bl = px[k + 2], lum = 0.3 * r + 0.59 * g + 0.11 * bl;
+        if (!(lum >= 45 && lum < 140 && g >= r * 0.95 && g > bl + 6)) continue;   // greenish, not bare
+        // the cell's distance is within ~14 m of the spot's: only near the band's edges ask exactly
+        let edge = road - 4;
+        if (road < inner + 22 || road > outer - 10) {
+          const rd = this.geo.nearest(X, Z, outer + 10);
+          if (!rd) continue;
+          edge = rd.dist - rd.half;
+        }
+        if (edge < inner || edge > outer) continue;
+        if (this.sideRoads && this.sideRoads.edgeDist(X, Z, 6) < 2.5) continue;
+        if (this.town?.has(X, Z)) continue;    // a town's lawns and yards: not wild scrub (and the houses)
+        const s = [X, 0, Z, lum / 255]; s.road = edge;
+        out.push(s);
+      }
+    }
+    return pickTrees(out, this.q.maxBushes, Math.random, 10);
+  }
+
+  // One instanced mesh of a tile's bushes: the low-poly lumpy crown, squat, set into the ground.
+  bushMesh(t, spots, ground) {
+    this.treeKit();
+    const n = spots.length, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    const col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+    const mesh = new THREE.InstancedMesh(this.crownsLo.eucalypt, this.treeMats.crown, n);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3 * n), 3);
+    const data = { x: new Float32Array(n), z: new Float32Array(n), mesh };
+    spots.forEach(([X, , Z, lum], i) => {
+      const sh = bushShape(this.treeRegion), Y = surfaceY(ground, t.bounds, t.segs, X, Z);
+      q.setFromAxisAngle(up, Math.random() * 6.28);
+      m.compose(p.set(X, Y + sh.ry * 0.55, Z), q, s.set(sh.rx, sh.ry, sh.rx));
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, col.setHSL(sh.hsl[0], sh.hsl[1], sh.hsl[2] + (lum - 0.3) * 0.15));
+      data.x[i] = X; data.z[i] = Z;
+    });
+    mesh.computeBoundingSphere();
+    mesh.receiveShadow = true;
+    t.bushData = data;
+    return mesh;
   }
 
   // A tile's trees of one crown shape: every tree's place, trunk and crown matrices and colour
@@ -2129,8 +2185,9 @@ export class World {
 
   // The OSM road widths re-carved a tile: stand its trees on the new ground.
   restandTrees(t) {
-    if (!t.treeData) return;
     const ground = t.mesh.geometry.attributes.position.array;
+    if (t.bushData) this.restandBushes(t, ground);
+    if (!t.treeData) return;
     for (const d of t.treeData) for (let i = 0; i < d.n; i++) {
       const dy = surfaceY(ground, t.bounds, t.segs, d.x[i], d.z[i]) - d.y[i];
       d.y[i] += dy; d.trunk[16 * i + 13] += dy; d.crown[16 * i + 13] += dy;
@@ -2138,9 +2195,22 @@ export class World {
     this.treeLodAt = null;
   }
 
+  // Bushes follow the ground too (their height and squat kept), and none stand on a side road.
+  restandBushes(t, ground) {
+    const { x, z, mesh } = t.bushData, m = new THREE.Matrix4(), side = this.sideRoads;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m);
+      if (side && side.edgeDist(x[i], z[i], 6) < 2.5) m.makeScale(0, 0, 0);
+      else m.elements[13] += surfaceY(ground, t.bounds, t.segs, x[i], z[i]) - (m.elements[13] - m.elements[5] * 0.55);
+      mesh.setMatrixAt(i, m);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
   // Trees made before the side roads came: the ones standing on a side road go (the others stay put).
   clearSideRoadTrees(t) {
     const side = this.sideRoads;
+    if (t.bushData && side) this.restandBushes(t, t.mesh.geometry.attributes.position.array);
     if (!t.treeData || !side) return;
     for (const d of t.treeData) {
       let k = 0;

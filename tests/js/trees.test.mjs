@@ -79,3 +79,19 @@ console.log('ok: shapes');
   }
 }
 console.log('ok: dryness');
+
+// bushes: low (taller than wide never), small, the region's own colours, deterministic by rand
+{
+  for (const r of ['mediterranean', 'california', 'australia', 'temperate-europe', 'other']) {
+    for (let i = 0; i < 200; i++) {
+      const b = T.bushShape(r);
+      assert.ok(b.rx >= 0.5 && b.rx <= 1.8, `${r} rx ${b.rx}`);
+      assert.ok(b.ry > 0.25 && b.ry <= b.rx, `${r} ry ${b.ry}`);
+      assert.ok(b.hsl[2] > 0.1 && b.hsl[2] < 0.3);
+    }
+  }
+  const fixed = () => 0.5;
+  assert.deepEqual(T.bushShape('mediterranean', fixed), T.bushShape('mediterranean', fixed));
+  assert.ok(T.bushShape('california', fixed).hsl[1] < T.bushShape('temperate-europe', fixed).hsl[1]);   // greyer chaparral
+}
+console.log('ok: bushes');
