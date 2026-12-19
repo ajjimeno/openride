@@ -101,3 +101,16 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
   assert.ok(fewer.some((s) => s[1] > 900) && fewer.some((s) => s[1] < 100), 'all along the road');
 }
 console.log('ok: roadside places');
+
+// Mapillary's kinds: signs face the rider coming (and one on another road is left out), a pole
+// detected in the road stands at its edge, a hydrant faces the road
+{
+  const rs = R.placeRoadside({ objects: [['sign', 100, 4, -1], ['warning', 110, -4, 1], ['sign', 120, 25, -1],
+    ['pole', 130, 1, -1], ['hydrant', 140, 5, -1], ['bin', 150, -5, 1], ['cabinet', 160, 6, -1]] }, origin, geo, false);
+  assert.equal(rs.objects.sign.length, 1, 'the sign 25 m off belongs to another road');
+  assert.ok(near(Math.cos(rs.objects.sign[0][2]), 1) && near(Math.cos(rs.objects.warning[0][2]), 1), 'signs face the rider coming');
+  assert.ok(near(rs.objects.pole[0][0], 3.9), 'the pole moved to the edge');
+  assert.ok(near(Math.sin(rs.objects.hydrant[0][2]), -1), 'the hydrant faces the road (west)');
+  assert.equal(rs.objects.bin.length + rs.objects.cabinet.length, 2);
+}
+console.log('ok: mapillary kinds');

@@ -258,6 +258,7 @@ async function selectRoute(id) {
       app.streetNames = { id, names: Array.isArray(sc.names) ? sc.names : [] };
       attribution.osm = true;
       if (sc.overture) attribution.overture = true;
+      if (sc.mapillary) attribution.mapillary = true;
       showAttribution();
     }
   }).catch(() => {});
@@ -284,11 +285,12 @@ function showStreet(s) {
 }
 
 // The credits under the 3D view: the map tiles' (from /api/tiles), then OpenStreetMap's and
-// Overture's once a route's scenery is drawn; whichever comes first, none is written over.
-const attribution = { tiles: '', osm: false, overture: false };
+// Overture's and Mapillary's once a route's scenery is drawn; whichever comes first, none is written over.
+const attribution = { tiles: '', osm: false, overture: false, mapillary: false };
 function showAttribution() {
   $('#attrib').textContent = [attribution.tiles, attribution.osm && t('routes.osm_attribution'),
-    attribution.overture && t('routes.overture_attribution')].filter(Boolean).join(' · ');
+    attribution.overture && t('routes.overture_attribution'),
+    attribution.mapillary && t('routes.mapillary_attribution')].filter(Boolean).join(' · ');
 }
 
 // Climb signs in the 3D world (climb-signs.js): every km to the top and the summit of each
@@ -732,6 +734,7 @@ const FIELDS = [
   ['auto_upload_intervals', 'check'],
   ['scenery_from_osm', 'check'],
   ['building_heights_overture', 'check'],
+  ['furniture_from_mapillary', 'check'],
   ['accounts_url', 'url'],
   ['auto_pause', 'check'],
   ['auto_pause_s', 'number', 0.5],

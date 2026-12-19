@@ -1,14 +1,17 @@
-// What stands by the road (OpenStreetMap: osm.roadside): street lamps, traffic lights, stop and
-// give-way signs, benches, bus stops and shelters as points; fences, walls and hedges as lines;
+// What stands by the road (OpenStreetMap: osm.roadside; and what Mapillary's photos show that
+// OpenStreetMap lacks: mapillary.py): street lamps, traffic lights, stop and give-way signs,
+// other road signs, warning signs, benches, bus stops, shelters, utility poles, hydrants, bins
+// and street cabinets as points; fences, walls and hedges as lines;
 // and the marked crossings on the road ridden. This turns them into places in the world's
 // metres: where each stands, which way it faces, and the barrier pieces off the road. No
 // three.js here (tests/js/roadside.test.mjs runs it under node): world.js draws them.
 
-export const OBJECT_KINDS = ['lamp', 'signals', 'stop', 'give_way', 'bench', 'bus_stop', 'shelter'];
+export const OBJECT_KINDS = ['lamp', 'signals', 'stop', 'give_way', 'bench', 'bus_stop', 'shelter',
+  'sign', 'warning', 'pole', 'hydrant', 'bin', 'cabinet'];
 export const BARRIER_KINDS = ['fence', 'wall', 'hedge'];
 const CLEAR = 0.9;          // m from the road's edge: what was mapped in the road stands here
 // what faces the rider coming (signs, lights) rather than the road beside it (benches, shelters)
-const FACES_TRAFFIC = new Set(['signals', 'stop', 'give_way', 'bus_stop']);
+const FACES_TRAFFIC = new Set(['signals', 'stop', 'give_way', 'bus_stop', 'sign', 'warning']);
 // signs and lights further than this from the road ridden belong to another road (which way
 // they face isn't known): left out
 const SIGN_REACH = 8;
