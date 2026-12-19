@@ -1975,23 +1975,33 @@ export class World {
 
   makeTrees(t) {
     const { img, bounds: b } = t;
-    const inTown = this.townTrees() ? this.town : null, townSpots = [];
+    const inTown = this.townTrees() ? this.town : null;
+    let townSpots = [];
     t.treesInTown = !!inTown;
     const W = img.width;
     const px = img.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, W).data;
     const w = b.x1 - b.x0, h = b.z1 - b.z0;
     const step = 11, max = this.q.maxTrees;
     const ground = t.mesh.geometry.attributes.position.array;
-    // every forest spot first, then at most max of them (pickTrees: those in sight of the road
-    // first); near the road or not is asked once per 40 m cell, not for every spot
+    // every forest spot first, then at most max of them (pickTrees: the nearest the road first);
+    // how far the road is is asked once per 20 m cell (from its centre), not for every spot
     let spots = [];
-    const nearCell = new Map(), NEAR_CELL = 40;
-    const nearRoad = (X, Z) => {
-      const cx = Math.floor(X / NEAR_CELL), cz = Math.floor(Z / NEAR_CELL), key = cx * 100003 + cz;
-      let v = nearCell.get(key);
+    // (a 40 m cell with no road in sight skips its four 20 m cells' questions)
+    const roadCell = new Map(), farCell = new Map(), CELL = 20;
+    const roadDist = (X, Z) => {
+      const fx = Math.floor(X / (2 * CELL)), fz = Math.floor(Z / (2 * CELL)), fk = fx * 100003 + fz;
+      let any = farCell.get(fk);
+      if (any === undefined) {
+        any = !!this.geo.nearest((fx + 0.5) * 2 * CELL, (fz + 0.5) * 2 * CELL, TREES_NEAR_M + 2 * CELL * 0.71);
+        farCell.set(fk, any);
+      }
+      if (!any) return Infinity;
+      const cx = Math.floor(X / CELL), cz = Math.floor(Z / CELL), key = cx * 100003 + cz;
+      let v = roadCell.get(key);
       if (v === undefined) {
-        v = !!this.geo.nearest((cx + 0.5) * NEAR_CELL, (cz + 0.5) * NEAR_CELL, TREES_NEAR_M + NEAR_CELL * 0.71);
-        nearCell.set(key, v);
+        const r = this.geo.nearest((cx + 0.5) * CELL, (cz + 0.5) * CELL, TREES_NEAR_M + CELL * 0.71);
+        v = r ? r.dist : Infinity;
+        roadCell.set(key, v);
       }
       return v;
     };
@@ -2005,20 +2015,25 @@ export class World {
         const lum = 0.3 * r + 0.59 * g + 0.11 * bl;
         // forest canopy in imagery: darkish, green-dominant
         if (!(lum < 95 && g >= r * 0.98 && g >= bl * 0.95 && g - bl > 4)) continue;
-        const near = nearRoad(X, Z);   // a cell far from the road needn't ask how far it is
-        const rd = near ? this.geo.nearest(X, Z, 12) : null;   // keep off the road (at its real width)
+        const road = roadDist(X, Z);   // a cell far from the road needn't ask exactly how far it is
+        const rd = road < 12 + CELL ? this.geo.nearest(X, Z, 12) : null;   // keep off the road (at its real width)
         if (rd && rd.dist < rd.half + 7) continue;
         if (this.sideRoads && this.sideRoads.edgeDist(X, Z, 8) < 3) continue;   // nor on the other roads
-        if (inTown && inTown.has(X, Z)) { if (townSpots.length < max / 4) townSpots.push([X, Z, 0, 0]); continue; }
-        const s = [X, 0, Z, lum]; s.near = near;
-        spots.push(s);
+        const s = [X, 0, Z, lum]; s.road = road;
+        (inTown && inTown.has(X, Z) ? townSpots : spots).push(s);
       }
+    }
+    // the town's trees: broadleaf, always with a trunk and the full crown (so few: a quarter of the
+    // budget, the ones by the road first); the town's other trees stand with the forest's
+    if (townSpots.length) {
+      const keep = new Set(pickTrees(townSpots.slice(), Math.floor(max / 4)));
+      for (const s of townSpots) if (!keep.has(s)) spots.push(s);
+      townSpots = [...keep];
     }
     spots = pickTrees(spots, max);
     // stand on the drawn ground: carved toward the road bed near the road, not the raw DEM
     for (const s of spots) s[1] = surfaceY(ground, b, t.segs, s[0], s[2]);
-    // the town's trees: broadleaf, always with a trunk and the full crown (they're few, and near the road)
-    const town = townSpots.length ? this.mappedTrees(townSpots, t) : [];
+    const town = townSpots.length ? this.mappedTrees(townSpots.map(([X, , Z]) => [X, Z, 0, 0]), t) : [];
     if (!spots.length) return town;
     this.treeKit();
     // each tree's kind from the region's mix at its altitude; one group of meshes per crown shape

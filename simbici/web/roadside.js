@@ -130,22 +130,27 @@ export function barrierSegments(run, step = 4) {
   return out;
 }
 
-// A tile's trees, chosen from every forest spot its imagery shows (spots: [x, z, ...] with a
-// `near` flag, true within sight of the road), at most max of them: the near ones first, the
-// rest spread evenly over the tile. A scan that stopped at the cap would fill only the tile's
-// northern rows and leave a forest bare where the road runs further south.
-export function pickTrees(spots, max, rand = Math.random) {
+// A tile's trees, chosen from every forest spot its imagery shows, at most max of them. spots:
+// [x, z, ...] with `road`, about how far the road is (m; Infinity when out of sight of it). The
+// ones nearest the road come first, a band of `band` m at a time (at random within a band), so a
+// winding road through dense forest has the trees along it, not a thin scatter over everything
+// in sight; what the budget leaves goes to the rest, spread evenly over the tile. (A scan that
+// stopped at the cap would fill only the tile's northern rows.)
+export function pickTrees(spots, max, rand = Math.random, band = 20) {
   if (spots.length <= max) return spots;
   const near = [], far = [];
-  for (const s of spots) (s.near ? near : far).push(s);
-  const take = (list, n) => {           // n of the list, chosen at random (partial Fisher–Yates)
-    if (n >= list.length) return list;
-    for (let i = 0; i < n; i++) {
+  for (const s of spots) (Number.isFinite(s.road) ? near : far).push(s);
+  const shuffle = (list, n = list.length) => {   // the first n at random (partial Fisher–Yates)
+    for (let i = 0; i < Math.min(n, list.length - 1); i++) {
       const j = i + Math.floor(rand() * (list.length - i));
       [list[i], list[j]] = [list[j], list[i]];
     }
-    return list.slice(0, n);
+    return list;
   };
-  const a = take(near, max);
-  return a.length >= max ? a : a.concat(take(far, max - a.length));
+  if (near.length >= max) {
+    shuffle(near);
+    near.sort((a, b) => Math.floor(a.road / band) - Math.floor(b.road / band));   // stable: random within a band
+    return near.slice(0, max);
+  }
+  return near.concat(shuffle(far, max - near.length).slice(0, max - near.length));
 }
