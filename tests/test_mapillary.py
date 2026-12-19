@@ -32,6 +32,9 @@ def test_kinds():
     assert M.kind_of("regulatory--yield--g1") == "give_way"
     assert M.kind_of("regulatory--maximum-speed-limit-30--g3") == "sign"
     assert M.kind_of("warning--curve-left--g1") == "warning"
+    assert M.kind_of("regulatory--no-entry--g1") == "no_entry"
+    assert M.kind_of("regulatory--one-way-right--g3") == "one_way"
+    assert M.kind_of("regulatory--one-way-left--g3") == "one_way_left"
     assert M.kind_of("object--support--utility-pole") == "pole"
     assert M.kind_of("object--fire-hydrant") == "hydrant"
     assert M.kind_of("object--trash-can") == "bin"
@@ -135,8 +138,9 @@ def test_js_draws_every_kind():
     js = set(re.findall(r"'(\w+)'", kinds))
     world = (Path(osm.__file__).parent / "web" / "world.js").read_text(encoding="utf-8")
     for k in js:
-        assert re.search(rf"\n\s+{k}: \[", world), f"no model for {k}"
-    for k in ("lamp", "signals", "stop", "give_way", "bench", "sign", "warning", "pole", "hydrant", "bin", "cabinet"):
+        assert re.search(rf"\n\s+{k}: (na \? \[|\[|oneWay\()", world), f"no model for {k}"
+    for k in ("lamp", "signals", "stop", "give_way", "bench", "sign", "warning", "no_entry", "one_way",
+              "pole", "hydrant", "bin", "cabinet"):
         assert k in js
 
 

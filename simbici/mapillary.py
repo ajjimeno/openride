@@ -28,7 +28,8 @@ log = logging.getLogger("simbici.mapillary")
 
 API = "https://graph.mapillary.com/map_features"
 USER_AGENT = "simbici/0.1 (source-available indoor cycling; street furniture)"
-VERSION = 2                 # of the cached file (2: one per thing, by how far apart such things stand)
+VERSION = 3                 # of the cached file (2: one per thing, by how far apart such things stand;
+                            # 3: no-entry and one-way signs)
 BOX_DEG = 0.004             # a request's box: ~400 m (a busy town's box holds ~900 objects)
 MAX_BOXES = 250             # a very long route: the rest go without
 LIMIT = 2000                # objects a box answers at most
@@ -54,7 +55,8 @@ def _open(req: urllib.request.Request):
 # 9 m from the next, where the poles stand 30-45 m apart), so the radius is set by how far apart
 # such things really stand
 SAME = {"signals": 12.0, "lamp": 15.0, "pole": 20.0, "bin": 20.0, "hydrant": 30.0,
-        "cabinet": 10.0, "bench": 8.0, "sign": 8.0, "warning": 10.0}
+        "cabinet": 10.0, "bench": 8.0, "sign": 8.0, "warning": 10.0,
+        "no_entry": 8.0, "one_way": 8.0, "one_way_left": 8.0}
 SAME_DEFAULT = 4.0
 _CELL = 40.0                # the grid of detections()'s search: over the largest SAME, with room
                             # for a long route's latitudes (one longitude scale for all)
@@ -77,6 +79,12 @@ def kind_of(value: str) -> Optional[str]:
         return "give_way"
     if v.startswith("warning--"):
         return "warning"
+    if v.startswith("regulatory--no-entry--"):
+        return "no_entry"
+    if v.startswith(("regulatory--one-way-left", "information--one-way-left")):
+        return "one_way_left"
+    if v.startswith(("regulatory--one-way-", "information--one-way-")):
+        return "one_way"            # right, or straight on
     # a prohibition or an order (its red rim drawn); a sign only seen as "a sign" (a parking
     # plate, a direction sign...) isn't drawn as one
     if v.startswith("regulatory--") and not v.startswith(("regulatory--texts", "regulatory--parking")):
