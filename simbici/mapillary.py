@@ -36,6 +36,19 @@ RETRY_FAILED_S = 600
 TIMEOUT_S = 30
 _failed: dict[str, float] = {}
 
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect isn't followed: urllib would send the token's header on to wherever it points."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _open(req: urllib.request.Request):
+    return _OPENER.open(req, timeout=TIMEOUT_S)
+
 # how far apart two detections of one kind are still the same thing (m)
 SAME = {"signals": 12.0, "lamp": 5.0, "sign": 4.0, "warning": 4.0}
 SAME_DEFAULT = 3.0
@@ -94,7 +107,7 @@ def _get(cell: tuple[int, int], token: str) -> list:
     q = urllib.parse.urlencode({"fields": "object_value,geometry", "bbox": bbox, "limit": LIMIT})
     # the token goes in a header, never in the URL (which may be logged)
     req = urllib.request.Request(f"{API}?{q}", headers={"Authorization": f"OAuth {token}", "User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+    with _open(req) as r:
         return json.loads(r.read()).get("data") or []
 
 
@@ -187,7 +200,7 @@ def merge(scenery: dict, objs: list, route: dict) -> int:
         if any(math.hypot(x - mx, y - my) < r for mx, my in mapped.get(kind, ())):
             continue
         if len(objects) >= MAX_ROADSIDE_OBJECTS:
-            break
+            continue                # (the crossings still come)
         objects.append([kind, lat, lon, 1 if near[1] > 0 else -1])
         n += 1
     scenery["crossings"] = sorted(crossings)

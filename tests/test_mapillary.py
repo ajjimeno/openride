@@ -90,10 +90,10 @@ def test_fetch_caches_and_keeps_the_token_out_of_the_url(tmp_path, monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *a): return False
 
-    def urlopen(req, timeout=None):
+    def urlopen(req):
         seen.append(req)
         return Resp(json.dumps({"data": [feat("object--street-light", 200, 5)]}).encode())
-    monkeypatch.setattr(M.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(M, "_open", urlopen)
     objs = M.fetch(route(), "SECRET", tmp_path, 60)
     assert objs and objs[0][0] == "lamp"
     assert seen and all("SECRET" not in r.full_url for r in seen)
@@ -104,9 +104,9 @@ def test_fetch_caches_and_keeps_the_token_out_of_the_url(tmp_path, monkeypatch):
 
 
 def test_failure_keeps_the_scenery(tmp_path, monkeypatch):
-    def urlopen(req, timeout=None):
+    def urlopen(req):
         raise OSError("offline")
-    monkeypatch.setattr(M.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(M, "_open", urlopen)
     M._failed.clear()
     sc = {"objects": [], "crossings": []}
     assert M.with_furniture(route(), sc, "tok", tmp_path) is sc and "mapillary" not in sc
@@ -124,3 +124,17 @@ def test_js_draws_every_kind():
         assert re.search(rf"\n\s+{k}: \[", world), f"no model for {k}"
     for k in ("lamp", "signals", "stop", "give_way", "bench", "sign", "warning", "pole", "hydrant", "bin", "cabinet"):
         assert k in js
+
+
+def test_redirects_are_not_followed():
+    """urllib would send the Authorization header on to a redirect's host: none is followed."""
+    import urllib.request
+    req = urllib.request.Request("https://graph.mapillary.com/x", headers={"Authorization": "OAuth t"})
+    assert M._NoRedirect().redirect_request(req, None, 302, "Found", {}, "https://elsewhere.example/") is None
+
+
+def test_crossings_still_come_past_the_object_cap(monkeypatch):
+    monkeypatch.setattr(osm, "MAX_ROADSIDE_OBJECTS", 0)
+    sc = {"objects": [], "crossings": []}
+    objs = M.detections([feat("object--street-light", 200, 5), feat("marking--discrete--crosswalk-zebra", 600, 2)])
+    assert M.merge(sc, objs, route()) == 1 and len(sc["crossings"]) == 1 and not sc["objects"]
