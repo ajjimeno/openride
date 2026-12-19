@@ -252,6 +252,12 @@ async function selectRoute(id) {
   showClimbSigns(r);
   world.setPreview(true);
   // buildings, guardrails, bridges, road widths: cached after the first download (which can take a while)
+  loadScenery(id, 10);      // (the walls' colours: up to 5 minutes the first time)
+}
+
+// tries: how many more times to ask while the walls' colours from street photos are still
+// coming (the server's "walls_pending", the first time a route is opened)
+function loadScenery(id, tries) {
   fetch(`/api/routes/${id}/scenery`).then(x => x.ok ? x.json() : null).then(sc => {
     if (sc && sc.version && world.routeId === id) {
       world.setScenery(sc);
@@ -260,6 +266,7 @@ async function selectRoute(id) {
       if (sc.overture) attribution.overture = true;
       if (sc.mapillary) attribution.mapillary = true;
       showAttribution();
+      if (sc.walls_pending && tries > 0) setTimeout(() => { if (world.routeId === id) loadScenery(id, tries - 1); }, 30000);
     }
   }).catch(() => {});
 }
@@ -735,6 +742,7 @@ const FIELDS = [
   ['scenery_from_osm', 'check'],
   ['building_heights_overture', 'check'],
   ['furniture_from_mapillary', 'check'],
+  ['walls_from_mapillary', 'check'],
   ['accounts_url', 'url'],
   ['auto_pause', 'check'],
   ['auto_pause_s', 'number', 0.5],

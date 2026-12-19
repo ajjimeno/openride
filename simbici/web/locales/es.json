@@ -138,6 +138,7 @@
       "scenery_from_osm": "Edificios, quitamiedos, puentes y anchos de carretera (OpenStreetMap)",
       "building_heights_overture": "Completar las alturas de edificios que faltan con Overture Maps",
       "furniture_from_mapillary": "Añadir farolas, postes y señales vistos en fotos de Mapillary (necesita el token de Mapillary)",
+      "walls_from_mapillary": "Colorear las fachadas como se ven en las fotos de Mapillary (necesita el token de Mapillary)",
       "accounts_url": "Dirección de cuentas de simbici (vacía: sin cuenta en línea)",
       "training_enabled": "Entrenamiento y progreso: pestaña Progreso, estimaciones de FTP y planes de entrenamiento",
       "motivation_enabled": "Objetivos y logros: objetivos semanales / mensuales, logros y los aspectos que desbloquean",
