@@ -2205,6 +2205,7 @@ export class World {
       mesh.setMatrixAt(i, m);
     }
     mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();   // moved: cull by where they stand now
   }
 
   // Trees made before the side roads came: the ones standing on a side road go (the others stay put).
