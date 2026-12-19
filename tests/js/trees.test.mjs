@@ -1,0 +1,58 @@
+// Which trees grow where (simbici/web/trees.js) under node, run by tests/test_trees.py.
+import assert from 'node:assert/strict';
+
+const T = await import(new URL('../../simbici/web/trees.js', import.meta.url));
+
+// the regions of the sample climbs and towns
+const at = (lat, lon) => T.treeRegion(lat, lon);
+assert.equal(at(40.05, 0.0), 'mediterranean');          // Desierto de las Palmas, Castelló
+assert.equal(at(40.12, -0.06), 'mediterranean');        // Vilafamés
+assert.equal(at(37.39, -122.25), 'california');         // Old La Honda
+assert.equal(at(37.84, -121.92), 'california');         // Mt Diablo
+assert.equal(at(37.85, -122.25), 'california');         // Rockridge
+assert.equal(at(46.36, 6.03), 'temperate-europe');      // Col de la Faucille
+assert.equal(at(45.0, 6.4), 'temperate-europe');        // the Alps (Galibier)
+assert.equal(at(-36.81, 147.22), 'australia');          // Falls Creek
+assert.equal(at(47.6, -122.3), 'pacific-nw');           // Seattle
+assert.equal(at(44.3, -71.3), 'eastern-na');            // Mt Washington
+assert.equal(at(61.2, 10.0), 'boreal');
+assert.equal(at(39.6, -105.9), 'other');                // Colorado
+console.log('ok: regions');
+
+// every mix adds up to 1 and names known kinds, at every altitude
+for (const r of ['australia', 'mediterranean', 'california', 'pacific-nw', 'temperate-europe', 'eastern-na', 'boreal', 'other']) {
+  for (const e of [0, 500, 900, 1200, 1700, 2500, NaN]) {
+    const mix = T.treeMix(r, e), sum = Object.values(mix).reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(sum - 1) < 1e-9, `${r} at ${e}: ${sum}`);
+    for (const k of Object.keys(mix)) assert.ok(T.TREE_KINDS.includes(k), k);
+  }
+}
+// altitude: Mediterranean pines low, firs high; the Alps' beech woods give way to spruce
+assert.ok(!T.treeMix('mediterranean', 300).conifer && T.treeMix('mediterranean', 300).pine > 0.5);
+assert.ok(T.treeMix('mediterranean', 2000).conifer > 0.5);
+assert.ok(T.treeMix('temperate-europe', 400).broadleaf > T.treeMix('temperate-europe', 400).conifer);
+assert.ok(T.treeMix('temperate-europe', 1800).conifer > 0.8);
+assert.ok(T.treeMix('california', 300).oak > 0.5);
+assert.deepEqual(T.treeMix('australia', 1700), { eucalypt: 1 });
+console.log('ok: mixes');
+
+// pickKind follows the shares
+let seed = 11; const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const counts = {};
+for (let i = 0; i < 20000; i++) { const k = T.pickKind({ pine: 0.7, oak: 0.3 }, rand()); counts[k] = (counts[k] || 0) + 1; }
+assert.ok(Math.abs(counts.pine / 20000 - 0.7) < 0.02 && Math.abs(counts.oak / 20000 - 0.3) < 0.02, JSON.stringify(counts));
+assert.equal(T.pickKind({ pine: 0.7, oak: 0.3 }, 0.9999999), 'oak');
+console.log('ok: picks');
+
+// shapes: every kind sized and coloured; a pine's crown sits high and flattish on a long trunk, an
+// oak is lower and wider than it is tall, the cone only for conifers
+for (const k of T.TREE_KINDS) {
+  for (let i = 0; i < 50; i++) {
+    const s = T.treeShape(k, rand);
+    for (const v of [s.hgt, s.trunk, s.rx, s.ry, ...s.hsl, s.lumK]) assert.ok(Number.isFinite(v) && v > 0, `${k}: ${JSON.stringify(s)}`);
+    assert.equal(T.CONE.has(k), 'base' in s, k);
+    if (k === 'pine') assert.ok(s.trunk >= 0.6 && s.ry < s.rx * 0.85);
+    if (k === 'oak') assert.ok(s.hgt < 15 && s.rx * 2 >= s.hgt * 0.9);
+  }
+}
+console.log('ok: shapes');

@@ -1,0 +1,78 @@
+// Which trees grow where: the forest the imagery shows gets the region's trees, mixed by
+// altitude. No three.js here (tests/js/trees.test.mjs runs it under node): world.js draws them.
+//
+// Kinds: 'conifer' (spruce, fir, Douglas fir, redwood: a tiered cone), and four on the lumpy
+// broadleaf crown, told apart by size, shape and colour: 'pine' (Aleppo and stone pines: a
+// tall bare trunk under a flat, open crown), 'oak' (a short trunk, a wide spreading crown),
+// 'broadleaf' (beech, maple: tall and rounded) and 'eucalypt' (Australia).
+
+export const TREE_KINDS = ['conifer', 'pine', 'oak', 'broadleaf', 'eucalypt'];
+export const CONE = new Set(['conifer']);   // drawn with the cone; the rest with the lumpy crown
+
+// The region the route is in, from where it starts. Boxes, not borders: what matters is the
+// kind of forest, and that changes slowly.
+export function treeRegion(lat, lon) {
+  if (lat > -45 && lat < -10 && lon > 112 && lon < 155) return 'australia';
+  if (lat > 32 && lat < 42 && lon > -124.6 && lon < -117) return 'california';
+  if (lat >= 42 && lat < 60 && lon > -135 && lon < -116) return 'pacific-nw';
+  if (lat > 30 && lat < 44.5 && lon > -10 && lon < 37) return 'mediterranean';
+  if (lat >= 44.5 && lat < 58 && lon > -11 && lon < 32) return 'temperate-europe';
+  if (lat > 25 && lat < 50 && lon > -100 && lon < -60) return 'eastern-na';
+  if (Math.abs(lat) >= 58) return 'boreal';
+  return 'other';
+}
+
+// The share of each kind at an elevation (m) in a region; the shares add up to 1.
+export function treeMix(region, elev) {
+  const e = Number.isFinite(elev) ? elev : 0;
+  switch (region) {
+    case 'australia': return { eucalypt: 1 };
+    case 'mediterranean':      // Aleppo and maritime pines with holm oak; firs and black pine high up
+      return e < 1000 ? { pine: 0.7, oak: 0.3 } : e < 1600 ? { pine: 0.5, conifer: 0.3, oak: 0.2 } : { conifer: 0.8, pine: 0.2 };
+    case 'california':         // oak woodland and grey pine low; Douglas fir, redwood and pines higher
+      return e < 700 ? { oak: 0.65, pine: 0.2, conifer: 0.15 } : e < 1500 ? { conifer: 0.5, oak: 0.3, pine: 0.2 } : { conifer: 1 };
+    case 'pacific-nw': return { conifer: 0.85, broadleaf: 0.15 };
+    case 'temperate-europe':   // beech and oak low, spruce and fir in the mountains
+      return e < 700 ? { broadleaf: 0.7, conifer: 0.3 } : e < 1300 ? { conifer: 0.55, broadleaf: 0.45 } : { conifer: 0.9, broadleaf: 0.1 };
+    case 'eastern-na': return e < 1000 ? { broadleaf: 0.7, conifer: 0.3 } : { conifer: 0.6, broadleaf: 0.4 };
+    case 'boreal': return { conifer: 0.9, broadleaf: 0.1 };
+    default: return e > 1500 ? { conifer: 0.7, broadleaf: 0.3 } : { broadleaf: 0.6, conifer: 0.4 };
+  }
+}
+
+// One kind from a mix, r in [0, 1).
+export function pickKind(mix, r) {
+  let acc = 0, last = 'conifer';
+  for (const [k, w] of Object.entries(mix)) { acc += w; last = k; if (r < acc) return k; }
+  return last;
+}
+
+// A tree's size and colour (rnd: () => [0, 1)). hgt: m; trunk: the trunk's height as a share of
+// hgt; for the cone, base: where the crown starts (share of hgt), rx: its radius, ry: its
+// height; for the lumpy crown, at: its centre (share of hgt), rx and ry its radii. hsl: the
+// crown's colour before the imagery under the tree tints it (lum adds to the lightness).
+export function treeShape(kind, rnd = Math.random) {
+  const u = () => rnd();
+  switch (kind) {
+    case 'conifer': {
+      const hgt = 14 + u() * 22, rad = hgt * (0.17 + u() * 0.06);
+      return { hgt, trunk: 0.65, base: 0.18, rx: rad * 2, ry: hgt * 0.85, hsl: [0.3 + u() * 0.08, 0.22 + u() * 0.12, 0.1 + u() * 0.04], lumK: 1 / 1400 };
+    }
+    case 'pine': {             // Aleppo and stone pines: an open, flattish crown on a long bare trunk
+      const hgt = 8 + u() * 8, rad = 3 + u() * 2.5;
+      return { hgt, trunk: 0.62 + u() * 0.1, at: 0.76, rx: rad, ry: rad * (0.55 + u() * 0.25), hsl: [0.22 + u() * 0.05, 0.3 + u() * 0.14, 0.15 + u() * 0.05], lumK: 1 / 1100 };
+    }
+    case 'oak': {              // low and wide, dark olive
+      const hgt = 7 + u() * 7, rad = hgt * (0.45 + u() * 0.15);   // as wide as it's tall, or wider
+      return { hgt, trunk: 0.5, at: 0.62, rx: rad, ry: rad * (0.55 + u() * 0.2), hsl: [0.17 + u() * 0.06, 0.2 + u() * 0.12, 0.12 + u() * 0.04], lumK: 1 / 1100 };
+    }
+    case 'broadleaf': {        // beech, maple: tall, rounded, fresh green
+      const hgt = 15 + u() * 13, rad = 3 + u() * 2.5;
+      return { hgt, trunk: 0.6, at: 0.68, rx: rad, ry: rad * (1 + u() * 0.3), hsl: [0.24 + u() * 0.06, 0.34 + u() * 0.16, 0.19 + u() * 0.06], lumK: 1 / 1000 };
+    }
+    default: {                 // eucalypt: as before
+      const hgt = 9 + u() * 16, rad = 2.2 + u() * 2.8;
+      return { hgt, trunk: 0.65, at: 0.72, rx: rad, ry: rad * (0.7 + u() * 0.4), hsl: [0.2 + u() * 0.09, 0.18 + u() * 0.14, 0.16 + u() * 0.05], lumK: 1 / 1000 };
+    }
+  }
+}

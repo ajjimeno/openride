@@ -11,6 +11,7 @@ import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
 import { placeRoadside, barrierSegments, zebraBars, townCells, pickTrees, OBJECT_KINDS } from './roadside.js';
+import { treeRegion, treeMix, pickKind, treeShape, CONE } from './trees.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { Mesher, addBuilding, regionOf, drawAtlas, atlasPixels, sampleRoof, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
 
@@ -1201,6 +1202,7 @@ export class World {
     this.lane = keepsLeft(lat0, lon0) ? 1.3 : -1.3;
     // vegetation style: eucalypts in Australia, conifers elsewhere (mountain forests)
     this.treeKind = (lat0 > -45 && lat0 < -10 && lon0 > 112 && lon0 < 155) ? 'eucalypt' : 'conifer';
+    this.treeRegion = treeRegion(lat0, lon0);   // the forest's kinds of tree, mixed by altitude (trees.js)
     this.updateTiles(true);
   }
 
@@ -1960,7 +1962,7 @@ export class World {
     this.crownsLo ??= { eucalypt: eucalyptCrownLo(), conifer: coniferCrownLo() };
     if (!this.treeMats) {
       const trunkG = new THREE.CylinderGeometry(0.16, 0.32, 1, 6, 1, true); trunkG.translate(0, 0.5, 0);
-      this.treeMats = { trunkG, trunk: new THREE.MeshLambertMaterial({ color: 0xbdb3a2 }),
+      this.treeMats = { trunkG, trunk: new THREE.MeshLambertMaterial({ color: 0x8f8373 }),   // grey-brown bark
         crown: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide }) };
     }
     this.crownG = this.crowns[k];
@@ -2018,44 +2020,59 @@ export class World {
     // the town's trees: broadleaf, always with a trunk and the full crown (they're few, and near the road)
     const town = townSpots.length ? this.mappedTrees(townSpots, t) : [];
     if (!spots.length) return town;
-    const kit = this.treeKit(), n = spots.length;
-    const conifer = this.treeKind === 'conifer';
-    // every tree's place, trunk and crown matrices and colour; updateTreeLod copies them into
-    // the meshes: near ones get a trunk and the full crown, far ones the low-poly crown
-    const d = t.treeData = { n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n),
+    this.treeKit();
+    // each tree's kind from the region's mix at its altitude; one group of meshes per crown shape
+    // (the cone or the lumpy crown), so a tile has at most two whatever the mix
+    const kinds = spots.map(([, Y]) => pickKind(treeMix(this.treeRegion, Y), Math.random()));
+    t.treeData = [];
+    const meshes = [];
+    for (const cone of [true, false]) {
+      const idx = []; kinds.forEach((k, i) => { if (CONE.has(k) === cone) idx.push(i); });
+      if (!idx.length) continue;
+      const g = this.treeGroup(idx.map((i) => spots[i]), idx.map((i) => kinds[i]), cone);
+      t.treeData.push(g); meshes.push(...g.meshes);
+    }
+    return [...meshes, ...town];      // updateTreeLod sorts each group's meshes
+  }
+
+  // A tile's trees of one crown shape: every tree's place, trunk and crown matrices and colour
+  // (updateTreeLod copies them into the meshes: near ones get a trunk and the full crown, far
+  // ones the low-poly crown).
+  treeGroup(spots, kinds, cone) {
+    const n = spots.length, kit = this.treeMats;
+    const d = { n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n),
       trunk: new Float32Array(16 * n), crown: new Float32Array(16 * n), col: new Float32Array(3 * n) };
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
     spots.forEach(([X, Y, Z, lum], i) => {
       d.x[i] = X; d.y[i] = Y; d.z[i] = Z;
-      const hgt = conifer ? 14 + Math.random() * 22 : 9 + Math.random() * 16;   // Sierra pines/firs vs eucalypts
-      const rad = conifer ? hgt * (0.17 + Math.random() * 0.06) : 2.2 + Math.random() * 2.8;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28);
-      m.compose(p.set(X, Y - 0.5, Z), q, s.set(1, hgt * 0.65, 1)).toArray(d.trunk, 16 * i);
-      if (conifer) m.compose(p.set(X, Y + hgt * 0.18, Z), q, s.set(rad * 2, hgt * 0.85, rad * 2));
-      else m.compose(p.set(X, Y + hgt * 0.72, Z), q, s.set(rad, rad * (0.7 + Math.random() * 0.4), rad));
+      const sh = treeShape(kinds[i]);
+      q.setFromAxisAngle(up, Math.random() * 6.28);
+      m.compose(p.set(X, Y - 0.5, Z), q, s.set(1, sh.hgt * sh.trunk, 1)).toArray(d.trunk, 16 * i);
+      if (cone) m.compose(p.set(X, Y + sh.hgt * sh.base, Z), q, s.set(sh.rx, sh.ry, sh.rx));
+      else m.compose(p.set(X, Y + sh.hgt * sh.at, Z), q, s.set(sh.rx, sh.ry, sh.rx));
       m.toArray(d.crown, 16 * i);
-      // eucalypt greys-greens, tinted by the imagery under the tree
-      if (conifer) col.setHSL(0.3 + Math.random() * 0.08, 0.22 + Math.random() * 0.12, 0.1 + lum / 1400 + Math.random() * 0.04);
-      else col.setHSL(0.2 + Math.random() * 0.09, 0.18 + Math.random() * 0.14, 0.16 + lum / 1000 + Math.random() * 0.05);
-      col.toArray(d.col, 3 * i);
+      // the kind's colour, lighter where the imagery under the tree is
+      col.setHSL(sh.hsl[0], sh.hsl[1], sh.hsl[2] + lum * sh.lumK).toArray(d.col, 3 * i);
     });
+    const hiG = cone ? this.crowns.conifer : this.crowns.eucalypt, loG = cone ? this.crownsLo.conifer : this.crownsLo.eucalypt;
     const trunks = new THREE.InstancedMesh(kit.trunkG, kit.trunk, n);
-    const hi = new THREE.InstancedMesh(kit.hi, kit.crown, n), lo = new THREE.InstancedMesh(kit.lo, kit.crown, n);
+    const hi = new THREE.InstancedMesh(hiG, kit.crown, n), lo = new THREE.InstancedMesh(loG, kit.crown, n);
     for (const c of [hi, lo]) c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3 * n), 3);
-    // one bounding sphere for the whole tile's trees (the counts change, the sphere needn't)
+    // one bounding sphere for the group (the counts change, the sphere needn't)
     lo.instanceMatrix.array.set(d.crown); lo.computeBoundingSphere();
     const sph = lo.boundingSphere.clone(); sph.radius += 40;
     for (const c of [trunks, hi, lo]) { c.boundingSphere = sph.clone(); c.count = 0; c.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
     trunks.castShadow = hi.castShadow = true;   // far crowns are outside the shadow box anyway
     lo.castShadow = false;
-    return [trunks, hi, lo, ...town];      // updateTreeLod sorts the first three
+    d.meshes = [trunks, hi, lo];
+    return d;
   }
 
   // The OSM road widths re-carved a tile: stand its trees on the new ground.
   restandTrees(t) {
-    const d = t.treeData; if (!d) return;
+    if (!t.treeData) return;
     const ground = t.mesh.geometry.attributes.position.array;
-    for (let i = 0; i < d.n; i++) {
+    for (const d of t.treeData) for (let i = 0; i < d.n; i++) {
       const dy = surfaceY(ground, t.bounds, t.segs, d.x[i], d.z[i]) - d.y[i];
       d.y[i] += dy; d.trunk[16 * i + 13] += dy; d.crown[16 * i + 13] += dy;
     }
@@ -2064,19 +2081,21 @@ export class World {
 
   // Trees made before the side roads came: the ones standing on a side road go (the others stay put).
   clearSideRoadTrees(t) {
-    const d = t.treeData, side = this.sideRoads;
-    if (!d || !side) return;
-    let k = 0;
-    for (let i = 0; i < d.n; i++) {
-      if (side.edgeDist(d.x[i], d.z[i], 8) < 3) continue;
-      if (k !== i) {
-        d.x[k] = d.x[i]; d.y[k] = d.y[i]; d.z[k] = d.z[i];
-        d.trunk.copyWithin(16 * k, 16 * i, 16 * i + 16); d.crown.copyWithin(16 * k, 16 * i, 16 * i + 16);
-        d.col.copyWithin(3 * k, 3 * i, 3 * i + 3);
-      }
-      k++;
+    const side = this.sideRoads;
+    if (!t.treeData || !side) return;
+    for (const d of t.treeData) {
+      let k = 0;
+      for (let i = 0; i < d.n; i++) {
+        if (side.edgeDist(d.x[i], d.z[i], 8) < 3) continue;
+        if (k !== i) {
+          d.x[k] = d.x[i]; d.y[k] = d.y[i]; d.z[k] = d.z[i];
+          d.trunk.copyWithin(16 * k, 16 * i, 16 * i + 16); d.crown.copyWithin(16 * k, 16 * i, 16 * i + 16);
+          d.col.copyWithin(3 * k, 3 * i, 3 * i + 3);
+        }
+        k++;
     }
     if (k !== d.n) { d.n = k; this.treeLodAt = null; }
+    }
   }
 
   // Trees by distance from the camera: a trunk and the full crown near (at most treeHiMax of
@@ -2091,27 +2110,30 @@ export class World {
     const hiR2 = this.treeHiR ** 2, thinR2 = L.treeThinM ** 2;
     let hiTotal = 0;
     for (const t of this.near.values()) {
-      const d = t.treeData; if (!d || !t.trees || !t.trees[0].visible) continue;
-      const [trunks, hi, lo] = t.trees;
-      const tm = trunks.instanceMatrix.array, hm = hi.instanceMatrix.array, lm = lo.instanceMatrix.array;
-      const hc = hi.instanceColor.array, lc = lo.instanceColor.array;
-      let nh = 0, nl = 0;
-      for (let i = 0; i < d.n; i++) {
-        const dx = d.x[i] - c.x, dz = d.z[i] - c.z, r2 = dx * dx + dz * dz;
-        if (r2 < hiR2) {
-          tm.set(d.trunk.subarray(16 * i, 16 * i + 16), 16 * nh);
-          hm.set(d.crown.subarray(16 * i, 16 * i + 16), 16 * nh);
-          hc.set(d.col.subarray(3 * i, 3 * i + 3), 3 * nh); nh++;
-        } else if (r2 < thinR2 || !(i & 1)) {
-          lm.set(d.crown.subarray(16 * i, 16 * i + 16), 16 * nl);
-          lc.set(d.col.subarray(3 * i, 3 * i + 3), 3 * nl); nl++;
+      if (!t.treeData || !t.trees) continue;
+      for (const d of t.treeData) {
+        const [trunks, hi, lo] = d.meshes;
+        if (!trunks.visible) continue;
+        const tm = trunks.instanceMatrix.array, hm = hi.instanceMatrix.array, lm = lo.instanceMatrix.array;
+        const hc = hi.instanceColor.array, lc = lo.instanceColor.array;
+        let nh = 0, nl = 0;
+        for (let i = 0; i < d.n; i++) {
+          const dx = d.x[i] - c.x, dz = d.z[i] - c.z, r2 = dx * dx + dz * dz;
+          if (r2 < hiR2) {
+            tm.set(d.trunk.subarray(16 * i, 16 * i + 16), 16 * nh);
+            hm.set(d.crown.subarray(16 * i, 16 * i + 16), 16 * nh);
+            hc.set(d.col.subarray(3 * i, 3 * i + 3), 3 * nh); nh++;
+          } else if (r2 < thinR2 || !(i & 1)) {
+            lm.set(d.crown.subarray(16 * i, 16 * i + 16), 16 * nl);
+            lc.set(d.col.subarray(3 * i, 3 * i + 3), 3 * nl); nl++;
+          }
         }
+        trunks.count = hi.count = nh; lo.count = nl;
+        for (const [a, k, len] of [[trunks.instanceMatrix, nh, 16], [hi.instanceMatrix, nh, 16], [hi.instanceColor, nh, 3], [lo.instanceMatrix, nl, 16], [lo.instanceColor, nl, 3]]) {
+          a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, k) * len); a.needsUpdate = true;
+        }
+        hiTotal += nh;
       }
-      trunks.count = hi.count = nh; lo.count = nl;
-      for (const [a, k, len] of [[trunks.instanceMatrix, nh, 16], [hi.instanceMatrix, nh, 16], [hi.instanceColor, nh, 3], [lo.instanceMatrix, nl, 16], [lo.instanceColor, nl, 3]]) {
-        a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, k) * len); a.needsUpdate = true;
-      }
-      hiTotal += nh;
     }
     // keep the full crowns within budget: pull the distance in when over, let it grow back
     this.treeHiR = hiTotal > L.treeHiMax ? Math.max(60, this.treeHiR * 0.8) : Math.min(L.treeHiM, this.treeHiR * 1.1);
