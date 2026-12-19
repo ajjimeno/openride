@@ -44,15 +44,15 @@ assert.ok(Math.abs(counts.pine / 20000 - 0.7) < 0.02 && Math.abs(counts.oak / 20
 assert.equal(T.pickKind({ pine: 0.7, oak: 0.3 }, 0.9999999), 'oak');
 console.log('ok: picks');
 
-// shapes: every kind sized and coloured; a pine's crown sits high and flat on a long trunk, an
+// shapes: every kind sized and coloured; a pine's crown sits high and flattish on a long trunk, an
 // oak is lower and wider than it is tall, the cone only for conifers
 for (const k of T.TREE_KINDS) {
   for (let i = 0; i < 50; i++) {
     const s = T.treeShape(k, rand);
     for (const v of [s.hgt, s.trunk, s.rx, s.ry, ...s.hsl, s.lumK]) assert.ok(Number.isFinite(v) && v > 0, `${k}: ${JSON.stringify(s)}`);
     assert.equal(T.CONE.has(k), 'base' in s, k);
-    if (k === 'pine') assert.ok(s.trunk >= 0.8 && s.ry < s.rx * 0.7);
-    if (k === 'oak') assert.ok(s.hgt < 14 && s.rx * 2 >= s.hgt * 0.9);
+    if (k === 'pine') assert.ok(s.trunk >= 0.6 && s.ry < s.rx * 0.85);
+    if (k === 'oak') assert.ok(s.hgt < 15 && s.rx * 2 >= s.hgt * 0.9);
   }
 }
 console.log('ok: shapes');

@@ -1962,7 +1962,7 @@ export class World {
     this.crownsLo ??= { eucalypt: eucalyptCrownLo(), conifer: coniferCrownLo() };
     if (!this.treeMats) {
       const trunkG = new THREE.CylinderGeometry(0.16, 0.32, 1, 6, 1, true); trunkG.translate(0, 0.5, 0);
-      this.treeMats = { trunkG, trunk: new THREE.MeshLambertMaterial({ color: 0xbdb3a2 }),
+      this.treeMats = { trunkG, trunk: new THREE.MeshLambertMaterial({ color: 0x8f8373 }),   // grey-brown bark
         crown: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide }) };
     }
     this.crownG = this.crowns[k];
