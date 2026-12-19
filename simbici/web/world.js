@@ -1749,6 +1749,18 @@ export class World {
       shelter: [box(3, 0.08, 1.5, 0x8c9399, 0, 2.4, 0), box(3, 1.9, 0.04, 0x9fb4c0, 0, 1.2, -0.7),
         box(0.04, 1.9, 1.4, 0x9fb4c0, -1.48, 1.2, 0), box(0.04, 1.9, 1.4, 0x9fb4c0, 1.48, 1.2, 0),
         box(0.06, 2.4, 0.06, 0x4a4f55, -1.48, 1.2, 0.72), box(0.06, 2.4, 0.06, 0x4a4f55, 1.48, 1.2, 0.72), box(2, 0.05, 0.35, 0x7a5a3a, 0, 0.45, -0.45)],
+      // a road sign (round: a prohibition or an order, red-rimmed) and a warning (a red triangle, point up)
+      sign: [cyl(0.035, 0.035, 2.3, 6, 0x9aa0a6, T(0, 1.15, 0)), cyl(0.33, 0.33, 0.03, 16, 0xc4161c, RX(Math.PI / 2), T(0, 2.2, 0.04)),
+        cyl(0.26, 0.26, 0.03, 16, 0xf4f4f0, RX(Math.PI / 2), T(0, 2.2, 0.06))],
+      warning: [cyl(0.035, 0.035, 2.3, 6, 0x9aa0a6, T(0, 1.15, 0)), cyl(0.5, 0.5, 0.03, 3, 0xc4161c, RX(Math.PI / 2), RZ(Math.PI), T(0, 2.3, 0.04)),
+        cyl(0.3, 0.3, 0.03, 3, 0xf4f4f0, RX(Math.PI / 2), RZ(Math.PI), T(0, 2.28, 0.07))],
+      // a wooden utility pole with its cross-arm and insulators
+      pole: [cyl(0.12, 0.16, 9.5, 7, 0x6e5a44, T(0, 4.75, 0)), box(1.8, 0.1, 0.1, 0x5e4c3a, 0, 8.9, 0),
+        ...[-0.8, 0, 0.8].map((x) => cyl(0.04, 0.05, 0.22, 6, 0x8fa3a8, T(x, 9.06, 0)))],
+      hydrant: [cyl(0.13, 0.15, 0.62, 8, 0xc8281e, T(0, 0.31, 0)), cyl(0.08, 0.13, 0.12, 8, 0xc8281e, T(0, 0.68, 0)),
+        cyl(0.05, 0.05, 0.36, 6, 0xc8281e, RZ(Math.PI / 2), T(0, 0.45, 0))],
+      bin: [cyl(0.26, 0.23, 0.95, 10, 0x2f4a3a, T(0, 0.475, 0)), cyl(0.28, 0.28, 0.05, 10, 0x22362a, T(0, 0.97, 0))],
+      cabinet: [box(0.75, 1.2, 0.4, 0x9a9e9a, 0, 0.6, 0), box(0.8, 0.05, 0.45, 0x7f837f, 0, 1.22, 0)],
     };
     this.rsKit = Object.fromEntries(Object.entries(kit).map(([k, parts]) => [k, mergeGeometries(parts)]));
     this.rsMat = new THREE.MeshLambertMaterial({ vertexColors: true });

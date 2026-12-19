@@ -30,7 +30,7 @@ from . import ghost as ghosts
 from . import group as groups
 from . import keep_awake
 from . import netguard
-from . import osm
+from . import mapillary, osm
 from . import sample_routes
 from . import training_api
 from . import motivation_api
@@ -394,6 +394,9 @@ class App:
             data = await asyncio.to_thread(osm.fetch, route, config.cache_dir(), DemSampler(self.tiles))
             if data and self.settings.building_heights_overture:
                 data = await asyncio.to_thread(osm.with_heights, route, data, config.cache_dir())
+            if data and self.settings.furniture_from_mapillary and self.settings.mapillary_token:
+                data = await asyncio.to_thread(mapillary.with_furniture, route, data,
+                                               self.settings.mapillary_token, config.cache_dir())
         return web.json_response(data or {})
 
     async def delete_route(self, request):

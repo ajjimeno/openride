@@ -290,6 +290,7 @@ class Settings:
     network_secret: str = ""
     scenery_from_osm: bool = True     # buildings, guardrails, bridges, road widths from OpenStreetMap
     building_heights_overture: bool = True    # heights OpenStreetMap lacks, from Overture Maps (overture.py)
+    furniture_from_mapillary: bool = True     # lamps, poles, signs... OpenStreetMap lacks, from Mapillary (needs mapillary_token)
     # group rides: your name on the road, the code others need to join you, the last host you joined
     rider_name: str = ""
     rider_avatar: str = "bike"
