@@ -252,7 +252,7 @@ async function selectRoute(id) {
   showClimbSigns(r);
   world.setPreview(true);
   // buildings, guardrails, bridges, road widths: cached after the first download (which can take a while)
-  loadScenery(id, 4);
+  loadScenery(id, 10);      // (the walls' colours: up to 5 minutes the first time)
 }
 
 // tries: how many more times to ask while the walls' colours from street photos are still

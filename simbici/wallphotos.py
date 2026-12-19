@@ -54,6 +54,7 @@ OCCLUDERS = ("object--vehicle", "object--support", "object--wire", "nature--", "
 _jobs: dict[str, threading.Thread] = {}
 _failed: dict[str, float] = {}
 RETRY_FAILED_S = 600
+MAX_PIXELS = 2048 * 2048    # a 1024 px thumbnail is far less
 
 
 # --------------------------------------------------------------- shapes --
@@ -241,6 +242,8 @@ def _thumb(url: str):
     with mapillary._open(req) as r:
         data = r.read(4_000_000)
     img = Image.open(io.BytesIO(data))
+    if img.size[0] * img.size[1] > MAX_PIXELS:      # not a thumbnail: never decode it
+        raise ValueError("image too large")
     img.draft("RGB", (1024, 1024))
     return img.convert("RGB")
 
@@ -339,17 +342,21 @@ def compute(route: dict, scenery: dict, token: str, cache_dir: Path) -> dict:
     foot = Footprints(blds, frame)
     photos = pick_photos(route, scenery, token, frame, idx)
     seen: dict[int, list] = {}
+    lost = []
 
     def one(photo):
         try:
             return sightings(photo, token, frame, foot)
         except Exception as e:      # one photo lost: the others still count
             log.debug("photo skipped: %s", type(e).__name__)
+            lost.append(photo)
             return []
     with ThreadPoolExecutor(4) as pool:
         for part in pool.map(one, photos):
             for i, c, sunlit, n in part:
                 seen.setdefault(i, []).append((c, sunlit, n))
+    if photos and len(lost) == len(photos):
+        raise OSError("no photo could be read")      # offline, most likely: try again later, cache nothing
     colours = {}
     for i, s in seen.items():
         c = colour_of(s)
@@ -401,6 +408,11 @@ def with_walls(route: dict, scenery: Optional[dict], token: str, cache_dir: Path
             job.start()
         if job is not None and job.is_alive():
             scenery["walls_pending"] = True
+        else:                                   # it may have finished since the cache was read
+            colours = load(cache_dir, rid)
+            n = apply(scenery, colours) if colours else 0
+            if n:
+                scenery["mapillary"] = scenery.get("mapillary", 0) + n
     except Exception as e:
         log.warning("wall colours not applied: %s", type(e).__name__)
     return scenery

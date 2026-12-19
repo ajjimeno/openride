@@ -140,3 +140,35 @@ def test_cached_or_in_the_background(tmp_path, monkeypatch):
     again = {"buildings": [{"id": 7, "p": []}]}
     WP.with_walls(route, again, "tok", tmp_path)
     assert again["buildings"][0]["wc"] == "#c8a07d" and again["mapillary"] == 1 and "walls_pending" not in again
+
+
+def test_a_huge_image_is_not_decoded(monkeypatch):
+    import io
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 2000)).save(buf, "JPEG")
+
+    class Resp:
+        def read(self, n=-1): return buf.getvalue()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(WP.mapillary, "_open", lambda req: Resp())
+    try:
+        WP._thumb("https://example.invalid/x.jpg")
+        assert False, "decoded"
+    except ValueError:
+        pass
+
+
+def test_nothing_cached_when_every_photo_fails(tmp_path, monkeypatch):
+    route = {"id": "r2", "name": "T", "points": [[LAT0, LON0, 0, 0], [*ll(0, 500), 0, 500]]}
+    sc = {"buildings": [{"id": 7, "p": [ll(5, 50), ll(15, 50), ll(15, 60)]}]}
+    monkeypatch.setattr(WP, "pick_photos", lambda *a: [{"id": "1"}, {"id": "2"}])
+    def boom(*a):
+        raise OSError("offline")
+    monkeypatch.setattr(WP, "sightings", boom)
+    try:
+        WP.compute(route, sc, "tok", tmp_path)
+        assert False
+    except OSError:
+        pass
+    assert not WP.cache_path(tmp_path, "r2").exists()
