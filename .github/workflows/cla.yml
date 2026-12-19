@@ -39,5 +39,5 @@ jobs:
             Thanks for your pull request! Before it can be merged, please read the
             [simbici Contributor License Agreement](https://github.com/ajjimeno/simbici/blob/main/CONTRIBUTING.md#simbici-contributor-license-agreement-version-10)
             and agree to it by replying to this pull request with exactly this sentence:
-          custom-allsigned-prcomment: Thank you: every contributor to this pull request has agreed to the CLA.
+          custom-allsigned-prcomment: "Thank you: every contributor to this pull request has agreed to the CLA."
           lock-pullrequest-aftermerge: false
