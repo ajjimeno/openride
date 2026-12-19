@@ -100,7 +100,7 @@ def test_fetch_caches_and_keeps_the_token_out_of_the_url(tmp_path, monkeypatch):
     assert all(r.get_header("Authorization") == "OAuth SECRET" for r in seen)
     n = len(seen)
     assert M.fetch(route(), "SECRET", tmp_path, 60) == objs and len(seen) == n     # from the cache
-    assert "SECRET" not in M.cache_path(tmp_path, "r1").read_text()
+    assert "SECRET" not in M.cache_path(tmp_path, "r1").read_text(encoding="utf-8")
 
 
 def test_failure_keeps_the_scenery(tmp_path, monkeypatch):
@@ -116,10 +116,10 @@ def test_failure_keeps_the_scenery(tmp_path, monkeypatch):
 def test_js_draws_every_kind():
     from pathlib import Path
     import re
-    src = (Path(osm.__file__).parent / "web" / "roadside.js").read_text()
+    src = (Path(osm.__file__).parent / "web" / "roadside.js").read_text(encoding="utf-8")
     kinds = re.search(r"OBJECT_KINDS = \[([^\]]*)\]", src).group(1)
     js = set(re.findall(r"'(\w+)'", kinds))
-    world = (Path(osm.__file__).parent / "web" / "world.js").read_text()
+    world = (Path(osm.__file__).parent / "web" / "world.js").read_text(encoding="utf-8")
     for k in js:
         assert re.search(rf"\n\s+{k}: \[", world), f"no model for {k}"
     for k in ("lamp", "signals", "stop", "give_way", "bench", "sign", "warning", "pole", "hydrant", "bin", "cabinet"):
