@@ -56,3 +56,23 @@ for (const k of T.TREE_KINDS) {
   }
 }
 console.log('ok: shapes');
+
+// dry summers: California and the Mediterranean brown in summer, not in winter; the south's
+// seasons are the other way round; elsewhere the ground stays as the picture shows it
+{
+  const d = (y, m, day = 15) => new Date(y, m - 1, day);
+  assert.ok(T.groundDryness('california', 37.8, d(2026, 8)) > 0.9);
+  assert.equal(T.groundDryness('california', 37.8, d(2026, 1)), 0);
+  assert.ok(T.groundDryness('mediterranean', 40.1, d(2026, 7)) > 0.4);
+  assert.ok(T.groundDryness('mediterranean', 40.1, d(2026, 5, 1)) < T.groundDryness('mediterranean', 40.1, d(2026, 6, 1)));
+  assert.equal(T.groundDryness('temperate-europe', 46.4, d(2026, 8)), 0);
+  assert.equal(T.groundDryness('pacific-nw', 47.6, d(2026, 8)), 0);
+  assert.ok(T.groundDryness('australia', -36.8, d(2026, 1)) > 0.4);   // Victoria in January
+  assert.equal(T.groundDryness('australia', -36.8, d(2026, 7)), 0);
+  assert.equal(T.groundDryness('australia', -16.9, d(2026, 1)), 0);   // the tropics: wet summers
+  assert.ok(T.groundDryness('other', -33.4, d(2026, 1)) > 0.5);       // central Chile in January
+  for (let m = 1; m <= 12; m++) for (const [r, lat] of [['california', 37], ['mediterranean', 40], ['australia', -37], ['other', -33]]) {
+    const v = T.groundDryness(r, lat, d(2026, m, 28)); assert.ok(v >= 0 && v <= 1, `${r} ${m}: ${v}`);
+  }
+}
+console.log('ok: dryness');

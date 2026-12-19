@@ -11,7 +11,7 @@ import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
 import { placeRoadside, barrierSegments, zebraBars, townCells, pickTrees, OBJECT_KINDS } from './roadside.js';
-import { treeRegion, treeMix, pickKind, treeShape, CONE } from './trees.js';
+import { treeRegion, treeMix, pickKind, treeShape, CONE, groundDryness } from './trees.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { Mesher, addBuilding, regionOf, drawAtlas, atlasPixels, sampleRoof, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
 
@@ -174,6 +174,14 @@ function keepsLeft(lat, lon) {
 const GRADE_GLSL = `{ float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
   diffuseColor.rgb = mix(vec3(lum), diffuseColor.rgb, 1.22);
   diffuseColor.rgb = max(vec3(0.0), (diffuseColor.rgb - 0.18) * 1.1 + 0.19); }`;
+
+// Summer-dry grass: open ground the aerial picture shows green (greener than it is red or blue,
+// and lighter than tree canopy) turns straw-gold, keeping its brightness, by the uniform dry
+// (0..1, trees.js groundDryness). Linear colour: the imagery is decoded from sRGB.
+const DRY_GLSL = `{ float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  float green = diffuseColor.g - max(diffuseColor.r, diffuseColor.b);
+  float w = dry * smoothstep(0.0, 0.035, green) * smoothstep(0.07, 0.15, lum);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.36, 0.94, 0.37) * lum, w * 0.85); }`;
 
 // A cloud deck ~2.5 km above the route: procedural fbm clouds on a large plane that follows
 // the camera (texture stays fixed to the ground and drifts with the wind), faded at the edges.
@@ -850,6 +858,7 @@ export class World {
       bSunDir: { value: this.sun.clone() }, bSunColor: { value: new THREE.Color(0xfff1dc) } };   // (sunLighting)
     this.scene.add(sunL, sunL.target, this.hemi);
     this.detail = detailTexture();
+    this.dryU = { value: 0 };   // summer-dry grass on the ground (DRY_GLSL), set per route
 
     // rider detail per preset (rider.js); our own rider may use ~/.simbici/models/rider.glb
     this.riderDetail = this.q.rider || 'high';
@@ -1203,6 +1212,10 @@ export class World {
     // vegetation style: eucalypts in Australia, conifers elsewhere (mountain forests)
     this.treeKind = (lat0 > -45 && lat0 < -10 && lon0 > 112 && lon0 < 155) ? 'eucalypt' : 'conifer';
     this.treeRegion = treeRegion(lat0, lon0);   // the forest's kinds of tree, mixed by altitude (trees.js)
+    // how summer-dry the grass is today (a fixed day for screenshots: localStorage simbici.date)
+    let day = new Date(globalThis.localStorage?.getItem('simbici.date') || Date.now());
+    if (isNaN(day)) day = new Date();
+    this.dryU.value = groundDryness(this.treeRegion, lat0, day);
     this.updateTiles(true);
   }
 
@@ -1840,13 +1853,15 @@ export class World {
 
   nearMaterial(map) {
     const m = new THREE.MeshLambertMaterial({ map, color: new THREE.Color(1.12, 1.12, 1.1) });
-    const detail = this.detail;
+    const detail = this.detail, dry = this.dryU;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.detailMap = { value: detail };
+      sh.uniforms.dry = dry;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ2;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWXZ2 = (modelMatrix * vec4(transformed, 1.0)).xz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ2;\nuniform sampler2D detailMap;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ2;\nuniform sampler2D detailMap;\nuniform float dry;')
         .replace('#include <map_fragment>', `#include <map_fragment>
+          ${DRY_GLSL}
           float dd = length(vViewPosition);
           float fade = 1.0 - smoothstep(30.0, 260.0, dd);
           float d1 = texture2D(detailMap, vWXZ2 / 7.0).r;
@@ -1861,17 +1876,18 @@ export class World {
   // Distant terrain (far and horizon rings). Discards itself where the next finer ring is
   // loaded, and drops away with the Earth's curvature around the camera.
   farMaterial(map, hole = this.holeU) {
-    const m = new THREE.MeshLambertMaterial({ map });
+    const m = new THREE.MeshLambertMaterial({ map }), dry = this.dryU;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.hole = hole;
+      sh.uniforms.dry = dry;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           { vec2 dc = (modelMatrix * vec4(transformed, 1.0)).xz - cameraPosition.xz;
             transformed.y -= dot(dc, dc) / ${TWO_R.toFixed(1)}; }`)
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;\nuniform vec4 hole;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;\nuniform vec4 hole;\nuniform float dry;')
         .replace('void main() {', 'void main() {\nif (vWXZ.x > hole.x && vWXZ.x < hole.z && vWXZ.y > hole.y && vWXZ.y < hole.w) discard;')
-        .replace('#include <map_fragment>', `#include <map_fragment>\n${GRADE_GLSL}`);
+        .replace('#include <map_fragment>', `#include <map_fragment>\n${DRY_GLSL}\n${GRADE_GLSL}`);
     };
     m.customProgramCacheKey = () => 'far-terrain';
     return m;
