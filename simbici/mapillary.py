@@ -28,7 +28,7 @@ log = logging.getLogger("simbici.mapillary")
 
 API = "https://graph.mapillary.com/map_features"
 USER_AGENT = "simbici/0.1 (source-available indoor cycling; street furniture)"
-VERSION = 1                 # of the cached file
+VERSION = 2                 # of the cached file (2: one per thing, by how far apart such things stand)
 BOX_DEG = 0.004             # a request's box: ~400 m (a busy town's box holds ~900 objects)
 MAX_BOXES = 250             # a very long route: the rest go without
 LIMIT = 2000                # objects a box answers at most
@@ -49,9 +49,15 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 def _open(req: urllib.request.Request):
     return _OPENER.open(req, timeout=TIMEOUT_S)
 
-# how far apart two detections of one kind are still the same thing (m)
-SAME = {"signals": 12.0, "lamp": 5.0, "sign": 4.0, "warning": 4.0}
-SAME_DEFAULT = 3.0
+# how far apart two detections of one kind are still the same thing (m). Mapillary places one
+# thing a few metres differently from different photos (its utility poles in Berkeley: a median
+# 9 m from the next, where the poles stand 30-45 m apart), so the radius is set by how far apart
+# such things really stand
+SAME = {"signals": 12.0, "lamp": 15.0, "pole": 20.0, "bin": 20.0, "hydrant": 30.0,
+        "cabinet": 10.0, "bench": 8.0, "sign": 8.0, "warning": 10.0}
+SAME_DEFAULT = 4.0
+_CELL = 40.0                # the grid of detections()'s search: over the largest SAME, with room
+                            # for a long route's latitudes (one longitude scale for all)
 # near an object of the same kind OpenStreetMap maps, Mapillary's is that one (m)
 MAPPED = {"signals": 15.0}
 MAPPED_DEFAULT = 10.0
@@ -116,6 +122,7 @@ def detections(raw: list) -> list[list]:
     within SAME of each other: the first)."""
     out: list[list] = []
     grid: dict[tuple, list] = {}
+    k: Optional[float] = None
     for f in raw:
         kind = kind_of(f.get("object_value", ""))
         g = f.get("geometry") or {}
@@ -123,9 +130,13 @@ def detections(raw: list) -> list[list]:
         if not kind or not c or len(c) < 2 or not all(isinstance(v, (int, float)) for v in c[:2]):
             continue
         lon, lat = float(c[0]), float(c[1])
+        if not (math.isfinite(lon) and math.isfinite(lat)):
+            continue
         same = SAME.get(kind, SAME_DEFAULT)
-        k = math.cos(math.radians(lat)) * 111_320
-        cx, cy = math.floor(lon * k / 20), math.floor(lat * 111_320 / 20)
+        # one scale for the whole route (a point's own would put neighbours in cells further apart)
+        if k is None:
+            k = math.cos(math.radians(lat)) * 111_320
+        cx, cy = math.floor(lon * k / _CELL), math.floor(lat * 111_320 / _CELL)
         dup = False
         for i in (-1, 0, 1):
             for j in (-1, 0, 1):

@@ -48,6 +48,7 @@ def test_one_per_thing():
            feat("object--traffic-light--general-upright", 150, 5),          # the next one
            feat("object--support--utility-pole", 200, 6),
            feat("object--support--utility-pole", 201, 6),                    # seen twice
+           feat("object--support--utility-pole", 212, 9),                    # placed 12 m off: the same
            feat("object--support--utility-pole", 240, 6),
            feat("object--fire-hydrant", 200, 6),                             # another kind: kept
            feat("object--sign--store", 300, 6),
@@ -55,6 +56,19 @@ def test_one_per_thing():
            {"object_value": "object--street-light"}]
     got = M.detections(raw)
     assert sorted(o[0] for o in got) == ["hydrant", "pole", "pole", "signals", "signals"]
+
+
+def test_duplicates_across_cells_and_bad_points():
+    # 27.8 m apart, either side of a cell border: one hydrant (Codex's case)
+    raw = [{"object_value": "object--fire-hydrant", "geometry": {"type": "Point", "coordinates": [120, 45.00003]}},
+           {"object_value": "object--fire-hydrant", "geometry": {"type": "Point", "coordinates": [120, 45.00028]}},
+           {"object_value": "object--fire-hydrant", "geometry": {"type": "Point", "coordinates": [float("nan"), 45]}}]
+    assert len(M.detections(raw)) == 1
+
+
+def test_same_radius_fits_the_grid():
+    # a duplicate further than the grid's cell would be missed
+    assert max(M.SAME.values()) <= M._CELL and M.SAME_DEFAULT <= M._CELL
 
 
 def test_merge_leaves_out_what_osm_maps():

@@ -10,6 +10,7 @@ import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
+import { levelRevisits } from './revisits.js';
 import { placeRoadside, barrierSegments, zebraBars, townCells, pickTrees, OBJECT_KINDS } from './roadside.js';
 import { treeRegion, treeMix, pickKind, treeShape, CONE, groundDryness, bushShape, BUSH_BAND } from './trees.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
@@ -266,6 +267,8 @@ class RouteGeo {
       const [X, Z] = origin.toLocal(lon, lat);
       this.x[i] = X; this.z[i] = Z; this.y[i] = ele; this.d[i] = dist;
     }
+    // a place passed twice (a loop's end on its start...) drawn at one height (revisits.js)
+    this.y = Float64Array.from(levelRevisits(this.x, this.z, this.y, this.d, this.n));
     this.length = this.d[this.n - 1];
     this.loop = !!route.loop;
     // road half-width and "on a bridge" at each point; OpenStreetMap scenery refines them

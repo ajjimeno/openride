@@ -286,6 +286,21 @@ def test_roadside_places_js_under_node():
     assert "ok: roadside places" in r.stdout
 
 
+def test_revisits_levelled_js_under_node():
+    # a place the route passes twice is drawn at one height (simbici/web/revisits.js)
+    import shutil
+    import subprocess
+    from pathlib import Path
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run([node, str(root / "tests/js/revisits.test.mjs")], capture_output=True, text=True,
+                       timeout=120, encoding="utf-8")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "ok: revisits levelled" in r.stdout
+
+
 def test_mapped_trees_single_and_rows():
     data = {"elements": [
         way([north(-5), north(1005)], highway="secondary"),
