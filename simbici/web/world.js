@@ -1525,7 +1525,7 @@ export class World {
       g.setAttribute('occl', new THREE.BufferAttribute(a.occl, 2));
     }
     g.computeBoundingSphere();
-    const mesh = new THREE.Mesh(g, this.buildingMaterial(textured));
+    const mesh = new THREE.Mesh(g, this.buildingMaterial(textured, region));
     mesh.castShadow = mesh.receiveShadow = true;
     this.buildingStats = { buildings: n, triangles: m.n / 3, ms: Math.round(performance.now() - t0), textured, roofs: 0 };
     this.buildingMesh = mesh; this.roofJobs = roofs;
@@ -1566,14 +1566,17 @@ export class World {
 
   // One material for every building; the facade atlas is drawn once and kept (its alpha marks
   // the glass: atlasPixels). Tablets leave out the windows' reflections and anisotropy.
-  buildingMaterial(textured) {
+  buildingMaterial(textured, region = 'other') {
     if (!textured) return new THREE.MeshLambertMaterial({ vertexColors: true });
     const glass = this.q.buildingGlass !== false;
+    // drawn for the region's windows and doors: a route elsewhere draws it again
+    if (this.buildingAtlas && this.buildingAtlasRegion !== region) { this.buildingAtlas.dispose(); this.buildingAtlas = null; }
     if (!this.buildingAtlas) {
+      this.buildingAtlasRegion = region;
       const c = document.createElement('canvas');
       const w = c.width = ATLAS.cols * ATLAS.cell, h = c.height = ATLAS.rows * ATLAS.cell;
       const g = c.getContext('2d', { willReadFrequently: true });
-      drawAtlas(g);
+      drawAtlas(g, region);
       const t = new THREE.DataTexture(atlasPixels(g.getImageData(0, 0, w, h).data, w, h), w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
       t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = glass ? Math.min(4, this.maxAniso) : 1;
       t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;

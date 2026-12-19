@@ -319,3 +319,20 @@ console.log('ok: shop fronts');
   assert.equal(awning(build({ k: 'retail', h: 2.6, lv: 1, sh: 'food' }, ring)).length, 0, 'too low: none');
 }
 console.log('ok: awning clearance');
+
+// the atlas draws for every region, each region's windows its own way
+{
+  const calls = {};
+  const ctx = (region) => new Proxy({}, {
+    get: (o, k) => k === 'createLinearGradient' ? () => ({ addColorStop() {} })
+      : typeof k === 'string' && /^[a-z]/i.test(k) && !['fillStyle', 'strokeStyle', 'lineWidth'].includes(k)
+        ? (...a) => { (calls[region] ??= []).push(k + ':' + a.map(v => Math.round(v)).join(',')); } : o[k],
+    set: (o, k, v) => { o[k] = v; return true; },
+  });
+  for (const r of ['med', 'na', 'au', 'other']) B.drawAtlas(ctx(r), r);
+  const sig = (r) => calls[r].join('|');
+  assert.notEqual(sig('med'), sig('other'));
+  assert.notEqual(sig('na'), sig('other'));
+  assert.notEqual(sig('au'), sig('other'));
+  console.log('ok: regional facades');
+}
