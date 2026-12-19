@@ -1213,9 +1213,13 @@ export class World {
     this.treeKind = (lat0 > -45 && lat0 < -10 && lon0 > 112 && lon0 < 155) ? 'eucalypt' : 'conifer';
     this.treeRegion = treeRegion(lat0, lon0);   // the forest's kinds of tree, mixed by altitude (trees.js)
     // how summer-dry the grass is today (a fixed day for screenshots: localStorage simbici.date)
-    let day = new Date(globalThis.localStorage?.getItem('simbici.date') || Date.now());
-    if (isNaN(day)) day = new Date();
-    this.dryU.value = groundDryness(this.treeRegion, lat0, day);
+    let day = new Date();
+    try {
+      const s = globalThis.localStorage?.getItem('simbici.date');
+      const d = s && new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T12:00' : s);   // a bare date: local noon
+      if (d && !isNaN(d)) day = d;
+    } catch { /* storage blocked */ }
+    this.dryU.value = groundDryness(this.treeRegion, lat0, day, lon0);
     this.updateTiles(true);
   }
 
