@@ -183,6 +183,26 @@ const DRY_GLSL = `{ float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))
   float w = dry * smoothstep(0.0, 0.035, green) * smoothstep(0.07, 0.15, lum);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.36, 0.94, 0.37) * lum, w * 0.85); }`;
 
+// Rock where the ground is steep (a road cutting, a crag): the aerial picture, taken from
+// above, smears over a near-vertical face, so from ~38° to ~53° it gives way to rock, grey-brown with
+// the imagery's tint, its grain on the face itself (from the side, not from above) and strata
+// along it. Needs vW2 (world position), vWN2 (world normal) and detailMap.
+const ROCK_GLSL = `{ vec3 nn = normalize(vWN2);
+  float rock = 1.0 - smoothstep(0.6, 0.79, nn.y);
+  if (rock > 0.0) {
+    vec2 uv = abs(nn.x) > abs(nn.z) ? vW2.zy : vW2.xy;
+    float g0 = texture2D(detailMap, uv / 1.3).r, g1 = texture2D(detailMap, uv / 5.0).r;
+    float g2 = texture2D(detailMap, uv / 23.0 + 0.37).r;
+    // ledges: bright tops, dark undercuts, wavering along the face
+    float strata = fract(vW2.y / 1.6 + g2 * 2.5 + g1 * 0.6);
+    float ledge = smoothstep(0.0, 0.15, strata) * (1.0 - 0.55 * smoothstep(0.75, 1.0, strata));
+    float crack = smoothstep(0.38, 0.30, g1 * 0.7 + g0 * 0.3);   // dark fissures
+    vec3 tint = diffuseColor.rgb / max(0.02, dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
+    vec3 stone = vec3(0.30, 0.27, 0.23) * mix(vec3(1.0), clamp(tint, 0.6, 1.4), 0.3);
+    stone *= (0.35 + 0.55 * g0 + 0.5 * g1 + 0.3 * g2) * (0.55 + 0.45 * ledge) * (1.0 - 0.6 * crack);
+    diffuseColor.rgb = mix(diffuseColor.rgb, stone, rock * 0.9);
+  } }`;
+
 // A cloud deck ~2.5 km above the route: procedural fbm clouds on a large plane that follows
 // the camera (texture stays fixed to the ground and drifts with the wind), faded at the edges.
 function makeClouds() {
@@ -1861,11 +1881,15 @@ export class World {
     m.onBeforeCompile = (sh) => {
       sh.uniforms.detailMap = { value: detail };
       sh.uniforms.dry = dry;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ2;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvWXZ2 = (modelMatrix * vec4(transformed, 1.0)).xz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ2;\nuniform sampler2D detailMap;\nuniform float dry;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW2;\nvarying vec3 vWN2;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vW2 = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vWN2 = normalize(mat3(modelMatrix) * objectNormal);`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW2;\nvarying vec3 vWN2;\nuniform sampler2D detailMap;\nuniform float dry;')
         .replace('#include <map_fragment>', `#include <map_fragment>
+          vec2 vWXZ2 = vW2.xz;
           ${DRY_GLSL}
+          ${ROCK_GLSL}
           float dd = length(vViewPosition);
           float fade = 1.0 - smoothstep(30.0, 260.0, dd);
           float d1 = texture2D(detailMap, vWXZ2 / 7.0).r;
