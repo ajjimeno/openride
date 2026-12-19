@@ -75,4 +75,25 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
   assert.ok(town.has(bx, bz) && town.has(bx + 50, bz) && town.has(lx, lz));
   assert.ok(!town.has(bx + 500, bz));
 }
+
+// pickTrees: a dense forest over the cap keeps the spots by the road, then spreads the rest over
+// the whole tile (not only its first rows)
+{
+  let seed = 7; const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const spots = [];
+  for (let z = 0; z < 1000; z += 10) for (let x = 0; x < 1000; x += 10) {
+    const s = [x, z]; s.near = x < 100; spots.push(s);
+  }
+  const few = spots.slice(0, 50);
+  assert.equal(R.pickTrees(few, 100, rand), few);                 // under the cap: all of them
+  const got = R.pickTrees(spots.slice(), 3000, rand);
+  assert.equal(got.length, 3000);
+  assert.equal(got.filter((s) => s.near).length, 1000);          // every near spot kept
+  const south = got.filter((s) => !s.near && s[1] >= 500).length, north = got.filter((s) => !s.near && s[1] < 500).length;
+  assert.ok(south > 800 && north > 800, `spread over the tile: ${north} north, ${south} south`);
+  const fewer = R.pickTrees(spots.slice(), 600, rand);           // fewer than the near ones
+  assert.equal(fewer.length, 600);
+  assert.ok(fewer.every((s) => s.near));
+  assert.ok(fewer.some((s) => s[1] > 900) && fewer.some((s) => s[1] < 100), 'near ones spread along the road too');
+}
 console.log('ok: roadside places');

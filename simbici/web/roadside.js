@@ -129,3 +129,23 @@ export function barrierSegments(run, step = 4) {
   }
   return out;
 }
+
+// A tile's trees, chosen from every forest spot its imagery shows (spots: [x, z, ...] with a
+// `near` flag, true within sight of the road), at most max of them: the near ones first, the
+// rest spread evenly over the tile. A scan that stopped at the cap would fill only the tile's
+// northern rows and leave a forest bare where the road runs further south.
+export function pickTrees(spots, max, rand = Math.random) {
+  if (spots.length <= max) return spots;
+  const near = [], far = [];
+  for (const s of spots) (s.near ? near : far).push(s);
+  const take = (list, n) => {           // n of the list, chosen at random (partial Fisher–Yates)
+    if (n >= list.length) return list;
+    for (let i = 0; i < n; i++) {
+      const j = i + Math.floor(rand() * (list.length - i));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list.slice(0, n);
+  };
+  const a = take(near, max);
+  return a.length >= max ? a : a.concat(take(far, max - a.length));
+}

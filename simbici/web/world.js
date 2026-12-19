@@ -10,7 +10,7 @@ import { kitLook } from './look.js';
 import { lodBands, budgetBands, pickDetail, pickShadow, animStep, roadGap } from './lod.js';
 import { CELL as SIGN_CELL, drawSign, drawPaint } from './climb-signs.js';
 import { SideRoads, SIDE_LOOKS, sideRoadArrays } from './side-roads.js';
-import { placeRoadside, barrierSegments, zebraBars, townCells, OBJECT_KINDS } from './roadside.js';
+import { placeRoadside, barrierSegments, zebraBars, townCells, pickTrees, OBJECT_KINDS } from './roadside.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { Mesher, addBuilding, regionOf, drawAtlas, atlasPixels, sampleRoof, ATLAS, ATLAS_GLSL, setTriangulator, hashStr } from './buildings.js';
 
@@ -30,6 +30,7 @@ const TWO_R = 2 * 6371000;   // for the Earth-curvature drop, d^2 / 2R (about 50
 // distance shrinks when a forest has more), a low-poly crown beyond, and past treeThinM only
 // every other tree.
 const TREE_LOD = { treeHiM: 280, treeHiMax: 1500, treeThinM: 1100 };
+const TREES_NEAR_M = 150;   // a tile's trees within this of the road come first (makeTrees)
 const ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 export const QUALITY = {
   // budget tablets (Amazon Fire, entry Android): coarser terrain and imagery, few trees,
@@ -1979,9 +1980,21 @@ export class World {
     const w = b.x1 - b.x0, h = b.z1 - b.z0;
     const step = 11, max = this.q.maxTrees;
     const ground = t.mesh.geometry.attributes.position.array;
-    const spots = [];
-    for (let zz = b.z0; zz < b.z1 && spots.length < max; zz += step) {
-      for (let xx = b.x0; xx < b.x1 && spots.length < max; xx += step) {
+    // every forest spot first, then at most max of them (pickTrees: those in sight of the road
+    // first); near the road or not is asked once per 40 m cell, not for every spot
+    let spots = [];
+    const nearCell = new Map(), NEAR_CELL = 40;
+    const nearRoad = (X, Z) => {
+      const cx = Math.floor(X / NEAR_CELL), cz = Math.floor(Z / NEAR_CELL), key = cx * 100003 + cz;
+      let v = nearCell.get(key);
+      if (v === undefined) {
+        v = !!this.geo.nearest((cx + 0.5) * NEAR_CELL, (cz + 0.5) * NEAR_CELL, TREES_NEAR_M + NEAR_CELL * 0.71);
+        nearCell.set(key, v);
+      }
+      return v;
+    };
+    for (let zz = b.z0; zz < b.z1; zz += step) {
+      for (let xx = b.x0; xx < b.x1; xx += step) {
         const X = xx + (Math.random() - 0.5) * step, Z = zz + (Math.random() - 0.5) * step;
         const u = (X - b.x0) / w, v = (Z - b.z0) / h;
         if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
@@ -1990,14 +2003,18 @@ export class World {
         const lum = 0.3 * r + 0.59 * g + 0.11 * bl;
         // forest canopy in imagery: darkish, green-dominant
         if (!(lum < 95 && g >= r * 0.98 && g >= bl * 0.95 && g - bl > 4)) continue;
-        const rd = this.geo.nearest(X, Z, 12);          // keep off the road (at its real width)
+        const near = nearRoad(X, Z);   // a cell far from the road needn't ask how far it is
+        const rd = near ? this.geo.nearest(X, Z, 12) : null;   // keep off the road (at its real width)
         if (rd && rd.dist < rd.half + 7) continue;
         if (this.sideRoads && this.sideRoads.edgeDist(X, Z, 8) < 3) continue;   // nor on the other roads
         if (inTown && inTown.has(X, Z)) { if (townSpots.length < max / 4) townSpots.push([X, Z, 0, 0]); continue; }
-        // stand on the drawn ground: carved toward the road bed near the road, not the raw DEM
-        spots.push([X, surfaceY(ground, b, t.segs, X, Z), Z, lum]);
+        const s = [X, 0, Z, lum]; s.near = near;
+        spots.push(s);
       }
     }
+    spots = pickTrees(spots, max);
+    // stand on the drawn ground: carved toward the road bed near the road, not the raw DEM
+    for (const s of spots) s[1] = surfaceY(ground, b, t.segs, s[0], s[2]);
     // the town's trees: broadleaf, always with a trunk and the full crown (they're few, and near the road)
     const town = townSpots.length ? this.mappedTrees(townSpots, t) : [];
     if (!spots.length) return town;
