@@ -412,7 +412,7 @@ def test_progress_ftp_accept_and_plan_over_http(home, monkeypatch):
             tw = v["plan"]["today_workout"]
             assert tw and tw["id"].startswith("plan-") and tw["segments"]
             assert (await c.get(f"/api/training/workouts/{tw['id']}")).status == 200
-            gpx = ROOT / "samples" / "mt-buffalo.gpx"
+            gpx = ROOT / "simbici" / "samples" / "mt-buffalo.gpx"
             import aiohttp
             form = aiohttp.FormData()
             form.add_field("file", gpx.read_bytes(), filename=gpx.name, content_type="application/octet-stream")

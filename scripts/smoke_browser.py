@@ -294,7 +294,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     # SIMBICI_KEEP_AWAKE=off: the smoke never keeps this computer awake (no caffeinate)
-    env = dict(os.environ, SIMBICI_HOME=str(workdir / "home"), SIMBICI_COMPANION_BIND="127.0.0.1", SIMBICI_KEEP_AWAKE="off")
+    env = dict(os.environ, SIMBICI_HOME=str(workdir / "home"), SIMBICI_COMPANION_BIND="127.0.0.1", SIMBICI_KEEP_AWAKE="off", SIMBICI_SAMPLES="0")
     (workdir / "home").mkdir(parents=True, exist_ok=True)       # the phone companion on a free port
     (workdir / "home" / "companion.json").write_text(json.dumps({"enabled": False, "port": free_port()}), encoding="utf-8")
     # Log to a file, not a pipe: an unread pipe fills after ~64 KB of access-log lines and then
@@ -309,7 +309,7 @@ async def smoke(chrome: str, workdir: Path, shots: Path | None, quality: str = "
         # no OpenStreetMap downloads from CI: they are slow and the public servers are shared
         urllib.request.urlopen(urllib.request.Request(base + "/api/settings", data=json.dumps({"scenery_from_osm": False, "language": "en", "units": "metric"}).encode(),
                                                       method="PUT", headers={"Content-Type": "application/json"}))
-        samples = sorted((ROOT / "samples").glob("*.gpx"))
+        samples = sorted((ROOT / "simbici" / "samples").glob("*.gpx"))
         for g in samples:
             r = upload(base, "routes", g)
             print(f"  uploaded {r['name']}: {r['distance_m'] / 1000:.1f} km, {r['ascent_m']:.0f} m")
@@ -1405,7 +1405,7 @@ async def backup_step(b: Browser, workdir: Path, shots: Path | None, n_samples: 
     port = free_port()
     logf = open(workdir / "server2.log", "w+", encoding="utf-8")
     srv = _spawn([sys.executable, "-m", "simbici", "serve", "--sim", "--no-browser", "--port", str(port)],
-                           env=dict(os.environ, SIMBICI_HOME=str(home2), SIMBICI_COMPANION_BIND="127.0.0.1", SIMBICI_KEEP_AWAKE="off"),
+                           env=dict(os.environ, SIMBICI_HOME=str(home2), SIMBICI_COMPANION_BIND="127.0.0.1", SIMBICI_KEEP_AWAKE="off", SIMBICI_SAMPLES="0"),
                            cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, text=True)
     tab = None
     try:

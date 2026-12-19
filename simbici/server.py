@@ -31,6 +31,7 @@ from . import group as groups
 from . import keep_awake
 from . import netguard
 from . import osm
+from . import sample_routes
 from . import training_api
 from . import motivation_api
 from . import pacer as pacers
@@ -72,6 +73,8 @@ class App:
         self.settings = config.Settings.load()
         self.ride_uploads = ride_uploads.RideUploads(self.settings)
         self.routes = RouteStore(config.routes_dir())
+        self.seeding: asyncio.Task | None = None     # the starter sample routes, on a fresh install
+        self._samples_lock = asyncio.Lock()
         self.workouts = WorkoutStore(config.workouts_dir())
         self.training = None    # training_api.TrainingApi, set by make_app
         self.motivation = None  # motivation_api.MotivationApi (goals & achievements), set by make_app
@@ -286,6 +289,47 @@ class App:
                 except ValueError as e:     # a hand-edited settings.json
                     log.warning("%s %s: %s", role, addr, e)
 
+    async def add_samples(self, only: tuple[str, ...] | None = None) -> list[dict]:
+        """Import the sample routes (sample_routes.py) not already here, by name. The files have
+        no heights: one whose terrain elevation can't be had (offline) isn't saved, flat, but
+        left for next time. One at a time (the starter set and the Routes tab's button)."""
+        async with self._samples_lock:
+            have = {r["name"] for r in self.routes.list()}
+            added = []
+            for p in sample_routes.wanted(have, only):
+                try:
+                    r = await asyncio.to_thread(self._sample_route, p)
+                except (OSError, RouteError) as e:
+                    log.warning("sample route %s: %s", p.name, e)
+                    continue
+                if r is None:
+                    log.warning("sample route %s: no terrain elevation (offline?); not added", p.name)
+                    continue
+                added.append({k: r[k] for k in ("id", "name", "distance_m", "ascent_m")})
+            return added
+
+    def _sample_route(self, p) -> Optional[dict]:
+        route = build_route(p.read_bytes(), "", self.settings.elevation_source, DemSampler(self.tiles),
+                            p.stem.replace("-", " "))
+        if not route.get("ele_dem"):
+            return None
+        places.tag(route)
+        self.routes.save(route)
+        return route
+
+    async def seed_samples(self) -> None:
+        """A fresh install's starter routes; the marker says done once they're all in."""
+        await self.add_samples(sample_routes.STARTER)
+        have = {r["name"] for r in self.routes.list()}
+        if not sample_routes.wanted(have, sample_routes.STARTER):
+            sample_routes.done(config.home())
+
+    async def api_add_samples(self, request):
+        """Routes tab → Add the sample routes: every one not already in the list."""
+        added = await self.add_samples()
+        missing = len(sample_routes.wanted({r["name"] for r in self.routes.list()}))   # offline: not added
+        return web.json_response({"added": added, "missing": missing, "total": len(sample_routes.files())})
+
     def import_route(self, data: bytes, name: str = "", fallback_name: str = "") -> dict:
         sampler = DemSampler(self.tiles)
         route = build_route(data, name, self.settings.elevation_source, sampler, fallback_name)
@@ -313,13 +357,19 @@ class App:
         return web.FileResponse(p, headers={"Cache-Control": "no-cache"})
 
     async def list_routes(self, request):
+        adding = False
+        if self.seeding is not None and not self.seeding.done():
+            # a fresh install's starter routes are being added: a little while for them to come
+            # in, then what is there (the app asks again while the header says so)
+            await asyncio.wait([self.seeding], timeout=15)
+            adding = not self.seeding.done()
         routes = self.routes.list()
         if not all(r["located"] for r in routes):
             # routes from before areas existed, imported offline, or copied from a group ride
             async with self._places_lock:
                 if await asyncio.to_thread(places.tag_all, self.routes):
                     routes = self.routes.list()
-        return web.json_response(routes)
+        return web.json_response(routes, headers={"X-Simbici-Samples": "adding"} if adding else None)
 
     async def get_route(self, request):
         try:
@@ -1581,7 +1631,7 @@ async def no_stale_assets(request, handler):
     return resp
 
 
-def make_app(sim: bool = False) -> web.Application:
+def make_app(sim: bool = False, starter: bool = False) -> web.Application:
     core = App(sim=sim)
     app = web.Application(client_max_size=MAX_UPLOAD, middlewares=[local_guard, network_auth, no_stale_assets, race_errors])
     app[CORE] = core
@@ -1595,6 +1645,7 @@ def make_app(sim: bool = False) -> web.Application:
     r.add_get("/api/routes/{id}", core.get_route)
     r.add_delete("/api/routes/{id}", core.delete_route)
     r.add_post("/api/routes/remove-copies", core.remove_route_copies)
+    r.add_post("/api/routes/samples", core.api_add_samples)
     r.add_get("/api/routes/{id}/scenery", core.route_scenery)
     r.add_get("/api/workouts", core.list_workouts)
     r.add_post("/api/workouts", core.upload_workout)
@@ -1683,6 +1734,9 @@ def make_app(sim: bool = False) -> web.Application:
         if log.isEnabledFor(logging.DEBUG):
             app[PROBE] = asyncio.create_task(lag_probe())
         await core.autoconnect()
+        # a fresh install starts with a few sample routes (simbici serve; SIMBICI_SAMPLES=0 skips it)
+        if starter and sample_routes.first_run(config.home(), bool(core.routes.list())):
+            core.seeding = asyncio.create_task(core.seed_samples())
         if not core.settings.race_server_url.strip():
             try:      # the in-process race server runs with the app (events start on time)
                 await core.start_race_hub()
@@ -1715,7 +1769,7 @@ def make_app(sim: bool = False) -> web.Application:
 
 
 def serve(host: str = "127.0.0.1", port: int = 8765, sim: bool = False, open_browser: bool = True) -> None:
-    app = make_app(sim)
+    app = make_app(sim, starter=True)
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '127.0.0.1', 'localhost') else host}:{port}/"
     print(f"simbici running at {url}  (Ctrl+C to quit)")
     if host not in ("127.0.0.1", "localhost", "::1"):

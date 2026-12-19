@@ -358,7 +358,7 @@ def test_session_drives_an_fec_trainer():
     from simbici.session import RideSession
 
     fake = FakeAntNode()
-    gpx = (Path(__file__).parent.parent / "samples" / "mt-buffalo.gpx").read_bytes()
+    gpx = (Path(__file__).parent.parent / "simbici" / "samples" / "mt-buffalo.gpx").read_bytes()
 
     async def go():
         dm = manager(fake)

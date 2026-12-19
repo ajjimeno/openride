@@ -73,7 +73,7 @@ def test_uploaded_routes_carry_their_area(tmp_path, monkeypatch):
         c = await client()
         try:
             # imported offline: listed without an area
-            await upload(c, "/api/routes", ROOT / "samples" / "mt-macedon.gpx")
+            await upload(c, "/api/routes", ROOT / "simbici" / "samples" / "mt-macedon.gpx")
             r, = await (await c.get("/api/routes")).json()
             assert (r["country"], r["region"], r["located"]) == ("", "", False)
             # back online: the next listing fills it in, and a new import has it straight away
@@ -81,7 +81,7 @@ def test_uploaded_routes_carry_their_area(tmp_path, monkeypatch):
             monkeypatch.setattr(places, "_failed_at", 0.0)
             r, = await (await c.get("/api/routes")).json()
             assert (r["country"], r["region"], r["located"]) == ("Australia", "Victoria", True)
-            await upload(c, "/api/routes", ROOT / "samples" / "mt-hotham.gpx")
+            await upload(c, "/api/routes", ROOT / "simbici" / "samples" / "mt-hotham.gpx")
             assert all(x["country"] == "Australia" for x in await (await c.get("/api/routes")).json())
         finally:
             await c.close()

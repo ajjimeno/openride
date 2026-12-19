@@ -1,6 +1,6 @@
 """The race engine: bots on the road, real riders, timing, ranking, points and results.
 
-Races run on a sample route's real geometry (samples/, read offline) with a made-up
+Races run on a sample route's real geometry (simbici/samples/, read offline) with a made-up
 elevation profile, or on short synthetic roads."""
 import copy
 import functools
@@ -17,7 +17,7 @@ from simbici.race.profiles import RiderProfile
 from simbici.route import Route, build_route, out_and_back
 
 NOW = 1_800_000_000.0
-SAMPLES = Path(__file__).resolve().parent.parent / "samples"
+SAMPLES = Path(__file__).resolve().parent.parent / "simbici" / "samples"
 
 
 @functools.lru_cache(maxsize=None)

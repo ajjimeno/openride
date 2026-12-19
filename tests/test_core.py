@@ -15,7 +15,7 @@ from simbici.route import Route, RouteError, ascent, build_route, gaussian, medi
 from simbici.session import RideSession, normalized_power, to_tcx
 from simbici.workout import Workout, WorkoutError, WorkoutStore, parse_zwo
 
-SAMPLES = Path(__file__).parent.parent / "samples"
+SAMPLES = Path(__file__).parent.parent / "simbici" / "samples"
 
 
 # ------------------------------------------------------------------ BLE ---

@@ -182,8 +182,11 @@ your virtual gear; the *easier / harder* buttons change its effort. How it rides
    Companion app, which can also hold the connection), then press **Scan**. Click *Use as trainer*
    on your trainer and *Use as hr* on your strap. They're remembered and reconnect automatically
    next time.
-3. **Routes** tab: drop in a GPX file, from Strava, Komoot, RideWithGPS, Garmin Connect, or any
-   route planner. [`samples/`](samples) has Victorian climbs (Falls Creek, from Mount Beauty
+3. **Routes** tab: a fresh install starts with six sample routes: the Vilafamés loop
+   (Castellón), the Berkeley Hills loop, Old La Honda, Half Moon Bay – Pescadero, the Col de la
+   Faucille from Gex and Falls Creek. **Add sample routes** adds the rest. Or drop in a GPX
+   file from Strava, Komoot, RideWithGPS, Garmin Connect, or any route planner.
+   [`simbici/samples/`](simbici/samples) has Victorian climbs (Falls Creek, from Mount Beauty
    and the Back of Falls, Mt Hotham from Harrietville and from Omeo, Mt Buffalo, Mt Donna
    Buang, Mt Baw Baw, Mt Buller, Lake Mountain, Mt Macedon), both sides of the Desierto de las
    Palmas and the Vilafamés and Onda loops (Castellón), five California Alps passes around
@@ -191,7 +194,7 @@ your virtual gear; the *easier / harder* buttons change its effort. How it rides
    Diablo ×2, Mt Hamilton, Mt Tamalpais, Old La Honda, Kings Mountain, Tunitas Creek,
    Montebello, Mt Umunhum) and flatter endurance rides (Half Moon Bay – Pescadero, Calaveras
    Rd, the Berkeley Hills loop):
-   `simbici route add samples/*.gpx`.
+   `simbici route add simbici/samples/*.gpx` adds them from the command line.
 4. Optionally pick a **workout**, then press **Ride**. Start pedalling and the ride starts by itself.
 
 The **ride screen** is what is drawn over the 3D view while you ride: the top bar with your

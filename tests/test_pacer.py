@@ -29,12 +29,12 @@ def straight(grade_pct: float, length_m: float = 20000.0) -> Route:
 
 
 def buffalo() -> Route:
-    """samples/mt-buffalo.gpx, with a synthetic climb for elevation (the file has none and
+    """simbici/samples/mt-buffalo.gpx, with a synthetic climb for elevation (the file has none and
     the tests are offline): ~1100 m up over 28 km, with rises and dips along the way."""
     def dem(lats, lons):
         n = len(lats)
         return [300 + 1100 * i / n + 40 * math.sin(i / n * 40) for i in range(n)]
-    return Route(build_route((ROOT / "samples" / "mt-buffalo.gpx").read_bytes(), dem_sampler=dem))
+    return Route(build_route((ROOT / "simbici" / "samples" / "mt-buffalo.gpx").read_bytes(), dem_sampler=dem))
 
 
 def rider_bike(s: Settings) -> BikeModel:
@@ -328,7 +328,7 @@ def test_pacers_over_websocket(tmp_path, monkeypatch):
     async def go():
         c = await client(sim=True)
         try:
-            body = await (await upload(c, "/api/routes", ROOT / "samples" / "mt-buffalo.gpx")).json()
+            body = await (await upload(c, "/api/routes", ROOT / "simbici" / "samples" / "mt-buffalo.gpx")).json()
             opts = await (await c.get("/api/pacers")).json()
             assert opts["max"] == 3 and opts["profiles"] == []
             ws = await c.ws_connect("/ws")

@@ -152,8 +152,11 @@ const RIDE_TABS = new Set(['routes', 'workouts', 'group']);
 
 // --------------------------------------------------------------- routes --
 async function loadRoutes() {
-  app.routes = await (await fetch('/api/routes')).json();
+  const res = await fetch('/api/routes');
+  app.routes = await res.json();
   renderRoutes();
+  // a fresh install's sample routes still coming in: show the rest when they're there
+  if (res.headers.get('X-Simbici-Samples') === 'adding') setTimeout(loadRoutes, 3000);
 }
 
 function drawProfile(canvas, pts, opts = {}) {
@@ -463,6 +466,21 @@ async function uploadFiles(files, asRoute = false) {
   }
 }
 $('#route-file').onchange = (e) => { uploadFiles([...e.target.files], true); e.target.value = ''; };
+// the sample routes simbici ships with (a fresh install has a few already): the others
+$('#btn-samples').onclick = async () => {
+  const btn = $('#btn-samples'); btn.disabled = true;
+  toast(t('routes.samples.adding'), 120000);
+  try {
+    const r = await fetch('/api/routes/samples', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) toast(errorText(j, t('routes.import.failed')), 6000);
+    else {
+      toast(j.missing ? t('routes.samples.offline', { n: j.missing }) : j.added.length ? t('routes.samples.added', { n: j.added.length }) : t('routes.samples.none'), j.missing ? 8000 : 5000);
+      await loadRoutes();
+    }
+  } catch { toast(t('routes.import.no_answer'), 6000); }
+  btn.disabled = false;
+};
 $('#workout-file').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('#drop').classList.remove('hidden'); });
