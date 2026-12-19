@@ -76,3 +76,22 @@ export function treeShape(kind, rnd = Math.random) {
     }
   }
 }
+
+// How dry the open ground is (0 green .. 1 straw) on a day: where summers are dry (the
+// Mediterranean climates) the grass browns from late spring to the first autumn rains, whatever
+// season the aerial picture happened to be taken in. Elsewhere it stays as the picture shows it.
+// date: a Date; lat: for the hemisphere.
+const DRY_MONTHS = [0, 0, 0, 0.15, 0.45, 0.8, 1, 1, 1, 0.8, 0.35, 0.05];   // Jan..Dec, northern hemisphere
+const DRY_SUMMER = { mediterranean: 0.45, california: 1 };   // maquis and pines stay greener than grassland
+export function groundDryness(region, lat, date = new Date(), lon = 0) {
+  let k = DRY_SUMMER[region] || 0;
+  // the dry-summer lands of the south: southern Australia west of the humid east coast,
+  // central Chile, the Western Cape
+  if (!k && region === 'australia' && lat < -30 && lon < 150) k = 0.6;
+  if (!k && lat < -30 && lat > -39 && lon > -75 && lon < -70) k = 0.7;
+  if (!k && lat < -31 && lat > -35 && lon > 17 && lon < 21) k = 0.7;
+  if (!k) return 0;
+  const m = date.getMonth() + (date.getDate() - 1) / 31, south = lat < 0;
+  const mm = south ? (m + 6) % 12 : m, i = Math.floor(mm), f = mm - i;
+  return k * (DRY_MONTHS[i] * (1 - f) + DRY_MONTHS[(i + 1) % 12] * f);
+}
