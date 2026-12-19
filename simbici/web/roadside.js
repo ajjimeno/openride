@@ -7,11 +7,11 @@
 // three.js here (tests/js/roadside.test.mjs runs it under node): world.js draws them.
 
 export const OBJECT_KINDS = ['lamp', 'signals', 'stop', 'give_way', 'bench', 'bus_stop', 'shelter',
-  'sign', 'warning', 'pole', 'hydrant', 'bin', 'cabinet'];
+  'sign', 'warning', 'no_entry', 'one_way', 'one_way_left', 'pole', 'hydrant', 'bin', 'cabinet'];
 export const BARRIER_KINDS = ['fence', 'wall', 'hedge'];
 const CLEAR = 0.9;          // m from the road's edge: what was mapped in the road stands here
 // what faces the rider coming (signs, lights) rather than the road beside it (benches, shelters)
-const FACES_TRAFFIC = new Set(['signals', 'stop', 'give_way', 'bus_stop', 'sign', 'warning']);
+const FACES_TRAFFIC = new Set(['signals', 'stop', 'give_way', 'bus_stop', 'sign', 'warning', 'no_entry', 'one_way', 'one_way_left']);
 // signs and lights further than this from the road ridden belong to another road (which way
 // they face isn't known): left out
 const SIGN_REACH = 8;

@@ -1726,7 +1726,10 @@ export class World {
   // One geometry per kind of thing (its parts in their colours), made once and shared by
   // every tile's instances. +z faces the road (lamps' arms reach over it) or the rider coming.
   roadsideKit() {
-    if (this.rsKit) return this.rsKit;
+    const na = regionOf(this.originLat, this.originLon) === 'na';   // North American signs
+    if (this.rsKit && this.rsKitNa === na) return this.rsKit;
+    if (this.rsKit) for (const g of Object.values(this.rsKit)) g.dispose();   // another region's
+    this.rsKitNa = na;
     const part = (g, hex, ...moves) => {
       for (const m of moves) m(g);
       g = g.index ? g.toNonIndexed() : g;
@@ -1737,8 +1740,13 @@ export class World {
       return g;
     };
     const T = (x, y, z) => (g) => g.translate(x, y, z), RX = (a) => (g) => g.rotateX(a), RZ = (a) => (g) => g.rotateZ(a);
-    const box = (w, h, d, hex, x, y, z) => part(new THREE.BoxGeometry(w, h, d), hex, T(x, y, z));
+    const box = (w, h, d, hex, x, y, z, rz = 0) => part(new THREE.BoxGeometry(w, h, d), hex, RZ(rz), T(x, y, z));
     const cyl = (r0, r1, h, seg, hex, ...moves) => part(new THREE.CylinderGeometry(r0, r1, h, seg), hex, ...moves);
+    const post = cyl(0.035, 0.035, 2.3, 6, 0x9aa0a6, T(0, 1.15, 0));
+    const oneWay = (s) => (na ? [post, box(0.9, 0.3, 0.03, 0x111111, 0, 2.2, 0.04), box(0.5, 0.07, 0.03, 0xf4f4f0, -0.08 * s, 2.2, 0.06),
+      cyl(0.11, 0.11, 0.03, 3, 0xf4f4f0, RX(Math.PI / 2), RZ(s * Math.PI / 2), T(0.24 * s, 2.2, 0.06))]
+      : [post, box(0.6, 0.6, 0.03, 0x1f5fb0, 0, 2.2, 0.04), box(0.07, 0.32, 0.03, 0xf4f4f0, 0, 2.14, 0.06),
+        cyl(0.12, 0.12, 0.03, 3, 0xf4f4f0, RX(Math.PI / 2), RZ(Math.PI), T(0, 2.33, 0.06))]);
     const kit = {
       lamp: [cyl(0.06, 0.09, 6, 6, 0x6a6f73, T(0, 3, 0)), box(0.07, 0.07, 1.5, 0x5a5f63, 0, 5.95, 0.72), box(0.28, 0.14, 0.6, 0xe8e4d8, 0, 5.88, 1.4)],
       signals: [cyl(0.07, 0.07, 3.4, 6, 0x34373a, T(0, 1.7, 0)), box(0.34, 0.95, 0.26, 0x161616, 0, 3.05, 0.05),
@@ -1752,11 +1760,22 @@ export class World {
       shelter: [box(3, 0.08, 1.5, 0x8c9399, 0, 2.4, 0), box(3, 1.9, 0.04, 0x9fb4c0, 0, 1.2, -0.7),
         box(0.04, 1.9, 1.4, 0x9fb4c0, -1.48, 1.2, 0), box(0.04, 1.9, 1.4, 0x9fb4c0, 1.48, 1.2, 0),
         box(0.06, 2.4, 0.06, 0x4a4f55, -1.48, 1.2, 0.72), box(0.06, 2.4, 0.06, 0x4a4f55, 1.48, 1.2, 0.72), box(2, 0.05, 0.35, 0x7a5a3a, 0, 0.45, -0.45)],
-      // a road sign (round: a prohibition or an order, red-rimmed) and a warning (a red triangle, point up)
-      sign: [cyl(0.035, 0.035, 2.3, 6, 0x9aa0a6, T(0, 1.15, 0)), cyl(0.33, 0.33, 0.03, 16, 0xc4161c, RX(Math.PI / 2), T(0, 2.2, 0.04)),
-        cyl(0.26, 0.26, 0.03, 16, 0xf4f4f0, RX(Math.PI / 2), T(0, 2.2, 0.06))],
-      warning: [cyl(0.035, 0.035, 2.3, 6, 0x9aa0a6, T(0, 1.15, 0)), cyl(0.5, 0.5, 0.03, 3, 0xc4161c, RX(Math.PI / 2), RZ(Math.PI), T(0, 2.3, 0.04)),
-        cyl(0.3, 0.3, 0.03, 3, 0xf4f4f0, RX(Math.PI / 2), RZ(Math.PI), T(0, 2.28, 0.07))],
+      // a road sign: in North America a white plate with a black rim (a speed limit, no parking...);
+      // elsewhere a round one, red-rimmed (a prohibition or a speed limit). A warning: a red
+      // triangle, point up (a yellow diamond in North America)
+      sign: na ? [post, box(0.62, 0.78, 0.03, 0x1a1a1a, 0, 2.15, 0.04), box(0.56, 0.72, 0.03, 0xf4f4f0, 0, 2.15, 0.06)]
+        : [post, cyl(0.33, 0.33, 0.03, 16, 0xc4161c, RX(Math.PI / 2), T(0, 2.2, 0.04)),
+          cyl(0.26, 0.26, 0.03, 16, 0xf4f4f0, RX(Math.PI / 2), T(0, 2.2, 0.06))],
+      // no entry: a red disc with a white bar (everywhere)
+      no_entry: [post, cyl(0.33, 0.33, 0.03, 16, 0xc4161c, RX(Math.PI / 2), T(0, 2.2, 0.04)), box(0.42, 0.1, 0.03, 0xf4f4f0, 0, 2.2, 0.06)],
+      // one way: a white arrow on a black plate (North America, long: pointing the way, right or
+      // left as seen by the rider coming) or up on a blue square (elsewhere). A triangle turned to
+      // face the rider points down: RZ turns it
+      one_way: oneWay(1),
+      one_way_left: oneWay(-1),
+      warning: na ? [post, box(0.6, 0.6, 0.03, 0x111111, 0, 2.2, 0.04, Math.PI / 4), box(0.54, 0.54, 0.03, 0xf2c200, 0, 2.2, 0.06, Math.PI / 4)]
+        : [post, cyl(0.5, 0.5, 0.03, 3, 0xc4161c, RX(Math.PI / 2), RZ(Math.PI), T(0, 2.3, 0.04)),
+          cyl(0.3, 0.3, 0.03, 3, 0xf4f4f0, RX(Math.PI / 2), RZ(Math.PI), T(0, 2.28, 0.07))],
       // a wooden utility pole with its cross-arm and insulators
       pole: [cyl(0.12, 0.16, 9.5, 7, 0x6e5a44, T(0, 4.75, 0)), box(1.8, 0.1, 0.1, 0x5e4c3a, 0, 8.9, 0),
         ...[-0.8, 0, 0.8].map((x) => cyl(0.04, 0.05, 0.22, 6, 0x8fa3a8, T(x, 9.06, 0)))],
@@ -1766,7 +1785,7 @@ export class World {
       cabinet: [box(0.75, 1.2, 0.4, 0x9a9e9a, 0, 0.6, 0), box(0.8, 0.05, 0.45, 0x7f837f, 0, 1.22, 0)],
     };
     this.rsKit = Object.fromEntries(Object.entries(kit).map(([k, parts]) => [k, mergeGeometries(parts)]));
-    this.rsMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.rsMat ??= new THREE.MeshLambertMaterial({ vertexColors: true });
     return this.rsKit;
   }
 
